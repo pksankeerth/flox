@@ -1,0 +1,532 @@
+import 'dart:async';
+import 'dart:convert';
+import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'addons_screen.dart';
+import 'iptv_ingestion.dart';
+import 'settings_screen.dart';
+import 'settings_theme_store.dart';
+
+enum ProfileRole {
+  admin,
+  member,
+  kid,
+}
+
+class FloxProfile {
+  final String id;
+  final String name;
+  final String tag;
+  final ProfileRole role;
+  final String? pin;
+  final bool isDisabled;
+  final bool isAdultUnlocked;
+  final int color1Value;
+  final int color2Value;
+  final int iconCodePoint;
+  final String avatarId;
+  final String customAvatarPath;
+  final Map<String, bool> pagesConfig;
+  final Map<String, bool> abilities;
+  final List<String> allowedAddonIds;
+  final List<String> allowedConnectionIds;
+  final bool lockOnResume;
+  final int autoLockMinutes;
+
+  const FloxProfile({
+    required this.id,
+    required this.name,
+    required this.tag,
+    required this.role,
+    this.pin,
+    this.isDisabled = false,
+    this.isAdultUnlocked = false,
+    required this.color1Value,
+    required this.color2Value,
+    required this.iconCodePoint,
+    this.avatarId = 'fox',
+    this.customAvatarPath = '',
+    this.pagesConfig = const {
+      'keywordSearch': true,
+      'floxTv': true,
+      'stremioTv': true,
+      'liveTv': true,
+      'youtube': true,
+    },
+    this.abilities = const {
+      'downloadRecord': true,
+      'remote': true,
+      'manageOwnSources': true,
+      'cloudFiles': true,
+    },
+    this.allowedAddonIds = const [],
+    this.allowedConnectionIds = const [],
+    this.lockOnResume = false,
+    this.autoLockMinutes = 15,
+  });
+
+  bool get hasPin => pin != null && pin!.trim().isNotEmpty;
+
+  /// Only non-Kid profiles with either no PIN or an unlocked PIN session can see
+  /// Romance / Adult / Erotic filters and content.
+  bool get canAccessAdultGenres =>
+      role != ProfileRole.kid && (!hasPin || isAdultUnlocked);
+
+  FloxProfile copyWith({
+    String? id,
+    String? name,
+    String? tag,
+    ProfileRole? role,
+    String? pin,
+    bool clearPin = false,
+    bool? isDisabled,
+    bool? isAdultUnlocked,
+    int? color1Value,
+    int? color2Value,
+    int? iconCodePoint,
+    String? avatarId,
+    String? customAvatarPath,
+    Map<String, bool>? pagesConfig,
+    Map<String, bool>? abilities,
+    List<String>? allowedAddonIds,
+    List<String>? allowedConnectionIds,
+    bool? lockOnResume,
+    int? autoLockMinutes,
+  }) {
+    return FloxProfile(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      tag: tag ?? this.tag,
+      role: role ?? this.role,
+      pin: clearPin ? null : (pin ?? this.pin),
+      isDisabled: isDisabled ?? this.isDisabled,
+      isAdultUnlocked: isAdultUnlocked ?? this.isAdultUnlocked,
+      color1Value: color1Value ?? this.color1Value,
+      color2Value: color2Value ?? this.color2Value,
+      iconCodePoint: iconCodePoint ?? this.iconCodePoint,
+      avatarId: avatarId ?? this.avatarId,
+      customAvatarPath: customAvatarPath ?? this.customAvatarPath,
+      pagesConfig: pagesConfig ?? this.pagesConfig,
+      abilities: abilities ?? this.abilities,
+      allowedAddonIds: allowedAddonIds ?? this.allowedAddonIds,
+      allowedConnectionIds: allowedConnectionIds ?? this.allowedConnectionIds,
+      lockOnResume: lockOnResume ?? this.lockOnResume,
+      autoLockMinutes: autoLockMinutes ?? this.autoLockMinutes,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'tag': tag,
+        'role': role.name,
+        'pin': pin,
+        'isDisabled': isDisabled,
+        'isAdultUnlocked': isAdultUnlocked,
+        'color1Value': color1Value,
+        'color2Value': color2Value,
+        'iconCodePoint': iconCodePoint,
+        'avatarId': avatarId,
+        'customAvatarPath': customAvatarPath,
+        'pagesConfig': pagesConfig,
+        'abilities': abilities,
+        'allowedAddonIds': allowedAddonIds,
+        'allowedConnectionIds': allowedConnectionIds,
+        'lockOnResume': lockOnResume,
+        'autoLockMinutes': autoLockMinutes,
+      };
+
+  factory FloxProfile.fromJson(Map<String, dynamic> json) {
+    final roleName = (json['role'] ?? 'member').toString();
+    final role = ProfileRole.values.firstWhere(
+      (r) => r.name == roleName,
+      orElse: () => ProfileRole.member,
+    );
+    return FloxProfile(
+      id: (json['id'] ?? 'admin').toString(),
+      name: (json['name'] ?? 'Profile').toString(),
+      tag: (json['tag'] ?? 'Member').toString(),
+      role: role,
+      pin: json['pin'] as String?,
+      isDisabled: json['isDisabled'] == true,
+      isAdultUnlocked: json['isAdultUnlocked'] == true,
+      color1Value: (json['color1Value'] as int?) ?? 0xFFF43F5E,
+      color2Value: (json['color2Value'] as int?) ?? 0xFFFB7185,
+      iconCodePoint:
+          (json['iconCodePoint'] as int?) ?? Icons.person_rounded.codePoint,
+      avatarId: (json['avatarId'] ?? 'fox').toString(),
+      customAvatarPath: (json['customAvatarPath'] ?? '').toString(),
+      pagesConfig: (json['pagesConfig'] is Map)
+          ? (json['pagesConfig'] as Map)
+              .map((k, v) => MapEntry(k.toString(), v == true))
+          : {
+              'keywordSearch': true,
+              'floxTv': true,
+              'stremioTv': true,
+              'liveTv': true,
+              'youtube': role != ProfileRole.kid,
+            },
+      abilities: (json['abilities'] is Map)
+          ? (json['abilities'] as Map)
+              .map((k, v) => MapEntry(k.toString(), v == true))
+          : {
+              'downloadRecord': role != ProfileRole.kid,
+              'remote': true,
+              'manageOwnSources': role == ProfileRole.admin,
+              'cloudFiles': role != ProfileRole.kid,
+            },
+      allowedAddonIds: (json['allowedAddonIds'] as List?)
+              ?.map((e) => e.toString())
+              .toList() ??
+          const [],
+      allowedConnectionIds: (json['allowedConnectionIds'] as List?)
+              ?.map((e) => e.toString())
+              .toList() ??
+          const [],
+      lockOnResume: json['lockOnResume'] == true,
+      autoLockMinutes: (json['autoLockMinutes'] as int?) ?? 15,
+    );
+  }
+}
+
+class FloxProfileStorage {
+  static String activeProfileId = 'admin';
+  static List<FloxProfile> cachedProfiles = [];
+
+  static const String _profilesListKey = 'flox_profiles_list_v2';
+  static const String _lastProfileIdKey = 'flox_last_active_profile_id_v2';
+
+  static String get _connectionsKey => 'flox_${activeProfileId}_connections';
+  static String get _addonsKey => 'flox_${activeProfileId}_addons';
+  static String get _enginesKey => 'flox_${activeProfileId}_torrent_engines';
+  static String get _reposKey => 'flox_${activeProfileId}_cs_repos';
+  static String get _playerModeKey => 'flox_${activeProfileId}_player_mode';
+  static String get _extendedKey => 'flox_${activeProfileId}_extended_settings';
+
+  static List<FloxProfile> defaultProfiles() => [
+        FloxProfile(
+          id: 'admin',
+          name: 'Admin',
+          tag: 'Admin • Full Access',
+          role: ProfileRole.admin,
+          isAdultUnlocked: true,
+          color1Value: 0xFFF43F5E,
+          color2Value: 0xFFFB7185,
+          iconCodePoint: Icons.admin_panel_settings_rounded.codePoint,
+        ),
+        FloxProfile(
+          id: 'kids',
+          name: 'Kids',
+          tag: 'Kid • PG & Family',
+          role: ProfileRole.kid,
+          color1Value: 0xFF34D399,
+          color2Value: 0xFF10B981,
+          iconCodePoint: Icons.child_care_rounded.codePoint,
+        ),
+      ];
+
+  static Future<List<FloxProfile>> loadProfiles() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
+    final raw = prefs.getString(_profilesListKey);
+    if (raw == null || raw.isEmpty) {
+      final defaults = defaultProfiles();
+      cachedProfiles = defaults;
+      await saveProfiles(defaults);
+      return defaults;
+    }
+
+    try {
+      final decoded = jsonDecode(raw) as List<dynamic>;
+      final parsed = decoded
+          .map((e) => FloxProfile.fromJson(e as Map<String, dynamic>))
+          .toList();
+      if (parsed.isEmpty) {
+        final defaults = defaultProfiles();
+        cachedProfiles = defaults;
+        await saveProfiles(defaults);
+        return defaults;
+      }
+      cachedProfiles = parsed;
+      return parsed;
+    } catch (_) {
+      final defaults = defaultProfiles();
+      cachedProfiles = defaults;
+      return defaults;
+    }
+  }
+
+  static Future<void> saveProfiles(List<FloxProfile> profiles) async {
+    cachedProfiles = List<FloxProfile>.from(profiles);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      _profilesListKey,
+      jsonEncode(profiles.map((p) => p.toJson()).toList()),
+    );
+  }
+
+  static Future<FloxProfile?> getActiveProfile() async {
+    final list =
+        cachedProfiles.isNotEmpty ? cachedProfiles : await loadProfiles();
+    final prefs = await SharedPreferences.getInstance();
+    final savedId = prefs.getString(_lastProfileIdKey) ?? activeProfileId;
+    for (final p in list) {
+      if (p.id == savedId) return p;
+    }
+    return list.isNotEmpty ? list.first : null;
+  }
+
+  static Future<void> setAdultUnlocked(String profileId, bool unlocked) async {
+    final list =
+        cachedProfiles.isNotEmpty ? cachedProfiles : await loadProfiles();
+    final updated = list
+        .map((p) => p.id == profileId ? p.copyWith(isAdultUnlocked: unlocked) : p)
+        .toList();
+    await saveProfiles(updated);
+  }
+
+  static Future<void> loadForProfile(String profileId) async {
+    final normalizedId = profileId.toLowerCase().replaceAll(' ', '_');
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
+
+    // Lock adult gate when switching away from the previous profile
+    if (activeProfileId != normalizedId && cachedProfiles.isNotEmpty) {
+      final lockedList = cachedProfiles
+          .map((p) =>
+              p.id == activeProfileId ? p.copyWith(isAdultUnlocked: false) : p)
+          .toList();
+      await saveProfiles(lockedList);
+    }
+
+    activeProfileId = normalizedId;
+    await prefs.setString(_lastProfileIdKey, activeProfileId);
+
+    // 1. Restore saved Default Player Mode
+    final savedPlayerIdx = prefs.getInt(_playerModeKey);
+    if (savedPlayerIdx != null &&
+        savedPlayerIdx >= 0 &&
+        savedPlayerIdx < DefaultPlayerMode.values.length) {
+      FloxSettingsStore.defaultPlayer =
+          DefaultPlayerMode.values[savedPlayerIdx];
+    } else {
+      FloxSettingsStore.defaultPlayer = DefaultPlayerMode.floxBuiltIn;
+    }
+
+    // 2. Reset all connections first, then restore saved ones + IPTV sources
+    for (final conn in FloxSettingsStore.connections) {
+      conn.apiKey = '';
+      conn.serverUrl = '';
+      conn.username = '';
+      conn.password = '';
+      conn.macAddress = '';
+      conn.isConnected = false;
+      conn.statusText = 'Not connected';
+    }
+    FloxSettingsStore.iptvSources.clear();
+    FloxIptvIngestionStore.clear();
+    FloxSettingsStore.tmdbApiKey = '';
+    FloxSettingsStore.linkedAccountEmail = '';
+    FloxSettingsStore.linkedDeviceLabel = 'Fire TV (AFTKA)';
+    FloxSettingsStore.lastSyncedAt = '';
+    FloxSettingsStore.lastSyncUpdatedAt = '';
+    FloxSettingsStore.webCorsProxyUrl = '';
+
+    final rawConnJson = prefs.getString(_connectionsKey);
+    if (rawConnJson != null && rawConnJson.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(rawConnJson) as Map<String, dynamic>;
+        for (final conn in FloxSettingsStore.connections) {
+          if (decoded.containsKey(conn.id) && decoded[conn.id] is Map) {
+            final map = decoded[conn.id] as Map<String, dynamic>;
+            conn.apiKey = (map['apiKey'] ?? '').toString();
+            conn.serverUrl = (map['serverUrl'] ?? '').toString();
+            conn.username = (map['username'] ?? '').toString();
+            conn.password = (map['password'] ?? '').toString();
+            conn.macAddress = (map['macAddress'] ?? '').toString();
+            conn.isConnected = map['isConnected'] == true;
+            conn.statusText = (map['statusText'] ?? 'Not connected').toString();
+          }
+        }
+        if (decoded['_iptv_sources'] is List) {
+          for (final rawSrc in (decoded['_iptv_sources'] as List)) {
+            if (rawSrc is Map) {
+              FloxSettingsStore.iptvSources.add(
+                IptvPlaylistSource.fromJson(Map<String, dynamic>.from(rawSrc)),
+              );
+            }
+          }
+          FloxSettingsStore.syncIptvConnectionSummary();
+          FloxIptvIngestionStore.hydrateFromSources(
+            FloxSettingsStore.iptvSources,
+          );
+          unawaited(
+            FloxIptvIngestionStore.loadCachedIntoStoreIfNeeded(normalizedId),
+          );
+        }
+        final iptvConn = FloxSettingsStore.connectionById('iptv');
+        if (FloxSettingsStore.iptvSources.isEmpty &&
+            iptvConn.serverUrl.trim().isNotEmpty) {
+          final hasCreds = iptvConn.username.trim().isNotEmpty &&
+              iptvConn.password.trim().isNotEmpty;
+          FloxSettingsStore.iptvSources.add(
+            IptvPlaylistSource(
+              id: 'iptv_restored_${DateTime.now().millisecondsSinceEpoch}',
+              loginType: hasCreds
+                  ? IptvSourceLoginType.xtreamLogin
+                  : IptvSourceLoginType.fromUrl,
+              name: Uri.tryParse(iptvConn.serverUrl.trim())?.host.isNotEmpty ==
+                      true
+                  ? Uri.parse(iptvConn.serverUrl.trim()).host
+                  : 'IPTV Playlist',
+              serverOrUrl: iptvConn.serverUrl.trim(),
+              username: iptvConn.username.trim(),
+              password: iptvConn.password.trim(),
+              macAddress: iptvConn.macAddress.trim(),
+              isEnabled: true,
+            ),
+          );
+          FloxSettingsStore.syncIptvConnectionSummary();
+          FloxIptvIngestionStore.hydrateFromSources(
+            FloxSettingsStore.iptvSources,
+          );
+          unawaited(
+            FloxIptvIngestionStore.loadCachedIntoStoreIfNeeded(normalizedId),
+          );
+        }
+        FloxSettingsStore.tmdbApiKey =
+            (decoded['_tmdb_api_key'] ?? '').toString();
+        FloxSettingsStore.linkedAccountEmail =
+            (decoded['_linked_account_email'] ?? '').toString();
+        final savedLabel = (decoded['_linked_device_label'] ?? '').toString();
+        if (savedLabel.isNotEmpty) {
+          FloxSettingsStore.linkedDeviceLabel = savedLabel;
+        }
+        FloxSettingsStore.lastSyncedAt =
+            (decoded['_last_synced_at'] ?? '').toString();
+        FloxSettingsStore.lastSyncUpdatedAt =
+            (decoded['_last_sync_updated_at'] ?? '').toString();
+        FloxSettingsStore.webCorsProxyUrl =
+            (decoded['_web_cors_proxy_url'] ?? '').toString();
+      } catch (_) {}
+    }
+
+    // 3. Restore saved Addons, Torrent Engines, and CloudStream Repos
+    List<FloxExtensionItem>? _decodeAddonList(String? raw) {
+      if (raw == null || raw.isEmpty) return null;
+      try {
+        final list = jsonDecode(raw) as List<dynamic>;
+        return list
+            .map((e) => FloxExtensionItem.fromJson(e as Map<String, dynamic>))
+            .toList();
+      } catch (_) {
+        return null;
+      }
+    }
+
+    AddonsRegistry.resetToDefaults();
+
+    final restoredAddons = _decodeAddonList(prefs.getString(_addonsKey));
+    if (restoredAddons != null && restoredAddons.isNotEmpty) {
+      AddonsRegistry.mergeRestoredList(
+        AddonsRegistry.sharedStremioAddons,
+        AddonsRegistry.defaultStremioAddons(),
+        restoredAddons,
+      );
+    }
+
+    final restoredEngines = _decodeAddonList(prefs.getString(_enginesKey));
+    if (restoredEngines != null && restoredEngines.isNotEmpty) {
+      AddonsRegistry.mergeRestoredList(
+        AddonsRegistry.sharedTorrentEngines,
+        AddonsRegistry.defaultTorrentEngines(),
+        restoredEngines,
+      );
+    }
+
+    final restoredRepos = _decodeAddonList(prefs.getString(_reposKey));
+    if (restoredRepos != null && restoredRepos.isNotEmpty) {
+      AddonsRegistry.mergeRestoredList(
+        AddonsRegistry.sharedCloudStreamRepos,
+        AddonsRegistry.defaultCloudStreamRepos(),
+        restoredRepos,
+      );
+    }
+
+    AddonsRegistry.notifyChanged();
+    unawaited(AddonsRegistry.refreshInstalledAndExternalAddons());
+
+    final rawExtended = prefs.getString(_extendedKey);
+    if (rawExtended != null && rawExtended.isNotEmpty) {
+      try {
+        final decodedExt = jsonDecode(rawExtended);
+        if (decodedExt is Map<String, dynamic>) {
+          FloxExtendedSettingsStore.loadFromJson(decodedExt);
+        }
+      } catch (_) {}
+    } else {
+      FloxExtendedSettingsStore.resetAppearanceEverything();
+      FloxExtendedSettingsStore.restoreMetadataDefaults();
+    }
+  }
+
+  static Future<void> saveConnections() async {
+    final prefs = await SharedPreferences.getInstance();
+    final Map<String, dynamic> out = {};
+    for (final conn in FloxSettingsStore.connections) {
+      out[conn.id] = {
+        'apiKey': conn.apiKey,
+        'serverUrl': conn.serverUrl,
+        'username': conn.username,
+        'password': conn.password,
+        'macAddress': conn.macAddress,
+        'isConnected': conn.isConnected,
+        'statusText': conn.statusText,
+      };
+    }
+    out['_iptv_sources'] =
+        FloxSettingsStore.iptvSources.map((s) => s.toJson()).toList();
+    out['_tmdb_api_key'] = FloxSettingsStore.tmdbApiKey;
+    out['_linked_account_email'] = FloxSettingsStore.linkedAccountEmail;
+    out['_linked_device_label'] = FloxSettingsStore.linkedDeviceLabel;
+    out['_last_synced_at'] = FloxSettingsStore.lastSyncedAt;
+    out['_last_sync_updated_at'] = FloxSettingsStore.lastSyncUpdatedAt;
+    out['_web_cors_proxy_url'] = FloxSettingsStore.webCorsProxyUrl.trim();
+    await prefs.setString(_connectionsKey, jsonEncode(out));
+  }
+
+  static Future<void> saveAddons() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      _addonsKey,
+      jsonEncode(
+        AddonsRegistry.sharedStremioAddons.map((a) => a.toJson()).toList(),
+      ),
+    );
+    await prefs.setString(
+      _enginesKey,
+      jsonEncode(
+        AddonsRegistry.sharedTorrentEngines.map((a) => a.toJson()).toList(),
+      ),
+    );
+    await prefs.setString(
+      _reposKey,
+      jsonEncode(
+        AddonsRegistry.sharedCloudStreamRepos.map((a) => a.toJson()).toList(),
+      ),
+    );
+  }
+
+  static Future<void> savePlayerMode() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(_playerModeKey, FloxSettingsStore.defaultPlayer.index);
+  }
+
+  static Future<void> saveExtendedSettings() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      _extendedKey,
+      jsonEncode(FloxExtendedSettingsStore.toJson()),
+    );
+  }
+}

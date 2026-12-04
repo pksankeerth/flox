@@ -1,0 +1,2541 @@
+import 'dart:async';
+import 'dart:convert';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
+import 'package:url_launcher/url_launcher.dart';
+import 'details_screen.dart';
+import 'profile_screen.dart';
+import 'profile_storage.dart';
+import 'flox_typography.dart';
+import 'settings_screen.dart';
+import 'settings_theme_store.dart';
+import 'search_screen.dart';
+import 'iptv_screen.dart';
+import 'discover_screen.dart';
+import 'flox_logo.dart';
+import 'my_media_screen.dart';
+import 'player_screen.dart';
+import 'tv_focus.dart';
+
+class _CinemetaItem {
+  final String id;
+  final String title;
+  final String rating;
+  final String maturity;
+  final String meta;
+  final String synopsis;
+  final String backdropUrl;
+  final String mediaType;
+  final String? trailerYoutubeId;
+  final bool isRestricted;
+
+  const _CinemetaItem({
+    required this.id,
+    required this.title,
+    required this.rating,
+    this.maturity = 'NR',
+    required this.meta,
+    required this.synopsis,
+    required this.backdropUrl,
+    this.mediaType = 'movie',
+    this.trailerYoutubeId,
+    this.isRestricted = false,
+  });
+}
+
+class _MenuEntry {
+  final String label;
+  final IconData icon;
+
+  const _MenuEntry({required this.label, required this.icon});
+}
+
+class FloxHomeScreen extends StatefulWidget {
+  const FloxHomeScreen({super.key});
+
+  @override
+  State<FloxHomeScreen> createState() => _FloxHomeScreenState();
+}
+
+class _FloxHomeScreenState extends State<FloxHomeScreen> {
+  static const Color _tvAccent = Color(0xFF38BDF8);
+  static const Color _tvFocusFill = Color(0xFF162032);
+
+  final List<_MenuEntry> menuEntries = const [
+    _MenuEntry(label: 'Search', icon: Icons.search_rounded),
+    _MenuEntry(label: 'Home', icon: Icons.home_rounded),
+    _MenuEntry(label: 'Discover', icon: Icons.explore_outlined),
+    _MenuEntry(label: 'Downloads', icon: Icons.download_for_offline_outlined),
+    _MenuEntry(label: 'IPTV', icon: Icons.live_tv_rounded),
+    _MenuEntry(label: 'Sports Hub', icon: Icons.sports_soccer_rounded),
+    _MenuEntry(label: 'YouTube', icon: Icons.play_circle_outline_rounded),
+    _MenuEntry(label: 'Cloud', icon: Icons.cloud_outlined),
+    _MenuEntry(label: 'Settings', icon: Icons.settings_rounded),
+  ];
+
+  late final List<FocusNode> _drawerItemNodes;
+  final FocusNode _drawerProfileNode = FocusNode(debugLabel: 'drawer_profile');
+  final FocusNode _homeMenuPillNode = FocusNode(debugLabel: 'home_menu_pill');
+  final FocusNode _homeSettingsPillNode =
+      FocusNode(debugLabel: 'home_settings_pill');
+  final FocusNode _heroPlayNode = FocusNode(debugLabel: 'hero_play');
+  final FocusNode _heroStreamsNode = FocusNode(debugLabel: 'hero_streams');
+  final FocusNode _heroTrailerNode = FocusNode(debugLabel: 'hero_trailer');
+  final FocusNode _firstCatalogCardNode =
+      FocusNode(debugLabel: 'home_first_catalog_card');
+  final ScrollController _homeScrollController = ScrollController();
+  Timer? _clockTimer;
+  int _focusedDrawerIndex = 1;
+  bool _isProfileRowFocused = false;
+  DateTime? _lastRootBackPress;
+  DateTime? _lastBackHandledAt;
+
+  int selectedMenuIndex = 1;
+  bool isMenuOpen = false;
+  bool _openedSportsHubFromSettings = false;
+  int _settingsInitialCategory = 0;
+  int heroIndex = 0;
+
+  FloxProfile? _activeProfile;
+  bool isLoadingCatalog = true;
+  String? catalogError;
+
+  List<_CinemetaItem> _rawPopularMovies = [];
+  List<_CinemetaItem> _rawNewMovies = [];
+  List<_CinemetaItem> _rawPopularSeries = [];
+  List<_CinemetaItem> _rawNewSeries = [];
+  List<_CinemetaItem> _rawActionMovies = [];
+
+  List<_CinemetaItem> heroItems = [];
+  List<_CinemetaItem> popularMovies = [];
+  List<_CinemetaItem> newMovies = [];
+  List<_CinemetaItem> popularSeries = [];
+  List<_CinemetaItem> newSeries = [];
+  List<_CinemetaItem> actionMovies = [];
+
+  bool get _canAccessRestricted => _activeProfile?.canAccessAdultGenres ?? false;
+
+  @override
+  void initState() {
+    super.initState();
+    _drawerItemNodes = List.generate(
+      menuEntries.length,
+      (i) => FocusNode(debugLabel: 'drawer_${menuEntries[i].label}'),
+    );
+    _clockTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (mounted && isMenuOpen) setState(() {});
+    });
+    _initProfileAndCatalogs();
+  }
+
+  @override
+  void dispose() {
+    _clockTimer?.cancel();
+    _homeScrollController.dispose();
+    _drawerProfileNode.dispose();
+    _homeMenuPillNode.dispose();
+    _homeSettingsPillNode.dispose();
+    _heroPlayNode.dispose();
+    _heroStreamsNode.dispose();
+    _heroTrailerNode.dispose();
+    _firstCatalogCardNode.dispose();
+    for (final node in _drawerItemNodes) {
+      node.dispose();
+    }
+    super.dispose();
+  }
+
+  void _scrollHomeToTop() {
+    if (_homeScrollController.hasClients && _homeScrollController.offset > 0) {
+      _homeScrollController.animateTo(
+        0,
+        duration: const Duration(milliseconds: 110),
+        curve: Curves.easeOut,
+      );
+    }
+  }
+
+  void _moveUpToTopNav() {
+    _scrollHomeToTop();
+    if (!mounted || isMenuOpen) return;
+    if (_homeMenuPillNode.canRequestFocus) {
+      _homeMenuPillNode.requestFocus();
+    }
+  }
+
+  void _moveDownFromTopNav() {
+    if (selectedMenuIndex != 1) {
+      if (!FocusScope.of(context).focusInDirection(TraversalDirection.down)) {
+        FocusScope.of(context).nextFocus();
+      }
+      return;
+    }
+    _scrollHomeToTop();
+    if (!mounted || isMenuOpen) return;
+    if (heroItems.isNotEmpty && _heroPlayNode.canRequestFocus) {
+      _heroPlayNode.requestFocus();
+    } else if (_firstCatalogCardNode.canRequestFocus) {
+      _firstCatalogCardNode.requestFocus();
+    } else {
+      FocusScope.of(context).focusInDirection(TraversalDirection.down);
+    }
+  }
+
+  void _handleUpFromFirstRow() {
+    if (heroItems.isEmpty) {
+      _moveUpToTopNav();
+      return;
+    }
+    _scrollHomeToTop();
+    if (_heroPlayNode.canRequestFocus) {
+      _heroPlayNode.requestFocus();
+    } else {
+      _moveUpToTopNav();
+    }
+  }
+
+  void _moveDownFromHeroActions() {
+    if (_firstCatalogCardNode.canRequestFocus) {
+      _firstCatalogCardNode.requestFocus();
+    } else {
+      FocusScope.of(context).focusInDirection(TraversalDirection.down);
+    }
+  }
+
+  void _openMenuDrawer() {
+    _focusedDrawerIndex = selectedMenuIndex.clamp(0, menuEntries.length - 1);
+    setState(() => isMenuOpen = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !isMenuOpen) return;
+      final target = _drawerItemNodes[_focusedDrawerIndex];
+      if (target.canRequestFocus) {
+        target.requestFocus();
+      }
+    });
+  }
+
+  void _closeMenuDrawer() {
+    if (!mounted) return;
+    setState(() => isMenuOpen = false);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || isMenuOpen) return;
+      if (selectedMenuIndex == 1) {
+        final nearTop = !_homeScrollController.hasClients ||
+            _homeScrollController.offset < 120;
+        if (nearTop && heroItems.isNotEmpty && _heroPlayNode.canRequestFocus) {
+          _heroPlayNode.requestFocus();
+          return;
+        }
+        if (_firstCatalogCardNode.canRequestFocus) {
+          _firstCatalogCardNode.requestFocus();
+          return;
+        }
+      }
+      if (_homeMenuPillNode.canRequestFocus) {
+        _homeMenuPillNode.requestFocus();
+        if (selectedMenuIndex != 1) {
+          if (!FocusScope.of(context).focusInDirection(TraversalDirection.down)) {
+            FocusScope.of(context).nextFocus();
+          }
+        }
+      }
+    });
+  }
+
+  void _selectMenuIndex(int index) {
+    setState(() {
+      selectedMenuIndex = index;
+      _focusedDrawerIndex = index;
+      isMenuOpen = false;
+      if (index != 5) _openedSportsHubFromSettings = false;
+      if (index != 8) _settingsInitialCategory = 0;
+    });
+  }
+
+  Future<void> _initProfileAndCatalogs() async {
+    final profile = await FloxProfileStorage.getActiveProfile();
+    if (mounted) {
+      setState(() => _activeProfile = profile);
+    }
+    if (profile != null) {
+      unawaited(_triggerLoginIptvAutoSync(profile.id));
+    }
+    await loadCinemetaCatalogs();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || isMenuOpen || selectedMenuIndex != 1) return;
+      if (heroItems.isNotEmpty && _heroPlayNode.canRequestFocus) {
+        _heroPlayNode.requestFocus();
+      } else if (_homeMenuPillNode.canRequestFocus) {
+        _homeMenuPillNode.requestFocus();
+      }
+    });
+  }
+
+  Future<void> _triggerLoginIptvAutoSync(String profileId) async {
+    try {
+      await FloxIptvIngestionService.triggerAutoSyncOnLogin(
+        profileId: profileId,
+      );
+    } catch (_) {}
+  }
+
+  bool _containsRestrictedKeyword(String text) {
+    final lower = text.toLowerCase();
+    return lower.contains('romance') ||
+        lower.contains('adult') ||
+        lower.contains('erotic') ||
+        lower.contains('xxx') ||
+        lower.contains('nsfw');
+  }
+
+  String _inferMaturity({
+    required Map<String, dynamic> rawMeta,
+    required List<String> genres,
+    required String tag,
+    required String name,
+    required String synopsis,
+    required bool isSeries,
+  }) {
+    String? normalizeRating(String raw) {
+      final clean = raw.trim().toUpperCase();
+      if (clean.isEmpty) return null;
+
+      if (clean.contains('TV-MA') || clean.contains('TVMA')) return 'TV-MA';
+      if (clean.contains('TV-14') || clean.contains('TV14')) return 'TV-14';
+      if (clean.contains('TV-PG') || clean.contains('TVPG')) return 'TV-PG';
+      if (clean.contains('TV-Y7')) return 'TV-Y7';
+      if (clean.contains('TV-Y') || clean.contains('TVY')) return 'TV-Y';
+      if (clean.contains('TV-G') || clean.contains('TVG')) return 'TV-G';
+
+      if (clean.contains('NC-17') || clean.contains('NC17')) return 'NC-17';
+      if (clean.contains('PG-13') || clean.contains('PG13')) return 'PG-13';
+      if (clean == 'R' ||
+          clean.startsWith('R ') ||
+          clean.contains('(R)') ||
+          clean == 'RATED R') {
+        return 'R';
+      }
+      if (clean == 'PG' ||
+          clean.startsWith('PG ') ||
+          clean.contains('(PG)') ||
+          clean == 'RATED PG') {
+        return 'PG';
+      }
+      if (clean == 'G' ||
+          clean.startsWith('G ') ||
+          clean.contains('(G)') ||
+          clean == 'RATED G') {
+        return 'G';
+      }
+
+      if (clean == 'A' || clean.contains('18+') || clean.contains('R18')) {
+        return isSeries ? 'TV-MA' : 'R';
+      }
+      if (clean.contains('U/A 16+') ||
+          clean.contains('UA 16+') ||
+          clean.contains('16+') ||
+          clean.contains('15+') ||
+          clean.contains('U/A 13+') ||
+          clean.contains('UA 13+') ||
+          clean.contains('13+') ||
+          clean.contains('12+')) {
+        return isSeries ? 'TV-14' : 'PG-13';
+      }
+      if (clean.contains('U/A 7+') ||
+          clean.contains('UA 7+') ||
+          clean.contains('U/A') ||
+          clean.contains('UA')) {
+        return isSeries ? 'TV-PG' : 'PG';
+      }
+      if (clean == 'U' || clean.contains('ALL AGES')) {
+        return isSeries ? 'TV-G' : 'G';
+      }
+      if (clean.contains('UNRATED') ||
+          clean == 'NR' ||
+          clean == 'NOT RATED') {
+        return 'NR';
+      }
+      return null;
+    }
+
+    for (final key in const [
+      'certification',
+      'rated',
+      'mpaa',
+      'contentRating',
+      'ageRating',
+      'maturityRating',
+    ]) {
+      final val = rawMeta[key];
+      if (val != null) {
+        final parsed = normalizeRating(val.toString());
+        if (parsed != null) return parsed;
+      }
+    }
+
+    final links = rawMeta['links'];
+    if (links is List) {
+      for (final entry in links) {
+        if (entry is Map) {
+          final category = (entry['category'] ?? '').toString().toLowerCase();
+          final linkName = (entry['name'] ?? '').toString();
+          if (category.contains('cert') ||
+              category.contains('rating') ||
+              category.contains('maturity') ||
+              category.contains('age')) {
+            final parsed = normalizeRating(linkName);
+            if (parsed != null) return parsed;
+          }
+        }
+      }
+    }
+
+    final combined = '$tag ${genres.join(' ')} $name $synopsis'.toLowerCase();
+    if (combined.contains('erotic') ||
+        combined.contains('adult') ||
+        combined.contains('xxx') ||
+        combined.contains('nsfw') ||
+        combined.contains('horror') ||
+        combined.contains('slasher') ||
+        combined.contains('gore')) {
+      return isSeries ? 'TV-MA' : 'R';
+    }
+    if (combined.contains('thriller') ||
+        combined.contains('crime') ||
+        combined.contains('mystery') ||
+        combined.contains('action') ||
+        combined.contains('sci-fi') ||
+        combined.contains('adventure')) {
+      return isSeries ? 'TV-14' : 'PG-13';
+    }
+    if (combined.contains('animation') || combined.contains('family')) {
+      return isSeries ? 'TV-PG' : 'PG';
+    }
+    return 'NR';
+  }
+
+  List<_CinemetaItem> _filterForProfile(List<_CinemetaItem> source) {
+    if (_canAccessRestricted) return source;
+    return source.where((item) => !item.isRestricted).toList();
+  }
+
+  void _applyFilteredCatalogsToState() {
+    popularMovies = _filterForProfile(_rawPopularMovies);
+    newMovies = _filterForProfile(_rawNewMovies);
+    popularSeries = _filterForProfile(_rawPopularSeries);
+    newSeries = _filterForProfile(_rawNewSeries);
+    actionMovies = _filterForProfile(_rawActionMovies);
+
+    final combinedHeroes = <_CinemetaItem>[];
+    if (popularMovies.isNotEmpty) combinedHeroes.add(popularMovies.first);
+    if (popularSeries.isNotEmpty) combinedHeroes.add(popularSeries.first);
+    if (newMovies.isNotEmpty) combinedHeroes.add(newMovies.first);
+    if (newSeries.isNotEmpty) combinedHeroes.add(newSeries.first);
+
+    if (combinedHeroes.isNotEmpty) {
+      heroItems = combinedHeroes;
+      if (heroIndex >= heroItems.length) heroIndex = 0;
+    } else {
+      heroItems = [];
+      heroIndex = 0;
+    }
+  }
+
+  Future<void> loadCinemetaCatalogs() async {
+    setState(() {
+      isLoadingCatalog = true;
+      catalogError = null;
+    });
+
+    try {
+      final results = await Future.wait([
+        fetchCinemetaList(
+          Uri.https('v3-cinemeta.strem.io', '/catalog/movie/top.json'),
+          mediaType: 'movie',
+          tag: 'Trending',
+        ),
+        fetchCinemetaList(
+          Uri.https('v3-cinemeta.strem.io', '/catalog/movie/year.json'),
+          mediaType: 'movie',
+          tag: 'New Release',
+        ),
+        fetchCinemetaList(
+          Uri.https('v3-cinemeta.strem.io', '/catalog/series/top.json'),
+          mediaType: 'series',
+          tag: 'Series',
+        ),
+        fetchCinemetaList(
+          Uri.https('v3-cinemeta.strem.io', '/catalog/series/year.json'),
+          mediaType: 'series',
+          tag: 'New Series',
+        ),
+        fetchCinemetaList(
+          Uri.https(
+            'v3-cinemeta.strem.io',
+            '/catalog/movie/top/genre=Action.json',
+          ),
+          mediaType: 'movie',
+          tag: 'Action',
+        ),
+      ]).timeout(const Duration(seconds: 7));
+
+      if (mounted) {
+        setState(() {
+          _rawPopularMovies = results[0];
+          _rawNewMovies = results[1];
+          _rawPopularSeries = results[2];
+          _rawNewSeries = results[3];
+          _rawActionMovies = results[4];
+          _applyFilteredCatalogsToState();
+          isLoadingCatalog = false;
+        });
+      }
+    } catch (err) {
+      if (mounted) {
+        setState(() {
+          isLoadingCatalog = false;
+          catalogError = err.toString();
+        });
+      }
+    }
+  }
+
+  Future<List<_CinemetaItem>> fetchCinemetaList(
+    Uri uri, {
+    required String mediaType,
+    required String tag,
+  }) async {
+    final res = await http.get(uri).timeout(const Duration(seconds: 6));
+    if (res.statusCode != 200) {
+      throw Exception('Cinemeta HTTP ${res.statusCode}');
+    }
+    final decoded = jsonDecode(res.body) as Map<String, dynamic>;
+    final metas = (decoded['metas'] as List?) ?? [];
+    final isSeries = mediaType == 'series';
+
+    return metas.take(16).map((raw) {
+      final m = raw as Map<String, dynamic>;
+      final id = (m['id'] ?? '').toString();
+      final title = (m['name'] ?? 'Untitled').toString();
+      final rating = (m['imdbRating'] ?? '').toString();
+      final genresList =
+          (m['genres'] as List?)?.map((e) => e.toString()).toList() ?? [];
+      final genres = genresList.take(2).join(' • ');
+      final year = (m['releaseInfo'] ?? '').toString();
+      final synopsis =
+          (m['description'] ?? 'No synopsis available.').toString();
+      final maturity = _inferMaturity(
+        rawMeta: m,
+        genres: genresList,
+        tag: tag,
+        name: title,
+        synopsis: synopsis,
+        isSeries: isSeries,
+      );
+      final metaLine = [
+        isSeries ? 'Series' : 'Film',
+        maturity,
+        if (genres.isNotEmpty) genres,
+        if (year.isNotEmpty) year,
+      ].join(' • ');
+
+      final restricted = _containsRestrictedKeyword(tag) ||
+          _containsRestrictedKeyword(title) ||
+          _containsRestrictedKeyword(synopsis) ||
+          genresList.any((g) => _containsRestrictedKeyword(g));
+
+      String? trailerId;
+      if (m['trailers'] is List && (m['trailers'] as List).isNotEmpty) {
+        final first = (m['trailers'] as List).first;
+        if (first is Map && first['source'] != null) {
+          trailerId = first['source'].toString();
+        }
+      }
+
+      final backdrop = (m['background'] ??
+              Uri.https(
+                'images.metahub.space',
+                '/background/medium/$id/img',
+              ).toString())
+          .toString();
+
+      return _CinemetaItem(
+        id: id,
+        title: title,
+        rating: rating,
+        maturity: maturity,
+        meta: metaLine.isEmpty ? '$tag • $maturity' : metaLine,
+        synopsis: synopsis,
+        backdropUrl: backdrop,
+        mediaType: mediaType,
+        trailerYoutubeId: trailerId,
+        isRestricted: restricted,
+      );
+    }).toList();
+  }
+
+  Future<String?> _resolveTrailerYoutubeId(_CinemetaItem item) async {
+    if (item.trailerYoutubeId != null && item.trailerYoutubeId!.isNotEmpty) {
+      return item.trailerYoutubeId;
+    }
+    if (!item.id.startsWith('tt')) return null;
+
+    try {
+      final uri = Uri.https(
+        'v3-cinemeta.strem.io',
+        '/meta/${item.mediaType}/${item.id}.json',
+      );
+      final res = await http.get(uri).timeout(const Duration(seconds: 4));
+      if (res.statusCode == 200) {
+        final decoded = jsonDecode(res.body) as Map<String, dynamic>;
+        final meta = decoded['meta'] as Map<String, dynamic>?;
+        if (meta != null &&
+            meta['trailers'] is List &&
+            (meta['trailers'] as List).isNotEmpty) {
+          final first = (meta['trailers'] as List).first;
+          if (first is Map && first['source'] != null) {
+            return first['source'].toString();
+          }
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  void openDetails(_CinemetaItem item) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (context) => FloxDetailsScreen(
+          mediaId: item.id,
+          mediaType: item.mediaType,
+          initialTitle: item.title,
+          initialMeta: item.meta,
+          initialSynopsis: item.synopsis,
+          initialBackdropUrl: item.backdropUrl,
+          initialRating: item.rating,
+        ),
+      ),
+    );
+  }
+
+  void openStreamsSelector(_CinemetaItem item) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (context) => FloxDetailsScreen(
+          mediaId: item.id,
+          mediaType: item.mediaType,
+          initialTitle: item.title,
+          initialMeta: item.meta,
+          initialSynopsis: item.synopsis,
+          initialBackdropUrl: item.backdropUrl,
+          initialRating: item.rating,
+          openStreamsOnLoad: true,
+        ),
+      ),
+    );
+  }
+
+  Future<void> launchHeroTrailer(_CinemetaItem item) async {
+    final ytId = await _resolveTrailerYoutubeId(item);
+    final Uri targetUri = (ytId != null && ytId.isNotEmpty)
+        ? Uri.https('www.youtube.com', '/watch', {'v': ytId})
+        : Uri.https(
+            'www.youtube.com',
+            '/results',
+            {'search_query': '${item.title} Official Trailer'},
+          );
+
+    await launchUrl(targetUri, mode: LaunchMode.externalApplication);
+  }
+
+  void _handleRootBackRequest() {
+    final now = DateTime.now();
+    if (_lastBackHandledAt != null &&
+        now.difference(_lastBackHandledAt!) <
+            const Duration(milliseconds: 180)) {
+      return;
+    }
+    _lastBackHandledAt = now;
+
+    if (FloxTvBackCoordinator.dispatchTopHandler()) {
+      _lastRootBackPress = null;
+      return;
+    }
+
+    if (FloxTvBackCoordinator.tryDismissActiveTextInput(context)) {
+      _lastRootBackPress = null;
+      return;
+    }
+
+    if (!isMenuOpen) {
+      _lastRootBackPress = null;
+      _openMenuDrawer();
+      return;
+    }
+
+    if (_lastRootBackPress != null &&
+        now.difference(_lastRootBackPress!) <= const Duration(seconds: 2)) {
+      _lastRootBackPress = null;
+      SystemNavigator.pop();
+      return;
+    }
+
+    _lastRootBackPress = now;
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        const SnackBar(
+          duration: Duration(seconds: 2),
+          backgroundColor: Color(0xFF1E293B),
+          content: Text(
+            'Press Back again to exit FLOX',
+            style: TextStyle(
+              color: Colors.white,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+      );
+  }
+
+  bool _handleRemoteBackKey(KeyEvent event) {
+    if (event is! KeyDownEvent) return false;
+    if (ModalRoute.of(context)?.isCurrent != true) return false;
+    final isBackKey = event.logicalKey == LogicalKeyboardKey.goBack ||
+        event.logicalKey == LogicalKeyboardKey.escape ||
+        event.logicalKey == LogicalKeyboardKey.browserBack;
+    if (!isBackKey) return false;
+
+    _handleRootBackRequest();
+    return true;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final activeMenu = menuEntries[selectedMenuIndex];
+    final profileDisplayName =
+        _activeProfile?.name ?? FloxProfileStorage.activeProfileId;
+
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) {
+          _handleRootBackRequest();
+        }
+      },
+      child: Focus(
+        canRequestFocus: false,
+        onKeyEvent: (node, event) => _handleRemoteBackKey(event)
+            ? KeyEventResult.handled
+            : KeyEventResult.ignored,
+        child: Scaffold(
+        backgroundColor: FloxExtendedSettingsStore.effectiveBackground,
+        body: FocusTraversalGroup(
+          policy: OrderedTraversalPolicy(),
+          child: Stack(
+          children: [
+            FocusTraversalOrder(
+              order: const NumericFocusOrder(1),
+              child: FocusTraversalGroup(
+                policy: ReadingOrderTraversalPolicy(),
+                child: selectedMenuIndex == 0
+                ? const FloxSearchScreen()
+                : selectedMenuIndex == 1
+                    ? buildHomeCanvas()
+                    : selectedMenuIndex == 2
+                        ? const FloxDiscoverScreen()
+                        : selectedMenuIndex == 3
+                            ? _buildDownloadsHubView()
+                            : selectedMenuIndex == 4
+                                ? FloxIptvScreen(
+                                    onBackToChannels: () {
+                                      _selectMenuIndex(1);
+                                      WidgetsBinding.instance
+                                          .addPostFrameCallback((_) {
+                                        if (!mounted ||
+                                            isMenuOpen ||
+                                            selectedMenuIndex != 1) {
+                                          return;
+                                        }
+                                        if (heroItems.isNotEmpty &&
+                                            _heroPlayNode.canRequestFocus) {
+                                          _heroPlayNode.requestFocus();
+                                        } else if (_homeMenuPillNode
+                                            .canRequestFocus) {
+                                          _homeMenuPillNode.requestFocus();
+                                        }
+                                      });
+                                    },
+                                  )
+                                : selectedMenuIndex == 5
+                                    ? FloxIptvScreen(
+                                        initialTabIndex: 1,
+                                        onBackToChannels:
+                                            _openedSportsHubFromSettings
+                                                ? () => setState(() {
+                                                      _openedSportsHubFromSettings =
+                                                          false;
+                                                      _settingsInitialCategory =
+                                                          9;
+                                                      selectedMenuIndex = 8;
+                                                    })
+                                                : _openMenuDrawer,
+                                      )
+                                    : selectedMenuIndex == 6
+                                        ? _buildYouTubeTrailersView()
+                                        : selectedMenuIndex == 7
+                                            ? FloxMyMediaScreen(
+                                                onPlayStream:
+                                                    (title, streamUrl, posterUrl) {
+                                                  Navigator.of(context).push(
+                                                    MaterialPageRoute(
+                                                      builder: (_) =>
+                                                          FloxPlayerScreen(
+                                                        title: title,
+                                                        subtitle:
+                                                            'Cloud • Direct Stream',
+                                                        streamUrl: streamUrl,
+                                                        mediaId:
+                                                            'mymedia_${title.hashCode}',
+                                                        mediaType: 'movie',
+                                                      ),
+                                                    ),
+                                                  );
+                                                },
+                                              )
+                                            : FloxSettingsScreen(
+                                                initialCategoryIndex:
+                                                    _settingsInitialCategory,
+                                                onOpenSportsHub: () =>
+                                                    setState(() {
+                                                  _openedSportsHubFromSettings =
+                                                      true;
+                                                  _settingsInitialCategory = 9;
+                                                  selectedMenuIndex = 5;
+                                                }),
+                                              ),
+              ),
+            ),
+            if (!isMenuOpen)
+              Positioned(
+                top: 20,
+                left: 32,
+                child: SafeArea(
+                  child: FocusTraversalOrder(
+                    order: const NumericFocusOrder(0),
+                    child: FocusTraversalGroup(
+                      policy: OrderedTraversalPolicy(),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          FocusTraversalOrder(
+                            order: const NumericFocusOrder(0),
+                            child: _FloatingPillButton(
+                              focusNode: _homeMenuPillNode,
+                              icon: Icons.home_rounded,
+                              tooltip: activeMenu.label,
+                              onTap: _openMenuDrawer,
+                              onMoveLeft: _openMenuDrawer,
+                              onMoveRight: selectedMenuIndex == 1
+                                  ? () {
+                                      if (_homeSettingsPillNode
+                                          .canRequestFocus) {
+                                        _homeSettingsPillNode.requestFocus();
+                                      }
+                                    }
+                                  : () => FocusScope.of(context)
+                                      .focusInDirection(
+                                          TraversalDirection.right),
+                              onMoveDown: _moveDownFromTopNav,
+                            ),
+                          ),
+                          if (selectedMenuIndex == 1) ...[
+                            const SizedBox(width: 10),
+                            FocusTraversalOrder(
+                              order: const NumericFocusOrder(1),
+                              child: _FloatingPillButton(
+                                focusNode: _homeSettingsPillNode,
+                                icon: Icons.settings_rounded,
+                                tooltip: 'Settings',
+                                alwaysShowLabel: true,
+                                onTap: () => _selectMenuIndex(8),
+                                onMoveLeft: () {
+                                  if (_homeMenuPillNode.canRequestFocus) {
+                                    _homeMenuPillNode.requestFocus();
+                                  }
+                                },
+                                onMoveDown: _moveDownFromTopNav,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            if (!isMenuOpen && selectedMenuIndex != 1)
+              Positioned(
+                top: 24,
+                right: 32,
+                child: SafeArea(
+                  child: _WelcomeGreeting(name: profileDisplayName),
+                ),
+              ),
+            Positioned(
+              right: 28,
+              bottom: 22,
+              child: SafeArea(
+                child: ExcludeFocus(
+                  child: IgnorePointer(
+                    child: ValueListenableBuilder<IptvIngestionProgress>(
+                      valueListenable: FloxIptvIngestionStore.progressNotifier,
+                      builder: (_, progress, _) {
+                        if (!progress.isUpdating) {
+                          return const SizedBox.shrink();
+                        }
+                        final eta = progress.etaSeconds;
+                        return Container(
+                          constraints: const BoxConstraints(maxWidth: 310),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 10,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xE8111622),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: _tvAccent.withValues(alpha: 0.45),
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.45),
+                                blurRadius: 16,
+                              ),
+                            ],
+                          ),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const SizedBox(
+                                    width: 13,
+                                    height: 13,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2.0,
+                                      color: _tvAccent,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      progress.currentSourceName.isNotEmpty
+                                          ? 'Syncing ${progress.currentSourceName}'
+                                          : progress.phaseLabel,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: FloxTypography.subtitleSize,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ),
+                                  if (eta != null && eta > 0) ...[
+                                    const SizedBox(width: 8),
+                                    Text(
+                                      '~${eta}s remaining',
+                                      style: const TextStyle(
+                                        color: _tvAccent,
+                                        fontSize: FloxTypography.badgeSize,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(4),
+                                child: LinearProgressIndicator(
+                                  value: progress.fraction,
+                                  minHeight: 4,
+                                  backgroundColor: Colors.white12,
+                                  color: _tvAccent,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                progress.phaseLabel,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: Colors.white.withValues(alpha: 0.65),
+                                  fontSize: FloxTypography.badgeSize,
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            if (isMenuOpen) ...[
+              Positioned.fill(
+                child: GestureDetector(
+                  onTap: _closeMenuDrawer,
+                  child: Container(color: Colors.black.withValues(alpha: 0.65)),
+                ),
+              ),
+              Positioned(
+                top: 0,
+                bottom: 0,
+                left: 0,
+                child: buildSidebarDrawer(),
+              ),
+            ],
+          ],
+        ),
+        ),
+        ),
+      ),
+    );
+  }
+
+  Widget buildHomeCanvas() {
+    final hasHeroes = heroItems.isNotEmpty;
+    final currentHero =
+        hasHeroes ? heroItems[heroIndex % heroItems.length] : null;
+    final screenHeight = MediaQuery.of(context).size.height;
+    final profileDisplayName =
+        _activeProfile?.name ?? FloxProfileStorage.activeProfileId;
+
+    return SingleChildScrollView(
+      controller: _homeScrollController,
+      padding: const EdgeInsets.only(bottom: 48),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            height: screenHeight,
+            width: double.infinity,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                Container(
+                  decoration: const BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topRight,
+                      end: Alignment.bottomLeft,
+                      colors: [Color(0xFF162032), Color(0xFF090B10)],
+                    ),
+                  ),
+                ),
+                if (currentHero != null && currentHero.backdropUrl.isNotEmpty)
+                  Image.network(
+                    currentHero.backdropUrl,
+                    fit: BoxFit.cover,
+                    webHtmlElementStrategy: WebHtmlElementStrategy.prefer,
+                    errorBuilder: (ctx, err, stack) => const SizedBox.shrink(),
+                  ),
+                Container(
+                  decoration: const BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      stops: [0.0, 0.25, 0.62, 1.0],
+                      colors: [
+                        Color(0x55090B10),
+                        Colors.transparent,
+                        Color(0xD8090B10),
+                        Color(0xFF090B10),
+                      ],
+                    ),
+                  ),
+                ),
+                Container(
+                  decoration: const BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.centerLeft,
+                      end: Alignment.centerRight,
+                      stops: [0.0, 0.65, 1.0],
+                      colors: [
+                        Color(0xCC090B10),
+                        Color(0x44090B10),
+                        Colors.transparent,
+                      ],
+                    ),
+                  ),
+                ),
+                Positioned(
+                  top: 24,
+                  right: 32,
+                  child: SafeArea(
+                    child: _WelcomeGreeting(name: profileDisplayName),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(44, 72, 44, 24),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      if (currentHero != null)
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 540),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 3,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: _tvFocusFill,
+                                      borderRadius: BorderRadius.circular(5),
+                                      border: Border.all(
+                                        color: _tvAccent.withValues(alpha: 0.45),
+                                      ),
+                                    ),
+                                    child: const Text(
+                                      'CINEMETA',
+                                      style: TextStyle(
+                                        color: _tvAccent,
+                                        fontSize: FloxTypography.badgeSize,
+                                        fontWeight: FontWeight.w800,
+                                        letterSpacing: 0.9,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 7,
+                                      vertical: 3,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFF141824)
+                                          .withValues(alpha: 0.9),
+                                      borderRadius: BorderRadius.circular(5),
+                                      border:
+                                          Border.all(color: Colors.white12),
+                                    ),
+                                    child: Text(
+                                      currentHero.maturity,
+                                      style: const TextStyle(
+                                        color: Color(0xFFFDE68A),
+                                        fontSize: FloxTypography.badgeSize,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 9),
+                              Text(
+                                currentHero.title,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: FloxTypography.heroTitleSize,
+                                  fontWeight: FontWeight.w800,
+                                  height: 1.08,
+                                  letterSpacing: -0.4,
+                                  color: Colors.white,
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              Row(
+                                children: [
+                                  if (currentHero.rating.isNotEmpty) ...[
+                                    const Icon(
+                                      Icons.star_rounded,
+                                      color: Color(0xFFFBBF24),
+                                      size: 14,
+                                    ),
+                                    const SizedBox(width: 3),
+                                    Text(
+                                      currentHero.rating,
+                                      style: const TextStyle(
+                                        color: Color(0xFFFDE68A),
+                                        fontSize: FloxTypography.subtitleSize,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                  ],
+                                  Expanded(
+                                    child: Text(
+                                      currentHero.meta,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: FloxTypography.bodyTitleSize,
+                                        fontWeight: FontWeight.w500,
+                                        color:
+                                            Colors.white.withValues(alpha: 0.78),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 9),
+                                Text(
+                                currentHero.synopsis,
+                                maxLines: 3,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: FloxTypography.body,
+                                  height: 1.42,
+                                  color: Colors.white.withValues(alpha: 0.74),
+                                ),
+                              ),
+                              const SizedBox(height: 18),
+                              Wrap(
+                                spacing: 10,
+                                runSpacing: 10,
+                                children: [
+                                    _HeroActionPill(
+                                    focusNode: _heroPlayNode,
+                                    autofocus: true,
+                                    icon: Icons.play_arrow_rounded,
+                                    label: 'Details & Play',
+                                    isPrimary: true,
+                                    onMoveUp: _moveUpToTopNav,
+                                    onMoveDown: _moveDownFromHeroActions,
+                                    onMoveLeft: _openMenuDrawer,
+                                    onFocused: _scrollHomeToTop,
+                                    onTap: () => openDetails(currentHero),
+                                  ),
+                                  _HeroActionPill(
+                                    focusNode: _heroStreamsNode,
+                                    icon: Icons.layers_rounded,
+                                    label: 'Streams',
+                                    onMoveUp: _moveUpToTopNav,
+                                    onMoveDown: _moveDownFromHeroActions,
+                                    onFocused: _scrollHomeToTop,
+                                    onTap: () =>
+                                        openStreamsSelector(currentHero),
+                                  ),
+                                  _HeroActionPill(
+                                    focusNode: _heroTrailerNode,
+                                    icon: Icons.smart_display_rounded,
+                                    label: 'Trailer',
+                                    onMoveUp: _moveUpToTopNav,
+                                    onMoveDown: _moveDownFromHeroActions,
+                                    onMoveRight: () {
+                                      if (_homeSettingsPillNode
+                                          .canRequestFocus) {
+                                        _scrollHomeToTop();
+                                        _homeSettingsPillNode.requestFocus();
+                                      }
+                                    },
+                                    onFocused: _scrollHomeToTop,
+                                    onTap: () => launchHeroTrailer(currentHero),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        )
+                      else if (isLoadingCatalog)
+                        const Row(
+                          children: [
+                            SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: _tvAccent,
+                              ),
+                            ),
+                            SizedBox(width: 12),
+                            Text(
+                              'Loading Cinemeta catalog...',
+                              style: TextStyle(
+                                color: Colors.white70,
+                                fontSize: FloxTypography.bodyTitleSize,
+                              ),
+                            ),
+                          ],
+                        )
+                      else
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Unable to load Cinemeta catalog',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: FloxTypography.sectionHeaderSize,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            if (catalogError != null) ...[
+                              const SizedBox(height: 4),
+                              Text(
+                                catalogError!,
+                                style: const TextStyle(
+                                  color: Colors.white54,
+                                  fontSize: FloxTypography.subtitleSize,
+                                ),
+                              ),
+                            ],
+                            const SizedBox(height: 12),
+                            ElevatedButton.icon(
+                              onPressed: loadCinemetaCatalogs,
+                              icon: const Icon(Icons.refresh_rounded, size: 16),
+                              label: const Text('Retry'),
+                            ),
+                          ],
+                        ),
+                      if (heroItems.length > 1) ...[
+                        const SizedBox(height: 16),
+                        ExcludeFocus(
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: List.generate(heroItems.length, (i) {
+                              final active = (heroIndex % heroItems.length) == i;
+                              return GestureDetector(
+                                onTap: () => setState(() => heroIndex = i),
+                                child: AnimatedContainer(
+                                  duration: const Duration(milliseconds: 110),
+                                  curve: Curves.easeOut,
+                                  margin:
+                                      const EdgeInsets.symmetric(horizontal: 4),
+                                  width: active ? 16 : 6,
+                                  height: 6,
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(3),
+                                    color: active ? _tvAccent : Colors.white24,
+                                  ),
+                                ),
+                              );
+                            }),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (popularMovies.isNotEmpty)
+            buildMediaRow('Popular Movies', popularMovies, isFirstRow: true),
+          if (newMovies.isNotEmpty)
+            buildMediaRow(
+              'New Releases • Movies',
+              newMovies,
+              isFirstRow: popularMovies.isEmpty,
+            ),
+          if (popularSeries.isNotEmpty)
+            buildMediaRow(
+              'Popular Series',
+              popularSeries,
+              isFirstRow: popularMovies.isEmpty && newMovies.isEmpty,
+            ),
+          if (newSeries.isNotEmpty)
+            buildMediaRow(
+              'New Releases • Series',
+              newSeries,
+              isFirstRow: popularMovies.isEmpty &&
+                  newMovies.isEmpty &&
+                  popularSeries.isEmpty,
+            ),
+          if (actionMovies.isNotEmpty)
+            buildMediaRow(
+              'Action & Adventure',
+              actionMovies,
+              isFirstRow: popularMovies.isEmpty &&
+                  newMovies.isEmpty &&
+                  popularSeries.isEmpty &&
+                  newSeries.isEmpty,
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget buildMediaRow(
+    String sectionTitle,
+    List<_CinemetaItem> items, {
+    bool isFirstRow = false,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 22),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 44),
+            child: Text(
+              sectionTitle,
+              style: const TextStyle(
+                fontSize: FloxTypography.sectionHeaderSize,
+                fontWeight: FontWeight.w700,
+                color: Colors.white,
+              ),
+            ),
+          ),
+          const SizedBox(height: 6),
+          SizedBox(
+            height: 180,
+            child: ListView.separated(
+              clipBehavior: Clip.none,
+              padding: const EdgeInsets.symmetric(horizontal: 44, vertical: 10),
+              scrollDirection: Axis.horizontal,
+              itemCount: items.length,
+              separatorBuilder: (ctx, idx) => const SizedBox(width: 14),
+              itemBuilder: (context, index) {
+                final item = items[index];
+                return _WidescreenMediaCard(
+                  focusNode:
+                      (isFirstRow && index == 0) ? _firstCatalogCardNode : null,
+                  item: item,
+                  resolveTrailerId: () => _resolveTrailerYoutubeId(item),
+                  onPlayTrailer: () => launchHeroTrailer(item),
+                  onMoveLeftFromEdge: index == 0 ? _openMenuDrawer : null,
+                  onMoveUpFromTopRow: isFirstRow ? _handleUpFromFirstRow : null,
+                  onTap: () => openDetails(item),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget buildModulePlaceholder(_MenuEntry active) {
+    return Center(
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(active.icon, size: 32, color: _tvAccent),
+          const SizedBox(height: 12),
+          Text(
+            '${active.label} Hub',
+            style: const TextStyle(
+              fontSize: FloxTypography.screenTitleSize,
+              fontWeight: FontWeight.w700,
+              color: Colors.white,
+            ),
+          ),
+          const SizedBox(height: 6),
+          const Text(
+            'D-pad ready',
+            style: TextStyle(color: Colors.white54, fontSize: FloxTypography.bodyTitleSize),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _formattedClock() {
+    final now = DateTime.now();
+    final hour12 = now.hour % 12 == 0 ? 12 : now.hour % 12;
+    final min = now.minute.toString().padLeft(2, '0');
+    final period = now.hour >= 12 ? 'PM' : 'AM';
+    return '$hour12:$min $period';
+  }
+
+  Widget _buildDownloadsHubView() {
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(44, 68, 44, 24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Downloads',
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: FloxTypography.screenTitleSize,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Offline downloads & DVR channel recordings • Press Back to open Sidebar',
+              style: TextStyle(
+                color: Colors.white.withValues(alpha: 0.6),
+                fontSize: FloxTypography.bodyTitleSize,
+              ),
+            ),
+            const SizedBox(height: 22),
+            Expanded(
+              child: Center(
+                child: FloxTvFocusable(
+                  autofocus: true,
+                  borderRadius: BorderRadius.circular(16),
+                  onKeyEvent: (_, event) {
+                    if (event is KeyDownEvent &&
+                        event.logicalKey == LogicalKeyboardKey.arrowLeft) {
+                      _openMenuDrawer();
+                      return KeyEventResult.handled;
+                    }
+                    return KeyEventResult.ignored;
+                  },
+                  onTap: _openMenuDrawer,
+                  builder: (_, focused) => Container(
+                    constraints: const BoxConstraints(maxWidth: 440),
+                    padding: const EdgeInsets.all(24),
+                    decoration: BoxDecoration(
+                      color: focused ? _tvFocusFill : const Color(0xFF111520),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(
+                        color: focused ? _tvAccent : Colors.white12,
+                        width: focused ? 2.0 : 1.0,
+                      ),
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.download_for_offline_outlined,
+                          size: 32,
+                          color: focused ? _tvAccent : Colors.white54,
+                        ),
+                        const SizedBox(height: 12),
+                        const Text(
+                          'No Offline Downloads Yet',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: FloxTypography.sectionHeaderSize,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Completed downloads and DVR recordings will appear here.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.6),
+                            fontSize: FloxTypography.bodyTitleSize,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildYouTubeTrailersView() {
+    final trailers = [...popularMovies.take(8), ...popularSeries.take(8)];
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(44, 68, 44, 24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'YouTube Trailers',
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: FloxTypography.screenTitleSize,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Instant trailers & official teasers • Press Back for Sidebar',
+              style: TextStyle(
+                color: Colors.white.withValues(alpha: 0.6),
+                fontSize: FloxTypography.bodyTitleSize,
+              ),
+            ),
+            const SizedBox(height: 18),
+            Expanded(
+              child: trailers.isEmpty
+                  ? const Center(
+                      child: CircularProgressIndicator(color: _tvAccent),
+                    )
+                  : GridView.builder(
+                      gridDelegate:
+                          const SliverGridDelegateWithMaxCrossAxisExtent(
+                        maxCrossAxisExtent: 280,
+                        mainAxisExtent: 160,
+                        crossAxisSpacing: 14,
+                        mainAxisSpacing: 14,
+                      ),
+                      itemCount: trailers.length,
+                      itemBuilder: (_, idx) {
+                        final item = trailers[idx];
+                        return _WidescreenMediaCard(
+                          autofocus: idx == 0,
+                          item: item,
+                          resolveTrailerId: () => _resolveTrailerYoutubeId(item),
+                          onPlayTrailer: () => launchHeroTrailer(item),
+                          onTap: () => launchHeroTrailer(item),
+                        );
+                      },
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget buildSidebarDrawer() {
+    final profileName = _activeProfile?.name ?? 'Admin';
+    final profileRole = switch (_activeProfile?.role ?? ProfileRole.admin) {
+      ProfileRole.admin => 'Admin',
+      ProfileRole.member => 'Member',
+      ProfileRole.kid => 'Kid',
+    };
+
+    return Container(
+      margin: const EdgeInsets.fromLTRB(18, 18, 0, 18),
+      width: 268,
+      decoration: BoxDecoration(
+        color: const Color(0xF20D121D),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: 0.14),
+          width: 1.0,
+        ),
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(20),
+        child: Container(
+            padding: const EdgeInsets.fromLTRB(12, 14, 12, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Header: Circular FLOX icon + FLOX title on left, live time on right
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                  child: Row(
+                    children: [
+                      const FloxBrandLogo(
+                        iconSize: 22,
+                        fontSize: FloxTypography.sectionHeaderSize,
+                        letterSpacing: 1.4,
+                      ),
+                      const Spacer(),
+                      Text(
+                        _formattedClock(),
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.72),
+                          fontSize: FloxTypography.subtitleSize,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Expanded(
+                  child: ListView.builder(
+                    itemCount: menuEntries.length,
+                    itemBuilder: (context, index) {
+                      final entry = menuEntries[index];
+                      final isSelected = selectedMenuIndex == index;
+                      final isFocused =
+                          !_isProfileRowFocused && _focusedDrawerIndex == index;
+                      final node = _drawerItemNodes[index];
+
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 2),
+                        child: Focus(
+                          focusNode: node,
+                          onFocusChange: (hasFocus) {
+                            if (hasFocus && mounted) {
+                              setState(() {
+                                _isProfileRowFocused = false;
+                                _focusedDrawerIndex = index;
+                              });
+                            }
+                          },
+                          onKeyEvent: (fNode, event) {
+                            if (event is! KeyDownEvent) {
+                              return KeyEventResult.ignored;
+                            }
+                            if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
+                              if (index + 1 < menuEntries.length) {
+                                final next = index + 1;
+                                setState(() {
+                                  _isProfileRowFocused = false;
+                                  _focusedDrawerIndex = next;
+                                });
+                                _drawerItemNodes[next].requestFocus();
+                              } else {
+                                setState(() => _isProfileRowFocused = true);
+                                _drawerProfileNode.requestFocus();
+                              }
+                              return KeyEventResult.handled;
+                            }
+                            if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
+                              final prev = (index - 1 + menuEntries.length) %
+                                  menuEntries.length;
+                              setState(() {
+                                _isProfileRowFocused = false;
+                                _focusedDrawerIndex = prev;
+                              });
+                              _drawerItemNodes[prev].requestFocus();
+                              return KeyEventResult.handled;
+                            }
+                            if (isTvSelectKey(event.logicalKey)) {
+                              _selectMenuIndex(index);
+                              return KeyEventResult.handled;
+                            }
+                            if (event.logicalKey ==
+                                LogicalKeyboardKey.arrowRight) {
+                              _closeMenuDrawer();
+                              return KeyEventResult.handled;
+                            }
+                            return KeyEventResult.ignored;
+                          },
+                          child: GestureDetector(
+                            onTap: () => _selectMenuIndex(index),
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 110),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 9,
+                              ),
+                              decoration: BoxDecoration(
+                                color: isFocused
+                                    ? Colors.white
+                                    : (isSelected
+                                        ? Colors.white.withValues(alpha: 0.1)
+                                        : Colors.transparent),
+                                borderRadius: BorderRadius.circular(11),
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    entry.icon,
+                                    size: 18,
+                                    color: isFocused
+                                        ? const Color(0xFF090B10)
+                                        : (isSelected
+                                            ? Colors.white
+                                            : Colors.white70),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Text(
+                                      entry.label,
+                                      style: TextStyle(
+                                        color: isFocused
+                                            ? const Color(0xFF090B10)
+                                            : (isSelected
+                                                ? Colors.white
+                                                : Colors.white70),
+                                        fontWeight: isFocused || isSelected
+                                            ? FontWeight.w800
+                                            : FontWeight.w600,
+                                        fontSize: FloxTypography.bodyTitleSize,
+                                      ),
+                                    ),
+                                  ),
+                                  if (index == 4)
+                                    ValueListenableBuilder<IptvHydratedCounts>(
+                                      valueListenable:
+                                          FloxIptvIngestionStore.countsNotifier,
+                                      builder: (_, counts, _) {
+                                        final count = counts.liveCount > 0
+                                            ? counts.liveCount
+                                            : FloxIptvIngestionStore
+                                                .effectiveLiveCount;
+                                        if (count <= 0) {
+                                          return const SizedBox.shrink();
+                                        }
+                                        return Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 6,
+                                            vertical: 2,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: isFocused
+                                                ? const Color(0xFF090B10)
+                                                    .withValues(alpha: 0.14)
+                                                : _tvAccent.withValues(
+                                                    alpha: 0.18,
+                                                  ),
+                                            borderRadius:
+                                                BorderRadius.circular(8),
+                                          ),
+                                          child: Text(
+                                            '$count',
+                                            style: TextStyle(
+                                              color: isFocused
+                                                  ? const Color(0xFF090B10)
+                                                  : _tvAccent,
+                                              fontSize: FloxTypography.badge,
+                                              fontWeight: FontWeight.w800,
+                                            ),
+                                          ),
+                                        );
+                                      },
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Focus(
+                  focusNode: _drawerProfileNode,
+                  onFocusChange: (hasFocus) {
+                    if (hasFocus && mounted) {
+                      setState(() => _isProfileRowFocused = true);
+                    }
+                  },
+                  onKeyEvent: (_, event) {
+                    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+                    if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
+                      final last = menuEntries.length - 1;
+                      setState(() {
+                        _isProfileRowFocused = false;
+                        _focusedDrawerIndex = last;
+                      });
+                      _drawerItemNodes[last].requestFocus();
+                      return KeyEventResult.handled;
+                    }
+                    if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
+                      _closeMenuDrawer();
+                      return KeyEventResult.handled;
+                    }
+                    if (isTvSelectKey(event.logicalKey)) {
+                      _closeMenuDrawer();
+                      Navigator.of(context).pushReplacement(
+                        MaterialPageRoute(
+                          builder: (_) => const ProfileSelectionScreen(),
+                        ),
+                      );
+                      return KeyEventResult.handled;
+                    }
+                    return KeyEventResult.ignored;
+                  },
+                  child: GestureDetector(
+                    onTap: () {
+                      _closeMenuDrawer();
+                      Navigator.of(context).pushReplacement(
+                        MaterialPageRoute(
+                          builder: (_) => const ProfileSelectionScreen(),
+                        ),
+                      );
+                    },
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 110),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 11,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        color: _isProfileRowFocused
+                            ? Colors.white
+                            : Colors.white.withValues(alpha: 0.06),
+                        borderRadius: BorderRadius.circular(13),
+                        border: Border.all(
+                          color: _isProfileRowFocused
+                              ? Colors.white
+                              : Colors.white12,
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 34,
+                            height: 34,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              gradient: LinearGradient(
+                                colors: [
+                                  Color(_activeProfile?.color1Value ?? 0xFFF43F5E),
+                                  Color(_activeProfile?.color2Value ?? 0xFFFB7185),
+                                ],
+                              ),
+                            ),
+                            child: Icon(
+                              kFloxAvatarPresets
+                                  .firstWhere(
+                                    (a) =>
+                                        a.id == _activeProfile?.avatarId ||
+                                        a.icon.codePoint ==
+                                            _activeProfile?.iconCodePoint,
+                                    orElse: () => kFloxAvatarPresets.first,
+                                  )
+                                  .icon,
+                              size: 18,
+                              color: Colors.white,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  profileName,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: _isProfileRowFocused
+                                        ? const Color(0xFF090B10)
+                                        : Colors.white,
+                                    fontSize: FloxTypography.bodyTitleSize,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                Text(
+                                  profileRole,
+                                  style: TextStyle(
+                                    color: _isProfileRowFocused
+                                        ? const Color(0xFF475569)
+                                        : Colors.white54,
+                                    fontSize: FloxTypography.subtitleSize,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Icon(
+                            Icons.chevron_right_rounded,
+                            size: 18,
+                            color: _isProfileRowFocused
+                                ? const Color(0xFF090B10)
+                                : Colors.white54,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+    );
+  }
+}
+
+class _HeroActionPill extends StatefulWidget {
+  final FocusNode focusNode;
+  final bool autofocus;
+  final IconData icon;
+  final String label;
+  final bool isPrimary;
+  final VoidCallback onTap;
+  final VoidCallback? onMoveUp;
+  final VoidCallback? onMoveDown;
+  final VoidCallback? onMoveLeft;
+  final VoidCallback? onMoveRight;
+  final VoidCallback? onFocused;
+
+  const _HeroActionPill({
+    required this.focusNode,
+    this.autofocus = false,
+    required this.icon,
+    required this.label,
+    this.isPrimary = false,
+    required this.onTap,
+    this.onMoveUp,
+    this.onMoveDown,
+    this.onMoveLeft,
+    this.onMoveRight,
+    this.onFocused,
+  });
+
+  @override
+  State<_HeroActionPill> createState() => _HeroActionPillState();
+}
+
+class _HeroActionPillState extends State<_HeroActionPill> {
+  bool _focused = false;
+
+  void _setFocused(bool value) {
+    if (_focused == value) return;
+    setState(() => _focused = value);
+    if (value) widget.onFocused?.call();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const accent = Color(0xFF38BDF8);
+    const bgDark = Color(0xFF090B10);
+    final bgColor = widget.isPrimary
+        ? (_focused ? accent : const Color(0xFFF43F5E))
+        : (_focused
+            ? const Color(0xFF162032)
+            : const Color(0xFF141824).withValues(alpha: 0.85));
+    final fgColor = widget.isPrimary
+        ? (_focused ? bgDark : Colors.white)
+        : (_focused ? accent : Colors.white);
+
+    return MouseRegion(
+      onEnter: (_) => _setFocused(true),
+      onExit: (_) => _setFocused(false),
+      child: Focus(
+        focusNode: widget.focusNode,
+        autofocus: widget.autofocus,
+        onFocusChange: _setFocused,
+        onKeyEvent: (node, event) {
+          if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+            return KeyEventResult.ignored;
+          }
+          final key = event.logicalKey;
+          if (key == LogicalKeyboardKey.arrowUp && widget.onMoveUp != null) {
+            widget.onMoveUp!();
+            return KeyEventResult.handled;
+          }
+          if (key == LogicalKeyboardKey.arrowDown &&
+              widget.onMoveDown != null) {
+            widget.onMoveDown!();
+            return KeyEventResult.handled;
+          }
+          if (key == LogicalKeyboardKey.arrowLeft && widget.onMoveLeft != null) {
+            widget.onMoveLeft!();
+            return KeyEventResult.handled;
+          }
+          if (key == LogicalKeyboardKey.arrowRight &&
+              widget.onMoveRight != null) {
+            widget.onMoveRight!();
+            return KeyEventResult.handled;
+          }
+          if (event is KeyDownEvent && isTvSelectKey(key)) {
+            widget.onTap();
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.ignored;
+        },
+        child: GestureDetector(
+          onTap: widget.onTap,
+          child: AnimatedScale(
+            scale: _focused ? 1.07 : 1.0,
+            duration: const Duration(milliseconds: 115),
+            curve: Curves.easeOutCubic,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 100),
+              curve: Curves.easeOut,
+              padding: EdgeInsets.symmetric(
+                horizontal: widget.isPrimary ? 15 : 13,
+                vertical: 9.5,
+              ),
+              decoration: BoxDecoration(
+                color: bgColor,
+                borderRadius: BorderRadius.circular(9),
+                border: Border.all(
+                  color: widget.isPrimary
+                      ? (_focused ? Colors.white : Colors.transparent)
+                      : (_focused ? accent : Colors.white24),
+                  width: _focused ? 1.8 : 1.0,
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    widget.icon,
+                    color: !widget.isPrimary && !_focused && widget.label == 'Streams'
+                        ? accent
+                        : (!widget.isPrimary && !_focused && widget.label == 'Trailer'
+                            ? Colors.white70
+                            : fgColor),
+                    size: widget.isPrimary ? 16 : 15,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    widget.label,
+                    style: TextStyle(
+                      color: fgColor,
+                      fontWeight: FontWeight.w700,
+                      fontSize: FloxTypography.bodyTitleSize,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _WidescreenMediaCard extends StatefulWidget {
+  final FocusNode? focusNode;
+  final bool autofocus;
+  final _CinemetaItem item;
+  final Future<String?> Function() resolveTrailerId;
+  final VoidCallback onPlayTrailer;
+  final VoidCallback? onMoveLeftFromEdge;
+  final VoidCallback? onMoveUpFromTopRow;
+  final VoidCallback onTap;
+
+  const _WidescreenMediaCard({
+    this.focusNode,
+    this.autofocus = false,
+    required this.item,
+    required this.resolveTrailerId,
+    required this.onPlayTrailer,
+    this.onMoveLeftFromEdge,
+    this.onMoveUpFromTopRow,
+    required this.onTap,
+  });
+
+  @override
+  State<_WidescreenMediaCard> createState() => _WidescreenMediaCardState();
+}
+
+class _WidescreenMediaCardState extends State<_WidescreenMediaCard> {
+  bool isFocused = false;
+  bool _trailerPreviewActive = false;
+  bool _loadingTrailer = false;
+  String? _resolvedTrailerId;
+  Timer? _hoverTimer;
+
+  void _setActiveState(bool active) {
+    if (isFocused == active) return;
+    setState(() {
+      isFocused = active;
+      if (!active) {
+        _trailerPreviewActive = false;
+      }
+    });
+
+    _hoverTimer?.cancel();
+    if (active) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !isFocused) return;
+        Scrollable.ensureVisible(
+          context,
+          alignment: 0.45,
+          duration: const Duration(milliseconds: 100),
+          curve: Curves.easeOut,
+        );
+      });
+      _hoverTimer = Timer(const Duration(milliseconds: 350), () async {
+        if (!mounted || !isFocused) return;
+        setState(() {
+          _trailerPreviewActive = true;
+          _loadingTrailer = _resolvedTrailerId == null;
+        });
+        final ytId = await widget.resolveTrailerId();
+        if (!mounted || !isFocused) return;
+        setState(() {
+          _resolvedTrailerId = ytId;
+          _loadingTrailer = false;
+        });
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _hoverTimer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const accent = Color(0xFF38BDF8);
+    final active = isFocused;
+    const cardWidth = 244.0;
+    final thumbnailUrl =
+        (_resolvedTrailerId != null && _resolvedTrailerId!.isNotEmpty)
+            ? 'https://img.youtube.com/vi/${_resolvedTrailerId!}/hqdefault.jpg'
+            : widget.item.backdropUrl;
+
+    return MouseRegion(
+      onEnter: (_) => _setActiveState(true),
+      onExit: (_) => _setActiveState(false),
+      child: Focus(
+        focusNode: widget.focusNode,
+        autofocus: widget.autofocus,
+        onFocusChange: _setActiveState,
+        onKeyEvent: (node, event) {
+          if (event is KeyDownEvent || event is KeyRepeatEvent) {
+            if (event.logicalKey == LogicalKeyboardKey.arrowLeft &&
+                widget.onMoveLeftFromEdge != null) {
+              widget.onMoveLeftFromEdge!();
+              return KeyEventResult.handled;
+            }
+            if (event.logicalKey == LogicalKeyboardKey.arrowUp &&
+                widget.onMoveUpFromTopRow != null) {
+              widget.onMoveUpFromTopRow!();
+              return KeyEventResult.handled;
+            }
+            if (event is KeyDownEvent && isTvSelectKey(event.logicalKey)) {
+              widget.onTap();
+              return KeyEventResult.handled;
+            }
+          }
+          return KeyEventResult.ignored;
+        },
+        child: GestureDetector(
+          onTap: widget.onTap,
+          child: AnimatedScale(
+            scale: active ? 1.08 : 1.0,
+            duration: const Duration(milliseconds: 120),
+            curve: Curves.easeOutCubic,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 100),
+              curve: Curves.easeOut,
+              width: cardWidth,
+              clipBehavior: Clip.antiAlias,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(12),
+                color: const Color(0xFF141824),
+                border: Border.all(
+                  color: active ? accent : Colors.white12,
+                  width: active ? 2.0 : 1.0,
+                ),
+              ),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  Image.network(
+                    thumbnailUrl,
+                    fit: BoxFit.cover,
+                    webHtmlElementStrategy: WebHtmlElementStrategy.prefer,
+                    errorBuilder: (ctx, err, stack) => Container(
+                      color: const Color(0xFF1A2030),
+                      alignment: Alignment.center,
+                      child: const Icon(
+                        Icons.movie_creation_outlined,
+                        color: Colors.white24,
+                        size: 24,
+                      ),
+                    ),
+                  ),
+                  Container(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        stops: const [0.0, 0.42, 1.0],
+                        colors: [
+                          active
+                              ? Colors.black.withValues(alpha: 0.28)
+                              : Colors.transparent,
+                          Colors.transparent,
+                          Colors.black.withValues(alpha: 0.92),
+                        ],
+                      ),
+                    ),
+                  ),
+                  if (active && _trailerPreviewActive)
+                    Positioned(
+                      top: 8,
+                      left: 10,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color:
+                              const Color(0xFF090B10).withValues(alpha: 0.90),
+                          borderRadius: BorderRadius.circular(5),
+                          border: Border.all(
+                            color: accent.withValues(alpha: 0.75),
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (_loadingTrailer)
+                              const SizedBox(
+                                width: 9,
+                                height: 9,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 1.6,
+                                  color: accent,
+                                ),
+                              )
+                            else
+                              const Icon(
+                                Icons.smart_display_rounded,
+                                size: 11,
+                                color: accent,
+                              ),
+                            const SizedBox(width: 4),
+                            Text(
+                              _loadingTrailer
+                                  ? 'Loading...'
+                                  : (_resolvedTrailerId != null &&
+                                          _resolvedTrailerId!.isNotEmpty)
+                                      ? 'TRAILER'
+                                      : 'PREVIEW',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: FloxTypography.badgeSize,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 0.5,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  Padding(
+                    padding: const EdgeInsets.all(11),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          widget.item.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: FloxTypography.bodyTitleSize,
+                            fontWeight: FontWeight.w700,
+                            color: Colors.white,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 5,
+                                vertical: 1,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.12),
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                              child: Text(
+                                widget.item.maturity,
+                                style: const TextStyle(
+                                  color: Color(0xFFFDE68A),
+                                  fontSize: FloxTypography.badgeSize,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            if (widget.item.rating.isNotEmpty) ...[
+                              const Icon(
+                                Icons.star_rounded,
+                                color: Color(0xFFFBBF24),
+                                size: 11,
+                              ),
+                              const SizedBox(width: 2),
+                              Text(
+                                widget.item.rating,
+                                style: const TextStyle(
+                                  color: Color(0xFFFDE68A),
+                                  fontSize: FloxTypography.subtitleSize,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                            ],
+                            Expanded(
+                              child: Text(
+                                widget.item.meta,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: FloxTypography.subtitleSize,
+                                  color: Colors.white.withValues(alpha: 0.65),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _FloatingPillButton extends StatefulWidget {
+  final FocusNode? focusNode;
+  final IconData icon;
+  final String tooltip;
+  final bool alwaysShowLabel;
+  final VoidCallback onTap;
+  final VoidCallback? onMoveLeft;
+  final VoidCallback? onMoveRight;
+  final VoidCallback? onMoveDown;
+
+  const _FloatingPillButton({
+    this.focusNode,
+    required this.icon,
+    required this.tooltip,
+    this.alwaysShowLabel = false,
+    required this.onTap,
+    this.onMoveLeft,
+    this.onMoveRight,
+    this.onMoveDown,
+  });
+
+  @override
+  State<_FloatingPillButton> createState() => _FloatingPillButtonState();
+}
+
+class _FloatingPillButtonState extends State<_FloatingPillButton> {
+  bool isFocused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    const accent = Color(0xFF38BDF8);
+    final showLabel = isFocused || widget.alwaysShowLabel;
+    return Tooltip(
+      message: widget.tooltip,
+      child: MouseRegion(
+        onEnter: (_) {
+          if (!isFocused) setState(() => isFocused = true);
+        },
+        onExit: (_) {
+          final hasFocus = widget.focusNode?.hasFocus ?? false;
+          if (isFocused != hasFocus) setState(() => isFocused = hasFocus);
+        },
+        child: Focus(
+          focusNode: widget.focusNode,
+          onFocusChange: (f) {
+            if (isFocused != f) setState(() => isFocused = f);
+          },
+          onKeyEvent: (node, event) {
+            if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+              return KeyEventResult.ignored;
+            }
+            if (event.logicalKey == LogicalKeyboardKey.arrowLeft &&
+                widget.onMoveLeft != null) {
+              widget.onMoveLeft!();
+              return KeyEventResult.handled;
+            }
+            if (event.logicalKey == LogicalKeyboardKey.arrowRight &&
+                widget.onMoveRight != null) {
+              widget.onMoveRight!();
+              return KeyEventResult.handled;
+            }
+            if (event.logicalKey == LogicalKeyboardKey.arrowDown &&
+                widget.onMoveDown != null) {
+              widget.onMoveDown!();
+              return KeyEventResult.handled;
+            }
+            if (event is KeyDownEvent && isTvSelectKey(event.logicalKey)) {
+              widget.onTap();
+              return KeyEventResult.handled;
+            }
+            return KeyEventResult.ignored;
+          },
+          child: GestureDetector(
+            onTap: widget.onTap,
+            child: AnimatedScale(
+              scale: isFocused ? 1.07 : 1.0,
+              duration: const Duration(milliseconds: 115),
+              curve: Curves.easeOutCubic,
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 100),
+                curve: Curves.easeOut,
+                clipBehavior: Clip.antiAlias,
+                padding: EdgeInsets.symmetric(
+                  horizontal: showLabel ? 12 : 8,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: isFocused
+                      ? const Color(0xFF162032)
+                      : const Color(0xFF141824).withValues(alpha: 0.88),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(
+                    color: isFocused ? accent : Colors.white24,
+                    width: isFocused ? 1.8 : 1.0,
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      widget.icon,
+                      size: 16,
+                      color: isFocused ? accent : Colors.white,
+                    ),
+                    if (showLabel) ...[
+                      const SizedBox(width: 6),
+                      Text(
+                        widget.tooltip,
+                        style: TextStyle(
+                          color: isFocused ? accent : Colors.white,
+                          fontSize: FloxTypography.subtitleSize,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _WelcomeGreeting extends StatelessWidget {
+  final String name;
+
+  const _WelcomeGreeting({required this.name});
+
+  @override
+  Widget build(BuildContext context) {
+    return ExcludeFocus(
+      child: IgnorePointer(
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 7,
+              height: 7,
+              decoration: const BoxDecoration(
+                shape: BoxShape.circle,
+                color: Color(0xFF38BDF8),
+              ),
+            ),
+            const SizedBox(width: 7),
+            Text(
+              'Welcome, $name',
+              style: TextStyle(
+                color: Colors.white.withValues(alpha: 0.88),
+                fontSize: FloxTypography.bodyTitleSize,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.2,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

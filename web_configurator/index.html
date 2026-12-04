@@ -1,0 +1,557 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FLOX — Mobile Configurator &amp; Device Link</title>
+  <style>
+    :root {
+      --bg: #090b10;
+      --panel: #111520;
+      --focus: #162032;
+      --accent: #38bdf8;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --border: rgba(148, 163, 184, 0.16);
+      --ok: #34d399;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+    body { background: var(--bg); color: var(--text); min-height: 100vh; padding: 20px 16px 60px; }
+    .wrap { max-width: 680px; margin: 0 auto; }
+    header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; }
+    .brand { font-size: 20px; font-weight: 900; letter-spacing: 2px; color: var(--accent); }
+    .pill { background: var(--focus); border: 1px solid rgba(56,189,248,0.4); color: var(--accent); padding: 5px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; }
+    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 16px; margin-bottom: 14px; }
+    h2 { font-size: 15px; font-weight: 800; margin-bottom: 10px; color: #fff; }
+    p.hint { font-size: 12px; color: var(--muted); margin-bottom: 10px; line-height: 1.45; }
+    label { display: block; font-size: 11.5px; font-weight: 700; color: var(--muted); margin: 10px 0 5px; }
+    input, select, textarea {
+      width: 100%; background: var(--bg); color: var(--text);
+      border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; font-size: 13px;
+    }
+    input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .tab {
+      background: var(--panel); color: var(--muted); border: 1px solid var(--border);
+      padding: 8px 12px; border-radius: 10px; font-size: 12px; font-weight: 700; cursor: pointer;
+    }
+    .tab.active { background: var(--focus); color: var(--accent); border-color: var(--accent); }
+    .btn {
+      background: var(--accent); color: #090b10; border: none; border-radius: 10px;
+      padding: 10px 14px; font-size: 12.5px; font-weight: 800; cursor: pointer; margin-top: 10px;
+    }
+    .btn.secondary { background: var(--focus); color: var(--text); border: 1px solid var(--border); margin-left: 8px; }
+    .list { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+    .item { background: var(--focus); border: 1px solid rgba(56,189,248,0.25); border-radius: 10px; padding: 10px 12px; font-size: 12px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .del { background: transparent; color: #f87171; border: 1px solid rgba(248,113,113,0.4); border-radius: 7px; padding: 4px 8px; font-size: 11px; cursor: pointer; }
+    .status { color: var(--ok); font-size: 12px; font-weight: 700; margin-top: 8px; min-height: 18px; }
+    .status.error { color: #f87171; }
+    .hidden { display: none; }
+    pre { background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 12px; font-size: 11px; color: #bae6fd; overflow-x: auto; max-height: 240px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="brand">FLOX</div>
+      <div class="pill" id="deviceBadge">Device: AFTKA (TV)</div>
+    </header>
+
+    <!-- 1. Device Link & Auto-Sync -->
+    <section class="card" id="linkSection">
+      <h2>1. Account &amp; Device Link</h2>
+      <p class="hint">Enter the code shown on your Fire TV (for example <strong>FLX-419</strong>) to link your FLOX account and auto-sync directly to your TV.</p>
+      <div class="row">
+        <div>
+          <label for="linkCode">FLOX Link Code</label>
+          <input id="linkCode" placeholder="FLX-419" />
+        </div>
+        <div>
+          <label for="accountEmail">FLOX Account Email</label>
+          <input id="accountEmail" type="email" placeholder="you@flox.tv" />
+        </div>
+      </div>
+      <button class="btn" id="linkDeviceBtn">Link this device</button>
+      <div class="status" id="linkStatus"></div>
+    </section>
+
+    <!-- Navigation Tabs for Options 2 - 7 -->
+    <div class="tabs" id="configTabs">
+      <button class="tab active" data-pane="playlistPane">2. IPTV Playlists</button>
+      <button class="tab" data-pane="serverPane">3. Media Servers</button>
+      <button class="tab" data-pane="addonPane">4. Stremio Addons</button>
+      <button class="tab" data-pane="pluginPane">5. CloudStream Repos</button>
+      <button class="tab" data-pane="trackersPane">6. Trackers</button>
+      <button class="tab" data-pane="keysPane">7. Keys &amp; Sync JSON</button>
+    </div>
+
+    <!-- 2. IPTV Playlists (All 5 Modes) -->
+    <section class="card pane" id="playlistPane">
+      <h2>IPTV Playlists (All 5 Modes)</h2>
+      <label for="plMode">Playlist Mode</label>
+      <select id="plMode">
+        <option value="fromUrl">From URL (M3U)</option>
+        <option value="fromFile">From File / Raw #EXTM3U</option>
+        <option value="xtreamLogin">Xtream Codes Login</option>
+        <option value="stalkerLogin">Stalker Portal Login</option>
+        <option value="m3u8Login">Direct M3U8 Login</option>
+      </select>
+      <label for="plName">Playlist Name</label>
+      <input id="plName" placeholder="Live TV / Sports" />
+      <label for="plPrimary" id="plPrimaryLabel">M3U Playlist URL</label>
+      <input id="plPrimary" placeholder="https://example.com/playlist.m3u" />
+      <div id="xtreamFields" class="hidden row">
+        <div><label for="plUser">Username</label><input id="plUser" /></div>
+        <div><label for="plPass">Password</label><input id="plPass" type="password" /></div>
+      </div>
+      <div id="stalkerFields" class="hidden">
+        <label for="plMac">MAC Address</label>
+        <input id="plMac" placeholder="00:1A:79:XX:XX:XX" />
+      </div>
+      <div id="m3u8Fields" class="hidden">
+        <label for="plHeader">Custom User-Agent / Referer (optional)</label>
+        <input id="plHeader" placeholder="User-Agent=FLOX-TV/1.0" />
+      </div>
+      <label for="plEpg">EPG XMLTV URL (optional)</label>
+      <input id="plEpg" placeholder="https://example.com/epg.xml" />
+      <button class="btn" id="addPlaylistBtn">Add Playlist</button>
+      <div class="status" id="playlistStatus"></div>
+      <div class="list" id="playlistList"></div>
+    </section>
+
+    <!-- 3. Media Servers -->
+    <section class="card pane hidden" id="serverPane">
+      <h2>Connect Media Server</h2>
+      <label for="srvType">Server Type</label>
+      <select id="srvType">
+        <option value="jellyfin">Jellyfin (10.9+)</option>
+        <option value="emby">Emby (4.7+)</option>
+        <option value="plex">Plex Media Server</option>
+        <option value="silo">Silo Server</option>
+        <option value="webdav">WebDAV Storage</option>
+      </select>
+      <label for="srvUrl">Server Address</label>
+      <input id="srvUrl" placeholder="http://192.168.1.50:8096" />
+      <div class="row">
+        <div><label for="srvUser">Username</label><input id="srvUser" /></div>
+        <div><label for="srvPass">Password</label><input id="srvPass" type="password" /></div>
+      </div>
+      <label for="srvToken">API Key / Token (optional)</label>
+      <input id="srvToken" />
+      <button class="btn" id="addServerBtn">Save Media Server</button>
+      <div class="status" id="serverStatus"></div>
+      <div class="list" id="serverList"></div>
+    </section>
+
+    <!-- 4. Stremio Addons -->
+    <section class="card pane hidden" id="addonPane">
+      <h2>Add Stremio Addon</h2>
+      <label for="addonUrl">Addon Manifest URL (manifest.json)</label>
+      <input id="addonUrl" placeholder="https://torrentio.strem.fun/manifest.json" />
+      <button class="btn" id="addAddonBtn">Add Addon</button>
+      <div class="status" id="addonStatus"></div>
+      <div class="list" id="addonList"></div>
+    </section>
+
+    <!-- 5. CloudStream Repos & Plugins -->
+    <section class="card pane hidden" id="pluginPane">
+      <h2>CloudStream Repositories &amp; Plugins</h2>
+      <label for="repoUrl">Repository Manifest URL (repo.json / CS.json)</label>
+      <input id="repoUrl" placeholder="https://raw.githubusercontent.com/.../repo.json" />
+      <label for="repoName">Repository Name (optional)</label>
+      <input id="repoName" placeholder="FLOX Plugin Repo" />
+      <button class="btn" id="addRepoBtn">Add Repository</button>
+      <div class="status" id="repoStatus"></div>
+      <div class="list" id="repoList"></div>
+    </section>
+
+    <!-- 6. Trackers (Trakt, Simkl, MDBList) -->
+    <section class="card pane hidden" id="trackersPane">
+      <h2>Trackers (Trakt, Simkl &amp; MDBList)</h2>
+      <p class="hint">Authorize or paste tokens for Trakt, Simkl, and MDBList below. Changes sync automatically to your Fire TV Settings &rarr; Trackers tab.</p>
+      <label for="trackerTrakt">Trakt Token / Access Key</label>
+      <input id="trackerTrakt" placeholder="Paste Trakt OAuth token or API key" />
+      <label for="trackerSimkl">Simkl Token / Access Key</label>
+      <input id="trackerSimkl" placeholder="Paste Simkl OAuth token or API key" />
+      <label for="trackerMdblist">MDBList API Key</label>
+      <input id="trackerMdblist" placeholder="Paste MDBList API key" />
+      <button class="btn" id="saveTrackersBtn">Save Trackers &amp; Push Sync</button>
+      <div class="status" id="trackersStatus"></div>
+    </section>
+
+    <!-- 7. Debrid, Trackers & Metadata Keys + Payload -->
+    <section class="card pane hidden" id="keysPane">
+      <h2>Debrid, Trackers &amp; Metadata Keys</h2>
+      <div class="row">
+        <div><label for="keyRd">Real-Debrid Token</label><input id="keyRd" /></div>
+        <div><label for="keyTb">TorBox API Key</label><input id="keyTb" /></div>
+      </div>
+      <div class="row">
+        <div><label for="keyAd">AllDebrid API Key</label><input id="keyAd" /></div>
+        <div><label for="keyTmdb">TMDB API Key</label><input id="keyTmdb" /></div>
+      </div>
+      <div class="row">
+        <div><label for="keyTrakt">Trakt Token</label><input id="keyTrakt" /></div>
+        <div><label for="keySimkl">Simkl Token</label><input id="keySimkl" /></div>
+      </div>
+      <label for="keyMdblist">MDBList API Key</label>
+      <input id="keyMdblist" />
+      <button class="btn" id="saveKeysBtn">Save Keys &amp; Push Sync</button>
+      <button class="btn secondary" id="copyJsonBtn">Copy FLOX JSON</button>
+      <div class="status" id="keysStatus"></div>
+      <label>FLOX Config Payload (Compatible with Paste Raw JSON / Code)</label>
+      <pre id="jsonPreview">{}</pre>
+    </section>
+  </div>
+
+  <script>
+    const params = new URLSearchParams(window.location.search);
+    const codeInput = document.getElementById('linkCode');
+    const deviceBadge = document.getElementById('deviceBadge');
+    const deviceName = params.get('device') || 'AFTKA';
+    deviceBadge.textContent = `Device: ${deviceName} (TV)`;
+    if (params.get('code')) codeInput.value = params.get('code').toUpperCase();
+
+    const state = {
+      playlists: [],
+      servers: [],
+      addons: [],
+      repos: [],
+      keys: { rd: '', tb: '', ad: '', tmdb: '', trakt: '', simkl: '', mdblist: '' }
+    };
+
+    const sectionParam = (params.get('section') || '').trim().toLowerCase();
+    if (sectionParam === 'trackers') {
+      document.getElementById('configTabs').classList.add('hidden');
+      document.querySelectorAll('.pane').forEach(p => p.classList.add('hidden'));
+      document.getElementById('trackersPane').classList.remove('hidden');
+    }
+
+    function syncTrackerInputsFromKeys() {
+      document.getElementById('trackerTrakt').value = document.getElementById('keyTrakt').value;
+      document.getElementById('trackerSimkl').value = document.getElementById('keySimkl').value;
+      document.getElementById('trackerMdblist').value = document.getElementById('keyMdblist').value;
+    }
+
+    function syncKeyInputsFromTrackers() {
+      document.getElementById('keyTrakt').value = document.getElementById('trackerTrakt').value;
+      document.getElementById('keySimkl').value = document.getElementById('trackerSimkl').value;
+      document.getElementById('keyMdblist').value = document.getElementById('trackerMdblist').value;
+    }
+
+    ['trackerTrakt', 'trackerSimkl', 'trackerMdblist'].forEach(id => {
+      document.getElementById(id).addEventListener('input', () => {
+        syncKeyInputsFromTrackers();
+        renderPayload();
+      });
+    });
+
+    ['keyTrakt', 'keySimkl', 'keyMdblist'].forEach(id => {
+      document.getElementById(id).addEventListener('input', () => {
+        syncTrackerInputsFromKeys();
+        renderPayload();
+      });
+    });
+
+    const plMode = document.getElementById('plMode');
+    plMode.addEventListener('change', () => {
+      const v = plMode.value;
+      document.getElementById('xtreamFields').classList.toggle('hidden', v !== 'xtreamLogin');
+      document.getElementById('stalkerFields').classList.toggle('hidden', v !== 'stalkerLogin');
+      document.getElementById('m3u8Fields').classList.toggle('hidden', v !== 'm3u8Login');
+      const labels = {
+        fromUrl: 'M3U Playlist URL',
+        fromFile: 'File Path or Raw #EXTM3U Content',
+        xtreamLogin: 'Xtream Server URL',
+        stalkerLogin: 'Stalker Portal URL',
+        m3u8Login: 'Direct M3U8 Stream URL'
+      };
+      document.getElementById('plPrimaryLabel').textContent = labels[v];
+    });
+
+    document.querySelectorAll('.tab').forEach(tab => {
+      tab.addEventListener('click', () => {
+        document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+        document.querySelectorAll('.pane').forEach(p => p.classList.add('hidden'));
+        tab.classList.add('active');
+        document.getElementById(tab.dataset.pane).classList.remove('hidden');
+        renderPayload();
+      });
+    });
+
+    function readKeysFromInputs() {
+      state.keys = {
+        rd: document.getElementById('keyRd').value.trim(),
+        tb: document.getElementById('keyTb').value.trim(),
+        ad: document.getElementById('keyAd').value.trim(),
+        tmdb: document.getElementById('keyTmdb').value.trim(),
+        trakt: document.getElementById('keyTrakt').value.trim(),
+        simkl: document.getElementById('keySimkl').value.trim(),
+        mdblist: document.getElementById('keyMdblist').value.trim()
+      };
+    }
+
+    function normalizedCode() {
+      return (codeInput.value || '').replace(/-/g, '').trim().toUpperCase();
+    }
+
+    function setStatus(el, text, isError = false) {
+      if (!el) return;
+      el.classList.toggle('error', isError);
+      el.textContent = text;
+    }
+
+    function buildPayload() {
+      readKeysFromInputs();
+      return {
+        app: 'FLOX',
+        device: deviceName,
+        code: normalizedCode() || 'FLX419',
+        email: document.getElementById('accountEmail').value.trim(),
+        playlists: state.playlists,
+        servers: state.servers,
+        addons: state.addons,
+        cloudstreamRepos: state.repos,
+        keys: state.keys
+      };
+    }
+
+    function renderPayload() {
+      document.getElementById('jsonPreview').textContent = JSON.stringify(buildPayload(), null, 2);
+    }
+
+    async function pushSync(statusEl) {
+      const code = normalizedCode();
+      if (!code) {
+        setStatus(statusEl, 'Enter a FLOX code first.', true);
+        return false;
+      }
+
+      const payload = buildPayload();
+      setStatus(statusEl, `Syncing to Fire TV (${code})...`, false);
+
+      try {
+        const res = await fetch('/api/sync', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const rawText = await res.text();
+        let data = {};
+        try {
+          data = JSON.parse(rawText);
+        } catch {
+          data = {};
+        }
+
+        if (res.status === 200 && data && data.ok === true) {
+          setStatus(statusEl, `Synced to Fire TV (${data.code || code})`, false);
+          return true;
+        }
+
+        const errMsg = (data && data.error) ? data.error : `HTTP ${res.status}: ${rawText || res.statusText}`;
+        setStatus(statusEl, `Sync error: ${errMsg}`, true);
+        return false;
+      } catch (e) {
+        setStatus(statusEl, `Network error: ${e.message}`, true);
+        return false;
+      }
+    }
+
+    async function loadExistingSync() {
+      const code = normalizedCode();
+      if (!code) return;
+      try {
+        const res = await fetch(`/api/sync?code=${encodeURIComponent(code)}`);
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!data || !data.ok || !data.found || !data.payload) return;
+        const p = data.payload;
+        if (p.email) document.getElementById('accountEmail').value = p.email;
+        if (Array.isArray(p.playlists)) state.playlists = p.playlists;
+        if (Array.isArray(p.servers)) state.servers = p.servers;
+        if (Array.isArray(p.addons)) state.addons = p.addons;
+        if (Array.isArray(p.cloudstreamRepos)) state.repos = p.cloudstreamRepos;
+        if (p.keys && typeof p.keys === 'object') {
+          document.getElementById('keyRd').value = p.keys.rd || '';
+          document.getElementById('keyTb').value = p.keys.tb || '';
+          document.getElementById('keyAd').value = p.keys.ad || '';
+          document.getElementById('keyTmdb').value = p.keys.tmdb || '';
+          document.getElementById('keyTrakt').value = p.keys.trakt || '';
+          document.getElementById('keySimkl').value = p.keys.simkl || '';
+          document.getElementById('keyMdblist').value = p.keys.mdblist || p.keys.mdb || '';
+          syncTrackerInputsFromKeys();
+        }
+        renderLists();
+        renderPayload();
+        setStatus(document.getElementById('linkStatus'), `Loaded existing config for ${code}`, false);
+      } catch (_) {}
+    }
+
+    document.getElementById('linkDeviceBtn').addEventListener('click', async () => {
+      const status = document.getElementById('linkStatus');
+      await pushSync(status);
+      renderPayload();
+    });
+
+    function renderLists() {
+      const plList = document.getElementById('playlistList');
+      plList.innerHTML = '';
+      state.playlists.forEach((p, i) => {
+        const div = document.createElement('div');
+        div.className = 'item';
+        div.innerHTML = `<span><strong>${p.name}</strong> (${p.loginType})</span><button class="del">Remove</button>`;
+        div.querySelector('.del').onclick = async () => {
+          state.playlists.splice(i, 1);
+          renderLists();
+          renderPayload();
+          await pushSync(document.getElementById('playlistStatus'));
+        };
+        plList.appendChild(div);
+      });
+
+      const srvList = document.getElementById('serverList');
+      srvList.innerHTML = '';
+      state.servers.forEach((s, i) => {
+        const div = document.createElement('div');
+        div.className = 'item';
+        div.innerHTML = `<span><strong>${s.type.toUpperCase()}</strong> — ${s.serverUrl}</span><button class="del">Remove</button>`;
+        div.querySelector('.del').onclick = async () => {
+          state.servers.splice(i, 1);
+          renderLists();
+          renderPayload();
+          await pushSync(document.getElementById('serverStatus'));
+        };
+        srvList.appendChild(div);
+      });
+
+      const adList = document.getElementById('addonList');
+      adList.innerHTML = '';
+      state.addons.forEach((a, i) => {
+        const div = document.createElement('div');
+        div.className = 'item';
+        div.innerHTML = `<span>${a}</span><button class="del">Remove</button>`;
+        div.querySelector('.del').onclick = async () => {
+          state.addons.splice(i, 1);
+          renderLists();
+          renderPayload();
+          await pushSync(document.getElementById('addonStatus'));
+        };
+        adList.appendChild(div);
+      });
+
+      const rpList = document.getElementById('repoList');
+      rpList.innerHTML = '';
+      state.repos.forEach((r, i) => {
+        const div = document.createElement('div');
+        div.className = 'item';
+        div.innerHTML = `<span><strong>${r.name}</strong> — ${r.url}</span><button class="del">Remove</button>`;
+        div.querySelector('.del').onclick = async () => {
+          state.repos.splice(i, 1);
+          renderLists();
+          renderPayload();
+          await pushSync(document.getElementById('repoStatus'));
+        };
+        rpList.appendChild(div);
+      });
+    }
+
+    document.getElementById('addPlaylistBtn').addEventListener('click', async () => {
+      const primary = document.getElementById('plPrimary').value.trim();
+      const status = document.getElementById('playlistStatus');
+      if (!primary) {
+        setStatus(status, 'Enter a playlist URL or server address first.', true);
+        return;
+      }
+      state.playlists.push({
+        loginType: plMode.value,
+        name: document.getElementById('plName').value.trim() || 'FLOX Playlist',
+        serverOrUrl: primary,
+        username: document.getElementById('plUser').value.trim(),
+        password: document.getElementById('plPass').value.trim(),
+        macAddress: document.getElementById('plMac').value.trim(),
+        customHeader: document.getElementById('plHeader').value.trim(),
+        epgUrl: document.getElementById('plEpg').value.trim()
+      });
+      document.getElementById('plPrimary').value = '';
+      renderLists();
+      renderPayload();
+      await pushSync(status);
+    });
+
+    document.getElementById('addServerBtn').addEventListener('click', async () => {
+      const url = document.getElementById('srvUrl').value.trim();
+      const status = document.getElementById('serverStatus');
+      if (!url) {
+        setStatus(status, 'Enter a server address first.', true);
+        return;
+      }
+      state.servers.push({
+        type: document.getElementById('srvType').value,
+        serverUrl: url,
+        username: document.getElementById('srvUser').value.trim(),
+        password: document.getElementById('srvPass').value.trim(),
+        apiKey: document.getElementById('srvToken').value.trim()
+      });
+      document.getElementById('srvUrl').value = '';
+      renderLists();
+      renderPayload();
+      await pushSync(status);
+    });
+
+    document.getElementById('addAddonBtn').addEventListener('click', async () => {
+      const url = document.getElementById('addonUrl').value.trim();
+      const status = document.getElementById('addonStatus');
+      if (!url) {
+        setStatus(status, 'Enter an addon manifest URL first.', true);
+        return;
+      }
+      state.addons.push(url);
+      document.getElementById('addonUrl').value = '';
+      renderLists();
+      renderPayload();
+      await pushSync(status);
+    });
+
+    document.getElementById('addRepoBtn').addEventListener('click', async () => {
+      const url = document.getElementById('repoUrl').value.trim();
+      const status = document.getElementById('repoStatus');
+      if (!url) {
+        setStatus(status, 'Enter a repository manifest URL first.', true);
+        return;
+      }
+      state.repos.push({
+        name: document.getElementById('repoName').value.trim() || 'FLOX Repo',
+        url
+      });
+      document.getElementById('repoUrl').value = '';
+      renderLists();
+      renderPayload();
+      await pushSync(status);
+    });
+
+    document.getElementById('saveTrackersBtn').addEventListener('click', async () => {
+      syncKeyInputsFromTrackers();
+      renderPayload();
+      const status = document.getElementById('trackersStatus');
+      await pushSync(status);
+    });
+
+    document.getElementById('saveKeysBtn').addEventListener('click', async () => {
+      renderPayload();
+      const status = document.getElementById('keysStatus');
+      await pushSync(status);
+    });
+
+    document.getElementById('copyJsonBtn').addEventListener('click', async () => {
+      renderPayload();
+      await navigator.clipboard.writeText(document.getElementById('jsonPreview').textContent);
+      setStatus(document.getElementById('keysStatus'), 'Copied FLOX JSON payload to clipboard.', false);
+    });
+
+    renderPayload();
+    loadExistingSync();
+  </script>
+</body>
+</html>

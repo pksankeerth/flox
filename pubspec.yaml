@@ -1,0 +1,48 @@
+name: flox
+description: "A new Flutter project."
+publish_to: 'none'
+
+version: 1.0.2+3
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.1.0
+  cupertino_icons: ^1.0.8
+  http: ^1.6.0
+  url_launcher: ^6.3.3
+  shared_preferences: ^2.5.6
+  fullscreen_window: ^1.2.1
+  qr_flutter: ^4.1.0
+  media_kit: ^1.2.6
+  media_kit_video: ^2.0.1
+  media_kit_libs_video: ^1.0.7
+  video_player: ^2.14.1
+  package_info_plus: ^10.2.2
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  flutter_launcher_icons: ^0.14.4
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/icon/
+
+flutter_launcher_icons:
+  android: "launcher_icon"
+  ios: false
+  image_path: "assets/icon/flox_logo.png"
+  min_sdk_android: 21
+  adaptive_icon_background: "#090B10"
+  adaptive_icon_foreground: "assets/icon/flox_logo.png"
+  web:
+    generate: true
+    image_path: "assets/icon/flox_logo.png"
+    background_color: "#090B10"
+    theme_color: "#F43F5E"

@@ -1,0 +1,41 @@
+Building the apps with Flutter on your existing Windows setup costs **$0** if you distribute them directly to yourself or testers—costs only come in when you publish to official app stores, rent a Mac for Apple builds, or host cloud servers.
+
+Here is the exact cost breakdown across every platform and option (in USD and approximate INR):
+
+### 1. Development & Direct Personal Use — **$0 (Free)**
+
+* **Flutter SDK & `media_kit`:** Completely free and open-source.
+* **Windows Desktop App (`flutter build windows`):** **$0** to build, package as an `.exe` / installer, and share directly.
+* **Android / Fire TV APK (`flutter build apk`):** **$0** to build and sideload via ADB or Downloader.
+* **Web App (Static Hosting):** **$0/month** on free tiers of **Vercel**, **Render**, **Cloudflare Pages**, or **Firebase Hosting** for the Flutter Web frontend.
+
+---
+
+### 2. App Store Developer Accounts (Only If Publishing Publicly)
+
+* **Google Play Store (Android & Android TV):** **$25 (~₹2,100) one-time** lifetime registration fee.
+* **Amazon Appstore (Fire TV):** **$0 (Free)** to register and publish Fire TV apps.
+* **Microsoft Store (Windows):** **$19 (~₹1,600) one-time** individual developer fee (not needed if you distribute the `.exe` installer directly).
+* **Apple Developer Program (iOS & Apple TV / tvOS):** **$99/year (~₹8,500/year)** recurring annual fee—required even to sideload onto an Apple TV for more than 7 days at a time.
+
+---
+
+### 3. Hardware / Cloud Build Costs (Only for Apple TV & iOS)
+
+* **Mac Requirement:** Apple requires macOS + Xcode to compile iOS and tvOS apps.
+* **If you don't own a Mac:** Cloud Mac rentals like **MacinCloud** or **Scaleway Apple Silicon M-series** cost roughly **$20–$35/month (~₹1,700–₹3,000/month)** or **~$0.15–$0.30/hour** pay-as-you-go just when you need to compile a build.
+
+
+
+---
+
+### 4. Backend / Proxy Hosting (Only for the Web Browser Version)
+
+* **Why Web Needs a Small Server:** Because browsers block cross-origin (CORS) IPTV streams and can't play raw `.mkv`/`.ts` streams natively without a proxy/transcoder.
+* **Cost:** **$0/month** on free tiers (e.g., Render / Cloudflare Workers for lightweight playlist/CORS proxying) up to **$5–$10/month (~₹450–₹850/month)** on a basic VPS if you want server-side video transcoding. *(Windows, Android, Fire TV, and Apple TV don't need any server at all because `media_kit` plays streams directly on the device.)*
+
+### Bottom Line
+
+* **Fire TV + Windows + Android Mobile (Direct APK/EXE):** **$0 total.**
+* **Adding Google Play + Web Hosting:** **~$25 (~₹2,100) one-time.**
+* **Adding Apple TV / iOS:** **~$99/year (~₹8,500/year)** + ~$20 for a 1-month cloud Mac build if you don't have access to a Mac.
