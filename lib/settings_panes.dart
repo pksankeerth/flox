@@ -4118,8 +4118,8 @@ class _FloxAboutPaneState extends State<FloxAboutPane> {
       MethodChannel('com.flox.app.flox/external_player');
 
   final ScrollController _scrollController = ScrollController();
-  String _currentVersion = '1.0.0';
-  String _buildNumber = '1';
+  String _currentVersion = '1.0.3';
+  String _buildNumber = '4';
   bool _isCheckingUpdate = false;
   bool _isDownloadingUpdate = false;
   double? _downloadFraction;
@@ -4127,17 +4127,13 @@ class _FloxAboutPaneState extends State<FloxAboutPane> {
       'FLOX • Press Check & Install New Version to verify OTA releases.';
   String _latestVersion = '';
   String _latestApkUrl = '';
-  String _releaseNotes =
-      '• FLOX Sports Hub & 2-Column Match Center\n'
-      '• Serialized media_kit playback with instant fullscreen & Up/Down channel zapping\n'
-      '• Auto-attached IPTV subtitles & AI Live Captions (Beta) hook\n'
-      '• Auto-sync on login with live countdown ETA & in-app OTA updater';
+  String _releaseNotes = '';
 
   String get _displayVersion =>
       _buildNumber.isNotEmpty ? '$_currentVersion+$_buildNumber' : _currentVersion;
 
   String get _versionName =>
-      'FLOX Core (Build ${_buildNumber.isNotEmpty ? _buildNumber : '1'})';
+      'FLOX v$_currentVersion (Build ${_buildNumber.isNotEmpty ? _buildNumber : '1'})';
 
   @override
   void initState() {
@@ -4160,7 +4156,7 @@ class _FloxAboutPaneState extends State<FloxAboutPane> {
             _latestApkUrl.isEmpty) {
           _latestVersion = _displayVersion;
           _updaterStatus =
-              'FLOX v$_displayVersion • Press Check & Install New Version to verify OTA releases.';
+              '$_versionName • Press Check & Install New Version to verify OTA releases.';
         }
       });
     } catch (_) {}
@@ -4584,7 +4580,7 @@ class _FloxAboutPaneState extends State<FloxAboutPane> {
                       const SizedBox(width: 9),
                       Expanded(
                         child: Text(
-                          'Release Notes • Installed v$_displayVersion',
+                          'Release Notes • $_versionName',
                           style: const TextStyle(
                             color: Colors.white,
                             fontSize: FloxTypography.sectionHeaderSize,
@@ -4594,7 +4590,7 @@ class _FloxAboutPaneState extends State<FloxAboutPane> {
                       ),
                     ],
                   ),
-                  if (_latestApkUrl.isNotEmpty && _releaseNotes.trim().isNotEmpty) ...[
+                  if (FloxChangelogData.releases.isNotEmpty) ...[
                     const SizedBox(height: 10),
                     Container(
                       width: double.infinity,
@@ -4604,6 +4600,47 @@ class _FloxAboutPaneState extends State<FloxAboutPane> {
                         borderRadius: BorderRadius.circular(10),
                         border: Border.all(
                           color: FloxBrandColors.mint.withValues(alpha: 0.35),
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'What\'s New in ${FloxChangelogData.releases.first.version} — ${FloxChangelogData.releases.first.title}',
+                            style: const TextStyle(
+                              color: FloxBrandColors.mint,
+                              fontSize: FloxTypography.bodyTitleSize,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          for (final bullet
+                              in FloxChangelogData.releases.first.changes)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 3),
+                              child: Text(
+                                '• $bullet',
+                                style: TextStyle(
+                                  color: Colors.white.withValues(alpha: 0.88),
+                                  fontSize: FloxTypography.subtitleSize,
+                                  height: 1.4,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  if (_latestApkUrl.isNotEmpty && _releaseNotes.trim().isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: FloxBrandColors.softBlue.withValues(alpha: 0.10),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: FloxBrandColors.softBlue.withValues(alpha: 0.35),
                         ),
                       ),
                       child: Text(

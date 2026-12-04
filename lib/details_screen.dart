@@ -30,6 +30,8 @@ class ResolvedStreamOption {
   final List<String> detectedLanguages;
   final Map<String, String> httpHeaders;
   final bool notWebReady;
+  final String sourceCategory;
+  final String fileSizeLabel;
 
   const ResolvedStreamOption({
     required this.providerName,
@@ -45,17 +47,50 @@ class ResolvedStreamOption {
     this.detectedLanguages = const ['English'],
     this.httpHeaders = const {},
     this.notWebReady = false,
+    this.sourceCategory = '',
+    this.fileSizeLabel = '',
   });
 
   bool get needsDebridResolution =>
       infoHash.trim().isNotEmpty &&
       (url.trim().isEmpty || url.trim().startsWith('magnet:'));
 
+  String get effectiveSourceCategory {
+    if (sourceCategory.trim().isNotEmpty) return sourceCategory;
+    final p = '${providerName.toUpperCase()} ${qualityBadges.join(' ').toUpperCase()}';
+    if (p.contains('RD+') || p.contains('REAL-DEBRID') || p.contains('REALDEBRID') || p.contains('(RD)')) {
+      return 'RD';
+    }
+    if (p.contains('TB+') || p.contains('TORBOX') || p.contains('(TB)')) {
+      return 'TB';
+    }
+    if (p.contains('AD+') || p.contains('ALLDEBRID') || p.contains('(AD)')) {
+      return 'AD';
+    }
+    if (p.contains('EMBY') || p.contains('JELLYFIN') || p.contains('SILO') || p.contains('SILLO') || p.contains('WEBDAV') || p.contains('PERSONAL SERVER')) {
+      return 'Emby / Media';
+    }
+    if (p.contains('CLOUDSTREAM')) return 'CloudStream';
+    if (p.contains('TORRENT') || p.contains('KNABEN') || p.contains('PIRATEBAY') || p.contains('NYAA') || p.contains('SOLIDTORRENTS') || p.contains('RARBG') || p.contains('EXTERNAL')) {
+      return 'Torrent / External';
+    }
+    return 'Stremio';
+  }
+
+  String get effectiveFileSizeLabel {
+    if (fileSizeLabel.trim().isNotEmpty) return fileSizeLabel.trim();
+    return FloxPlaybackProviderService.extractFileSizeLabel(
+      '$title $description',
+    );
+  }
+
   ResolvedStreamOption copyWith({
     String? url,
     String? fallbackUrl,
     List<String>? qualityBadges,
     Map<String, String>? httpHeaders,
+    String? sourceCategory,
+    String? fileSizeLabel,
   }) {
     return ResolvedStreamOption(
       providerName: providerName,
@@ -71,6 +106,8 @@ class ResolvedStreamOption {
       detectedLanguages: detectedLanguages,
       httpHeaders: httpHeaders ?? this.httpHeaders,
       notWebReady: notWebReady,
+      sourceCategory: sourceCategory ?? this.sourceCategory,
+      fileSizeLabel: fileSizeLabel ?? this.fileSizeLabel,
     );
   }
 }
@@ -1567,37 +1604,11 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
     return rawUrl;
   }
 
-  List<String> _extractStreamBadges(String combinedText, {String? extraBadge}) {
-    final badges = <String>[];
-    final upper = combinedText.toUpperCase();
-    if (extraBadge != null && extraBadge.isNotEmpty) {
-      badges.add(extraBadge);
-    }
-    if (upper.contains('RD+') || upper.contains('REALDEBRID')) {
-      badges.add('RD+ CACHED');
-    }
-    if (upper.contains('TB+') || upper.contains('TORBOX')) {
-      badges.add('TB+ CACHED');
-    }
-    if (upper.contains('AD+') || upper.contains('ALLDEBRID')) {
-      badges.add('AD+ CACHED');
-    }
-    if (upper.contains('2160P') || upper.contains('4K')) {
-      badges.add('4K UHD');
-    } else if (upper.contains('1080P')) {
-      badges.add('1080P');
-    } else if (upper.contains('720P')) {
-      badges.add('720P');
-    }
-    if (upper.contains('HDR')) badges.add('HDR');
-    if (upper.contains('DV') || upper.contains('DOLBY VISION')) {
-      badges.add('DV');
-    }
-    if (upper.contains('HEVC') || upper.contains('X265')) {
-      badges.add('HEVC');
-    }
-    return badges.isEmpty ? ['DIRECT'] : badges.toSet().toList();
-  }
+  List<String> _extractStreamBadges(String combinedText, {String? extraBadge}) =>
+      FloxPlaybackProviderService.extractQualityBadges(
+        combinedText,
+        extraBadge: extraBadge,
+      );
 
   String _formatBytes(dynamic bytesRaw) {
     final b = double.tryParse(bytesRaw?.toString() ?? '') ?? 0;
@@ -1650,13 +1661,20 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
 
     final rdKey = FloxSettingsStore.connectionById('real_debrid').apiKey.trim();
     final tbKey = FloxSettingsStore.connectionById('torbox').apiKey.trim();
+    final adKey = FloxSettingsStore.connectionById('alldebrid').apiKey.trim();
 
-    final List<MapEntry<String, String>> stremioEndpoints = [];
+    final List<
+        ({
+          String name,
+          String url,
+          String sourceCategory,
+          String sourceBadge,
+        })> stremioEndpoints = [];
     final Set<String> seenUrls = {};
 
     if (streamTargetId != null) {
       for (final conn in FloxSettingsStore.connections) {
-        if (!conn.isConnected || conn.apiKey.trim().isEmpty) continue;
+        if (conn.apiKey.trim().isEmpty) continue;
         if (conn.id != 'real_debrid' &&
             conn.id != 'torbox' &&
             conn.id != 'alldebrid') {
@@ -1667,15 +1685,21 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
             : conn.id == 'torbox'
                 ? 'torbox'
                 : 'alldebrid';
+        final cat = conn.id == 'real_debrid'
+            ? 'RD'
+            : (conn.id == 'torbox' ? 'TB' : 'AD');
         final torrentioDebridUrl = _buildSafeUrl(
           'torrentio',
           'strem.fun',
           '/$paramName=${conn.apiKey.trim()}/stream/$normalizedType/$streamTargetId.json',
         );
         if (seenUrls.add(torrentioDebridUrl)) {
-          stremioEndpoints.add(
-            MapEntry('Torrentio (${conn.badgeCode})', torrentioDebridUrl),
-          );
+          stremioEndpoints.add((
+            name: 'Torrentio (${conn.badgeCode})',
+            url: torrentioDebridUrl,
+            sourceCategory: cat,
+            sourceBadge: '[${conn.badgeCode}+]',
+          ));
         }
       }
 
@@ -1694,7 +1718,8 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
             rawUrl.endsWith('CS.json')) {
           continue;
         }
-        if (!addon.supportsStreamQuery(normalizedType, streamTargetId)) {
+        if (addon.resources.isNotEmpty &&
+            !addon.supportsStreamQuery(normalizedType, streamTargetId)) {
           continue;
         }
 
@@ -1716,8 +1741,22 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
           path: '$basePath/stream/$normalizedType/$streamTargetId.json',
         );
         final endpointUrl = streamUri.toString();
+        final isTorrentOrExt =
+            addon.sourceType == AddonSourceFilter.external ||
+                AddonsRegistry.sharedTorrentEngines.contains(addon);
+        final cat = isTorrentOrExt ? 'Torrent / External' : 'Stremio';
+        final badge = addon.sourceType == AddonSourceFilter.external
+            ? '[EXTERNAL]'
+            : (AddonsRegistry.sharedTorrentEngines.contains(addon)
+                ? '[TORRENT]'
+                : '[STREMIO]');
         if (seenUrls.add(endpointUrl)) {
-          stremioEndpoints.add(MapEntry(addon.name, endpointUrl));
+          stremioEndpoints.add((
+            name: addon.name,
+            url: endpointUrl,
+            sourceCategory: cat,
+            sourceBadge: badge,
+          ));
         }
       }
 
@@ -1727,8 +1766,13 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
         '/stream/$normalizedType/$streamTargetId.json',
       );
       if (seenUrls.add(publicTorrentio) &&
-          !stremioEndpoints.any((e) => e.value.contains('torrentio.strem.fun'))) {
-        stremioEndpoints.add(MapEntry('Torrentio', publicTorrentio));
+          !stremioEndpoints.any((e) => e.url.contains('torrentio.strem.fun'))) {
+        stremioEndpoints.add((
+          name: 'Torrentio',
+          url: publicTorrentio,
+          sourceCategory: 'Stremio',
+          sourceBadge: '[STREMIO]',
+        ));
       }
     }
 
@@ -1768,16 +1812,16 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
 
     final tasks = <Future<void>>[];
 
-    // Task Group A: Stremio & External Addons (with RD/TB/direct/infoHash support)
+    // Task Group A: Stremio & External Addons (8s timeout per provider)
     for (final ep in stremioEndpoints) {
       tasks.add(() async {
         try {
           final res = await FloxIptvIngestionService.resilientGet(
-            _proxiedUri(ep.value).toString(),
-            timeout: const Duration(seconds: 12),
+            _proxiedUri(ep.url).toString(),
+            timeout: const Duration(seconds: 8),
           );
           if (res.statusCode != 200) {
-            diagnostics.add('${ep.key}: HTTP ${res.statusCode}');
+            diagnostics.add('${ep.name}: HTTP ${res.statusCode}');
             return;
           }
           final decoded =
@@ -1808,7 +1852,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
             }
             if (directUrl.isEmpty && infoHash.isEmpty) continue;
 
-            final rawName = (s['name'] ?? s['provider'] ?? ep.key).toString();
+            final rawName = (s['name'] ?? s['provider'] ?? ep.name).toString();
             final rawTitle = (s['title'] ??
                     s['description'] ??
                     s['label'] ??
@@ -1819,22 +1863,25 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                     ? 'RD RESOLVE'
                     : tbKey.isNotEmpty
                         ? 'TB RESOLVE'
-                        : 'TORRENT')
+                        : (adKey.isNotEmpty ? 'AD RESOLVE' : 'TORRENT'))
                 : null;
             final bHints = s['behaviorHints'];
             final notWebReady =
                 bHints is Map && bHints['notWebReady'] == true;
             final badges = [
+              ep.sourceBadge,
               ..._extractStreamBadges(
                 '$rawName $rawTitle',
                 extraBadge: extraBadge,
               ),
               if (notWebReady) 'NATIVE ONLY',
-            ];
+            ].toSet().toList();
             final firstLine = rawTitle.split('\n').first;
             final detectedLangs = _detectLanguagesFromStream(
               '$rawName $rawTitle',
             );
+            final sizeLabel =
+                FloxPlaybackProviderService.extractFileSizeLabel(rawTitle);
             final Map<String, String> proxyRequestHeaders = {};
             if (bHints is Map && bHints['proxyHeaders'] is Map) {
               final pHeaders = bHints['proxyHeaders'] as Map;
@@ -1852,7 +1899,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
 
             publishIncremental(
               ResolvedStreamOption(
-                providerName: ep.key,
+                providerName: ep.name,
                 addonName: rawName.replaceAll('\n', ' '),
                 title: firstLine,
                 description: rawTitle,
@@ -1866,11 +1913,13 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                 detectedLanguages: detectedLangs,
                 httpHeaders: proxyRequestHeaders,
                 notWebReady: notWebReady,
+                sourceCategory: ep.sourceCategory,
+                fileSizeLabel: sizeLabel,
               ),
             );
           }
         } catch (e) {
-          diagnostics.add('${ep.key}: timeout/error');
+          diagnostics.add('${ep.name}: timeout/error');
         }
       }());
     }
@@ -2180,7 +2229,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
             imdbId: _resolvedImdbId,
             season: selectedEpisode?.season,
             episode: selectedEpisode?.episode,
-          );
+          ).timeout(const Duration(seconds: 8));
           for (final c in candidates) {
             publishIncremental(
               ResolvedStreamOption(
@@ -2189,9 +2238,18 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                 title: c.title,
                 description: c.description,
                 url: c.url,
-                qualityBadges: c.qualityBadges,
+                qualityBadges: [
+                  '[CLOUDSTREAM]',
+                  ...c.qualityBadges,
+                ].toSet().toList(),
                 detectedLanguages: const ['English'],
                 httpHeaders: c.httpHeaders,
+                sourceCategory: 'CloudStream',
+                fileSizeLabel: c.fileSizeLabel.isNotEmpty
+                    ? c.fileSizeLabel
+                    : FloxPlaybackProviderService.extractFileSizeLabel(
+                        c.description,
+                      ),
               ),
             );
           }
@@ -2201,242 +2259,69 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
       }());
     }
 
-    // Task Group D: Connected Personal Media Servers (Emby, Jellyfin, Sillo, WebDAV)
-    for (final serverId in const ['emby', 'jellyfin', 'jellyfin_emby_plex']) {
-      final srv = FloxSettingsStore.connectionById(serverId);
-      if (srv.serverUrl.trim().isEmpty ||
-          (!srv.isConnected && srv.apiKey.trim().isEmpty && srv.username.trim().isEmpty)) {
-        continue;
-      }
-      tasks.add(() async {
-        final client = FloxIptvIngestionService.createClient(
-          connectionTimeout: const Duration(seconds: 8),
+    // Task Group D: Configured Debrid Cloud Libraries (Real-Debrid, TorBox, AllDebrid)
+    tasks.add(() async {
+      try {
+        final cloudHits =
+            await FloxPlaybackProviderService.resolveDebridCloudStreams(
+          title: title,
+          mediaType: normalizedType,
+          season: selectedEpisode?.season,
+          episode: selectedEpisode?.episode,
         );
-        try {
-          var base =
-              FloxIptvIngestionService.normalizeServerBase(srv.serverUrl);
-          var token = srv.apiKey.trim();
-          String userId = '';
-          final streamUa =
-              FloxIptvIngestionService.buildRequestHeaders()['User-Agent'] ??
-                  FloxIptvIngestionService.defaultStreamUserAgent;
-          final headers = <String, String>{
-            'Accept': 'application/json',
-            'Content-Type': 'application/json',
-            'User-Agent': streamUa,
-            'X-Emby-Authorization':
-                'MediaBrowser Client="FLOX", Device="FireTV", DeviceId="flox-tv", Version="1.0.0"${token.isNotEmpty ? ', Token="$token"' : ''}',
-            if (token.isNotEmpty) 'X-Emby-Token': token,
-            if (token.isNotEmpty) 'X-MediaBrowser-Token': token,
-          };
-          if (token.isEmpty && srv.username.trim().isNotEmpty) {
-            final authRes = await client
-                .post(
-                  Uri.parse('$base/Users/AuthenticateByName'),
-                  headers: headers,
-                  body: jsonEncode({
-                    'Username': srv.username.trim(),
-                    'Pw': srv.password.trim(),
-                  }),
-                )
-                .timeout(const Duration(seconds: 6));
-            if (authRes.statusCode == 200) {
-              final ad = jsonDecode(authRes.body);
-              if (ad is Map) {
-                token = (ad['AccessToken'] ?? '').toString();
-                userId = (ad['User']?['Id'] ?? '').toString();
-                if (token.isNotEmpty) {
-                  headers['X-Emby-Token'] = token;
-                  headers['X-MediaBrowser-Token'] = token;
-                  headers['X-Emby-Authorization'] =
-                      'MediaBrowser Client="FLOX", Device="FireTV", DeviceId="flox-tv", Version="1.0.0", Token="$token"';
-                }
-              }
-            }
-          }
-          if (userId.isEmpty && token.isNotEmpty) {
-            final uRes = await client
-                .get(
-                  Uri.parse('$base/Users?api_key=${Uri.encodeQueryComponent(token)}'),
-                  headers: headers,
-                )
-                .timeout(const Duration(seconds: 5));
-            if (uRes.statusCode == 200) {
-              final users = jsonDecode(uRes.body);
-              if (users is List && users.isNotEmpty && users.first is Map) {
-                userId = (users.first['Id'] ?? '').toString();
-              }
-            }
-          }
-          final endpoint = userId.isNotEmpty ? '$base/Users/$userId/Items' : '$base/Items';
-          final uri = Uri.parse(endpoint).replace(
-            queryParameters: {
-              if (token.isNotEmpty) 'api_key': token,
-              'SearchTerm': title,
-              'Recursive': 'true',
-              'IncludeItemTypes':
-                  normalizedType == 'series' ? 'Episode' : 'Movie',
-              'Fields': 'MediaSources,ProviderIds,SeriesName',
-              'Limit': '15',
-            },
+        for (final c in cloudHits) {
+          publishIncremental(
+            ResolvedStreamOption(
+              providerName: c.providerName,
+              addonName: c.addonName,
+              title: c.title,
+              description: c.description,
+              url: c.url,
+              infoHash: c.infoHash,
+              qualityBadges: c.qualityBadges,
+              detectedLanguages: _detectLanguagesFromStream(c.title),
+              httpHeaders: c.httpHeaders,
+              sourceCategory: c.sourceCategory,
+              fileSizeLabel: c.fileSizeLabel,
+            ),
           );
-          final res = await client
-              .get(uri, headers: headers)
-              .timeout(const Duration(seconds: 7));
-          if (res.statusCode == 200) {
-            final dec = jsonDecode(
-              utf8.decode(res.bodyBytes, allowMalformed: true),
-            );
-            final items = (dec is Map ? dec['Items'] as List? : null) ?? const [];
-            final normTargetTitle = title
-                .toLowerCase()
-                .replaceAll(RegExp(r'[^a-z0-9]'), '');
-            for (final raw in items) {
-              if (raw is! Map) continue;
-              final itemImdb = (raw['ProviderIds']?['Imdb'] ?? '').toString();
-              final itemName = (raw['Name'] ?? '').toString();
-              final seriesName = (raw['SeriesName'] ?? '').toString();
-              final normItem = (normalizedType == 'series' && seriesName.isNotEmpty
-                      ? seriesName
-                      : itemName)
-                  .toLowerCase()
-                  .replaceAll(RegExp(r'[^a-z0-9]'), '');
-              final matchesImdb = imdbId != null &&
-                  imdbId.isNotEmpty &&
-                  itemImdb.toLowerCase() == imdbId.toLowerCase();
-              final matchesTitle = normItem == normTargetTitle ||
-                  (normTargetTitle.length >= 4 &&
-                      normItem.contains(normTargetTitle));
-              if (!matchesImdb && !matchesTitle) continue;
-              if (normalizedType == 'series' && selectedEpisode != null) {
-                final sIdx = raw['ParentIndexNumber'];
-                final eIdx = raw['IndexNumber'];
-                if (sIdx != null &&
-                    eIdx != null &&
-                    (sIdx != selectedEpisode!.season ||
-                        eIdx != selectedEpisode!.episode)) {
-                  continue;
-                }
-              }
-              final id = (raw['Id'] ?? '').toString();
-              if (id.isEmpty) continue;
-              final msList = raw['MediaSources'] as List?;
-              final msId = (msList != null && msList.isNotEmpty && msList.first is Map)
-                  ? (msList.first['Id'] ?? '').toString()
-                  : '';
-              final containerHint =
-                  (msList != null && msList.isNotEmpty && msList.first is Map)
-                      ? (msList.first['Container'] ?? '').toString()
-                      : '';
-              final pb =
-                  await FloxPlaybackProviderService.resolveEmbyJellyfinPlayback(
-                serverUrl: base,
-                accessToken: token,
-                itemId: id,
-                userId: userId,
-                initialMediaSourceId: msId,
-                initialContainer: containerHint,
-              );
-              final label = serverId == 'emby'
-                  ? 'Emby'
-                  : (serverId == 'jellyfin' ? 'Jellyfin' : srv.name);
-              publishIncremental(
-                ResolvedStreamOption(
-                  providerName: label,
-                  addonName: label,
-                  title: seriesName.isNotEmpty ? '$seriesName • $itemName' : itemName,
-                  description:
-                      'Personal Media Server ($base • ${pb.container.toUpperCase()})',
-                  url: pb.directUrl,
-                  fallbackUrl: pb.hlsFallbackUrl,
-                  qualityBadges: const ['PERSONAL SERVER', 'DIRECT'],
-                  detectedLanguages: const ['English'],
-                  httpHeaders: pb.headers,
-                ),
-              );
-            }
-          }
-        } catch (_) {
-        } finally {
-          client.close();
         }
-      }());
-    }
+      } catch (_) {}
+    }());
 
-    for (final davId in const ['sillo', 'webdav']) {
-      final srv = FloxSettingsStore.connectionById(davId);
-      if (srv.serverUrl.trim().isEmpty || !srv.isConnected) continue;
-      tasks.add(() async {
-        final client = FloxIptvIngestionService.createClient(
-          connectionTimeout: const Duration(seconds: 8),
+    // Task Group E: Connected Personal Media Servers (Emby, Jellyfin, Sillo/Silo, WebDAV)
+    tasks.add(() async {
+      try {
+        final srvHits = await FloxPlaybackProviderService
+            .resolvePersonalMediaServerStreams(
+          title: title,
+          mediaType: normalizedType,
+          imdbId: imdbId,
+          tmdbId: widget.mediaId,
+          season: selectedEpisode?.season,
+          episode: selectedEpisode?.episode,
         );
-        try {
-          final base =
-              FloxIptvIngestionService.normalizeServerBase(srv.serverUrl);
-          final streamUa =
-              FloxIptvIngestionService.buildRequestHeaders()['User-Agent'] ??
-                  FloxIptvIngestionService.defaultStreamUserAgent;
-          final davHeaders = <String, String>{
-            'User-Agent': streamUa,
-          };
-          if (srv.username.trim().isNotEmpty) {
-            davHeaders['Authorization'] =
-                'Basic ${base64Encode(utf8.encode('${srv.username.trim()}:${srv.password.trim()}'))}';
-          } else if (srv.apiKey.trim().isNotEmpty) {
-            davHeaders['Authorization'] =
-                'Bearer ${FloxIptvIngestionService.stripBearerPrefix(srv.apiKey)}';
-          }
-          final req = http.Request('PROPFIND', Uri.parse('$base/'));
-          req.headers['Depth'] = '1';
-          req.headers.addAll(davHeaders);
-          final streamed =
-              await client.send(req).timeout(const Duration(seconds: 7));
-          final body = await streamed.stream.bytesToString();
-          if (streamed.statusCode == 207 || streamed.statusCode == 200) {
-            final normTitle =
-                title.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
-            final hrefs = RegExp(
-              r'<[^:>]*:?href[^>]*>([^<]+)</[^:>]*:?href>',
-              caseSensitive: false,
-            ).allMatches(body);
-            for (final m in hrefs) {
-              final rawHref = Uri.decodeFull((m.group(1) ?? '').trim());
-              final lower = rawHref.toLowerCase();
-              if (!(lower.endsWith('.mp4') ||
-                  lower.endsWith('.mkv') ||
-                  lower.endsWith('.avi') ||
-                  lower.endsWith('.mov'))) {
-                continue;
-              }
-              final normFile =
-                  lower.replaceAll(RegExp(r'[^a-z0-9]'), '');
-              if (normTitle.length >= 4 && normFile.contains(normTitle)) {
-                final resolved = Uri.parse('$base/').resolve(rawHref).toString();
-                final label = davId == 'sillo' ? 'Sillo' : 'WebDAV';
-                publishIncremental(
-                  ResolvedStreamOption(
-                    providerName: label,
-                    addonName: label,
-                    title: rawHref.split('/').where((s) => s.isNotEmpty).last,
-                    description: '$label Storage ($base)',
-                    url: resolved,
-                    qualityBadges: const ['WEBDAV', 'DIRECT'],
-                    detectedLanguages: const ['English'],
-                    httpHeaders: davHeaders,
-                  ),
-                );
-              }
-            }
-          }
-        } catch (_) {
-        } finally {
-          client.close();
+        for (final c in srvHits) {
+          publishIncremental(
+            ResolvedStreamOption(
+              providerName: c.providerName,
+              addonName: c.addonName,
+              title: c.title,
+              description: c.description,
+              url: c.url,
+              qualityBadges: c.qualityBadges,
+              detectedLanguages: const ['English'],
+              httpHeaders: c.httpHeaders,
+              sourceCategory: 'Emby / Media',
+              fileSizeLabel: c.fileSizeLabel,
+            ),
+          );
         }
-      }());
-    }
+      } catch (_) {}
+    }());
 
     try {
-      await Future.wait(tasks).timeout(const Duration(seconds: 15));
+      await Future.wait(tasks).timeout(const Duration(seconds: 10));
     } catch (_) {}
 
     if (mounted) {
@@ -5753,7 +5638,18 @@ class _FloxChooseSourceScreenState extends State<FloxChooseSourceScreen> {
     'Hindi',
   ];
 
-  String selectedProviderFilter = 'All sources';
+  static const List<String> _sourceFilterCategories = [
+    'All',
+    'RD',
+    'TB',
+    'AD',
+    'Emby / Media',
+    'Stremio',
+    'CloudStream',
+    'Torrent / External',
+  ];
+
+  String selectedProviderFilter = 'All';
   String selectedLanguageFilter = 'All';
   bool exactTitleOnly = false;
   final FocusNode _detailsBackNode = FocusNode(debugLabel: 'choose_source_back');
@@ -5899,18 +5795,14 @@ class _FloxChooseSourceScreenState extends State<FloxChooseSourceScreen> {
       final activeLoading = widget.loadingListenable?.value ?? widget.isLoading;
       final activeStatus = widget.statusListenable?.value ?? '';
 
-      final providerNames = <String>{'All sources'};
-      for (final s in activeStreams) {
-        providerNames.add(s.providerName);
-      }
-      final filterList = providerNames.toList();
+      final filterList = _sourceFilterCategories;
       final effectiveProvider = filterList.contains(selectedProviderFilter)
           ? selectedProviderFilter
-          : 'All sources';
+          : 'All';
 
       final providerAndTitleFiltered = activeStreams.where((s) {
-        final matchesProv =
-            effectiveProvider == 'All sources' || s.providerName == effectiveProvider;
+        final matchesProv = effectiveProvider == 'All' ||
+            s.effectiveSourceCategory == effectiveProvider;
         return matchesProv && _matchesTitleFilter(s);
       }).toList();
 
@@ -5931,11 +5823,11 @@ class _FloxChooseSourceScreenState extends State<FloxChooseSourceScreen> {
               if (FloxTvBackCoordinator.tryDismissActiveTextInput(context)) {
                 return KeyEventResult.handled;
               }
-              if (exactTitleOnly || selectedLanguageFilter != 'All' || selectedProviderFilter != 'All sources') {
+              if (exactTitleOnly || selectedLanguageFilter != 'All' || selectedProviderFilter != 'All') {
                 setState(() {
                   exactTitleOnly = false;
                   selectedLanguageFilter = 'All';
-                  selectedProviderFilter = 'All sources';
+                  selectedProviderFilter = 'All';
                 });
                 return KeyEventResult.handled;
               }
@@ -6165,10 +6057,10 @@ class _FloxChooseSourceScreenState extends State<FloxChooseSourceScreen> {
                     separatorBuilder: (_, __) => const SizedBox(width: 10),
                     itemBuilder: (context, index) {
                       final label = filterList[index];
-                      final count = label == 'All sources'
+                      final count = label == 'All'
                           ? activeStreams.length
                           : activeStreams
-                              .where((s) => s.providerName == label)
+                              .where((s) => s.effectiveSourceCategory == label)
                               .length;
                       final active = effectiveProvider == label;
 
@@ -6203,7 +6095,7 @@ class _FloxChooseSourceScreenState extends State<FloxChooseSourceScreen> {
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Icon(
-                                label == 'All sources'
+                                label == 'All'
                                     ? Icons.grid_view_rounded
                                     : Icons.extension_rounded,
                                 size: 14,
@@ -6596,6 +6488,26 @@ class _TvStreamSourceCardState extends State<_TvStreamSourceCard> {
                             ),
                           ),
                         ),
+                        if (widget.stream.effectiveFileSizeLabel.isNotEmpty)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF34D399)
+                                  .withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(5),
+                            ),
+                            child: Text(
+                              widget.stream.effectiveFileSizeLabel,
+                              style: const TextStyle(
+                                color: Color(0xFF34D399),
+                                fontSize: FloxTypography.badgeSize,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
                         if (widget.isPinned)
                           const Text(
                             '• PINNED',
