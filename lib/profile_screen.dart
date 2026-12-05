@@ -7,6 +7,7 @@ import 'addons_screen.dart';
 import 'flox_logo.dart';
 import 'flox_platform_io.dart' as flox_io;
 import 'flox_typography.dart';
+import 'flox_version_service.dart';
 import 'home_screen.dart';
 import 'iptv_ingestion.dart';
 import 'profile_storage.dart';
@@ -514,6 +515,7 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
   @override
   void initState() {
     super.initState();
+    unawaited(FloxVersionService.instance.load(forceRefresh: kIsWeb));
     _loadProfilesFromStorage();
   }
 
@@ -927,13 +929,43 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
         ExcludeFocus(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(36, 0, 36, 18),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _profileHint('OK', 'Open profile'),
-                const SizedBox(width: 18),
-                _profileHint('← →', 'Choose'),
-              ],
+            child: ValueListenableBuilder<FloxAppVersionInfo>(
+              valueListenable: FloxVersionService.instance.versionNotifier,
+              builder: (_, verInfo, _) => Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _profileHint('OK', 'Open profile'),
+                  const SizedBox(width: 18),
+                  _profileHint('← →', 'Choose'),
+                  if (kIsWeb) ...[
+                    const SizedBox(width: 18),
+                    GestureDetector(
+                      onTap: () => FloxVersionService.showChangelogModal(context),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF34D399).withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: const Color(0xFF34D399).withValues(alpha: 0.45),
+                          ),
+                        ),
+                        child: Text(
+                          '${verInfo.fullLabel} • Release Notes',
+                          style: const TextStyle(
+                            color: Color(0xFF34D399),
+                            fontSize: FloxTypography.badgeSize,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
             ),
           ),
         ),

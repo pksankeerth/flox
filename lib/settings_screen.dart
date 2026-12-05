@@ -1,14 +1,15 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
-import 'package:package_info_plus/package_info_plus.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'addons_manager_pane.dart';
 import 'flox_qr_import.dart';
 import 'flox_typography.dart';
+import 'flox_version_service.dart';
 import 'iptv_ingestion.dart';
 import 'iptv_screen.dart';
 import 'iptv_settings_panel.dart';
@@ -495,7 +496,8 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
   final FocusScopeNode _rightPaneScopeNode =
       FocusScopeNode(debugLabel: 'settings_right_pane');
   late final List<FocusNode> _categoryFocusNodes;
-  String _installedVersionLabel = '1.0.0';
+  String _installedVersionLabel =
+      FloxVersionService.instance.current.displayVersion;
 
   List<_SettingsNavEntry> get navEntries => [
     _SettingsNavEntry(
@@ -681,13 +683,10 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
 
   Future<void> _loadInstalledVersion() async {
     try {
-      final info = await PackageInfo.fromPlatform();
+      final info = await FloxVersionService.instance.load(forceRefresh: kIsWeb);
       if (!mounted) return;
-      final ver = info.version.trim();
-      final build = info.buildNumber.trim();
-      if (ver.isEmpty) return;
-      final formatted = build.isNotEmpty ? '$ver+$build' : ver;
-      if (_installedVersionLabel != formatted) {
+      final formatted = info.displayVersion;
+      if (formatted.isNotEmpty && _installedVersionLabel != formatted) {
         setState(() => _installedVersionLabel = formatted);
       }
     } catch (_) {}

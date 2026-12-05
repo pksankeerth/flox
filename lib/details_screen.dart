@@ -987,33 +987,6 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
     }
   }
 
-  void populateInstantStreams() {
-    final sampleMp4Url = _buildSafeUrl(
-      'commondatastorage',
-      'googleapis.com',
-      '/gtv-videos-bucket/sample/ForBiggerBlazes.mp4',
-    );
-    final fallback = [
-      ResolvedStreamOption(
-        providerName: 'FLOX Direct CDN',
-        addonName: 'FLOX Direct CDN',
-        title: '$title • 1080p Direct MP4 (Instant Test Stream)',
-        description:
-            'Fallback sample stream • No playable streams returned by enabled providers',
-        url: sampleMp4Url,
-        qualityBadges: const ['1080P', 'FALLBACK'],
-        detectedLanguages: const ['English'],
-      ),
-    ];
-
-    if (mounted) {
-      setState(() {
-        resolvedStreams = fallback;
-      });
-      _streamsNotifier.value = fallback;
-    }
-  }
-
   Future<String?> _resolveImdbId(String normalizedType) async {
     if (_resolvedImdbId != null && _resolvedImdbId!.startsWith('tt')) {
       return _resolvedImdbId;
@@ -1636,12 +1609,33 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
       });
       _streamsLoadingNotifier.value = true;
       _streamsNotifier.value = [];
-      _streamStatusNotifier.value = 'Resolving IMDb ID & querying all sources...';
+      _streamStatusNotifier.value = 'Reloading profile sources & resolving IMDb ID...';
     }
+
+    await FloxProfileStorage.reloadConnectionsAndAddonsOnly();
 
     final normalizedType =
         widget.mediaType.toLowerCase().contains('series') ? 'series' : 'movie';
     final imdbId = await _resolveImdbId(normalizedType);
+    final idsDiag =
+        'TMDB: ${widget.mediaId.trim().isNotEmpty ? widget.mediaId.trim() : 'n/a'} | IMDb: ${imdbId ?? 'unresolved'}';
+    final activeConnLabels = <String>[
+      for (final conn in FloxSettingsStore.connections)
+        if (conn.isConnected ||
+            conn.apiKey.trim().isNotEmpty ||
+            conn.serverUrl.trim().isNotEmpty)
+          (conn.badgeCode.trim().isNotEmpty ? conn.badgeCode.trim() : conn.name),
+      if (FloxSettingsStore.iptvSources.any((s) => s.isEnabled)) 'IPTV',
+    ];
+    final activeStreamAddonsCount = [
+      ...AddonsRegistry.sharedStremioAddons,
+      ...AddonsRegistry.sharedTorrentEngines,
+    ].where((a) => a.isEnabled && a.providesStreams).length;
+    final countsDiag =
+        'Connections: ${activeConnLabels.isNotEmpty ? activeConnLabels.join('/') : 'none'} • Active Stream Addons: $activeStreamAddonsCount';
+    if (mounted) {
+      _streamStatusNotifier.value = '$idsDiag • $countsDiag • Querying sources...';
+    }
 
     String? streamTargetId;
     if (imdbId != null && imdbId.startsWith('tt')) {
@@ -1718,7 +1712,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
             rawUrl.endsWith('CS.json')) {
           continue;
         }
-        if (addon.resources.isNotEmpty &&
+        if (!addon.providesStreams ||
             !addon.supportsStreamQuery(normalizedType, streamTargetId)) {
           continue;
         }
@@ -2342,21 +2336,21 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
       }
       setState(() {
         isLoadingStreams = false;
-        if (liveResults.isNotEmpty) {
-          resolvedStreams = List<ResolvedStreamOption>.from(liveResults);
-        }
+        resolvedStreams = List<ResolvedStreamOption>.from(liveResults);
       });
       _streamsLoadingNotifier.value = false;
+      _streamsNotifier.value = List<ResolvedStreamOption>.from(liveResults);
       if (liveResults.isEmpty) {
-        _streamStatusNotifier.value = diagnostics.isNotEmpty
+        final errPart = diagnostics.isNotEmpty
             ? diagnostics.take(3).join(' • ')
-            : 'No streams returned from enabled addons/engines — using fallback';
-        populateInstantStreams();
+            : 'No playable streams returned by enabled providers.';
+        _streamStatusNotifier.value = '$idsDiag\n$countsDiag\n$errPart';
       } else {
-        _streamsNotifier.value = List<ResolvedStreamOption>.from(liveResults);
-        _streamStatusNotifier.value = diagnostics.isNotEmpty
-            ? 'Loaded ${liveResults.length} streams (${diagnostics.take(2).join(', ')})'
+        final notePart = diagnostics.isNotEmpty
+            ? ' • Notes: ${diagnostics.take(2).join(', ')}'
             : '';
+        _streamStatusNotifier.value =
+            'Loaded ${liveResults.length} streams • $idsDiag\n$countsDiag$notePart';
       }
     }
   }
@@ -2573,10 +2567,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
     final List<ResolvedStreamOption> directCandidates = [
       if (preferred != null && !preferred.needsDebridResolution) preferred,
       ...resolvedStreams.where(
-        (s) =>
-            !s.needsDebridResolution &&
-            !s.url.contains('ForBiggerBlazes.mp4') &&
-            s.providerName != 'FLOX Direct CDN',
+        (s) => !s.needsDebridResolution,
       ),
     ];
 
@@ -6038,7 +6029,7 @@ class _FloxChooseSourceScreenState extends State<FloxChooseSourceScreen> {
                     ),
                     child: Text(
                       activeStatus,
-                      maxLines: 2,
+                      maxLines: 4,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: Colors.white.withValues(alpha: 0.72),

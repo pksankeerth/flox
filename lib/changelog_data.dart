@@ -13,6 +13,34 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.0.8',
+      title: 'Fire TV Feature Parity, Startup OTA Update Dialog & Cleartext HTTP',
+      changes: [
+        'Added automatic cold-launch OTA Update Available dialog with D-pad focus, changelog highlights, and one-click APK install on Fire TV',
+        'Verified Android TV cleartext HTTP traffic, network permissions, and full header relay (User-Agent, X-Emby-Token, Authorization) across Media3 and libmpv',
+        'Synced all v1.0.7 unified stream aggregator, Emby/Jellyfin/IPTV VOD resolution, and diagnostic fixes to Fire TV APK',
+      ],
+    ),
+    FloxChangelogRelease(
+      version: 'v1.0.7',
+      title: 'Real Multi-Source Stream Aggregator & Zero-Dummy Diagnostics',
+      changes: [
+        'Removed dummy FLOX Direct CDN fallback stream in favor of live diagnostic stream status banner',
+        'Unified SharedPreferences reload between Addons/Connections and stream resolver without requiring app restart',
+        'Wired live RD/TB/AD Debrid scrapers with mandatory TMDB-to-IMDb resolution and skipped non-stream addons to eliminate HTTP 400',
+        'Added title search for Emby/Jellyfin and cached IPTV VOD/Series matches under Emby / Media',
+      ],
+    ),
+    FloxChangelogRelease(
+      version: 'v1.0.6',
+      title: 'Unified Web & Fire TV Version Sync, Changelog & Zero-Cache Delivery',
+      changes: [
+        'Dynamic runtime version sync across both Fire TV App and FLOX TV Web via PackageInfo.fromPlatform() and cache-busted /version.json',
+        'Shared cumulative changelog dialog and Settings > About viewer rendered from one single registry',
+        'Added Cloudflare Pages web/_headers with no-cache rules for /index.html, /flutter_bootstrap.js, and /version.json',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.0.3',
       title: 'Unified Multi-Source Streams Window & Full Connection Aggregator',
       changes: [

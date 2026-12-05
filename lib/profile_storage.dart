@@ -529,4 +529,79 @@ class FloxProfileStorage {
       jsonEncode(FloxExtendedSettingsStore.toJson()),
     );
   }
+
+  /// Reloads saved Connections (RD, TB, AD, Emby, Jellyfin, Silo, WebDAV, TMDB)
+  /// and installed/enabled Addons fresh from [SharedPreferences] without clearing
+  /// already-hydrated IPTV playlists or UI state.
+  static Future<void> reloadConnectionsAndAddonsOnly() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
+
+    final savedActive = prefs.getString(_lastProfileIdKey);
+    if (savedActive != null && savedActive.trim().isNotEmpty) {
+      activeProfileId = savedActive.trim().toLowerCase().replaceAll(' ', '_');
+    }
+
+    final rawConnJson = prefs.getString(_connectionsKey);
+    if (rawConnJson != null && rawConnJson.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(rawConnJson) as Map<String, dynamic>;
+        for (final conn in FloxSettingsStore.connections) {
+          if (decoded.containsKey(conn.id) && decoded[conn.id] is Map) {
+            final map = decoded[conn.id] as Map<String, dynamic>;
+            conn.apiKey = (map['apiKey'] ?? '').toString();
+            conn.serverUrl = (map['serverUrl'] ?? '').toString();
+            conn.username = (map['username'] ?? '').toString();
+            conn.password = (map['password'] ?? '').toString();
+            conn.macAddress = (map['macAddress'] ?? '').toString();
+            conn.isConnected = map['isConnected'] == true;
+            conn.statusText = (map['statusText'] ?? 'Not connected').toString();
+          }
+        }
+        final savedTmdb = (decoded['_tmdb_api_key'] ?? '').toString().trim();
+        if (savedTmdb.isNotEmpty) {
+          FloxSettingsStore.tmdbApiKey = savedTmdb;
+        }
+      } catch (_) {}
+    }
+
+    List<FloxExtensionItem>? decodeList(String? raw) {
+      if (raw == null || raw.isEmpty) return null;
+      try {
+        final list = jsonDecode(raw) as List<dynamic>;
+        return list
+            .map((e) => FloxExtensionItem.fromJson(e as Map<String, dynamic>))
+            .toList();
+      } catch (_) {
+        return null;
+      }
+    }
+
+    final restoredAddons = decodeList(prefs.getString(_addonsKey));
+    if (restoredAddons != null && restoredAddons.isNotEmpty) {
+      AddonsRegistry.mergeRestoredList(
+        AddonsRegistry.sharedStremioAddons,
+        AddonsRegistry.defaultStremioAddons(),
+        restoredAddons,
+      );
+    }
+
+    final restoredEngines = decodeList(prefs.getString(_enginesKey));
+    if (restoredEngines != null && restoredEngines.isNotEmpty) {
+      AddonsRegistry.mergeRestoredList(
+        AddonsRegistry.sharedTorrentEngines,
+        AddonsRegistry.defaultTorrentEngines(),
+        restoredEngines,
+      );
+    }
+
+    final restoredRepos = decodeList(prefs.getString(_reposKey));
+    if (restoredRepos != null && restoredRepos.isNotEmpty) {
+      AddonsRegistry.mergeRestoredList(
+        AddonsRegistry.sharedCloudStreamRepos,
+        AddonsRegistry.defaultCloudStreamRepos(),
+        restoredRepos,
+      );
+    }
+  }
 }

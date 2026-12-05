@@ -653,7 +653,11 @@ class FloxMediaEngine {
 
           final effectiveUa = mergedHeaders['User-Agent'] ??
               mergedHeaders['user-agent'] ??
-              FloxIptvIngestionService.buildRequestHeaders()['User-Agent'];
+              FloxIptvIngestionService.buildRequestHeaders()['User-Agent'] ??
+              FloxIptvIngestionService.defaultStreamUserAgent;
+          if (!mergedHeaders.keys.any((k) => k.toLowerCase() == 'user-agent')) {
+            mergedHeaders['User-Agent'] = effectiveUa;
+          }
 
           await _configureFireTvNativeProperties(
             _player!,
@@ -929,21 +933,33 @@ class FloxMediaEngine {
         await _disposeMedia3Locked();
 
         final resolvedUri = Uri.parse(resolved.url);
+        final effectiveHeaders = Map<String, String>.from(resolved.headers);
+        if (!effectiveHeaders.keys.any((k) => k.toLowerCase() == 'user-agent')) {
+          effectiveHeaders['User-Agent'] =
+              FloxIptvIngestionService.buildRequestHeaders()['User-Agent'] ??
+                  FloxIptvIngestionService.defaultStreamUserAgent;
+        }
         final isLan = flox_io.isPrivateOrLanHost(resolvedUri.host);
         final needsDoH = FloxIptvIngestionService.isDohActive && !isLan;
         final needsSelfSignedHttps = resolvedUri.scheme == 'https' &&
             (isLan ||
                 resolvedUri.host.contains('sslip.io') ||
                 flox_io.isIpLiteral(resolvedUri.host));
-        final needsHostHeader =
-            resolved.headers.keys.any((k) => k.toLowerCase() == 'host');
+        final needsAuthOrHostRelay = effectiveHeaders.keys.any((k) {
+          final lower = k.toLowerCase();
+          return lower == 'host' ||
+              lower == 'authorization' ||
+              lower == 'x-emby-token' ||
+              lower == 'x-mediabrowser-token' ||
+              lower == 'x-emby-authorization';
+        });
 
         Uri playbackUri = resolvedUri;
-        Map<String, String> directHeaders = resolved.headers;
-        if (!kIsWeb && (needsDoH || needsSelfSignedHttps || needsHostHeader)) {
+        Map<String, String> directHeaders = effectiveHeaders;
+        if (!kIsWeb && (needsDoH || needsSelfSignedHttps || needsAuthOrHostRelay)) {
           final bridged = await flox_io.registerLocalStreamRelay(
             resolved.url,
-            resolved.headers,
+            effectiveHeaders,
             dohHostResolver: (!kIsWeb && FloxIptvIngestionService.isDohActive)
                 ? FloxIptvIngestionService.resolveHostViaDoh
                 : null,

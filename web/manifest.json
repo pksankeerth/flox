@@ -1,12 +1,12 @@
 {
-    "name": "flox",
-    "short_name": "flox",
+    "name": "FLOX",
+    "short_name": "FLOX",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#090B10",
     "theme_color": "#F43F5E",
-    "description": "A new Flutter project.",
-    "orientation": "portrait-primary",
+    "description": "FLOX TV & Web Media Hub — Movies, Series, Debrid & Live IPTV",
+    "orientation": "landscape-primary",
     "prefer_related_applications": false,
     "icons": [
         {

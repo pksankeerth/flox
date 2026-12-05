@@ -4,12 +4,12 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
-import 'package:package_info_plus/package_info_plus.dart';
 import 'addons_screen.dart';
 import 'changelog_data.dart';
 import 'flox_logo.dart';
 import 'flox_platform_io.dart' as flox_io;
 import 'flox_typography.dart';
+import 'flox_version_service.dart';
 import 'profile_storage.dart';
 import 'settings_screen.dart';
 import 'settings_theme_store.dart';
@@ -4114,12 +4114,9 @@ class FloxAboutPane extends StatefulWidget {
 }
 
 class _FloxAboutPaneState extends State<FloxAboutPane> {
-  static const MethodChannel _nativeChannel =
-      MethodChannel('com.flox.app.flox/external_player');
-
   final ScrollController _scrollController = ScrollController();
-  String _currentVersion = '1.0.3';
-  String _buildNumber = '4';
+  String _currentVersion = FloxVersionService.instance.current.version;
+  String _buildNumber = FloxVersionService.instance.current.buildNumber;
   bool _isCheckingUpdate = false;
   bool _isDownloadingUpdate = false;
   double? _downloadFraction;
@@ -4132,8 +4129,9 @@ class _FloxAboutPaneState extends State<FloxAboutPane> {
   String get _displayVersion =>
       _buildNumber.isNotEmpty ? '$_currentVersion+$_buildNumber' : _currentVersion;
 
-  String get _versionName =>
-      'FLOX v$_currentVersion (Build ${_buildNumber.isNotEmpty ? _buildNumber : '1'})';
+  String get _versionName => _buildNumber.isNotEmpty
+      ? 'FLOX v$_currentVersion (Build $_buildNumber)'
+      : 'FLOX v$_currentVersion';
 
   @override
   void initState() {
@@ -4143,14 +4141,12 @@ class _FloxAboutPaneState extends State<FloxAboutPane> {
 
   Future<void> _loadPackageInfo() async {
     try {
-      final info = await PackageInfo.fromPlatform();
+      final info = await FloxVersionService.instance.load(forceRefresh: kIsWeb);
       if (!mounted) return;
-      final version = info.version.trim();
-      final build = info.buildNumber.trim();
-      if (version.isEmpty) return;
+      if (info.version.isEmpty) return;
       setState(() {
-        _currentVersion = version;
-        _buildNumber = build;
+        _currentVersion = info.version;
+        _buildNumber = info.buildNumber;
         if (!_isCheckingUpdate &&
             !_isDownloadingUpdate &&
             _latestApkUrl.isEmpty) {
@@ -4168,22 +4164,6 @@ class _FloxAboutPaneState extends State<FloxAboutPane> {
     super.dispose();
   }
 
-  int _compareSemver(String a, String b) {
-    List<int> parts(String s) => s
-        .replaceFirst(RegExp(r'^[vV]'), '')
-        .split('.')
-        .map((p) => int.tryParse(p.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0)
-        .toList();
-    final pa = parts(a);
-    final pb = parts(b);
-    for (int i = 0; i < 3; i++) {
-      final va = i < pa.length ? pa[i] : 0;
-      final vb = i < pb.length ? pb[i] : 0;
-      if (va != vb) return va.compareTo(vb);
-    }
-    return 0;
-  }
-
   Future<void> _checkAndInstallUpdate() async {
     if (_isCheckingUpdate || _isDownloadingUpdate) return;
     setState(() {
@@ -4192,58 +4172,10 @@ class _FloxAboutPaneState extends State<FloxAboutPane> {
       _updaterStatus = 'Checking FLOX release channel...';
     });
 
-    String foundVersion = '';
-    String foundNotes = '';
-    String foundApkUrl = '';
-
-    final base = FloxSettingsStore.webConfiguratorBaseUrl.trim();
-    final endpoints = <String>[
-      if (base.isNotEmpty)
-        '${base.endsWith('/') ? base.substring(0, base.length - 1) : base}/api/release',
-      'https://api.github.com/repos/floxtv/flox/releases/latest',
-    ];
-
-    final client = http.Client();
     try {
-      for (final endpoint in endpoints) {
-        try {
-          final res = await client
-              .get(
-                Uri.parse(endpoint),
-                headers: const {'Accept': 'application/json'},
-              )
-              .timeout(const Duration(seconds: 8));
-          if (res.statusCode == 200 && res.body.trim().isNotEmpty) {
-            final data = jsonDecode(res.body);
-            if (data is Map<String, dynamic>) {
-              foundVersion = (data['version'] ?? data['tag_name'] ?? '')
-                  .toString()
-                  .replaceFirst(RegExp(r'^[vV]'), '')
-                  .trim();
-              foundNotes =
-                  (data['notes'] ?? data['body'] ?? '').toString().trim();
-              foundApkUrl =
-                  (data['apk_url'] ?? data['apkUrl'] ?? '').toString().trim();
-              if (foundApkUrl.isEmpty && data['assets'] is List) {
-                for (final asset in (data['assets'] as List)) {
-                  if (asset is Map) {
-                    final dl =
-                        (asset['browser_download_url'] ?? '').toString().trim();
-                    if (dl.toLowerCase().endsWith('.apk')) {
-                      foundApkUrl = dl;
-                      break;
-                    }
-                  }
-                }
-              }
-              if (foundVersion.isNotEmpty || foundApkUrl.isNotEmpty) break;
-            }
-          }
-        } catch (_) {}
-      }
-
+      final release = await FloxVersionService.instance.checkForOtaUpdate();
       if (!mounted) return;
-      if (foundVersion.isEmpty && foundApkUrl.isEmpty) {
+      if (release == null) {
         setState(() {
           _isCheckingUpdate = false;
           _updaterStatus =
@@ -4252,20 +4184,19 @@ class _FloxAboutPaneState extends State<FloxAboutPane> {
         return;
       }
 
-      final hasNewer =
-          foundVersion.isNotEmpty && _compareSemver(foundVersion, _currentVersion) > 0;
       setState(() {
         _isCheckingUpdate = false;
-        _latestVersion =
-            foundVersion.isNotEmpty ? foundVersion : _displayVersion;
-        _latestApkUrl = foundApkUrl;
-        if (foundNotes.isNotEmpty) _releaseNotes = foundNotes;
-        if (hasNewer && foundApkUrl.isNotEmpty) {
+        _latestVersion = release.version.isNotEmpty
+            ? release.version
+            : _displayVersion;
+        _latestApkUrl = release.apkUrl;
+        if (release.notes.isNotEmpty) _releaseNotes = release.notes;
+        if (release.hasNewer && release.apkUrl.isNotEmpty) {
           _updaterStatus =
               !kIsWeb && defaultTargetPlatform == TargetPlatform.android
                   ? 'New version v$_latestVersion ready — downloading APK...'
                   : 'New version v$_latestVersion available (APK auto-install runs on Android / Fire TV).';
-        } else if (hasNewer && foundApkUrl.isEmpty) {
+        } else if (release.hasNewer && release.apkUrl.isEmpty) {
           _updaterStatus =
               'Update v$_latestVersion found, but no APK package was attached.';
         } else {
@@ -4274,14 +4205,13 @@ class _FloxAboutPaneState extends State<FloxAboutPane> {
         }
       });
 
-      if (hasNewer &&
-          foundApkUrl.isNotEmpty &&
+      if (release.hasNewer &&
+          release.apkUrl.isNotEmpty &&
           !kIsWeb &&
           defaultTargetPlatform == TargetPlatform.android) {
-        await _downloadAndLaunchApk(foundApkUrl);
+        await _downloadAndLaunchApk(release.apkUrl);
       }
     } finally {
-      client.close();
       if (mounted && _isCheckingUpdate) {
         setState(() => _isCheckingUpdate = false);
       }
@@ -4297,41 +4227,21 @@ class _FloxAboutPaneState extends State<FloxAboutPane> {
     });
 
     try {
-      String? cacheDir;
-      try {
-        cacheDir = await _nativeChannel.invokeMethod<String>('getApkCacheDir');
-      } catch (_) {}
-
-      final outPath = await flox_io.downloadStreamToApkFile(
-        url: apkUrl,
+      final launched = await FloxVersionService.downloadAndLaunchApkUpdate(
+        apkUrl: apkUrl,
         version: _latestVersion,
-        preferredDir: cacheDir,
-        onProgress: (frac) {
+        onProgress: (frac, msg) {
           if (mounted) {
             setState(() {
               _downloadFraction = frac;
-              _updaterStatus =
-                  'Downloading FLOX v$_latestVersion: ${(frac * 100).round()}%';
+              _updaterStatus = msg;
             });
           }
         },
       );
-      if (outPath == null || outPath.isEmpty) {
-        throw Exception('APK download unsupported on this platform');
-      }
-
-      if (!mounted) return;
-      setState(() {
-        _downloadFraction = 1.0;
-        _updaterStatus = 'Launching Android package installer...';
-      });
-      final launched = await _nativeChannel.invokeMethod<bool>(
-        'installApk',
-        {'filePath': outPath},
-      );
       if (mounted) {
         setState(() {
-          _updaterStatus = launched == true
+          _updaterStatus = launched
               ? 'Android package installer launched for v$_latestVersion.'
               : 'Could not launch Android package installer for downloaded APK.';
         });

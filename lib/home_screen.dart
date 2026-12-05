@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
@@ -14,6 +15,7 @@ import 'search_screen.dart';
 import 'iptv_screen.dart';
 import 'discover_screen.dart';
 import 'flox_logo.dart';
+import 'flox_version_service.dart';
 import 'my_media_screen.dart';
 import 'player_screen.dart';
 import 'tv_focus.dart';
@@ -125,6 +127,11 @@ class _FloxHomeScreenState extends State<FloxHomeScreen> {
     );
     _clockTimer = Timer.periodic(const Duration(seconds: 30), (_) {
       if (mounted && isMenuOpen) setState(() {});
+    });
+    unawaited(FloxVersionService.instance.load(forceRefresh: kIsWeb));
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(FloxVersionService.instance.checkAndPromptStartupUpdate(context));
     });
     _initProfileAndCatalogs();
   }
@@ -869,6 +876,56 @@ class _FloxHomeScreenState extends State<FloxHomeScreen> {
                                 onMoveDown: _moveDownFromTopNav,
                               ),
                             ),
+                            if (kIsWeb) ...[
+                              const SizedBox(width: 10),
+                              ValueListenableBuilder<FloxAppVersionInfo>(
+                                valueListenable:
+                                    FloxVersionService.instance.versionNotifier,
+                                builder: (_, verInfo, _) => FloxTvFocusable(
+                                  borderRadius: BorderRadius.circular(20),
+                                  onTap: () => FloxVersionService.showChangelogModal(
+                                    context,
+                                  ),
+                                  builder: (_, focused) => Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 7,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: focused
+                                          ? _tvFocusFill
+                                          : const Color(0xCC111622),
+                                      borderRadius: BorderRadius.circular(20),
+                                      border: Border.all(
+                                        color: focused
+                                            ? _tvAccent
+                                            : const Color(0xFF34D399)
+                                                .withValues(alpha: 0.45),
+                                      ),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        const Icon(
+                                          Icons.new_releases_outlined,
+                                          size: 14,
+                                          color: Color(0xFF34D399),
+                                        ),
+                                        const SizedBox(width: 6),
+                                        Text(
+                                          '${verInfo.versionTag} • Changelog',
+                                          style: const TextStyle(
+                                            color: Color(0xFF34D399),
+                                            fontSize: FloxTypography.subtitleSize,
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
                           ],
                         ],
                       ),
@@ -1631,6 +1688,34 @@ class _FloxHomeScreenState extends State<FloxHomeScreen> {
                         iconSize: 22,
                         fontSize: FloxTypography.sectionHeaderSize,
                         letterSpacing: 1.4,
+                      ),
+                      const SizedBox(width: 8),
+                      ValueListenableBuilder<FloxAppVersionInfo>(
+                        valueListenable:
+                            FloxVersionService.instance.versionNotifier,
+                        builder: (_, verInfo, _) => GestureDetector(
+                          onTap: () =>
+                              FloxVersionService.showChangelogModal(context),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF34D399)
+                                  .withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              verInfo.versionTag,
+                              style: const TextStyle(
+                                color: Color(0xFF34D399),
+                                fontSize: FloxTypography.badgeSize,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                        ),
                       ),
                       const Spacer(),
                       Text(

@@ -1781,6 +1781,63 @@ class FloxPlaybackProviderService {
       }());
     }
 
+    if (FloxIptvIngestionStore.entries.isNotEmpty) {
+      final normTarget =
+          title.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+      if (normTarget.length >= 3) {
+        for (final entry in FloxIptvIngestionStore.entries) {
+          final mk = entry.mediaKind.toLowerCase();
+          if (mk != 'movie' && mk != 'vod' && mk != 'series') continue;
+          if (normType == 'movie' && mk == 'series') continue;
+          if (entry.streamUrl.trim().isEmpty) continue;
+          final normName =
+              entry.name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+          final isMatch = normName == normTarget ||
+              normName.contains(normTarget) ||
+              (normName.length >= 4 && normTarget.contains(normName));
+          if (!isMatch) continue;
+          if (normType == 'series' &&
+              season != null &&
+              episode != null &&
+              !_matchesMediaNameAndEpisode(
+                entry.name,
+                title: title,
+                mediaType: normType,
+                season: season,
+                episode: episode,
+              )) {
+            continue;
+          }
+          final iptvHeaders = FloxIptvIngestionService.buildRequestHeaders(
+            customHeader: entry.customHeader,
+          );
+          final label = entry.sourceName.isNotEmpty
+              ? entry.sourceName
+              : 'IPTV VOD';
+          out.add(
+            FloxUnifiedStreamCandidate(
+              providerName: label,
+              addonName: label,
+              title: entry.name,
+              description:
+                  '$label • ${entry.group.isNotEmpty ? entry.group : 'VOD Library'}',
+              url: entry.streamUrl,
+              qualityBadges: [
+                '[IPTV VOD]',
+                ...extractQualityBadges(entry.name),
+              ],
+              sourceCategory: 'Emby / Media',
+              httpHeaders: iptvHeaders,
+              score: scoreStreamCandidate(
+                'IPTV VOD ${entry.name} 1080p',
+                isDirect: true,
+              ),
+            ),
+          );
+        }
+      }
+    }
+
     try {
       await Future.wait(tasks).timeout(const Duration(seconds: 8));
     } catch (_) {}
@@ -1884,8 +1941,7 @@ class FloxPlaybackProviderService {
               if (token.isNotEmpty) 'api_key': token,
               'SearchTerm': title,
               'Recursive': 'true',
-              'IncludeItemTypes':
-                  normType == 'series' ? 'Episode' : 'Movie',
+              'IncludeItemTypes': 'Movie,Episode',
               'Fields': 'MediaSources,ProviderIds,SeriesName',
               'Limit': '15',
             },
@@ -2069,6 +2125,63 @@ class FloxPlaybackProviderService {
           client.close();
         }
       }());
+    }
+
+    if (FloxIptvIngestionStore.entries.isNotEmpty) {
+      final normTarget =
+          title.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+      if (normTarget.length >= 3) {
+        for (final entry in FloxIptvIngestionStore.entries) {
+          final mk = entry.mediaKind.toLowerCase();
+          if (mk != 'movie' && mk != 'vod' && mk != 'series') continue;
+          if (normType == 'movie' && mk == 'series') continue;
+          if (entry.streamUrl.trim().isEmpty) continue;
+          final normName =
+              entry.name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+          final isMatch = normName == normTarget ||
+              normName.contains(normTarget) ||
+              (normName.length >= 4 && normTarget.contains(normName));
+          if (!isMatch) continue;
+          if (normType == 'series' &&
+              season != null &&
+              episode != null &&
+              !_matchesMediaNameAndEpisode(
+                entry.name,
+                title: title,
+                mediaType: normType,
+                season: season,
+                episode: episode,
+              )) {
+            continue;
+          }
+          final iptvHeaders = FloxIptvIngestionService.buildRequestHeaders(
+            customHeader: entry.customHeader,
+          );
+          final label = entry.sourceName.isNotEmpty
+              ? entry.sourceName
+              : 'IPTV VOD';
+          out.add(
+            FloxUnifiedStreamCandidate(
+              providerName: label,
+              addonName: label,
+              title: entry.name,
+              description:
+                  '$label • ${entry.group.isNotEmpty ? entry.group : 'VOD Library'}',
+              url: entry.streamUrl,
+              qualityBadges: [
+                '[IPTV VOD]',
+                ...extractQualityBadges(entry.name),
+              ],
+              sourceCategory: 'Emby / Media',
+              httpHeaders: iptvHeaders,
+              score: scoreStreamCandidate(
+                'IPTV VOD ${entry.name} 1080p',
+                isDirect: true,
+              ),
+            ),
+          );
+        }
+      }
     }
 
     try {
@@ -2341,6 +2454,7 @@ class FloxPlaybackProviderService {
     int? episode,
     void Function(List<FloxUnifiedStreamCandidate> partial)? onProgress,
   }) async {
+    await FloxProfileStorage.reloadConnectionsAndAddonsOnly();
     final normalizedType =
         mediaType.toLowerCase().contains('series') ? 'series' : 'movie';
     final resolvedImdb = (imdbId != null && imdbId.trim().startsWith('tt'))
@@ -2407,7 +2521,7 @@ class FloxPlaybackProviderService {
         final isStremioEndpoint = rawUrl.contains('manifest.json') ||
             AddonsRegistry.sharedStremioAddons.contains(addon);
         if (!isStremioEndpoint) continue;
-        if (addon.resources.isNotEmpty &&
+        if (!addon.providesStreams ||
             !addon.supportsStreamQuery(normalizedType, streamTargetId)) {
           continue;
         }
