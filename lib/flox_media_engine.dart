@@ -76,9 +76,9 @@ class FloxMediaEngine {
   static const Duration maxConnectionTimeout = Duration(seconds: 12);
   static const Duration vodConnectionTimeout = Duration(seconds: 30);
 
-  /// Live IPTV buffer ceiling: 96 MiB forward buffer, 48 MiB back buffer.
-  static const int fireTvDemuxerMaxBytes = 96 * 1024 * 1024;
-  static const int fireTvDemuxerMaxBackBytes = 48 * 1024 * 1024;
+  /// Live IPTV buffer ceiling: 64 MiB forward buffer, 24 MiB back buffer.
+  static const int fireTvDemuxerMaxBytes = 64 * 1024 * 1024;
+  static const int fireTvDemuxerMaxBackBytes = 24 * 1024 * 1024;
 
   /// Generous VOD read-ahead profile for Emby, Jellyfin, Silo, WebDAV, RD, TB+, Movies & Series:
   /// 200 MiB forward buffer, 48 MiB back buffer, 25s readahead.
@@ -249,7 +249,10 @@ class FloxMediaEngine {
   }
 
   /// Determines whether Android native Media3 (`video_player`) should be used
-  /// for zero-copy MediaCodec surface playback before falling back to `libmpv`.
+  /// primarily (for VOD: Emby, Jellyfin, Silo, WebDAV, RD, TB+, Xtream VOD).
+  /// Live IPTV (`mediaType == 'iptv'`) uses persistent `libmpv` (`MediaCodec`)
+  /// across channel switches to avoid surface teardown thrashing, falling back
+  /// to Media3 only if `libmpv` fails to open.
   static bool shouldUseMedia3({
     required String streamUrl,
     required String mediaType,
@@ -270,14 +273,10 @@ class FloxMediaEngine {
       return false;
     }
     final isIptv = mediaType.trim().toLowerCase() == 'iptv';
-    final lowerUrl = streamUrl.trim().toLowerCase();
-    final pathOnly = Uri.tryParse(lowerUrl)?.path ?? lowerUrl;
     if (!isIptv) {
       return true; // Emby, Jellyfin, Silo, WebDAV, RD, TB+, Xtream VOD
     }
-    return pathOnly.endsWith('.m3u8') ||
-        pathOnly.endsWith('.mp4') ||
-        lowerUrl.contains('output=m3u8');
+    return false;
   }
 
   Future<void> _ensurePlayerLocked({
@@ -339,7 +338,11 @@ class FloxMediaEngine {
     }
 
     final isVod = profile == FloxPlaybackProfile.vod;
-    final hwdecValue = effectiveDecoder == 'software' ? 'no' : 'mediacodec';
+    final isAndroidNative =
+        !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+    final hwdecValue = effectiveDecoder == 'software'
+        ? 'no'
+        : (isAndroidNative ? 'mediacodec,mediacodec-copy' : 'auto-safe');
     final useHw = effectiveDecoder != 'software';
     final created = Player(
       configuration: PlayerConfiguration(
@@ -409,13 +412,17 @@ class FloxMediaEngine {
     } catch (_) {}
 
     final isVod = profile == FloxPlaybackProfile.vod;
+    final isAndroidNative =
+        !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
     final timeoutSecs =
         _clampTimeout(networkTimeout, profile: profile).inSeconds.toString();
     final effectiveUa = (userAgent != null && userAgent.trim().isNotEmpty)
         ? userAgent.trim()
         : (FloxIptvIngestionService.buildRequestHeaders()['User-Agent'] ??
             FloxIptvIngestionService.defaultStreamUserAgent);
-    final hwdecValue = effectiveDecoder == 'software' ? 'no' : 'mediacodec';
+    final hwdecValue = effectiveDecoder == 'software'
+        ? 'no'
+        : (isAndroidNative ? 'mediacodec,mediacodec-copy' : 'auto-safe');
     final targetHost =
         targetUrl != null ? (Uri.tryParse(targetUrl)?.host ?? '') : _activeTargetHost;
     _activeTargetHost = targetHost;
@@ -432,23 +439,25 @@ class FloxMediaEngine {
       if (effectiveDecoder == 'software') 'vd-lavc-threads': '4',
       'cache': 'yes',
       'cache-on-disk': 'no',
-      'demuxer-max-bytes': isVod ? '200MiB' : '96MiB',
-      'demuxer-max-back-bytes': '48MiB',
-      'demuxer-readahead-secs': '25',
+      'demuxer-max-bytes': isVod ? '200MiB' : '64MiB',
+      'demuxer-max-back-bytes': isVod ? '48MiB' : '24MiB',
+      'demuxer-readahead-secs': isVod ? '25' : '8',
       'cache-pause': 'yes',
       'cache-pause-initial': 'yes',
-      'cache-pause-wait': '2',
+      'cache-pause-wait': isVod ? '2' : '1.5',
       'network-timeout': timeoutSecs,
       'user-agent': effectiveUa,
       'tls-verify': 'no',
       'http-proxy': dohProxyUrl,
       'hls-bitrate': 'max',
       'video-sync': 'audio',
+      'framedrop': 'vo',
       'audio-pitch-correction': 'yes',
       'audio-channels':
           FloxExtendedSettingsStore.audioPassthrough ? 'auto-safe' : 'stereo',
-      'stream-lavf-o':
-          'reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_delay_max=4,rw_timeout=15000000',
+      'stream-lavf-o': isVod
+          ? 'reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_delay_max=4,rw_timeout=15000000'
+          : 'reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_delay_max=3,rw_timeout=10000000',
       if (effectiveDv == 'auto') ...{
         'hdr-compute-peak': 'auto',
         'tone-mapping': 'auto',
@@ -938,6 +947,9 @@ class FloxMediaEngine {
           effectiveHeaders['User-Agent'] =
               FloxIptvIngestionService.buildRequestHeaders()['User-Agent'] ??
                   FloxIptvIngestionService.defaultStreamUserAgent;
+        }
+        if (!effectiveHeaders.keys.any((k) => k.toLowerCase() == 'connection')) {
+          effectiveHeaders['Connection'] = 'keep-alive';
         }
         final isLan = flox_io.isPrivateOrLanHost(resolvedUri.host);
         final needsDoH = FloxIptvIngestionService.isDohActive && !isLan;

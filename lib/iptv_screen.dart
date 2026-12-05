@@ -168,6 +168,8 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
   final FocusNode _mpvPillFocus = FocusNode(debugLabel: 'iptv_pill_mpv');
   final FocusNode _previewWindowFocus =
       FocusNode(debugLabel: 'iptv_preview_window');
+  final FocusNode _playChannelFocusNode =
+      FocusNode(debugLabel: 'iptv_play_channel');
   final FocusNode _filtersCategoryFirstFocus =
       FocusNode(debugLabel: 'iptv_filter_cat_first');
   final FocusNode _filtersCountryFirstFocus =
@@ -203,10 +205,12 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
   int _selectedMatchFeedIndex = 0;
 
   Timer? _previewDebounceTimer;
+  Timer? _focusDebounceTimer;
   int _previewToken = 0;
   String _activePreviewChannelId = '';
   bool _previewVideoReady = false;
   String _previewErrorText = '';
+  bool _isStartingPlayback = false;
   final ScrollController _channelScrollCtrl = ScrollController();
   final ValueNotifier<int> _selectedIndexNotifier = ValueNotifier<int>(0);
   final ValueNotifier<IptvChannelEntry?> _focusedChannelNotifier =
@@ -1007,9 +1011,6 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
       });
       final vis = _visibleChannels;
       _syncSelectedChannelFocus(0, vis.isNotEmpty ? vis.first : null);
-      if (vis.isNotEmpty) {
-        _scheduleChannelPreview(vis.first);
-      }
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         if (_firstChannelNode.canRequestFocus) {
@@ -1111,7 +1112,7 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
         final vis = _visibleChannels;
         if (vis.isNotEmpty) {
           final safeIdx = _selectedChannelIndex.clamp(0, vis.length - 1);
-          _scheduleChannelPreview(vis[safeIdx]);
+          _syncSelectedChannelFocus(safeIdx, vis[safeIdx]);
         }
       }
     }
@@ -1123,6 +1124,8 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
     _previewToken++;
     _previewDebounceTimer?.cancel();
     _previewDebounceTimer = null;
+    _focusDebounceTimer?.cancel();
+    _focusDebounceTimer = null;
     for (final client in _activeHttpClients) {
       try {
         client.close();
@@ -1149,6 +1152,7 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
     _vlcPillFocus.dispose();
     _mpvPillFocus.dispose();
     _previewWindowFocus.dispose();
+    _playChannelFocusNode.dispose();
     _filtersCategoryFirstFocus.dispose();
     _filtersCountryFirstFocus.dispose();
     _categoryDrawerFirstNode.dispose();
@@ -1208,9 +1212,6 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
           ? 0
           : _selectedChannelIndex.clamp(0, vis.length - 1);
       _syncSelectedChannelFocus(safeIdx, vis.isNotEmpty ? vis[safeIdx] : null);
-      if (vis.isNotEmpty && _activeTab == _IptvScreenTab.liveTv) {
-        _scheduleChannelPreview(vis[safeIdx]);
-      }
       return;
     }
     setState(() {});
@@ -1226,9 +1227,6 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
     });
     final vis = _visibleChannels;
     _syncSelectedChannelFocus(0, vis.isNotEmpty ? vis.first : null);
-    if (vis.isNotEmpty) {
-      _scheduleChannelPreview(vis.first);
-    }
   }
 
   void _toggleSearchBar() {
@@ -1241,7 +1239,6 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
       });
       final vis = _visibleChannels;
       _syncSelectedChannelFocus(0, vis.isNotEmpty ? vis.first : null);
-      if (vis.isNotEmpty) _scheduleChannelPreview(vis.first);
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && _firstChannelNode.canRequestFocus) {
           _firstChannelNode.requestFocus();
@@ -1343,13 +1340,44 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
     }
   }
 
-  void _scheduleChannelPreview(IptvChannelEntry ch) {
-    if (_activeTab != _IptvScreenTab.liveTv) return;
-    _previewDebounceTimer?.cancel();
-    if (_activePreviewChannelId == ch.id && _previewVideoReady) return;
-    _previewDebounceTimer = Timer(const Duration(milliseconds: 750), () {
-      _startPreviewForChannel(ch);
+  void _onChannelRowFocusOrHover(int index, IptvChannelEntry ch) {
+    _selectedChannelIndex = index;
+    if (_selectedIndexNotifier.value != index) {
+      _selectedIndexNotifier.value = index;
+    }
+    _focusDebounceTimer?.cancel();
+    _focusDebounceTimer = Timer(const Duration(milliseconds: 50), () {
+      if (!mounted) return;
+      _syncSelectedChannelFocus(index, ch);
     });
+  }
+
+  void _focusPlayChannelFor(int index, IptvChannelEntry ch) {
+    _focusDebounceTimer?.cancel();
+    _syncSelectedChannelFocus(index, ch);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (_playChannelFocusNode.canRequestFocus) {
+        _playChannelFocusNode.requestFocus();
+      } else if (_previewWindowFocus.canRequestFocus) {
+        _previewWindowFocus.requestFocus();
+      }
+    });
+  }
+
+  Future<void> playChannel(IptvChannelEntry channel) async {
+    if (_isStartingPlayback || !mounted) return;
+    _isStartingPlayback = true;
+    try {
+      await _openFullscreenPlayer(channel);
+    } finally {
+      _isStartingPlayback = false;
+    }
+  }
+
+  void _scheduleChannelPreview(IptvChannelEntry ch) {
+    // Decoupled: focusing/hovering a channel never triggers a network stream open.
+    _previewDebounceTimer?.cancel();
   }
 
   Future<void> _autoAttachPreviewSubtitles(int token) async {
@@ -2876,9 +2904,9 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
           customHeader: channel.customHeader,
           guideSummary:
               'Now: ${channel.currentProgram} (${channel.currentTimeRange}) • Next: ${channel.nextProgram} — ${channel.epgSynopsis}',
-          promoteActivePreview: true,
+          promoteActivePreview: false,
           forceInternalPlayer: true,
-          returnToPreviewOwnerId: 'iptv_live_preview',
+          returnToPreviewOwnerId: null,
           onChannelIndexChanged: (newIdx) {
             if (!mounted || newIdx < 0 || newIdx >= playableChannels.length) {
               return;
@@ -3182,11 +3210,14 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
         ),
         alignment: Alignment.center,
         child: logoUrl.isNotEmpty
-            ? Image.network(
-                logoUrl,
-                cacheWidth: 96,
-                cacheHeight: 96,
+            ? Image(
+                image: ResizeImage(
+                  NetworkImage(logoUrl),
+                  width: 96,
+                  height: 96,
+                ),
                 fit: BoxFit.contain,
+                filterQuality: FilterQuality.low,
                 errorBuilder: (_, _, _) => Text(
                   initials,
                   style: TextStyle(
@@ -4372,11 +4403,17 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
                                                     color: Colors.black45,
                                                     child: ch.backdropUrl
                                                             .isNotEmpty
-                                                        ? Image.network(
-                                                            ch.backdropUrl,
-                                                            cacheWidth: 96,
-                                                            cacheHeight: 96,
+                                                        ? Image(
+                                                            image: ResizeImage(
+                                                              NetworkImage(
+                                                                ch.backdropUrl,
+                                                              ),
+                                                              width: 96,
+                                                              height: 96,
+                                                            ),
                                                             fit: BoxFit.contain,
+                                                            filterQuality:
+                                                                FilterQuality.low,
                                                             errorBuilder:
                                                                 (_, _, _) =>
                                                                     const Icon(
@@ -5679,8 +5716,8 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
                                                       horizontal: 10,
                                                       vertical: 8,
                                                     ),
-                                                    itemExtent: 68.0,
-                                                    cacheExtent: 300.0,
+                                                    itemExtent: 64.0,
+                                                    cacheExtent: 400.0,
                                                     itemCount: list.length,
                                                     itemBuilder:
                                                         (context, index) {
@@ -5711,20 +5748,20 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
                                                               _lastFocusedChannelNode =
                                                                   node;
                                                             },
-                                                            onFocusOrHover: () {
-                                                              _syncSelectedChannelFocus(
-                                                                  index, ch);
-                                                              _scheduleChannelPreview(
-                                                                  ch);
-                                                            },
+                                                            onFocusOrHover: () =>
+                                                                _onChannelRowFocusOrHover(
+                                                                    index, ch),
                                                             onToggleFavorite: () =>
                                                                 _toggleChannelFavorite(
                                                                     ch),
                                                             onMaximize: () =>
-                                                                _openFullscreenPlayer(
-                                                                    ch),
+                                                                playChannel(ch),
                                                             onPressRight: () {
-                                                              if (_previewWindowFocus
+                                                              if (_playChannelFocusNode
+                                                                  .canRequestFocus) {
+                                                                _playChannelFocusNode
+                                                                    .requestFocus();
+                                                              } else if (_previewWindowFocus
                                                                   .canRequestFocus) {
                                                                 _previewWindowFocus
                                                                     .requestFocus();
@@ -5735,8 +5772,8 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
                                                               }
                                                             },
                                                             onOkOrSelect: () =>
-                                                                _openFullscreenPlayer(
-                                                                    ch),
+                                                                _focusPlayChannelFor(
+                                                                    index, ch),
                                                           ),
                                                         ),
                                                       );
@@ -5811,10 +5848,12 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
                                                           ? _previewErrorText
                                                           : '',
                                                   onOpenFullscreen: () =>
-                                                      _openFullscreenPlayer(
+                                                      playChannel(
                                                           displayChannel),
                                                   previewFocusNode:
                                                       _previewWindowFocus,
+                                                  playChannelFocusNode:
+                                                      _playChannelFocusNode,
                                                   exoFocusNode: _exoPillFocus,
                                                   vlcFocusNode: _vlcPillFocus,
                                                   mpvFocusNode: _mpvPillFocus,
@@ -5999,13 +6038,16 @@ class _ChannelMarqueeRowState extends State<_ChannelMarqueeRow> {
   FocusNode? _internalFocusNode;
   final FocusNode _favFocusNode = FocusNode(debugLabel: 'iptv_row_fav');
   final FocusNode _maxFocusNode = FocusNode(debugLabel: 'iptv_row_max');
-  bool _isTileFocused = false;
+  final ValueNotifier<bool> _tileFocusedNotifier = ValueNotifier<bool>(false);
+  Timer? _rowFocusDebounce;
 
   FocusNode get _effectiveFocusNode =>
       widget.focusNode ?? (_internalFocusNode ??= FocusNode());
 
   @override
   void dispose() {
+    _rowFocusDebounce?.cancel();
+    _tileFocusedNotifier.dispose();
     _internalFocusNode?.dispose();
     _favFocusNode.dispose();
     _maxFocusNode.dispose();
@@ -6024,6 +6066,15 @@ class _ChannelMarqueeRowState extends State<_ChannelMarqueeRow> {
     });
   }
 
+  void _triggerThrottledFocusCallback({bool scrollIntoView = false}) {
+    _rowFocusDebounce?.cancel();
+    _rowFocusDebounce = Timer(const Duration(milliseconds: 50), () {
+      if (!mounted) return;
+      widget.onFocusOrHover();
+      if (scrollIntoView) _ensureRowVisible();
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     return FocusTraversalGroup(
@@ -6034,21 +6085,26 @@ class _ChannelMarqueeRowState extends State<_ChannelMarqueeRow> {
           Expanded(
             child: MouseRegion(
               onEnter: (_) {
-                if (!_isTileFocused) setState(() => _isTileFocused = true);
-                widget.onFocusOrHover();
+                if (!_tileFocusedNotifier.value) {
+                  _tileFocusedNotifier.value = true;
+                }
+                _triggerThrottledFocusCallback();
               },
               onExit: (_) {
-                if (_isTileFocused) setState(() => _isTileFocused = false);
+                if (_tileFocusedNotifier.value) {
+                  _tileFocusedNotifier.value = false;
+                }
               },
               child: Focus(
                 focusNode: _effectiveFocusNode,
                 autofocus: widget.autofocus,
                 onFocusChange: (f) {
-                  if (_isTileFocused != f) setState(() => _isTileFocused = f);
+                  if (_tileFocusedNotifier.value != f) {
+                    _tileFocusedNotifier.value = f;
+                  }
                   if (f) {
                     widget.onFocusedNode?.call(_effectiveFocusNode);
-                    widget.onFocusOrHover();
-                    _ensureRowVisible();
+                    _triggerThrottledFocusCallback(scrollIntoView: true);
                   }
                 },
                 onKeyEvent: (node, event) {
@@ -6075,30 +6131,33 @@ class _ChannelMarqueeRowState extends State<_ChannelMarqueeRow> {
                   valueListenable: widget.selectedIndexListenable,
                   builder: (context, selectedIdx, _) {
                     final isSelected = selectedIdx == widget.rowIndex;
-                    final active = isSelected || _isTileFocused;
-                    return GestureDetector(
-                      onTap: widget.onOkOrSelect,
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 90),
-                        curve: Curves.easeOut,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 8,
-                        ),
-                        decoration: BoxDecoration(
-                          color: active
-                              ? kFloxTvAccent.withValues(alpha: 0.16)
-                              : const Color(0xFF151B29),
-                          borderRadius: BorderRadius.circular(11),
-                          border: Border.all(
-                            color: _isTileFocused
-                                ? kFloxTvAccent
-                                : isSelected
-                                    ? const Color(0xFFF43F5E)
-                                    : Colors.white10,
-                            width: _isTileFocused ? 2.0 : 1.0,
-                          ),
-                        ),
+                    return ValueListenableBuilder<bool>(
+                      valueListenable: _tileFocusedNotifier,
+                      builder: (context, isTileFocused, __) {
+                        final active = isSelected || isTileFocused;
+                        return GestureDetector(
+                          onTap: widget.onOkOrSelect,
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 90),
+                            curve: Curves.easeOut,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: active
+                                  ? kFloxTvAccent.withValues(alpha: 0.16)
+                                  : const Color(0xFF151B29),
+                              borderRadius: BorderRadius.circular(11),
+                              border: Border.all(
+                                color: isTileFocused
+                                    ? kFloxTvAccent
+                                    : isSelected
+                                        ? const Color(0xFFF43F5E)
+                                        : Colors.white10,
+                                width: isTileFocused ? 2.0 : 1.0,
+                              ),
+                            ),
                         child: Row(
                           children: [
                             Container(
@@ -6177,7 +6236,9 @@ class _ChannelMarqueeRowState extends State<_ChannelMarqueeRow> {
                             ),
                           ],
                         ),
-                      ),
+                          ),
+                        );
+                      },
                     );
                   },
                 ),
@@ -6388,6 +6449,7 @@ class _PreviewFrame extends StatelessWidget {
   final String errorText;
   final VoidCallback onOpenFullscreen;
   final FocusNode? previewFocusNode;
+  final FocusNode? playChannelFocusNode;
   final FocusNode? exoFocusNode;
   final FocusNode? vlcFocusNode;
   final FocusNode? mpvFocusNode;
@@ -6401,6 +6463,7 @@ class _PreviewFrame extends StatelessWidget {
     this.errorText = '',
     required this.onOpenFullscreen,
     this.previewFocusNode,
+    this.playChannelFocusNode,
     this.exoFocusNode,
     this.vlcFocusNode,
     this.mpvFocusNode,
@@ -6474,13 +6537,14 @@ class _PreviewFrame extends StatelessWidget {
                                 maxWidth: 200,
                                 maxHeight: 140,
                               ),
-                              child: Image.network(
-                                channel.backdropUrl,
-                                cacheWidth: 96,
-                                cacheHeight: 96,
+                              child: Image(
+                                image: ResizeImage(
+                                  NetworkImage(channel.backdropUrl),
+                                  width: 96,
+                                  height: 96,
+                                ),
                                 fit: BoxFit.contain,
-                                webHtmlElementStrategy:
-                                    WebHtmlElementStrategy.prefer,
+                                filterQuality: FilterQuality.low,
                                 errorBuilder: (_, __, ___) =>
                                     const SizedBox.shrink(),
                               ),
@@ -6626,11 +6690,14 @@ class _PreviewFrame extends StatelessWidget {
                                         height: 52,
                                         color: Colors.black54,
                                         padding: const EdgeInsets.all(4),
-                                        child: Image.network(
-                                          channel.backdropUrl,
-                                          cacheWidth: 96,
-                                          cacheHeight: 96,
+                                        child: Image(
+                                          image: ResizeImage(
+                                            NetworkImage(channel.backdropUrl),
+                                            width: 96,
+                                            height: 96,
+                                          ),
                                           fit: BoxFit.contain,
+                                          filterQuality: FilterQuality.low,
                                           errorBuilder: (_, __, ___) =>
                                               const Icon(
                                             Icons.live_tv_rounded,
@@ -6672,6 +6739,85 @@ class _PreviewFrame extends StatelessWidget {
                                       ],
                                     ),
                                   ),
+                                  const SizedBox(width: 14),
+                                  FloxTvFocusable(
+                                    focusNode: playChannelFocusNode,
+                                    ensureVisible: false,
+                                    borderRadius: BorderRadius.circular(12),
+                                    onKeyEvent: (_, event) {
+                                      if (event is! KeyDownEvent) {
+                                        return KeyEventResult.ignored;
+                                      }
+                                      if (event.logicalKey ==
+                                          LogicalKeyboardKey.arrowLeft) {
+                                        onReturnToChannelList?.call();
+                                        return KeyEventResult.handled;
+                                      }
+                                      if (event.logicalKey ==
+                                              LogicalKeyboardKey.arrowUp &&
+                                          (exoFocusNode?.canRequestFocus ??
+                                              false)) {
+                                        exoFocusNode!.requestFocus();
+                                        return KeyEventResult.handled;
+                                      }
+                                      return KeyEventResult.ignored;
+                                    },
+                                    onTap: onOpenFullscreen,
+                                    builder: (_, focused) => AnimatedContainer(
+                                      duration:
+                                          const Duration(milliseconds: 100),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 18,
+                                        vertical: 12,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: focused
+                                            ? kFloxTvAccent
+                                            : const Color(0xFFF43F5E),
+                                        borderRadius: BorderRadius.circular(12),
+                                        border: Border.all(
+                                          color: focused
+                                              ? Colors.white
+                                              : Colors.white
+                                                  .withValues(alpha: 0.35),
+                                          width: focused ? 2.4 : 1.0,
+                                        ),
+                                        boxShadow: [
+                                          BoxShadow(
+                                            color: (focused
+                                                    ? kFloxTvAccent
+                                                    : const Color(0xFFF43F5E))
+                                                .withValues(alpha: 0.45),
+                                            blurRadius: focused ? 16 : 8,
+                                          ),
+                                        ],
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(
+                                            Icons.play_arrow_rounded,
+                                            size: 22,
+                                            color: focused
+                                                ? const Color(0xFF010102)
+                                                : Colors.white,
+                                          ),
+                                          const SizedBox(width: 6),
+                                          Text(
+                                            'Play Channel',
+                                            style: TextStyle(
+                                              color: focused
+                                                  ? const Color(0xFF010102)
+                                                  : Colors.white,
+                                              fontSize:
+                                                  FloxTypography.bodyTitleSize,
+                                              fontWeight: FontWeight.w900,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
                                 ],
                               ),
                             ],
@@ -6686,7 +6832,7 @@ class _PreviewFrame extends StatelessWidget {
             _FloxPreviewPlayerBar(
               channel: channel,
               onSelectExo: onOpenFullscreen,
-              previewFocusNode: previewFocusNode,
+              previewFocusNode: playChannelFocusNode ?? previewFocusNode,
               exoFocusNode: exoFocusNode,
               vlcFocusNode: vlcFocusNode,
               mpvFocusNode: mpvFocusNode,

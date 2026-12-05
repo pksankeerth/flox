@@ -13,6 +13,15 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.0.9',
+      title: 'IPTV Play Channel Confirmation, MediaCodec Buffering & List Virtualization',
+      changes: [
+        'Added dedicated Play Channel confirmation button for IPTV, decoupling D-pad/mouse row focus from immediate stream opens with _isStartingPlayback guard',
+        'Tuned MediaCodec hardware decoding (mediacodec,mediacodec-copy), framedrop=vo, 64MiB live buffer, 8s readahead, auto-reconnect flags, and persistent Player reuse across channel switches',
+        'Virtualized IPTV channel lists with fixed 64.0 itemExtent, 400.0 cacheExtent, RepaintBoundary, 50ms throttled focus updates scoped to rows, and 96x96 ResizeImage channel logos',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.0.8',
       title: 'Fire TV Feature Parity, Startup OTA Update Dialog & Cleartext HTTP',
       changes: [

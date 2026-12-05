@@ -1,7 +1,8 @@
 import 'flox_platform_io.dart' as flox_io;
 import 'dart:async';
 import 'dart:convert';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:fullscreen_window/fullscreen_window.dart';
@@ -100,6 +101,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
   VideoController? _videoController;
   VideoPlayerController? _media3Controller;
   bool _forceLibMpvFallback = false;
+  bool _forceMedia3Fallback = false;
   Duration? _pendingResumePosition;
   final List<StreamSubscription<dynamic>> _subs = [];
   int _loadToken = 0;
@@ -585,6 +587,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
         if (!mounted || err.trim().isEmpty) return;
         _connectionWatchdogTimer?.cancel();
         if (_tryActivateFallbackStream(err)) return;
+        if (_tryFallbackToMedia3ForIptv(err)) return;
         if (_tryAutoLearnAndRecoverFromError(err)) return;
         _bufferingNotifier.value = false;
         setState(() {
@@ -1102,6 +1105,15 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
 
   void _fallbackToLibMpv(String reason) {
     if (!mounted || _isExiting || _forceLibMpvFallback) return;
+    if (_forceMedia3Fallback) {
+      _connectionWatchdogTimer?.cancel();
+      _detachMedia3Listener();
+      _bufferingNotifier.value = false;
+      setState(() {
+        _playbackError = reason;
+      });
+      return;
+    }
     final resumePos = _position;
     _detachMedia3Listener();
     _forceLibMpvFallback = true;
@@ -1110,6 +1122,23 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
     }
     _showToast('Media3 fallback -> libmpv');
     unawaited(_openCurrentMedia(forceReopen: true));
+  }
+
+  bool _tryFallbackToMedia3ForIptv(String reason) {
+    if (!mounted ||
+        _isExiting ||
+        !_isIptv ||
+        kIsWeb ||
+        defaultTargetPlatform != TargetPlatform.android ||
+        _effectiveVideoDecoder == 'software' ||
+        _forceMedia3Fallback ||
+        _forceLibMpvFallback) {
+      return false;
+    }
+    _forceMedia3Fallback = true;
+    _showToast('Switching Live stream to Media3 fallback...');
+    unawaited(_openCurrentMedia(forceReopen: true));
+    return true;
   }
 
   String _preparePlaybackUrl(String rawUrl) =>
@@ -1121,6 +1150,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
     _detachMedia3Listener();
     if (!forceReopen) {
       _forceLibMpvFallback = false;
+      _forceMedia3Fallback = false;
       _autoRecoveryAttempted = false;
       _sessionVideoDecoderOverride = null;
       _sessionDolbyVisionOverride = null;
@@ -1191,6 +1221,11 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
           _playbackError == null &&
           (p == null || (!p.state.playing && p.state.position == Duration.zero));
       if (stalled) {
+        if (_tryFallbackToMedia3ForIptv(
+          'Live IPTV timed out after ${effectiveTimeout.inSeconds}s',
+        )) {
+          return;
+        }
         _bufferingNotifier.value = false;
         setState(() {
           _playbackError =
@@ -1199,12 +1234,13 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
       }
     });
 
-    final useMedia3 = FloxMediaEngine.shouldUseMedia3(
-      streamUrl: rawUrl,
-      mediaType: widget.mediaType,
-      videoDecoder: _effectiveVideoDecoder,
-      forceLibMpv: _forceLibMpvFallback,
-    );
+    final useMedia3 = _forceMedia3Fallback ||
+        FloxMediaEngine.shouldUseMedia3(
+          streamUrl: rawUrl,
+          mediaType: widget.mediaType,
+          videoDecoder: _effectiveVideoDecoder,
+          forceLibMpv: _forceLibMpvFallback,
+        );
 
     if (useMedia3) {
       try {
@@ -1283,6 +1319,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
       if (!res.opened) {
         final errText = res.errorMessage ?? 'Unable to open stream.';
         if (_tryActivateFallbackStream(errText)) return;
+        if (_tryFallbackToMedia3ForIptv(errText)) return;
         _connectionWatchdogTimer?.cancel();
         _bufferingNotifier.value = false;
         setState(() {
