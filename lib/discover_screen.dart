@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'details_screen.dart';
+import 'flox_services_rail.dart';
 import 'flox_typography.dart';
 import 'profile_storage.dart';
 import 'tv_focus.dart';
@@ -562,7 +563,7 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen> {
       backgroundColor: const Color(0xFF090B10),
       body: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(36, 76, 36, 24),
+          padding: const EdgeInsets.fromLTRB(36, 68, 36, 20),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -598,7 +599,20 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen> {
                   ),
                 ],
               ),
-              const SizedBox(height: 16),
+              const FloxServicesRailSection(
+                headerPadding: EdgeInsets.zero,
+                listPadding: EdgeInsets.symmetric(vertical: 8),
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                'Genres',
+                style: TextStyle(
+                  fontSize: FloxTypography.sectionHeaderSize,
+                  fontWeight: FontWeight.w700,
+                  color: Colors.white,
+                ),
+              ),
+              const SizedBox(height: 8),
 
               SizedBox(
                 height: 38,

@@ -13,6 +13,15 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.1.0',
+      title: '23-Service Streaming Hub & TMDB Watch Provider Discovery',
+      changes: [
+        'Added horizontal Services rail placed directly above Genres on Home and Discover featuring 23 global, free/FAST, and Indian streaming services (Netflix, Prime Video, JioHotstar, Disney+, Apple TV+, Max, Hulu, Paramount+, MGM+, Tubi, MUBI, SonyLIV, ZEE5, Peacock, Pluto TV, The Roku Channel, Plex, Lionsgate Play, Amazon MX Player, Starz, Sun NXT, Aha, and Hoichoi)',
+        'Wired dynamic TMDB Watch Provider logos with persistent local caching, dark rounded D-pad focus cards, and offline brand badges',
+        'Added dedicated Service Catalog screen with Movies and TV Shows tabs, paginated TMDB discovery, and one-click Details stream resolution',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.0.9',
       title: 'IPTV Play Channel Confirmation, MediaCodec Buffering & List Virtualization',
       changes: [

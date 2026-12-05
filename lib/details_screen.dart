@@ -516,29 +516,35 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
     required bool isSeries,
   }) async {
     final apiKey = FloxSettingsStore.tmdbApiKey.trim();
-    if (apiKey.isEmpty || !imdbId.startsWith('tt')) return;
+    final directTmdbNumeric = RegExp(r'^\d+$').hasMatch(imdbId.trim());
+    if (apiKey.isEmpty || (!imdbId.startsWith('tt') && !directTmdbNumeric)) {
+      return;
+    }
 
     try {
-      final findReq = FloxIptvIngestionService.buildTmdbRequest(
-        '/3/find/$imdbId',
-        queryParameters: const {'external_source': 'imdb_id'},
-        apiKeyOrToken: apiKey,
-      );
-      final findRes = await FloxIptvIngestionService.resilientGet(
-        findReq.uri.toString(),
-        extraHeaders: findReq.headers,
-        timeout: const Duration(seconds: 5),
-      );
-      if (findRes.statusCode != 200) return;
-
-      final findJson = jsonDecode(findRes.body) as Map<String, dynamic>;
       final tmdbType = isSeries ? 'tv' : 'movie';
-      final bucketKey = isSeries ? 'tv_results' : 'movie_results';
-      final results = (findJson[bucketKey] as List?) ?? [];
-      if (results.isEmpty || results.first is! Map) return;
+      String tmdbId = directTmdbNumeric ? imdbId.trim() : '';
+      if (tmdbId.isEmpty) {
+        final findReq = FloxIptvIngestionService.buildTmdbRequest(
+          '/3/find/$imdbId',
+          queryParameters: const {'external_source': 'imdb_id'},
+          apiKeyOrToken: apiKey,
+        );
+        final findRes = await FloxIptvIngestionService.resilientGet(
+          findReq.uri.toString(),
+          extraHeaders: findReq.headers,
+          timeout: const Duration(seconds: 5),
+        );
+        if (findRes.statusCode != 200) return;
 
-      final tmdbId = (results.first as Map)['id']?.toString() ?? '';
-      if (tmdbId.isEmpty) return;
+        final findJson = jsonDecode(findRes.body) as Map<String, dynamic>;
+        final bucketKey = isSeries ? 'tv_results' : 'movie_results';
+        final results = (findJson[bucketKey] as List?) ?? [];
+        if (results.isEmpty || results.first is! Map) return;
+
+        tmdbId = (results.first as Map)['id']?.toString() ?? '';
+        if (tmdbId.isEmpty) return;
+      }
 
       final detailReq = FloxIptvIngestionService.buildTmdbRequest(
         '/3/$tmdbType/$tmdbId',
@@ -1263,18 +1269,26 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
             ),
           ]);
         }
-      } else if (effectiveImdb != null && effectiveImdb.startsWith('tt')) {
+      } else if ((effectiveImdb != null && effectiveImdb.startsWith('tt')) ||
+          RegExp(r'^\d+$').hasMatch(widget.mediaId.trim())) {
+        final targetId =
+            (effectiveImdb != null && effectiveImdb.startsWith('tt'))
+                ? effectiveImdb
+                : widget.mediaId.trim();
         await Future.wait([
           _enrichWithTmdb(
-            imdbId: effectiveImdb,
+            imdbId: targetId,
             isSeries: normalizedType == 'series',
           ),
-          _enrichFromImdbPages(effectiveImdb),
+          if (targetId.startsWith('tt')) _enrichFromImdbPages(targetId),
           _loadSimilarTitles(
             mediaType: normalizedType,
             genres: genresList,
           ),
         ]);
+        if (mounted) setState(() => isLoadingMeta = false);
+      } else {
+        if (mounted) setState(() => isLoadingMeta = false);
       }
     } catch (_) {
       if (mounted) setState(() => isLoadingMeta = false);

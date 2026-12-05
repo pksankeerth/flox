@@ -15,6 +15,7 @@ import 'search_screen.dart';
 import 'iptv_screen.dart';
 import 'discover_screen.dart';
 import 'flox_logo.dart';
+import 'flox_services_rail.dart';
 import 'flox_version_service.dart';
 import 'my_media_screen.dart';
 import 'player_screen.dart';
@@ -1392,34 +1393,38 @@ class _FloxHomeScreenState extends State<FloxHomeScreen> {
           ),
           if (popularMovies.isNotEmpty)
             buildMediaRow('Popular Movies', popularMovies, isFirstRow: true),
+          FloxServicesRailSection(
+            firstCardFocusNode:
+                popularMovies.isEmpty ? _firstCatalogCardNode : null,
+            onMoveLeftFromFirst: _openMenuDrawer,
+            onMoveUp: popularMovies.isEmpty ? _handleUpFromFirstRow : null,
+          ),
+          FloxGenresRailSection(
+            onMoveLeftFromFirst: _openMenuDrawer,
+          ),
           if (newMovies.isNotEmpty)
             buildMediaRow(
               'New Releases • Movies',
               newMovies,
-              isFirstRow: popularMovies.isEmpty,
+              isFirstRow: false,
             ),
           if (popularSeries.isNotEmpty)
             buildMediaRow(
               'Popular Series',
               popularSeries,
-              isFirstRow: popularMovies.isEmpty && newMovies.isEmpty,
+              isFirstRow: false,
             ),
           if (newSeries.isNotEmpty)
             buildMediaRow(
               'New Releases • Series',
               newSeries,
-              isFirstRow: popularMovies.isEmpty &&
-                  newMovies.isEmpty &&
-                  popularSeries.isEmpty,
+              isFirstRow: false,
             ),
           if (actionMovies.isNotEmpty)
             buildMediaRow(
               'Action & Adventure',
               actionMovies,
-              isFirstRow: popularMovies.isEmpty &&
-                  newMovies.isEmpty &&
-                  popularSeries.isEmpty &&
-                  newSeries.isEmpty,
+              isFirstRow: false,
             ),
         ],
       ),
