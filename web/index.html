@@ -20,6 +20,7 @@
 
   <title>FLOX</title>
   <link rel="manifest" href="manifest.json">
+  <script src="https://cdn.jsdelivr.net/npm/hls.js@1.7.4/dist/hls.min.js"></script>
   <style>
     html, body {
       margin: 0;
@@ -100,6 +101,92 @@
           el.classList.add('hidden');
           setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 250);
         }
+      });
+
+      var _floxHlsInstances = {};
+      function _emitHlsEvent(viewType, payload) {
+        try {
+          window.dispatchEvent(new CustomEvent('flox-hls-state', {
+            detail: JSON.stringify(Object.assign({ viewType: viewType }, payload))
+          }));
+        } catch (_) {}
+      }
+      function _destroyHlsInstance(viewType) {
+        var inst = _floxHlsInstances[viewType];
+        if (inst) {
+          try { inst.destroy(); } catch (_) {}
+          delete _floxHlsInstances[viewType];
+        }
+      }
+      window.addEventListener('flox-hls-cmd', function (e) {
+        var cmd;
+        try {
+          cmd = typeof e.detail === 'string' ? JSON.parse(e.detail) : e.detail;
+        } catch (_) { return; }
+        if (!cmd || !cmd.viewType) return;
+        var vt = cmd.viewType;
+        var video = document.getElementById(vt);
+        if (cmd.action === 'destroy') {
+          _destroyHlsInstance(vt);
+          if (video) {
+            try { video.pause(); video.removeAttribute('src'); video.load(); } catch (_) {}
+          }
+          return;
+        }
+        if (!video || cmd.action !== 'open') return;
+        _destroyHlsInstance(vt);
+        var url = (cmd.url || '').trim();
+        var isHls = !!cmd.isHls;
+        var autoPlay = cmd.play !== false;
+        var netRetries = 0;
+        var mediaRetries = 0;
+        var safePlay = function () {
+          try {
+            var p = video.play();
+            if (p && typeof p.catch === 'function') p.catch(function () {});
+          } catch (_) {}
+        };
+        if (isHls && window.Hls && typeof window.Hls.isSupported === 'function' && window.Hls.isSupported()) {
+          var hls = new window.Hls({
+            enableWorker: true,
+            lowLatencyMode: false,
+            backBufferLength: 60,
+            maxBufferLength: 30
+          });
+          _floxHlsInstances[vt] = hls;
+          hls.on(window.Hls.Events.MANIFEST_PARSED, function () {
+            if (_floxHlsInstances[vt] !== hls) return;
+            _emitHlsEvent(vt, { type: 'buffering', value: false });
+            if (autoPlay) safePlay();
+          });
+          hls.on(window.Hls.Events.ERROR, function (_, data) {
+            if (_floxHlsInstances[vt] !== hls || !data || !data.fatal) return;
+            if (data.type === window.Hls.ErrorTypes.NETWORK_ERROR && netRetries < 2) {
+              netRetries++;
+              try { hls.startLoad(); return; } catch (_) {}
+            }
+            if (data.type === window.Hls.ErrorTypes.MEDIA_ERROR && mediaRetries < 2) {
+              mediaRetries++;
+              try { hls.recoverMediaError(); return; } catch (_) {}
+            }
+            _destroyHlsInstance(vt);
+            var code = data.response ? data.response.code : null;
+            var details = data.details || 'manifestLoadError';
+            _emitHlsEvent(vt, { type: 'error', code: code, details: details, url: url });
+          });
+          hls.loadSource(url);
+          hls.attachMedia(video);
+          return;
+        }
+        if (isHls && video.canPlayType && video.canPlayType('application/vnd.apple.mpegurl')) {
+          video.src = url;
+          video.load();
+          if (autoPlay) safePlay();
+          return;
+        }
+        video.src = url;
+        video.load();
+        if (autoPlay) safePlay();
       });
     })();
   </script>

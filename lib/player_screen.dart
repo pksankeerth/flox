@@ -9,6 +9,7 @@ import 'package:fullscreen_window/fullscreen_window.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:video_player/video_player.dart' hide VideoTrack;
 import 'addons_screen.dart';
 import 'flox_media_engine.dart';
@@ -100,6 +101,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
   Player? _player;
   VideoController? _videoController;
   VideoPlayerController? _media3Controller;
+  flox_io.FloxWebStreamHandle? _webHlsHandle;
   bool _forceLibMpvFallback = false;
   bool _forceMedia3Fallback = false;
   Duration? _pendingResumePosition;
@@ -1053,6 +1055,17 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
     }
   }
 
+  void _detachWebHlsCallbacks() {
+    final wh = _webHlsHandle;
+    if (wh != null) {
+      wh.onPlayingChanged = null;
+      wh.onBufferingChanged = null;
+      wh.onProgressChanged = null;
+      wh.onError = null;
+      _webHlsHandle = null;
+    }
+  }
+
   void _onMedia3Update() {
     final c = _media3Controller;
     if (!mounted || c == null || _isExiting) return;
@@ -1148,6 +1161,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
     final token = ++_loadToken;
     _connectionWatchdogTimer?.cancel();
     _detachMedia3Listener();
+    _detachWebHlsCallbacks();
     if (!forceReopen) {
       _forceLibMpvFallback = false;
       _forceMedia3Fallback = false;
@@ -1233,6 +1247,76 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
         });
       }
     });
+
+    if (FloxMediaEngine.shouldUseWebHls(
+      streamUrl: rawUrl,
+      mediaType: widget.mediaType,
+    )) {
+      try {
+        for (final s in _subs) {
+          await s.cancel();
+        }
+        _subs.clear();
+        _player = null;
+        _videoController = null;
+
+        final handle = await _engine.openWebHlsStream(
+          ownerId: _engineOwnerId,
+          rawUrl: rawUrl,
+          channelId: _activeChannelId,
+          profile: _playbackProfile,
+          play: true,
+        );
+        if (!mounted || token != _loadToken) return;
+
+        handle.setBoxFit(_currentBoxFit);
+        handle.onPlayingChanged = (playing) {
+          if (!mounted || token != _loadToken) return;
+          if (playing) _connectionWatchdogTimer?.cancel();
+          setState(() => _isPlaying = playing);
+        };
+        handle.onBufferingChanged = (buffering) {
+          if (!mounted || token != _loadToken) return;
+          if (!buffering) _connectionWatchdogTimer?.cancel();
+          _bufferingNotifier.value = buffering;
+        };
+        handle.onProgressChanged = (pos, dur) {
+          if (!mounted || token != _loadToken) return;
+          if (dur > Duration.zero && dur != _duration) {
+            _durationNotifier.value = dur;
+          }
+          if (!_isSeeking) {
+            _positionNotifier.value = pos;
+            final totalMs = _duration.inMilliseconds;
+            if (totalMs > 0) {
+              _seekProgressNotifier.value =
+                  (pos.inMilliseconds / totalMs).clamp(0.0, 1.0);
+            }
+          }
+        };
+        handle.onError = (errMsg) {
+          if (!mounted || token != _loadToken) return;
+          _connectionWatchdogTimer?.cancel();
+          _bufferingNotifier.value = false;
+          setState(() => _playbackError = errMsg);
+        };
+
+        setState(() {
+          _webHlsHandle = handle;
+          _isPlaying = handle.isPlaying;
+        });
+        _connectionWatchdogTimer?.cancel();
+        return;
+      } catch (e) {
+        if (!mounted || token != _loadToken || _isExiting) return;
+        _connectionWatchdogTimer?.cancel();
+        _bufferingNotifier.value = false;
+        setState(() {
+          _playbackError = e.toString();
+        });
+        return;
+      }
+    }
 
     final useMedia3 = _forceMedia3Fallback ||
         FloxMediaEngine.shouldUseMedia3(
@@ -1389,6 +1473,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
     }
     _subs.clear();
     _detachMedia3Listener();
+    _detachWebHlsCallbacks();
     _backBtnNode.dispose();
     _sliderFocusNode.dispose();
     _playPauseNode.dispose();
@@ -1479,6 +1564,18 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
   }
 
   Future<void> _togglePlayPause() async {
+    final wh = _webHlsHandle;
+    if (wh != null) {
+      if (wh.isPlaying) {
+        wh.pause();
+        setState(() => _isPlaying = false);
+      } else {
+        wh.play();
+        setState(() => _isPlaying = true);
+      }
+      _registerUserActivity(reveal: true);
+      return;
+    }
     final m3 = _media3Controller;
     if (m3 != null) {
       _seekHoldUntil = DateTime.now().add(const Duration(milliseconds: 450));
@@ -1536,6 +1633,11 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
       final commitPos = _pendingSeekTarget;
       _pendingSeekTarget = null;
       if (commitPos == null) return;
+      final wh = _webHlsHandle;
+      if (wh != null) {
+        wh.seek(commitPos);
+        return;
+      }
       final m3 = _media3Controller;
       if (m3 != null) {
         try {
@@ -1570,6 +1672,11 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
     _seekHoldUntil = DateTime.now().add(const Duration(milliseconds: 900));
     _seekProgressNotifier.value = clampedFraction;
     _positionNotifier.value = target;
+    final wh = _webHlsHandle;
+    if (wh != null) {
+      wh.seek(target);
+      return;
+    }
     final m3 = _media3Controller;
     if (m3 != null) {
       try {
@@ -1622,10 +1729,33 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
 
     if (kIsWeb) {
       await Clipboard.setData(ClipboardData(text: rawUrl));
-      flox_io.downloadWebM3uPlaylist(widget.title, rawUrl);
+      final appId = FloxExtendedSettingsStore.externalPlayerApp;
+      final label = FloxMediaEngine.desktopExternalPlayerLabel(appId);
+      final launched = await FloxMediaEngine.launchDesktopExternalPlayer(
+        playerApp: appId,
+        streamUrl: rawUrl,
+      );
       if (!autoTriggered && mounted) {
-        _showToast(
-          'Stream copied & .m3u downloaded — open with VLC',
+        final messenger = ScaffoldMessenger.of(context);
+        messenger.hideCurrentSnackBar();
+        messenger.showSnackBar(
+          SnackBar(
+            duration: const Duration(seconds: 6),
+            backgroundColor: const Color(0xFF162032),
+            content: Text(
+              launched
+                  ? 'Launched $label protocol handler ($appId://) • Stream URL copied'
+                  : 'Stream URL copied • If $label did not open, register $appId:// in Settings > Player',
+              style: const TextStyle(color: Colors.white),
+            ),
+            action: SnackBarAction(
+              label: 'Copy Stream URL',
+              textColor: const Color(0xFF38BDF8),
+              onPressed: () {
+                Clipboard.setData(ClipboardData(text: rawUrl));
+              },
+            ),
+          ),
         );
       }
       return;
@@ -1667,15 +1797,24 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
       context: context,
       title: 'Switch External Player',
       currentValue: FloxExtendedSettingsStore.externalPlayerApp,
-      options: const [
-        FloxTvOption(value: 'ask', label: 'System Chooser / Ask Every Time'),
-        FloxTvOption(value: 'vlc', label: 'VLC'),
-        FloxTvOption(value: 'mx_player', label: 'MX Player'),
-        FloxTvOption(value: 'mx_player_pro', label: 'MX Player Pro'),
-        FloxTvOption(value: 'mpv', label: 'mpv'),
-        FloxTvOption(value: 'nova', label: 'Nova Video Player'),
-        FloxTvOption(value: 'kodi', label: 'Kodi'),
-      ],
+      options: kIsWeb
+          ? const [
+              FloxTvOption(value: 'vlc', label: 'VLC Desktop (vlc://)'),
+              FloxTvOption(
+                  value: 'potplayer', label: 'PotPlayer (potplayer://)'),
+              FloxTvOption(value: 'mpv', label: 'MPV (mpv://)'),
+              FloxTvOption(value: 'iina', label: 'IINA (iina://)'),
+            ]
+          : const [
+              FloxTvOption(
+                  value: 'ask', label: 'System Chooser / Ask Every Time'),
+              FloxTvOption(value: 'vlc', label: 'VLC'),
+              FloxTvOption(value: 'mx_player', label: 'MX Player'),
+              FloxTvOption(value: 'mx_player_pro', label: 'MX Player Pro'),
+              FloxTvOption(value: 'mpv', label: 'mpv'),
+              FloxTvOption(value: 'nova', label: 'Nova Video Player'),
+              FloxTvOption(value: 'kodi', label: 'Kodi'),
+            ],
     );
     if (!mounted) return;
     setState(() => _sheetOpen = false);
@@ -2166,6 +2305,13 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
     final idx = speeds.indexOf(_playbackSpeed);
     final next = speeds[(idx + 1) % speeds.length];
     setState(() => _playbackSpeed = next);
+    final wh = _webHlsHandle;
+    if (wh != null) {
+      wh.setPlaybackSpeed(next);
+      _showToast('Speed: ${next}x');
+      _registerUserActivity();
+      return;
+    }
     final m3 = _media3Controller;
     if (m3 != null) {
       try {
@@ -2312,6 +2458,15 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
   }
 
   Widget _buildVideoCanvas() {
+    final wh = _webHlsHandle;
+    if (wh != null) {
+      return SizedBox.expand(
+        child: ColoredBox(
+          color: Colors.black,
+          child: flox_io.buildWebHlsVideoWidget(wh, fit: _currentBoxFit),
+        ),
+      );
+    }
     final m3 = _media3Controller;
     if (m3 != null) {
       return ValueListenableBuilder<VideoPlayerValue>(
@@ -3227,6 +3382,51 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
                                       size: 18),
                                   label: const Text('External Player'),
                                 ),
+                                if (kIsWeb && _currentStreamUrl.isNotEmpty) ...[
+                                  ElevatedButton.icon(
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: const Color(0xFF0EA5E9),
+                                      foregroundColor: Colors.black,
+                                    ),
+                                    onPressed: () async {
+                                      await Clipboard.setData(
+                                        ClipboardData(text: _currentStreamUrl),
+                                      );
+                                      await launchUrl(
+                                        Uri.parse(
+                                          FloxMediaEngine
+                                              .buildDesktopExternalProtocolUri(
+                                            'vlc',
+                                            _currentStreamUrl,
+                                          ),
+                                        ),
+                                        mode: LaunchMode.externalApplication,
+                                      );
+                                    },
+                                    icon: const Icon(
+                                      Icons.play_circle_filled_rounded,
+                                      size: 18,
+                                    ),
+                                    label: const Text('Open in Desktop VLC'),
+                                  ),
+                                  OutlinedButton.icon(
+                                    style: OutlinedButton.styleFrom(
+                                      foregroundColor: const Color(0xFF34D399),
+                                      side: const BorderSide(
+                                        color: Color(0xFF34D399),
+                                      ),
+                                    ),
+                                    onPressed: () async {
+                                      await Clipboard.setData(
+                                        ClipboardData(text: _currentStreamUrl),
+                                      );
+                                      _showToast('Stream URL copied');
+                                    },
+                                    icon: const Icon(Icons.copy_rounded,
+                                        size: 17),
+                                    label: const Text('Copy Stream URL'),
+                                  ),
+                                ],
                               ],
                             ),
                           ],

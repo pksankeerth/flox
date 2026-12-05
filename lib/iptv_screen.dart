@@ -7022,16 +7022,30 @@ class _FloxPreviewPlayerBarState extends State<_FloxPreviewPlayerBar> {
 
     if (kIsWeb) {
       await Clipboard.setData(ClipboardData(text: url));
-      flox_io.downloadWebM3uPlaylist(title, url);
+      final appKey = mode == 'MPV' ? 'mpv' : 'vlc';
+      final launched = await FloxMediaEngine.launchDesktopExternalPlayer(
+        playerApp: appKey,
+        streamUrl: url,
+      );
       if (mounted) {
         ScaffoldMessenger.of(context)
           ..hideCurrentSnackBar()
           ..showSnackBar(
             SnackBar(
+              duration: const Duration(seconds: 6),
               backgroundColor: const Color(0xFF162032),
               content: Text(
-                '$mode: Stream URL copied & .m3u downloaded — open in $mode',
+                launched
+                    ? '$mode ($appKey://) launched • Stream URL copied'
+                    : 'Stream URL copied — install/register $appKey:// handler or paste URL into $mode',
                 style: const TextStyle(color: Colors.white),
+              ),
+              action: SnackBarAction(
+                label: 'Copy Stream URL',
+                textColor: const Color(0xFF38BDF8),
+                onPressed: () {
+                  Clipboard.setData(ClipboardData(text: url));
+                },
               ),
             ),
           );

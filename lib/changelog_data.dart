@@ -13,6 +13,15 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.1.2',
+      title: 'Web IPTV hls.js Integration & Desktop External Player Protocols',
+      changes: [
+        'Integrated hls.js v1.7.4 in web/index.html and FloxMediaEngine for reliable browser IPTV HLS playback with Safari native fallback, worker recovery, and clean instance teardown',
+        'Replaced Web .m3u file downloads with custom protocol handlers (vlc://, potplayer://, mpv://, iina://), Copy Stream URL toast action, and Windows .reg setup helper in Settings > Player',
+        'Added CORS and mixed-content diagnostic feedback on Web playback errors with one-click Open in Desktop VLC and Copy Stream URL actions',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.1.0',
       title: '23-Service Streaming Hub & TMDB Watch Provider Discovery',
       changes: [

@@ -630,3 +630,35 @@ Future<String?> downloadStreamToApkFile({
 }
 
 void downloadWebM3uPlaylist(String title, String url) {}
+
+class FloxWebStreamHandle {
+  void Function(bool playing)? onPlayingChanged;
+  void Function(bool buffering)? onBufferingChanged;
+  void Function(Duration position, Duration duration)? onProgressChanged;
+  void Function(String errorMessage)? onError;
+
+  bool get isPlaying => false;
+
+  Future<void> open(
+    String streamUrl, {
+    bool isLiveIptv = false,
+    bool play = true,
+  }) async {}
+
+  void play() {}
+  void pause() {}
+  void seek(Duration target) {}
+  void setVolume(double percent) {}
+  void setMuted(bool muted) {}
+  void setPlaybackSpeed(double speed) {}
+  void setBoxFit(BoxFit fit) {}
+  void dispose() {}
+}
+
+FloxWebStreamHandle? createWebHlsStreamHandle() => null;
+
+Widget buildWebHlsVideoWidget(
+  FloxWebStreamHandle handle, {
+  BoxFit fit = BoxFit.contain,
+}) =>
+    const SizedBox.shrink();

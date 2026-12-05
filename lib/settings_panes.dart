@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'addons_screen.dart';
 import 'changelog_data.dart';
 import 'flox_logo.dart';
+import 'flox_media_engine.dart';
 import 'flox_platform_io.dart' as flox_io;
 import 'flox_typography.dart';
 import 'flox_version_service.dart';
@@ -2575,14 +2576,17 @@ class _FloxPlaybackPaneState extends State<FloxPlaybackPane> {
               _PanePickerRow<String>(
                 icon: Icons.open_in_new_rounded,
                 title: 'External Player App',
-                subtitle: 'Target Android app or system chooser for External Player',
+                subtitle:
+                    'Target Android app or Desktop Web protocol handler (vlc://, potplayer://, mpv://, iina://)',
                 currentValue: FloxExtendedSettingsStore.externalPlayerApp,
                 displayValue:
                     switch (FloxExtendedSettingsStore.externalPlayerApp) {
-                  'vlc' => 'VLC',
+                  'vlc' => 'VLC (vlc://)',
+                  'potplayer' => 'PotPlayer (potplayer://)',
+                  'mpv' => 'MPV (mpv://)',
+                  'iina' => 'IINA (iina://)',
                   'mx_player' => 'MX Player',
                   'mx_player_pro' => 'MX Player Pro',
-                  'mpv' => 'mpv',
                   'nova' => 'Nova Video Player',
                   'kodi' => 'Kodi',
                   _ => 'System Chooser / Ask Every Time',
@@ -2592,11 +2596,14 @@ class _FloxPlaybackPaneState extends State<FloxPlaybackPane> {
                     value: 'ask',
                     label: 'System Chooser / Ask Every Time',
                   ),
-                  FloxTvOption(value: 'vlc', label: 'VLC'),
+                  FloxTvOption(value: 'vlc', label: 'VLC (vlc://)'),
+                  FloxTvOption(
+                      value: 'potplayer', label: 'PotPlayer (potplayer://)'),
+                  FloxTvOption(value: 'mpv', label: 'MPV (mpv://)'),
+                  FloxTvOption(value: 'iina', label: 'IINA (iina://)'),
                   FloxTvOption(value: 'mx_player', label: 'MX Player'),
                   FloxTvOption(
                       value: 'mx_player_pro', label: 'MX Player Pro'),
-                  FloxTvOption(value: 'mpv', label: 'mpv'),
                   FloxTvOption(value: 'nova', label: 'Nova Video Player'),
                   FloxTvOption(value: 'kodi', label: 'Kodi'),
                 ],
@@ -2605,6 +2612,33 @@ class _FloxPlaybackPaneState extends State<FloxPlaybackPane> {
                     () => FloxExtendedSettingsStore.externalPlayerApp = v,
                   );
                   _saveExtended();
+                },
+              ),
+              const SizedBox(height: 6),
+              _PaneActionRow(
+                icon: Icons.terminal_rounded,
+                title: 'Windows Desktop Protocol Handler (.reg Helper)',
+                subtitle:
+                    'Copy Windows .reg snippet if vlc:// is not yet registered for browser-to-desktop playback',
+                trailingValue: 'Copy .reg',
+                onTap: () {
+                  Clipboard.setData(
+                    const ClipboardData(
+                      text: FloxMediaEngine.windowsVlcProtocolRegSnippet,
+                    ),
+                  );
+                  if (!mounted) return;
+                  ScaffoldMessenger.of(context)
+                    ..hideCurrentSnackBar()
+                    ..showSnackBar(
+                      const SnackBar(
+                        backgroundColor: Color(0xFF162032),
+                        content: Text(
+                          'Copied Windows vlc:// .reg snippet — save as vlc_protocol.reg and import into Windows Registry.',
+                          style: TextStyle(color: Colors.white),
+                        ),
+                      ),
+                    );
                 },
               ),
             ],

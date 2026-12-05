@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart'
     show TargetPlatform, ValueListenable, ValueNotifier, defaultTargetPlatform, kIsWeb;
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:video_player/video_player.dart';
 import 'flox_platform_io.dart' as flox_io;
 import 'iptv_ingestion.dart';
@@ -88,6 +89,7 @@ class FloxMediaEngine {
   Player? _player;
   VideoController? _videoController;
   VideoPlayerController? _media3Controller;
+  flox_io.FloxWebStreamHandle? _webHlsHandle;
   String? _media3RelayUrl;
   bool _nativePropertiesConfigured = false;
   FloxPlaybackProfile _activeProfile = FloxPlaybackProfile.liveIptv;
@@ -115,8 +117,11 @@ class FloxMediaEngine {
   Player? get player => _player;
   VideoController? get videoController => _videoController;
   VideoPlayerController? get media3Controller => _media3Controller;
+  flox_io.FloxWebStreamHandle? get webHlsHandle => _webHlsHandle;
   bool get isUsingMedia3 => _media3Controller != null;
-  bool get hasActivePlayer => _player != null || _media3Controller != null;
+  bool get isUsingWebHls => _webHlsHandle != null;
+  bool get hasActivePlayer =>
+      _player != null || _media3Controller != null || _webHlsHandle != null;
   bool get isOpeningStream => _isOpeningStream;
   ValueListenable<bool> get isOpeningStreamNotifier => _isOpeningStreamNotifier;
   ValueListenable<bool> get hasVideoOutputNotifier => _hasVideoOutputNotifier;
@@ -231,6 +236,16 @@ class FloxMediaEngine {
     }
   }
 
+  Future<void> _disposeWebHlsLocked() async {
+    final handle = _webHlsHandle;
+    _webHlsHandle = null;
+    if (handle != null) {
+      try {
+        handle.dispose();
+      } catch (_) {}
+    }
+  }
+
   Future<void> _disposeLibMpvLocked() async {
     final oldPlayer = _player;
     _player = null;
@@ -246,6 +261,118 @@ class FloxMediaEngine {
         await oldPlayer.dispose();
       } catch (_) {}
     }
+  }
+
+  /// Builds desktop custom-protocol URI (`vlc://`, `potplayer://`, `mpv://`, `iina://`)
+  /// so Web browsers launch native desktop media players instead of downloading streams.
+  static String buildDesktopExternalProtocolUri(
+    String playerApp,
+    String streamUrl,
+  ) {
+    final cleanUrl = streamUrl.trim();
+    final lowerApp = playerApp.trim().toLowerCase();
+    return switch (lowerApp) {
+      'potplayer' => 'potplayer://$cleanUrl',
+      'mpv' => 'mpv://$cleanUrl',
+      'iina' => 'iina://weblink?url=${Uri.encodeComponent(cleanUrl)}',
+      _ => 'vlc://$cleanUrl',
+    };
+  }
+
+  static String desktopExternalPlayerLabel(String playerApp) {
+    return switch (playerApp.trim().toLowerCase()) {
+      'potplayer' => 'PotPlayer',
+      'mpv' => 'MPV',
+      'iina' => 'IINA',
+      _ => 'VLC',
+    };
+  }
+
+  static const String windowsVlcProtocolRegSnippet =
+      'Windows Registry Editor Version 5.00\r\n\r\n'
+      '[HKEY_CLASSES_ROOT\\vlc]\r\n'
+      '@="URL:VLC Protocol"\r\n'
+      '"URL Protocol"=""\r\n\r\n'
+      '[HKEY_CLASSES_ROOT\\vlc\\shell\\open\\command]\r\n'
+      '@="\\"C:\\\\Program Files\\\\VideoLAN\\\\VLC\\\\vlc.exe\\" \\"%1\\""\r\n';
+
+  static Future<bool> launchDesktopExternalPlayer({
+    required String playerApp,
+    required String streamUrl,
+  }) async {
+    final proto = buildDesktopExternalProtocolUri(playerApp, streamUrl);
+    try {
+      return await launchUrl(
+        Uri.parse(proto),
+        mode: LaunchMode.externalApplication,
+      );
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static bool shouldUseWebHls({
+    required String streamUrl,
+    required String mediaType,
+  }) {
+    if (!kIsWeb) return false;
+    final clean = streamUrl.trim();
+    return clean.isNotEmpty;
+  }
+
+  Future<flox_io.FloxWebStreamHandle> openWebHlsStream({
+    required String ownerId,
+    required String rawUrl,
+    String channelId = '',
+    FloxPlaybackProfile profile = FloxPlaybackProfile.liveIptv,
+    bool play = true,
+  }) async {
+    final trimmedUrl =
+        FloxIptvIngestionService.preparePlayableStreamUrl(rawUrl);
+    if (trimmedUrl.isEmpty) {
+      throw Exception('No stream URL provided.');
+    }
+    final int token = ++_streamToken;
+    _isOpeningStream = true;
+    _isOpeningStreamNotifier.value = true;
+
+    return _serialize(() async {
+      try {
+        if (token != _streamToken) {
+          throw Exception('Cancelled');
+        }
+        await _disposeMedia3Locked();
+        await _disposeLibMpvLocked();
+
+        final handle = _webHlsHandle ?? flox_io.createWebHlsStreamHandle();
+        if (handle == null) {
+          throw Exception('Web HLS controller unavailable on this platform.');
+        }
+        _webHlsHandle = handle;
+        await handle.open(
+          trimmedUrl,
+          isLiveIptv: profile == FloxPlaybackProfile.liveIptv,
+          play: play,
+        );
+        if (token != _streamToken) {
+          throw Exception('Cancelled');
+        }
+        _activeOwnerId = ownerId;
+        _activeChannelId = channelId;
+        _activeRawUrl = trimmedUrl;
+        _activeResolvedUrl = trimmedUrl;
+        _activeHeaders = const {};
+        _activeProfile = profile;
+        _isFullscreenActive = true;
+        _hasBufferedMedia = true;
+        return handle;
+      } finally {
+        if (token == _streamToken) {
+          _isOpeningStream = false;
+          _isOpeningStreamNotifier.value = false;
+        }
+      }
+    });
   }
 
   /// Determines whether Android native Media3 (`video_player`) should be used
@@ -287,6 +414,7 @@ class FloxMediaEngine {
     String? targetUrl,
   }) async {
     // Enforce strict single hardware decoder invariant before bringing up libmpv.
+    await _disposeWebHlsLocked();
     await _disposeMedia3Locked();
 
     final effectiveDecoder = FloxExtendedSettingsStore.normalizeVideoDecoder(
@@ -937,7 +1065,8 @@ class FloxMediaEngine {
       VideoPlayerController? created;
       String? relayUrl;
       try {
-        // Strict single hardware decoder: tear down libmpv & any prior Media3 instance first.
+        // Strict single hardware decoder: tear down web HLS, libmpv & any prior Media3 instance first.
+        await _disposeWebHlsLocked();
         await _disposeLibMpvLocked();
         await _disposeMedia3Locked();
 
@@ -1065,6 +1194,12 @@ class FloxMediaEngine {
   Future<void> pauseActive({String? ifOwnerId}) {
     return _serialize(() async {
       if (ifOwnerId != null && _activeOwnerId != ifOwnerId) return;
+      final webHls = _webHlsHandle;
+      if (webHls != null) {
+        try {
+          webHls.pause();
+        } catch (_) {}
+      }
       final m3 = _media3Controller;
       if (m3 != null) {
         try {
@@ -1099,6 +1234,7 @@ class FloxMediaEngine {
       _isFullscreenActive = false;
       _isOpeningStream = false;
       _isOpeningStreamNotifier.value = false;
+      await _disposeWebHlsLocked();
       await _disposeMedia3Locked();
       await _disposeLibMpvLocked();
     });
