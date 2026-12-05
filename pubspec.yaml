@@ -35,14 +35,17 @@ flutter:
     - assets/icon/
 
 flutter_launcher_icons:
-  android: "launcher_icon"
+  android: true
   ios: false
-  image_path: "assets/icon/flox_logo.png"
+  image_path: "assets/icon/flox_icon.png"
   min_sdk_android: 21
-  adaptive_icon_background: "#090B10"
-  adaptive_icon_foreground: "assets/icon/flox_logo.png"
+  adaptive_icon_background: "#0B0E14"
+  adaptive_icon_foreground: "assets/icon/flox_foreground.png"
   web:
     generate: true
-    image_path: "assets/icon/flox_logo.png"
-    background_color: "#090B10"
-    theme_color: "#F43F5E"
+    image_path: "assets/icon/flox_icon.png"
+    background_color: "#0B0E14"
+    theme_color: "#0B0E14"
+  windows:
+    generate: true
+    image_path: "assets/icon/flox_icon.png"

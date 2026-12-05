@@ -103,6 +103,22 @@
         }
       });
 
+      window.addEventListener('flox-web-hard-reload', function () {
+        var swTask = ('serviceWorker' in navigator && navigator.serviceWorker.getRegistrations)
+          ? navigator.serviceWorker.getRegistrations().then(function (regs) {
+              return Promise.all(regs.map(function (r) { return r.unregister(); }));
+            }).catch(function () {})
+          : Promise.resolve();
+        var cacheTask = ('caches' in window && caches.keys)
+          ? caches.keys().then(function (keys) {
+              return Promise.all(keys.map(function (k) { return caches.delete(k); }));
+            }).catch(function () {})
+          : Promise.resolve();
+        Promise.all([swTask, cacheTask]).finally(function () {
+          window.location.reload();
+        });
+      });
+
       var _floxHlsInstances = {};
       function _emitHlsEvent(viewType, payload) {
         try {
@@ -151,7 +167,8 @@
             enableWorker: true,
             lowLatencyMode: false,
             backBufferLength: 60,
-            maxBufferLength: 30
+            maxBufferLength: 30,
+            abrEwmaDefaultEstimate: 3000000
           });
           _floxHlsInstances[vt] = hls;
           hls.on(window.Hls.Events.MANIFEST_PARSED, function () {

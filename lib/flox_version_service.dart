@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'changelog_data.dart';
 import 'flox_logo.dart';
 import 'flox_platform_io.dart' as flox_io;
@@ -17,6 +18,8 @@ class FloxOtaReleaseInfo {
   final String version;
   final int? buildNumber;
   final String apkUrl;
+  final String desktopUrl;
+  final String releasePageUrl;
   final String notes;
   final bool hasNewer;
 
@@ -24,6 +27,8 @@ class FloxOtaReleaseInfo {
     required this.version,
     this.buildNumber,
     required this.apkUrl,
+    this.desktopUrl = '',
+    this.releasePageUrl = '',
     required this.notes,
     required this.hasNewer,
   });
@@ -121,17 +126,35 @@ class FloxVersionService {
     return 0;
   }
 
+  static Future<FloxAppVersionInfo> readRunningPlatformVersion() async {
+    String version = _fallbackSemver;
+    String buildNumber = '';
+    try {
+      final info = await PackageInfo.fromPlatform();
+      final pkgVer = info.version.trim();
+      final pkgBuild = info.buildNumber.trim();
+      if (pkgVer.isNotEmpty) version = pkgVer;
+      if (pkgBuild.isNotEmpty) buildNumber = pkgBuild;
+    } catch (_) {}
+    return FloxAppVersionInfo(version: version, buildNumber: buildNumber);
+  }
+
   Future<FloxOtaReleaseInfo?> checkForOtaUpdate({
     Duration timeout = const Duration(seconds: 7),
   }) async {
-    final localInfo = await load(forceRefresh: kIsWeb);
+    final runningInfo = await readRunningPlatformVersion();
+    unawaited(load(forceRefresh: kIsWeb));
     final base = FloxSettingsStore.webConfiguratorBaseUrl.trim();
     final cleanBase =
         base.endsWith('/') ? base.substring(0, base.length - 1) : base;
     final ts = DateTime.now().millisecondsSinceEpoch;
     final endpoints = <String>[
-      if (cleanBase.isNotEmpty) '$cleanBase/api/release',
+      if (kIsWeb)
+        Uri.base.resolve('version.json').replace(
+          queryParameters: {'t': '$ts'},
+        ).toString(),
       if (cleanBase.isNotEmpty) '$cleanBase/version.json?t=$ts',
+      if (cleanBase.isNotEmpty) '$cleanBase/api/release?t=$ts',
       'https://api.github.com/repos/floxtv/flox/releases/latest',
     ];
 
@@ -139,6 +162,10 @@ class FloxVersionService {
     int? foundBuild;
     String foundNotes = '';
     String foundApkUrl = '';
+    String foundDesktopUrl = '';
+    String foundReleasePageUrl = cleanBase.isNotEmpty
+        ? cleanBase
+        : 'https://github.com/floxtv/flox/releases/latest';
 
     final client = http.Client();
     try {
@@ -150,6 +177,7 @@ class FloxVersionService {
                 headers: const {
                   'Accept': 'application/json',
                   'Cache-Control': 'no-cache, no-store, must-revalidate',
+                  'Pragma': 'no-cache',
                 },
               )
               .timeout(timeout);
@@ -170,15 +198,32 @@ class FloxVersionService {
               (data['notes'] ?? data['body'] ?? '').toString().trim();
           var rawApkUrl =
               (data['apk_url'] ?? data['apkUrl'] ?? '').toString().trim();
-          if (rawApkUrl.isEmpty && data['assets'] is List) {
+          var rawDesktopUrl = (data['windows_url'] ??
+                  data['desktop_url'] ??
+                  data['windowsUrl'] ??
+                  data['desktopUrl'] ??
+                  '')
+              .toString()
+              .trim();
+          final rawHtmlUrl =
+              (data['html_url'] ?? data['release_url'] ?? '').toString().trim();
+          if (rawHtmlUrl.startsWith('http')) {
+            foundReleasePageUrl = rawHtmlUrl;
+          }
+
+          if (data['assets'] is List) {
             for (final asset in (data['assets'] as List)) {
-              if (asset is Map) {
-                final dl =
-                    (asset['browser_download_url'] ?? '').toString().trim();
-                if (dl.toLowerCase().endsWith('.apk')) {
-                  rawApkUrl = dl;
-                  break;
-                }
+              if (asset is! Map) continue;
+              final dl = (asset['browser_download_url'] ?? '').toString().trim();
+              final lower = dl.toLowerCase();
+              if (rawApkUrl.isEmpty && lower.endsWith('.apk')) {
+                rawApkUrl = dl;
+              } else if (rawDesktopUrl.isEmpty &&
+                  (lower.endsWith('.exe') ||
+                      lower.endsWith('.msix') ||
+                      lower.endsWith('.msi') ||
+                      (lower.endsWith('.zip') && lower.contains('win')))) {
+                rawDesktopUrl = dl;
               }
             }
           }
@@ -195,7 +240,15 @@ class FloxVersionService {
           if (foundApkUrl.isEmpty && rawApkUrl.isNotEmpty) {
             foundApkUrl = rawApkUrl;
           }
-          if (foundVersion.isNotEmpty && foundApkUrl.isNotEmpty) {
+          if (foundDesktopUrl.isEmpty && rawDesktopUrl.isNotEmpty) {
+            foundDesktopUrl = rawDesktopUrl;
+          }
+          final satisfiedForPlatform = kIsWeb
+              ? foundVersion.isNotEmpty
+              : (defaultTargetPlatform == TargetPlatform.android
+                  ? (foundVersion.isNotEmpty && foundApkUrl.isNotEmpty)
+                  : (foundVersion.isNotEmpty && foundDesktopUrl.isNotEmpty));
+          if (satisfiedForPlatform) {
             break;
           }
         } catch (_) {}
@@ -204,24 +257,26 @@ class FloxVersionService {
       client.close();
     }
 
-    if (foundVersion.isEmpty && foundApkUrl.isEmpty) {
+    if (foundVersion.isEmpty && foundApkUrl.isEmpty && foundDesktopUrl.isEmpty) {
       return null;
     }
 
-    final localBuildInt = int.tryParse(localInfo.buildNumber.trim());
+    final localBuildInt = int.tryParse(runningInfo.buildNumber.trim());
     final hasNewer = foundVersion.isNotEmpty &&
         compareVersionAndBuild(
               foundVersion,
-              localInfo.version,
+              runningInfo.version,
               remoteBuild: foundBuild,
               localBuild: localBuildInt,
             ) >
             0;
 
     return FloxOtaReleaseInfo(
-      version: foundVersion.isNotEmpty ? foundVersion : localInfo.version,
+      version: foundVersion.isNotEmpty ? foundVersion : runningInfo.version,
       buildNumber: foundBuild,
       apkUrl: foundApkUrl,
+      desktopUrl: foundDesktopUrl,
+      releasePageUrl: foundReleasePageUrl,
       notes: foundNotes,
       hasNewer: hasNewer,
     );
@@ -262,25 +317,126 @@ class FloxVersionService {
     return launched == true;
   }
 
+  static Future<({bool launched, String message})> downloadAndInstallPlatformUpdate({
+    required FloxOtaReleaseInfo release,
+    void Function(double fraction, String status)? onProgress,
+  }) async {
+    if (kIsWeb) {
+      onProgress?.call(0.5, 'Clearing stale Web cache & service workers...');
+      await flox_io.clearWebCachesAndReload();
+      return (
+        launched: true,
+        message: 'Reloading newest FLOX Web build...',
+      );
+    }
+
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      if (release.apkUrl.trim().isEmpty) {
+        if (release.releasePageUrl.isNotEmpty) {
+          final opened = await launchUrl(
+            Uri.parse(release.releasePageUrl),
+            mode: LaunchMode.externalApplication,
+          );
+          return (
+            launched: opened,
+            message: opened
+                ? 'Opened FLOX v${release.version} release page.'
+                : 'No APK download URL attached for v${release.version}.',
+          );
+        }
+        return (
+          launched: false,
+          message: 'No APK package URL attached for v${release.version}.',
+        );
+      }
+      final launched = await downloadAndLaunchApkUpdate(
+        apkUrl: release.apkUrl,
+        version: release.version,
+        onProgress: onProgress,
+      );
+      return (
+        launched: launched,
+        message: launched
+            ? 'Android package installer launched for v${release.version}.'
+            : 'Could not launch Android package installer.',
+      );
+    }
+
+    // Windows / Desktop: download installer/archive to Downloads & launch, or open release URL.
+    if (release.desktopUrl.trim().isNotEmpty) {
+      final parsed = Uri.tryParse(release.desktopUrl.trim());
+      final fileName = (parsed != null && parsed.pathSegments.isNotEmpty)
+          ? parsed.pathSegments.last
+          : 'FLOX-${release.version}-setup.exe';
+      onProgress?.call(0.0, 'Downloading $fileName to Downloads...');
+      final savedPath = await flox_io.downloadDesktopReleaseToDownloads(
+        url: release.desktopUrl,
+        fileName: fileName,
+        onProgress: (frac) {
+          onProgress?.call(
+            frac,
+            'Downloading FLOX v${release.version}: ${(frac * 100).round()}%',
+          );
+        },
+      );
+      if (savedPath != null && savedPath.isNotEmpty) {
+        onProgress?.call(1.0, 'Launching installer ($fileName)...');
+        final launched = await flox_io.launchLocalInstallerFile(savedPath);
+        return (
+          launched: launched,
+          message: launched
+              ? 'Downloaded & launched $savedPath'
+              : 'Saved to $savedPath — open to install v${release.version}.',
+        );
+      }
+    }
+
+    if (release.releasePageUrl.trim().isNotEmpty) {
+      final opened = await launchUrl(
+        Uri.parse(release.releasePageUrl.trim()),
+        mode: LaunchMode.externalApplication,
+      );
+      return (
+        launched: opened,
+        message: opened
+            ? 'Opened FLOX v${release.version} download page.'
+            : 'Could not open release page.',
+      );
+    }
+
+    return (
+      launched: false,
+      message: 'No Desktop installer package found for v${release.version}.',
+    );
+  }
+
   Future<void> checkAndPromptStartupUpdate(BuildContext context) async {
-    if (_startupPromptChecked ||
-        kIsWeb ||
-        defaultTargetPlatform != TargetPlatform.android) {
+    if (_startupPromptChecked) {
       return;
     }
     _startupPromptChecked = true;
 
+    final running = await readRunningPlatformVersion();
     final release = await checkForOtaUpdate();
     if (release == null || !release.hasNewer || !context.mounted) {
       return;
     }
 
-    final installed = versionNotifier.value;
-    final currentTag = installed.displayVersion;
+    final currentTag = running.displayVersion;
     final targetTag = release.displayVersion;
     final highlights = release.notes.isNotEmpty
         ? release.notes
-        : 'A newer FLOX Fire TV release is available with playback, UI, and stability improvements.';
+        : 'A newer FLOX release (v$targetTag) is available with playback, UI, and stability improvements.';
+    final actionButtonLabel = kIsWeb ? 'Update Now' : 'Download & Install';
+    final initialStatus = kIsWeb
+        ? 'Click Update Now to clear cached assets and load v$targetTag.'
+        : (defaultTargetPlatform == TargetPlatform.android
+            ? (release.apkUrl.isNotEmpty
+                ? 'Press Download & Install to update FLOX automatically.'
+                : 'Open release page to download FLOX v$targetTag.')
+            : (release.desktopUrl.isNotEmpty
+                ? 'Press Download & Install to save to Downloads and run the installer.'
+                : 'Press Download & Install to open the v$targetTag release download.'));
 
     await showDialog<void>(
       context: context,
@@ -288,9 +444,7 @@ class FloxVersionService {
       builder: (dialogCtx) {
         bool isInstalling = false;
         double? downloadFraction;
-        String statusText = release.apkUrl.isNotEmpty
-            ? 'Press Install Update to download and install automatically.'
-            : 'Open Settings > About to download the latest APK release.';
+        String statusText = initialStatus;
 
         return StatefulBuilder(
           builder: (ctx, setDialogState) {
@@ -454,21 +608,17 @@ class FloxVersionService {
                               onTap: isInstalling
                                   ? null
                                   : () async {
-                                      if (release.apkUrl.isEmpty) {
-                                        Navigator.of(dialogCtx).pop();
-                                        return;
-                                      }
                                       setDialogState(() {
                                         isInstalling = true;
-                                        downloadFraction = 0.0;
-                                        statusText =
-                                            'Starting FLOX v$targetTag download...';
+                                        downloadFraction = kIsWeb ? null : 0.0;
+                                        statusText = kIsWeb
+                                            ? 'Refreshing FLOX Web to v$targetTag...'
+                                            : 'Starting FLOX v$targetTag update...';
                                       });
                                       try {
-                                        final launched =
-                                            await downloadAndLaunchApkUpdate(
-                                          apkUrl: release.apkUrl,
-                                          version: release.version,
+                                        final result =
+                                            await downloadAndInstallPlatformUpdate(
+                                          release: release,
                                           onProgress: (frac, msg) {
                                             if (!ctx.mounted) return;
                                             setDialogState(() {
@@ -478,13 +628,12 @@ class FloxVersionService {
                                           },
                                         );
                                         if (!ctx.mounted) return;
-                                        if (launched) {
+                                        if (result.launched) {
                                           Navigator.of(dialogCtx).pop();
                                         } else {
                                           setDialogState(() {
                                             isInstalling = false;
-                                            statusText =
-                                                'Could not launch Android package installer.';
+                                            statusText = result.message;
                                           });
                                         }
                                       } catch (e) {
@@ -492,7 +641,7 @@ class FloxVersionService {
                                         setDialogState(() {
                                           isInstalling = false;
                                           statusText =
-                                              'Update download failed: $e';
+                                              'Update could not complete: $e';
                                         });
                                       }
                                     },
@@ -516,8 +665,10 @@ class FloxVersionService {
                                 ),
                                 child: Text(
                                   isInstalling
-                                      ? 'Downloading...'
-                                      : 'Install Update',
+                                      ? (kIsWeb
+                                          ? 'Updating...'
+                                          : 'Downloading...')
+                                      : actionButtonLabel,
                                   style: const TextStyle(
                                     color: Color(0xFF09101A),
                                     fontSize: FloxTypography.bodyTitleSize,

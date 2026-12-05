@@ -4223,27 +4223,26 @@ class _FloxAboutPaneState extends State<FloxAboutPane> {
         _latestVersion = release.version.isNotEmpty
             ? release.version
             : _displayVersion;
-        _latestApkUrl = release.apkUrl;
+        _latestApkUrl = release.apkUrl.isNotEmpty
+            ? release.apkUrl
+            : (release.desktopUrl.isNotEmpty
+                ? release.desktopUrl
+                : release.releasePageUrl);
         if (release.notes.isNotEmpty) _releaseNotes = release.notes;
-        if (release.hasNewer && release.apkUrl.isNotEmpty) {
-          _updaterStatus =
-              !kIsWeb && defaultTargetPlatform == TargetPlatform.android
+        if (release.hasNewer) {
+          _updaterStatus = kIsWeb
+              ? 'New Web build v$_latestVersion ready — reloading...'
+              : (defaultTargetPlatform == TargetPlatform.android
                   ? 'New version v$_latestVersion ready — downloading APK...'
-                  : 'New version v$_latestVersion available (APK auto-install runs on Android / Fire TV).';
-        } else if (release.hasNewer && release.apkUrl.isEmpty) {
-          _updaterStatus =
-              'Update v$_latestVersion found, but no APK package was attached.';
+                  : 'New version v$_latestVersion ready — downloading Desktop package...');
         } else {
           _updaterStatus =
               'FLOX v$_displayVersion is up to date (${_latestVersion.isNotEmpty ? 'latest v$_latestVersion' : 'verified'}).';
         }
       });
 
-      if (release.hasNewer &&
-          release.apkUrl.isNotEmpty &&
-          !kIsWeb &&
-          defaultTargetPlatform == TargetPlatform.android) {
-        await _downloadAndLaunchApk(release.apkUrl);
+      if (release.hasNewer) {
+        await _downloadAndLaunchPlatformUpdate(release);
       }
     } finally {
       if (mounted && _isCheckingUpdate) {
@@ -4252,18 +4251,20 @@ class _FloxAboutPaneState extends State<FloxAboutPane> {
     }
   }
 
-  Future<void> _downloadAndLaunchApk(String apkUrl) async {
-    if (kIsWeb) return;
+  Future<void> _downloadAndLaunchPlatformUpdate(
+    FloxOtaReleaseInfo release,
+  ) async {
     setState(() {
       _isDownloadingUpdate = true;
-      _downloadFraction = 0.0;
-      _updaterStatus = 'Downloading FLOX v$_latestVersion update APK...';
+      _downloadFraction = kIsWeb ? null : 0.0;
+      _updaterStatus = kIsWeb
+          ? 'Clearing Web caches and reloading v$_latestVersion...'
+          : 'Downloading FLOX v$_latestVersion update...';
     });
 
     try {
-      final launched = await FloxVersionService.downloadAndLaunchApkUpdate(
-        apkUrl: apkUrl,
-        version: _latestVersion,
+      final result = await FloxVersionService.downloadAndInstallPlatformUpdate(
+        release: release,
         onProgress: (frac, msg) {
           if (mounted) {
             setState(() {
@@ -4275,9 +4276,7 @@ class _FloxAboutPaneState extends State<FloxAboutPane> {
       );
       if (mounted) {
         setState(() {
-          _updaterStatus = launched
-              ? 'Android package installer launched for v$_latestVersion.'
-              : 'Could not launch Android package installer for downloaded APK.';
+          _updaterStatus = result.message;
         });
       }
     } catch (e) {

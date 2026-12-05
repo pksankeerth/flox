@@ -629,6 +629,96 @@ Future<String?> downloadStreamToApkFile({
   }
 }
 
+Future<void> clearWebCachesAndReload() async {}
+
+Future<String?> downloadDesktopReleaseToDownloads({
+  required String url,
+  required String fileName,
+  void Function(double fraction)? onProgress,
+}) async {
+  final client = createFloxHttpClient(connectionTimeout: const Duration(seconds: 20));
+  IOSink? sink;
+  try {
+    String? downloadsDir;
+    if (Platform.isWindows) {
+      final home = Platform.environment['USERPROFILE'] ?? '';
+      if (home.isNotEmpty) {
+        final candidate = Directory('$home\\Downloads');
+        if (await candidate.exists()) {
+          downloadsDir = candidate.path;
+        }
+      }
+    } else {
+      final home = Platform.environment['HOME'] ?? '';
+      if (home.isNotEmpty) {
+        final candidate = Directory('$home/Downloads');
+        if (await candidate.exists()) {
+          downloadsDir = candidate.path;
+        }
+      }
+    }
+    downloadsDir ??= Directory.systemTemp.path;
+    final cleanName =
+        fileName.trim().replaceAll(RegExp(r'[^a-zA-Z0-9._\-]'), '_');
+    final sep = Platform.isWindows ? '\\' : '/';
+    final outFile = File('$downloadsDir$sep$cleanName');
+
+    final req = http.Request('GET', Uri.parse(url.trim()));
+    req.headers['User-Agent'] = 'FLOX-Updater/1.1';
+    req.headers['Accept'] = '*/*';
+    final streamed = await client.send(req).timeout(const Duration(seconds: 20));
+    if (streamed.statusCode < 200 || streamed.statusCode >= 300) {
+      throw Exception('HTTP ${streamed.statusCode}');
+    }
+    final total = streamed.contentLength ?? 0;
+    int received = 0;
+    sink = outFile.openWrite();
+    await for (final chunk
+        in streamed.stream.timeout(const Duration(seconds: 30))) {
+      sink.add(chunk);
+      received += chunk.length;
+      if (total > 0) {
+        onProgress?.call((received / total).clamp(0.0, 1.0));
+      }
+    }
+    await sink.flush();
+    await sink.close();
+    sink = null;
+    return outFile.path;
+  } finally {
+    try {
+      await sink?.close();
+    } catch (_) {}
+    client.close();
+  }
+}
+
+Future<bool> launchLocalInstallerFile(String filePath) async {
+  try {
+    if (Platform.isWindows) {
+      await Process.start(
+        'cmd',
+        ['/c', 'start', '', filePath],
+        mode: ProcessStartMode.detached,
+      );
+      return true;
+    }
+    if (Platform.isMacOS) {
+      await Process.start('open', [filePath], mode: ProcessStartMode.detached);
+      return true;
+    }
+    if (Platform.isLinux) {
+      await Process.start(
+        'xdg-open',
+        [filePath],
+        mode: ProcessStartMode.detached,
+      );
+      return true;
+    }
+  } catch (_) {}
+  return false;
+}
+
 void downloadWebM3uPlaylist(String title, String url) {}
 
 class FloxWebStreamHandle {

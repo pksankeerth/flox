@@ -7,10 +7,14 @@ import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
 import 'flox_logo.dart';
 import 'flox_typography.dart';
+import 'flox_version_service.dart';
 import 'profile_screen.dart';
 import 'profile_storage.dart';
 import 'settings_theme_store.dart';
 import 'tv_focus.dart';
+
+final GlobalKey<NavigatorState> floxRootNavigatorKey =
+    GlobalKey<NavigatorState>();
 
 Future<void> _startupBootstrap() async {
   try {
@@ -166,6 +170,7 @@ class _FloxAppState extends State<FloxApp> {
                 }
               : const <ShortcutActivator, VoidCallback>{},
           child: MaterialApp(
+            navigatorKey: floxRootNavigatorKey,
             title: 'FLOX',
             debugShowCheckedModeBanner: false,
             shortcuts: <ShortcutActivator, Intent>{
@@ -286,6 +291,14 @@ class _FloxSplashScreenState extends State<FloxSplashScreen>
         transitionDuration: const Duration(milliseconds: 350),
       ),
     );
+    Future<void>.delayed(const Duration(milliseconds: 650), () {
+      final navCtx = floxRootNavigatorKey.currentContext;
+      if (navCtx != null && navCtx.mounted) {
+        unawaited(
+          FloxVersionService.instance.checkAndPromptStartupUpdate(navCtx),
+        );
+      }
+    });
   }
 
   @override

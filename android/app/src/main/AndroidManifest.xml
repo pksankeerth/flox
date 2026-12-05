@@ -12,8 +12,8 @@
 <application
         android:label="FLOX"
         android:name="${applicationName}"
-        android:icon="@mipmap/launcher_icon"
-        android:banner="@drawable/tv_banner"
+        android:icon="@mipmap/ic_launcher"
+        android:banner="@drawable/banner"
         android:usesCleartextTraffic="true">
         <activity
             android:name=".MainActivity"

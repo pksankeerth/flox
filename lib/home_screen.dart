@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
+import 'addons_manager_pane.dart';
 import 'details_screen.dart';
 import 'profile_screen.dart';
 import 'profile_storage.dart';
@@ -69,11 +70,10 @@ class _FloxHomeScreenState extends State<FloxHomeScreen> {
     _MenuEntry(label: 'Search', icon: Icons.search_rounded),
     _MenuEntry(label: 'Home', icon: Icons.home_rounded),
     _MenuEntry(label: 'Discover', icon: Icons.explore_outlined),
-    _MenuEntry(label: 'Downloads', icon: Icons.download_for_offline_outlined),
     _MenuEntry(label: 'IPTV', icon: Icons.live_tv_rounded),
     _MenuEntry(label: 'Sports Hub', icon: Icons.sports_soccer_rounded),
-    _MenuEntry(label: 'YouTube', icon: Icons.play_circle_outline_rounded),
     _MenuEntry(label: 'Cloud', icon: Icons.cloud_outlined),
+    _MenuEntry(label: 'Addons', icon: Icons.extension_rounded),
     _MenuEntry(label: 'Settings', icon: Icons.settings_rounded),
   ];
 
@@ -256,8 +256,8 @@ class _FloxHomeScreenState extends State<FloxHomeScreen> {
       selectedMenuIndex = index;
       _focusedDrawerIndex = index;
       isMenuOpen = false;
-      if (index != 5) _openedSportsHubFromSettings = false;
-      if (index != 8) _settingsInitialCategory = 0;
+      if (index != 4) _openedSportsHubFromSettings = false;
+      if (index != 7) _settingsInitialCategory = 0;
     });
   }
 
@@ -755,75 +755,70 @@ class _FloxHomeScreenState extends State<FloxHomeScreen> {
                     : selectedMenuIndex == 2
                         ? const FloxDiscoverScreen()
                         : selectedMenuIndex == 3
-                            ? _buildDownloadsHubView()
+                            ? FloxIptvScreen(
+                                onBackToChannels: () {
+                                  _selectMenuIndex(1);
+                                  WidgetsBinding.instance
+                                      .addPostFrameCallback((_) {
+                                    if (!mounted ||
+                                        isMenuOpen ||
+                                        selectedMenuIndex != 1) {
+                                      return;
+                                    }
+                                    if (heroItems.isNotEmpty &&
+                                        _heroPlayNode.canRequestFocus) {
+                                      _heroPlayNode.requestFocus();
+                                    } else if (_homeMenuPillNode
+                                        .canRequestFocus) {
+                                      _homeMenuPillNode.requestFocus();
+                                    }
+                                  });
+                                },
+                              )
                             : selectedMenuIndex == 4
                                 ? FloxIptvScreen(
-                                    onBackToChannels: () {
-                                      _selectMenuIndex(1);
-                                      WidgetsBinding.instance
-                                          .addPostFrameCallback((_) {
-                                        if (!mounted ||
-                                            isMenuOpen ||
-                                            selectedMenuIndex != 1) {
-                                          return;
-                                        }
-                                        if (heroItems.isNotEmpty &&
-                                            _heroPlayNode.canRequestFocus) {
-                                          _heroPlayNode.requestFocus();
-                                        } else if (_homeMenuPillNode
-                                            .canRequestFocus) {
-                                          _homeMenuPillNode.requestFocus();
-                                        }
-                                      });
-                                    },
+                                    initialTabIndex: 1,
+                                    onBackToChannels:
+                                        _openedSportsHubFromSettings
+                                            ? () => setState(() {
+                                                  _openedSportsHubFromSettings =
+                                                      false;
+                                                  _settingsInitialCategory = 9;
+                                                  selectedMenuIndex = 7;
+                                                })
+                                            : _openMenuDrawer,
                                   )
                                 : selectedMenuIndex == 5
-                                    ? FloxIptvScreen(
-                                        initialTabIndex: 1,
-                                        onBackToChannels:
-                                            _openedSportsHubFromSettings
-                                                ? () => setState(() {
-                                                      _openedSportsHubFromSettings =
-                                                          false;
-                                                      _settingsInitialCategory =
-                                                          9;
-                                                      selectedMenuIndex = 8;
-                                                    })
-                                                : _openMenuDrawer,
+                                    ? FloxMyMediaScreen(
+                                        onPlayStream:
+                                            (title, streamUrl, posterUrl) {
+                                          Navigator.of(context).push(
+                                            MaterialPageRoute(
+                                              builder: (_) => FloxPlayerScreen(
+                                                title: title,
+                                                subtitle:
+                                                    'Cloud • Direct Stream',
+                                                streamUrl: streamUrl,
+                                                mediaId:
+                                                    'mymedia_${title.hashCode}',
+                                                mediaType: 'movie',
+                                              ),
+                                            ),
+                                          );
+                                        },
                                       )
                                     : selectedMenuIndex == 6
-                                        ? _buildYouTubeTrailersView()
-                                        : selectedMenuIndex == 7
-                                            ? FloxMyMediaScreen(
-                                                onPlayStream:
-                                                    (title, streamUrl, posterUrl) {
-                                                  Navigator.of(context).push(
-                                                    MaterialPageRoute(
-                                                      builder: (_) =>
-                                                          FloxPlayerScreen(
-                                                        title: title,
-                                                        subtitle:
-                                                            'Cloud • Direct Stream',
-                                                        streamUrl: streamUrl,
-                                                        mediaId:
-                                                            'mymedia_${title.hashCode}',
-                                                        mediaType: 'movie',
-                                                      ),
-                                                    ),
-                                                  );
-                                                },
-                                              )
-                                            : FloxSettingsScreen(
-                                                initialCategoryIndex:
-                                                    _settingsInitialCategory,
-                                                onOpenSportsHub: () =>
-                                                    setState(() {
-                                                  _openedSportsHubFromSettings =
-                                                      true;
-                                                  _settingsInitialCategory = 9;
-                                                  selectedMenuIndex = 5;
-                                                }),
-                                              ),
+                                        ? _buildAddonsHubView()
+                                        : FloxSettingsScreen(
+                                            initialCategoryIndex:
+                                                _settingsInitialCategory,
+                                            onOpenSportsHub: () => setState(() {
+                                              _openedSportsHubFromSettings =
+                                                  true;
+                                              _settingsInitialCategory = 9;
+                                              selectedMenuIndex = 4;
+                                            }),
+                                          ),
               ),
             ),
             if (!isMenuOpen)
@@ -868,7 +863,7 @@ class _FloxHomeScreenState extends State<FloxHomeScreen> {
                                 icon: Icons.settings_rounded,
                                 tooltip: 'Settings',
                                 alwaysShowLabel: true,
-                                onTap: () => _selectMenuIndex(8),
+                                onTap: () => _selectMenuIndex(7),
                                 onMoveLeft: () {
                                   if (_homeMenuPillNode.canRequestFocus) {
                                     _homeMenuPillNode.requestFocus();
@@ -1514,145 +1509,13 @@ class _FloxHomeScreenState extends State<FloxHomeScreen> {
     return '$hour12:$min $period';
   }
 
-  Widget _buildDownloadsHubView() {
+  Widget _buildAddonsHubView() {
     return SafeArea(
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(44, 68, 44, 24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Downloads',
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: FloxTypography.screenTitleSize,
-                fontWeight: FontWeight.w800,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              'Offline downloads & DVR channel recordings • Press Back to open Sidebar',
-              style: TextStyle(
-                color: Colors.white.withValues(alpha: 0.6),
-                fontSize: FloxTypography.bodyTitleSize,
-              ),
-            ),
-            const SizedBox(height: 22),
-            Expanded(
-              child: Center(
-                child: FloxTvFocusable(
-                  autofocus: true,
-                  borderRadius: BorderRadius.circular(16),
-                  onKeyEvent: (_, event) {
-                    if (event is KeyDownEvent &&
-                        event.logicalKey == LogicalKeyboardKey.arrowLeft) {
-                      _openMenuDrawer();
-                      return KeyEventResult.handled;
-                    }
-                    return KeyEventResult.ignored;
-                  },
-                  onTap: _openMenuDrawer,
-                  builder: (_, focused) => Container(
-                    constraints: const BoxConstraints(maxWidth: 440),
-                    padding: const EdgeInsets.all(24),
-                    decoration: BoxDecoration(
-                      color: focused ? _tvFocusFill : const Color(0xFF111520),
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(
-                        color: focused ? _tvAccent : Colors.white12,
-                        width: focused ? 2.0 : 1.0,
-                      ),
-                    ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.download_for_offline_outlined,
-                          size: 32,
-                          color: focused ? _tvAccent : Colors.white54,
-                        ),
-                        const SizedBox(height: 12),
-                        const Text(
-                          'No Offline Downloads Yet',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: FloxTypography.sectionHeaderSize,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          'Completed downloads and DVR recordings will appear here.',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            color: Colors.white.withValues(alpha: 0.6),
-                            fontSize: FloxTypography.bodyTitleSize,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildYouTubeTrailersView() {
-    final trailers = [...popularMovies.take(8), ...popularSeries.take(8)];
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(44, 68, 44, 24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'YouTube Trailers',
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: FloxTypography.screenTitleSize,
-                fontWeight: FontWeight.w800,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              'Instant trailers & official teasers • Press Back for Sidebar',
-              style: TextStyle(
-                color: Colors.white.withValues(alpha: 0.6),
-                fontSize: FloxTypography.bodyTitleSize,
-              ),
-            ),
-            const SizedBox(height: 18),
-            Expanded(
-              child: trailers.isEmpty
-                  ? const Center(
-                      child: CircularProgressIndicator(color: _tvAccent),
-                    )
-                  : GridView.builder(
-                      gridDelegate:
-                          const SliverGridDelegateWithMaxCrossAxisExtent(
-                        maxCrossAxisExtent: 280,
-                        mainAxisExtent: 160,
-                        crossAxisSpacing: 14,
-                        mainAxisSpacing: 14,
-                      ),
-                      itemCount: trailers.length,
-                      itemBuilder: (_, idx) {
-                        final item = trailers[idx];
-                        return _WidescreenMediaCard(
-                          autofocus: idx == 0,
-                          item: item,
-                          resolveTrailerId: () => _resolveTrailerYoutubeId(item),
-                          onPlayTrailer: () => launchHeroTrailer(item),
-                          onTap: () => launchHeroTrailer(item),
-                        );
-                      },
-                    ),
-            ),
-          ],
+        padding: const EdgeInsets.fromLTRB(40, 72, 40, 20),
+        child: FocusTraversalGroup(
+          policy: OrderedTraversalPolicy(),
+          child: const FloxAddonsManagerPane(),
         ),
       ),
     );
@@ -2172,7 +2035,6 @@ class _HeroActionPillState extends State<_HeroActionPill> {
 
 class _WidescreenMediaCard extends StatefulWidget {
   final FocusNode? focusNode;
-  final bool autofocus;
   final _CinemetaItem item;
   final Future<String?> Function() resolveTrailerId;
   final VoidCallback onPlayTrailer;
@@ -2182,7 +2044,6 @@ class _WidescreenMediaCard extends StatefulWidget {
 
   const _WidescreenMediaCard({
     this.focusNode,
-    this.autofocus = false,
     required this.item,
     required this.resolveTrailerId,
     required this.onPlayTrailer,
@@ -2259,7 +2120,6 @@ class _WidescreenMediaCardState extends State<_WidescreenMediaCard> {
       onExit: (_) => _setActiveState(false),
       child: Focus(
         focusNode: widget.focusNode,
-        autofocus: widget.autofocus,
         onFocusChange: _setActiveState,
         onKeyEvent: (node, event) {
           if (event is KeyDownEvent || event is KeyRepeatEvent) {

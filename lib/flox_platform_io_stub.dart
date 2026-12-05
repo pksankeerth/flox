@@ -117,6 +117,25 @@ Future<String?> downloadStreamToApkFile({
 }) async =>
     null;
 
+Future<void> clearWebCachesAndReload() async {
+  try {
+    html.window.dispatchEvent(html.CustomEvent('flox-web-hard-reload'));
+    await Future<void>.delayed(const Duration(milliseconds: 600));
+  } catch (_) {}
+  try {
+    html.window.location.reload();
+  } catch (_) {}
+}
+
+Future<String?> downloadDesktopReleaseToDownloads({
+  required String url,
+  required String fileName,
+  void Function(double fraction)? onProgress,
+}) async =>
+    null;
+
+Future<bool> launchLocalInstallerFile(String filePath) async => false;
+
 
 void downloadWebM3uPlaylist(String title, String url) {
   final safeTitle = title.trim().isEmpty ? 'FLOX Stream' : title.trim();

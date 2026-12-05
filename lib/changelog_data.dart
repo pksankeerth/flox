@@ -14,11 +14,20 @@ class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
       version: 'v1.1.2',
-      title: 'Web IPTV hls.js Integration & Desktop External Player Protocols',
+      title: 'Web IPTV hls.js, Standardized Icons & Universal Startup Updater',
       changes: [
-        'Integrated hls.js v1.7.4 in web/index.html and FloxMediaEngine for reliable browser IPTV HLS playback with Safari native fallback, worker recovery, and clean instance teardown',
-        'Replaced Web .m3u file downloads with custom protocol handlers (vlc://, potplayer://, mpv://, iina://), Copy Stream URL toast action, and Windows .reg setup helper in Settings > Player',
-        'Added CORS and mixed-content diagnostic feedback on Web playback errors with one-click Open in Desktop VLC and Copy Stream URL actions',
+        'Standardized full-bleed cyan/blue play-prism app icon, Android adaptive icon safe-zone foreground, 320x180 Android TV launcher banner, Web PWA icons, and Windows icon',
+        'Promoted Addons directly onto the main navigation menu (opening FloxAddonsManagerPane) and removed YouTube and Downloads entries from main navigation',
+        'Added automatic startup update check & banner/dialog across Android TV, Android, Web (service-worker purge + hard reload), and Windows/Desktop',
+        'Integrated hls.js v1.7.4 in web/index.html (with Safari native fallback, worker recovery, abrEwmaDefaultEstimate tuning, and clean teardown), desktop protocol handlers (vlc://, potplayer://, mpv://, iina://), and CORS/mixed-content diagnostics',
+      ],
+    ),
+    FloxChangelogRelease(
+      version: 'v1.1.1',
+      title: 'Main Navigation Cleanup & Top-Level Addons Manager',
+      changes: [
+        'Removed YouTube and Downloads tabs from the main sidebar navigation to streamline Fire TV and Web browsing',
+        'Promoted the Debrify-style Addons Manager to a dedicated top-level navigation menu tab right above Settings',
       ],
     ),
     FloxChangelogRelease(
