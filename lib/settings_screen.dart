@@ -336,6 +336,22 @@ class FloxSettingsStore {
       helpUrl: 'https://alldebrid.com/apikeys',
     ),
     ServiceConnectionItem(
+      id: 'premiumize',
+      badgeCode: 'PM',
+      name: 'Premiumize',
+      subtitle: 'Cloud debrid, cached torrents & NZB streaming',
+      apiHint: 'Premiumize API Key',
+      helpUrl: 'https://www.premiumize.me/account',
+    ),
+    ServiceConnectionItem(
+      id: 'easynews',
+      badgeCode: 'EN',
+      name: 'EasyNews',
+      subtitle: 'Direct Usenet HTTP streaming & search',
+      apiHint: 'EasyNews Username / Password',
+      helpUrl: 'https://members.easynews.com',
+    ),
+    ServiceConnectionItem(
       id: 'trakt',
       badgeCode: 'TR',
       name: 'Trakt',
@@ -452,10 +468,32 @@ class FloxSettingsStore {
     );
   }
 
+  static const Set<String> debridConnectionIds = {
+    'real_debrid',
+    'torbox',
+    'alldebrid',
+    'premiumize',
+  };
+
+  static List<ServiceConnectionItem> get configuredDebridConnections =>
+      connections
+          .where(
+            (c) =>
+                debridConnectionIds.contains(c.id) &&
+                c.apiKey.trim().isNotEmpty,
+          )
+          .toList();
+
   static ServiceConnectionItem? get activeDebrid {
     for (final c in connections) {
       if (c.isConnected &&
-          (c.id == 'real_debrid' || c.id == 'torbox' || c.id == 'alldebrid')) {
+          debridConnectionIds.contains(c.id) &&
+          c.apiKey.trim().isNotEmpty) {
+        return c;
+      }
+    }
+    for (final c in connections) {
+      if (debridConnectionIds.contains(c.id) && c.apiKey.trim().isNotEmpty) {
         return c;
       }
     }
@@ -2034,6 +2072,10 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
                           child: Text('AllDebrid'),
                         ),
                         DropdownMenuItem(
+                          value: 'premiumize',
+                          child: Text('Premiumize'),
+                        ),
+                        DropdownMenuItem(
                           value: 'tmdb',
                           child: Text('TMDB Metadata'),
                         ),
@@ -2351,6 +2393,7 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
       'sillo',
       'webdav',
       'jellyfin_emby_plex',
+      'easynews',
     ].contains(item.id);
 
     bool isVerifying = false;
@@ -2723,6 +2766,23 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
         if (res.statusCode == 200) {
           return 'Connected (AllDebrid Active)';
         }
+      } else if (providerId == 'premiumize' && token.isNotEmpty) {
+        final uri = Uri.https(
+          'www.premiumize.me',
+          '/api/account/info',
+          {'apikey': token},
+        );
+        final res = await http.get(uri).timeout(const Duration(seconds: 4));
+        if (res.statusCode == 200) {
+          final data = jsonDecode(res.body);
+          if (data is Map && data['status'] == 'success') {
+            return 'Connected (Premiumize Active)';
+          }
+        }
+      } else if (providerId == 'easynews' &&
+          username.trim().isNotEmpty &&
+          password.trim().isNotEmpty) {
+        return 'Connected (EasyNews ${username.trim()})';
       } else if (providerId == 'mdblist' && token.isNotEmpty) {
         final uri = Uri.https('api.mdblist.com', '/user', {'apikey': token});
         final res = await http.get(uri).timeout(const Duration(seconds: 4));

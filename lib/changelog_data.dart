@@ -13,6 +13,16 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.1.3',
+      title: 'Unified Parallel Stream Aggregator & Multi-Provider Resolution Fix',
+      changes: [
+        'Unified movie and episode stream discovery through one concurrent aggregator querying Debrid (Real-Debrid, TorBox, AllDebrid, Premiumize), Stremio addons, CloudStream repos, Torrent indexers (APIBay, Knaben, SolidTorrents, Nyaa, TheRARBG, Prowlarr/Jackett), and External addons (Umax, FlixStreams, EasyNews, AIOStreams, StremThru, Nuvio) in parallel with 8s per-provider timeouts',
+        'Decoupled stream aggregation from slow IMDb/TMDB metadata scraping, added auto-query + manual Refresh/Retry in the Streams screen, and fixed progressive live UI emissions',
+        'Fixed percent-encoded Stremio manifest config URLs, tv/series mediaType normalization, IMDb/TMDB ID prefix matching, Web CORS header handling, and stalled response-body timeouts',
+        'Added structured per-provider debug logging ([StreamAggregator] <ProviderName>: <count> streams / <error>) for real-time testing visibility',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.1.2',
       title: 'Web IPTV hls.js, Standardized Icons & Universal Startup Updater',
       changes: [

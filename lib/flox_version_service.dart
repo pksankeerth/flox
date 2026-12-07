@@ -60,10 +60,13 @@ class FloxVersionService {
   FloxVersionService._();
   static final FloxVersionService instance = FloxVersionService._();
 
+  static const String appVersion = '1.1.3';
+  static const String appBuildNumber = '14';
+
   static String get _fallbackSemver {
     final latest = FloxChangelogData.releases.isNotEmpty
         ? FloxChangelogData.releases.first.version
-        : 'v1.0.6';
+        : 'v$appVersion';
     return latest.replaceFirst(RegExp(r'^[vV]'), '').trim();
   }
 
@@ -71,7 +74,7 @@ class FloxVersionService {
       ValueNotifier<FloxAppVersionInfo>(
     FloxAppVersionInfo(
       version: _fallbackSemver,
-      buildNumber: '',
+      buildNumber: appBuildNumber,
     ),
   );
 
@@ -128,7 +131,7 @@ class FloxVersionService {
 
   static Future<FloxAppVersionInfo> readRunningPlatformVersion() async {
     String version = _fallbackSemver;
-    String buildNumber = '';
+    String buildNumber = appBuildNumber;
     try {
       final info = await PackageInfo.fromPlatform();
       final pkgVer = info.version.trim();
@@ -705,7 +708,7 @@ class FloxVersionService {
 
   Future<FloxAppVersionInfo> _fetchInternal() async {
     String version = _fallbackSemver;
-    String buildNumber = '';
+    String buildNumber = appBuildNumber;
 
     try {
       final info = await PackageInfo.fromPlatform();

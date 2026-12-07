@@ -1551,12 +1551,23 @@ class FloxIptvIngestionService {
     bool useStreamHeaders = true,
   }) {
     final trimmed = rawUrl.trim();
-    final merged = <String, String>{
-      ...(useStreamHeaders
-          ? buildRequestHeaders(customHeader: customHeader)
-          : buildApiHeaders(customHeader: customHeader)),
-      ...?baseHeaders,
-    };
+    final merged = kIsWeb
+        ? <String, String>{...?baseHeaders}
+        : <String, String>{
+            ...(useStreamHeaders
+                ? buildRequestHeaders(customHeader: customHeader)
+                : buildApiHeaders(customHeader: customHeader)),
+            ...?baseHeaders,
+          };
+    if (kIsWeb) {
+      if (customHeader.trim().isNotEmpty) {
+        _applyCustomHeaderString(merged, customHeader);
+      }
+      merged.removeWhere(
+        (k, _) =>
+            k.toLowerCase() == 'user-agent' || k.toLowerCase() == 'connection',
+      );
+    }
 
     if (trimmed.isEmpty) {
       return (url: '', headers: merged);
@@ -1577,7 +1588,7 @@ class FloxIptvIngestionService {
       cleanUrl = parsed.replace(userInfo: '').toString();
     }
 
-    if (!_hasHeaderIgnoreCase(merged, 'user-agent')) {
+    if (!kIsWeb && !_hasHeaderIgnoreCase(merged, 'user-agent')) {
       merged['User-Agent'] =
           useStreamHeaders ? defaultStreamUserAgent : defaultBrowserUserAgent;
     }
@@ -1832,6 +1843,7 @@ class FloxIptvIngestionService {
     String? body,
     String customHeader = '',
     bool useStreamHeaders = false,
+    bool retryOnAuthFailure = true,
     Duration timeout = const Duration(seconds: 60),
   }) async {
     final initialAuth = extractUrlAuthAndHeaders(
@@ -1860,7 +1872,9 @@ class FloxIptvIngestionService {
           currentUri = Uri.parse(hopAuth.url);
           currentHeaders = hopAuth.headers;
           final req = http.Request(currentMethod, currentUri);
-          req.followRedirects = false;
+          if (!kIsWeb) {
+            req.followRedirects = false;
+          }
           if (currentHeaders.isNotEmpty) {
             req.headers.addAll(currentHeaders);
           }
@@ -1872,11 +1886,12 @@ class FloxIptvIngestionService {
           }
           final streamed = await client.send(req).timeout(timeout);
           final status = streamed.statusCode;
-          if (status == 301 ||
-              status == 302 ||
-              status == 303 ||
-              status == 307 ||
-              status == 308) {
+          if (!kIsWeb &&
+              (status == 301 ||
+                  status == 302 ||
+                  status == 303 ||
+                  status == 307 ||
+                  status == 308)) {
             final location = streamed.headers['location']?.trim() ?? '';
             await streamed.stream.drain<void>().catchError((_) {});
             if (location.isEmpty) {
@@ -1889,16 +1904,15 @@ class FloxIptvIngestionService {
             }
             continue;
           }
-          final readTimeout = timeout > const Duration(seconds: 60)
-              ? timeout
-              : const Duration(seconds: 60);
-          return await http.Response.fromStream(streamed).timeout(readTimeout);
+          return await http.Response.fromStream(streamed).timeout(timeout);
         }
         throw Exception('Too many HTTP redirects');
       }
 
       var response = await runAttempt(initialHeaders);
-      if (response.statusCode == 401 || response.statusCode == 403) {
+      if (retryOnAuthFailure &&
+          !kIsWeb &&
+          (response.statusCode == 401 || response.statusCode == 403)) {
         final firstUa = initialHeaders['User-Agent'] ?? '';
         final fallbackUas = <String>[
           if (firstUa != defaultStreamUserAgent) defaultStreamUserAgent,
@@ -1934,6 +1948,7 @@ class FloxIptvIngestionService {
     Map<String, String>? headers,
     String? body,
     String customHeader = '',
+    bool retryOnAuthFailure = true,
     Duration timeout = const Duration(seconds: 30),
   }) =>
       resilientSend(
@@ -1942,6 +1957,7 @@ class FloxIptvIngestionService {
         extraHeaders: headers,
         body: body,
         customHeader: customHeader,
+        retryOnAuthFailure: retryOnAuthFailure,
         timeout: timeout,
       );
 
@@ -1950,6 +1966,7 @@ class FloxIptvIngestionService {
     Map<String, String>? extraHeaders,
     String customHeader = '',
     bool useStreamHeaders = false,
+    bool retryOnAuthFailure = true,
     Duration timeout = const Duration(seconds: 60),
   }) =>
       resilientSend(
@@ -1958,6 +1975,7 @@ class FloxIptvIngestionService {
         extraHeaders: extraHeaders,
         customHeader: customHeader,
         useStreamHeaders: useStreamHeaders,
+        retryOnAuthFailure: retryOnAuthFailure,
         timeout: timeout,
       );
 

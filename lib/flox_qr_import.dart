@@ -216,6 +216,8 @@ class FloxQrImportService {
         applyKey(const ['rd', 'real_debrid', 'realDebrid'], 'real_debrid');
         applyKey(const ['tb', 'torbox'], 'torbox');
         applyKey(const ['ad', 'alldebrid', 'allDebrid'], 'alldebrid');
+        applyKey(const ['pm', 'premiumize'], 'premiumize');
+        applyKey(const ['en', 'easynews'], 'easynews');
         applyKey(const ['trakt'], 'trakt', isTracker: true);
         applyKey(const ['simkl'], 'simkl', isTracker: true);
         applyKey(const ['mdblist', 'mdb'], 'mdblist', isTracker: true);

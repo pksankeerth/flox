@@ -132,12 +132,18 @@ class FloxExtensionItem {
 
   bool supportsStreamQuery(String mediaType, String? itemId) {
     final normType = mediaType.trim().toLowerCase();
+    final isSeriesLike = normType == 'series' || normType == 'tv';
     if (resources.isNotEmpty &&
         !resources.any((r) => r.toLowerCase().contains('stream'))) {
       return false;
     }
-    if (types.isNotEmpty && !types.contains(normType)) {
-      return false;
+    if (types.isNotEmpty) {
+      final matchesType = types.any((t) {
+        final lt = t.toLowerCase();
+        if (isSeriesLike) return lt == 'series' || lt == 'tv' || lt == 'anime';
+        return lt == normType;
+      });
+      if (!matchesType) return false;
     }
     if (idPrefixes.isNotEmpty && itemId != null && itemId.isNotEmpty) {
       final matchesPrefix = idPrefixes.any(
@@ -146,6 +152,40 @@ class FloxExtensionItem {
       if (!matchesPrefix) return false;
     }
     return true;
+  }
+
+  /// Resolves the best stream target ID (`tt...` or `tmdb:...`) supported by
+  /// this addon's declared `idPrefixes` and `types`.
+  String? resolveStreamTargetId({
+    required String mediaType,
+    String? imdbId,
+    String? tmdbId,
+    int? season,
+    int? episode,
+  }) {
+    final normType = mediaType.trim().toLowerCase() == 'tv' ||
+            mediaType.trim().toLowerCase().contains('series')
+        ? 'series'
+        : 'movie';
+    final epSuffix =
+        normType == 'series' ? ':${season ?? 1}:${episode ?? 1}' : '';
+    final cleanImdb = (imdbId ?? '').trim();
+    final imdbTarget =
+        cleanImdb.startsWith('tt') ? '$cleanImdb$epSuffix' : null;
+    final cleanTmdb = (tmdbId ?? '')
+        .trim()
+        .replaceFirst(RegExp(r'^tmdb:?', caseSensitive: false), '');
+    final tmdbTarget = RegExp(r'^\d+$').hasMatch(cleanTmdb)
+        ? 'tmdb:$cleanTmdb$epSuffix'
+        : null;
+
+    if (imdbTarget != null && supportsStreamQuery(normType, imdbTarget)) {
+      return imdbTarget;
+    }
+    if (tmdbTarget != null && supportsStreamQuery(normType, tmdbTarget)) {
+      return tmdbTarget;
+    }
+    return null;
   }
 
   bool get providesStreams {

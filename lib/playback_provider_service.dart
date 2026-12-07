@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
@@ -170,17 +170,59 @@ class FloxPlaybackProviderService {
     return false;
   }
 
+  static String normalizeMediaType(String mediaType) {
+    final lower = mediaType.trim().toLowerCase();
+    if (lower.contains('series') ||
+        lower == 'tv' ||
+        lower.contains('episode') ||
+        lower == 'show') {
+      return 'series';
+    }
+    return 'movie';
+  }
+
+  static bool isTorrentSearchEngineUrl(String url) {
+    final l = url.toLowerCase();
+    return l.contains('apibay.org') ||
+        l.contains('knaben.org') ||
+        l.contains('nyaa.si') ||
+        l.contains('solidtorrents.to') ||
+        l.contains('therarbg.to');
+  }
+
+  /// Converts a Stremio addon `manifest.json` (or base) URL into a
+  /// `/stream/<type>/<id>.json` (or `/subtitles/...`) endpoint WITHOUT decoding
+  /// percent-encoded config segments (`%2F`, `%2B`, `%3D`, `%7C`).
+  static String buildStremioResourceUrl(
+    String manifestOrBaseUrl, {
+    required String resource,
+    required String mediaType,
+    required String targetId,
+  }) {
+    final normalized =
+        FloxExtensionItem.normalizeAddonUrl(manifestOrBaseUrl).trim();
+    if (!normalized.startsWith('http')) return '';
+    final qIdx = normalized.indexOf('?');
+    final queryPart = qIdx >= 0 ? normalized.substring(qIdx) : '';
+    var basePart = qIdx >= 0 ? normalized.substring(0, qIdx) : normalized;
+    final lowerBase = basePart.toLowerCase();
+    if (lowerBase.endsWith('/manifest.json')) {
+      basePart = basePart.substring(0, basePart.length - '/manifest.json'.length);
+    } else {
+      while (basePart.endsWith('/')) {
+        basePart = basePart.substring(0, basePart.length - 1);
+      }
+    }
+    return '$basePart/$resource/$mediaType/$targetId.json$queryPart';
+  }
+
   /// Resolves an IMDb ID (`tt...`) from an ID, TMDB external_ids, or Cinemeta.
   static Future<String?> resolveImdbId({
     String mediaId = '',
     required String title,
     required String mediaType,
   }) async {
-    final normalizedType =
-        mediaType.toLowerCase().contains('series') ||
-                mediaType.toLowerCase() == 'tv'
-            ? 'series'
-            : 'movie';
+    final normalizedType = normalizeMediaType(mediaType);
     final rawId = mediaId.trim();
     if (rawId.startsWith('tt')) {
       return rawId.split(':').first;
@@ -201,6 +243,7 @@ class FloxPlaybackProviderService {
         final res = await FloxIptvIngestionService.resilientGet(
           tmdbReq.uri.toString(),
           extraHeaders: tmdbReq.headers,
+          retryOnAuthFailure: false,
           timeout: const Duration(seconds: 6),
         );
         if (res.statusCode == 200) {
@@ -211,11 +254,14 @@ class FloxPlaybackProviderService {
             if (imdb.startsWith('tt')) return imdb;
           }
         }
-      } catch (_) {}
+      } catch (e) {
+        debugPrint('[StreamAggregator] TMDB external_ids lookup failed: $e');
+      }
     }
 
     final cleanTitle = title
         .replaceAll(RegExp(r'\.(mkv|mp4|avi|mov|webm|m3u8|ts)$', caseSensitive: false), '')
+        .replaceAll(RegExp(r'[\(\[]\d{4}[\)\]]'), ' ')
         .replaceAll(RegExp(r'[\._]+'), ' ')
         .replaceAll(RegExp(r'\b(2160p|1080p|720p|480p|x264|x265|hevc|bluray|webrip|web-dl)\b', caseSensitive: false), '')
         .replaceAll(RegExp(r'\s+'), ' ')
@@ -228,6 +274,7 @@ class FloxPlaybackProviderService {
         );
         final res = await FloxIptvIngestionService.resilientGet(
           searchUri.toString(),
+          retryOnAuthFailure: false,
           timeout: const Duration(seconds: 6),
         );
         if (res.statusCode == 200) {
@@ -246,13 +293,15 @@ class FloxPlaybackProviderService {
           }
           if (bestTt != null) return bestTt;
         }
-      } catch (_) {}
+      } catch (e) {
+        debugPrint('[StreamAggregator] Cinemeta IMDb lookup failed: $e');
+      }
     }
     return null;
   }
 
-  /// Displays the exact `Choose provider` modal (`Real-Debrid`, `TorBox`,
-  /// `Remember my choice`), or returns the remembered provider immediately when configured.
+  /// Displays the `Choose provider` modal (`Real-Debrid`, `TorBox`, `AllDebrid`,
+  /// `Premiumize`, `Remember my choice`), or returns the remembered provider immediately when configured.
   static Future<String?> showChooseProviderModal(
     BuildContext context, {
     bool forcePrompt = false,
@@ -260,22 +309,28 @@ class FloxPlaybackProviderService {
     final rdConn = FloxSettingsStore.connectionById('real_debrid');
     final tbConn = FloxSettingsStore.connectionById('torbox');
     final adConn = FloxSettingsStore.connectionById('alldebrid');
+    final pmConn = FloxSettingsStore.connectionById('premiumize');
     final rdReady = rdConn.apiKey.trim().isNotEmpty;
     final tbReady = tbConn.apiKey.trim().isNotEmpty;
     final adReady = adConn.apiKey.trim().isNotEmpty;
+    final pmReady = pmConn.apiKey.trim().isNotEmpty;
 
     final saved = FloxExtendedSettingsStore.preferredDebridProvider.trim();
     if (!forcePrompt && saved.isNotEmpty) {
       if (saved == 'real_debrid' && rdReady) return 'real_debrid';
       if (saved == 'torbox' && tbReady) return 'torbox';
       if (saved == 'alldebrid' && adReady) return 'alldebrid';
-      if (saved == 'both' && (rdReady || tbReady || adReady)) return 'both';
+      if (saved == 'premiumize' && pmReady) return 'premiumize';
+      if (saved == 'both' && (rdReady || tbReady || adReady || pmReady)) {
+        return 'both';
+      }
     }
 
     bool rememberChoice = saved.isNotEmpty;
     final rdFocus = FocusNode(debugLabel: 'choose_provider_rd');
     final tbFocus = FocusNode(debugLabel: 'choose_provider_tb');
     final adFocus = FocusNode(debugLabel: 'choose_provider_ad');
+    final pmFocus = FocusNode(debugLabel: 'choose_provider_pm');
     final bothFocus = FocusNode(debugLabel: 'choose_provider_both');
     final rememberFocus = FocusNode(debugLabel: 'choose_provider_remember');
 
@@ -331,6 +386,7 @@ class FloxPlaybackProviderService {
                           focusNode: rdFocus,
                           autofocus: saved != 'torbox' &&
                               saved != 'alldebrid' &&
+                              saved != 'premiumize' &&
                               saved != 'both',
                           label: 'Real-Debrid',
                           badgeText: rdReady ? 'Active' : 'Connect key',
@@ -357,13 +413,22 @@ class FloxPlaybackProviderService {
                         ),
                         const SizedBox(height: 10),
                         _ProviderChoiceRow(
+                          focusNode: pmFocus,
+                          autofocus: saved == 'premiumize',
+                          label: 'Premiumize',
+                          badgeText: pmReady ? 'Active' : 'Connect key',
+                          isActive: pmReady,
+                          onTap: () => Navigator.pop(ctx, 'premiumize'),
+                        ),
+                        const SizedBox(height: 10),
+                        _ProviderChoiceRow(
                           focusNode: bothFocus,
                           autofocus: saved == 'both',
                           label: 'All Active (Select All)',
-                          badgeText: (rdReady || tbReady || adReady)
+                          badgeText: (rdReady || tbReady || adReady || pmReady)
                               ? 'Multi-Debrid'
                               : 'Connect keys',
-                          isActive: rdReady || tbReady || adReady,
+                          isActive: rdReady || tbReady || adReady || pmReady,
                           onTap: () => Navigator.pop(ctx, 'both'),
                         ),
                         const SizedBox(height: 14),
@@ -425,6 +490,7 @@ class FloxPlaybackProviderService {
     rdFocus.dispose();
     tbFocus.dispose();
     adFocus.dispose();
+    pmFocus.dispose();
     bothFocus.dispose();
     rememberFocus.dispose();
 
@@ -438,10 +504,7 @@ class FloxPlaybackProviderService {
     }
 
     if (chosen == 'both') {
-      final hasAny =
-          FloxSettingsStore.connectionById('real_debrid').apiKey.trim().isNotEmpty ||
-              FloxSettingsStore.connectionById('torbox').apiKey.trim().isNotEmpty ||
-              FloxSettingsStore.connectionById('alldebrid').apiKey.trim().isNotEmpty;
+      final hasAny = FloxSettingsStore.configuredDebridConnections.isNotEmpty;
       if (!hasAny) {
         final savedKey = await _promptQuickDebridKeyDialog(
           context,
@@ -475,6 +538,7 @@ class FloxPlaybackProviderService {
     final label = switch (providerId) {
       'torbox' => 'TorBox',
       'alldebrid' => 'AllDebrid',
+      'premiumize' => 'Premiumize',
       _ => 'Real-Debrid',
     };
     final ctrl = TextEditingController();
@@ -870,6 +934,63 @@ class FloxPlaybackProviderService {
         }
       }
 
+      if (providerId == 'premiumize') {
+        final pmKey = FloxIptvIngestionService.stripBearerPrefix(
+          FloxSettingsStore.connectionById('premiumize').apiKey,
+        );
+        if (pmKey.isEmpty) return null;
+        final client = FloxIptvIngestionService.createClient(
+          connectionTimeout: const Duration(seconds: 12),
+        );
+        try {
+          final res = await client
+              .post(
+                Uri.parse(
+                  'https://www.premiumize.me/api/transfer/directdl?apikey=${Uri.encodeQueryComponent(pmKey)}',
+                ),
+                headers: const {
+                  'User-Agent': FloxIptvIngestionService.defaultBrowserUserAgent,
+                },
+                body: {'src': magnetUri},
+              )
+              .timeout(const Duration(seconds: 12));
+          if (res.statusCode != 200) return null;
+          final dec = jsonDecode(res.body);
+          if (dec is! Map || dec['status'] != 'success') return null;
+          final content = (dec['content'] as List?) ?? const [];
+          if (fileIdx != null && fileIdx >= 0 && fileIdx < content.length) {
+            final item = content[fileIdx];
+            if (item is Map) {
+              final link =
+                  (item['link'] ?? item['stream_link'] ?? '').toString().trim();
+              if (link.startsWith('http')) return link;
+            }
+          }
+          String? bestLink;
+          num bestSize = -1;
+          for (final item in content) {
+            if (item is! Map) continue;
+            final path = (item['path'] ?? '').toString().toLowerCase();
+            final sz = (item['size'] is num) ? item['size'] as num : 0;
+            final link =
+                (item['link'] ?? item['stream_link'] ?? '').toString().trim();
+            if (!link.startsWith('http')) continue;
+            if ((path.endsWith('.mkv') ||
+                    path.endsWith('.mp4') ||
+                    path.endsWith('.avi') ||
+                    path.endsWith('.mov')) &&
+                sz >= bestSize) {
+              bestLink = link;
+              bestSize = sz;
+            }
+            bestLink ??= link;
+          }
+          return bestLink;
+        } finally {
+          client.close();
+        }
+      }
+
       return null;
   }
 
@@ -896,24 +1017,31 @@ class FloxPlaybackProviderService {
     final rdKey = FloxSettingsStore.connectionById('real_debrid').apiKey.trim();
     final tbKey = FloxSettingsStore.connectionById('torbox').apiKey.trim();
     final adKey = FloxSettingsStore.connectionById('alldebrid').apiKey.trim();
+    final pmKey = FloxSettingsStore.connectionById('premiumize').apiKey.trim();
     final List<String> activeProviders = chosenProvider == 'both'
         ? [
             if (rdKey.isNotEmpty) 'real_debrid',
             if (tbKey.isNotEmpty) 'torbox',
             if (adKey.isNotEmpty) 'alldebrid',
+            if (pmKey.isNotEmpty) 'premiumize',
           ]
         : [chosenProvider];
     if (activeProviders.isEmpty) {
       activeProviders.add(chosenProvider == 'torbox'
           ? 'torbox'
-          : (chosenProvider == 'alldebrid' ? 'alldebrid' : 'real_debrid'));
+          : (chosenProvider == 'alldebrid'
+              ? 'alldebrid'
+              : (chosenProvider == 'premiumize'
+                  ? 'premiumize'
+                  : 'real_debrid')));
     }
 
     var resolvedProviderId = activeProviders.first;
     var providerLabel = switch (chosenProvider) {
-      'both' => 'RD / TB / AD',
+      'both' => 'RD / TB / AD / PM',
       'torbox' => 'TorBox',
       'alldebrid' => 'AllDebrid',
+      'premiumize' => 'Premiumize',
       _ => 'Real-Debrid',
     };
     final apiKey = FloxSettingsStore.connectionById(resolvedProviderId).apiKey.trim();
@@ -980,6 +1108,7 @@ class FloxPlaybackProviderService {
               providerLabel = switch (item.pid) {
                 'torbox' => 'TorBox',
                 'alldebrid' => 'AllDebrid',
+                'premiumize' => 'Premiumize',
                 _ => 'Real-Debrid',
               };
               break;
@@ -995,11 +1124,7 @@ class FloxPlaybackProviderService {
       }
 
       if (finalUrl == null) {
-        final normalizedType =
-            mediaType.toLowerCase().contains('series') ||
-                    mediaType.toLowerCase() == 'tv'
-                ? 'series'
-                : 'movie';
+        final normalizedType = normalizeMediaType(mediaType);
         final effectiveImdb = (imdbId != null && imdbId.startsWith('tt'))
             ? imdbId
             : await resolveImdbId(
@@ -1018,7 +1143,20 @@ class FloxPlaybackProviderService {
           final endpoints = <String>[
             for (final pid in activeProviders)
               if (FloxSettingsStore.connectionById(pid).apiKey.trim().isNotEmpty)
-                'https://torrentio.strem.fun/${pid == 'torbox' ? 'torbox' : (pid == 'alldebrid' ? 'alldebrid' : 'realdebrid')}=${FloxSettingsStore.connectionById(pid).apiKey.trim()}/stream/$normalizedType/$targetId.json',
+                () {
+                  final cleanKey = Uri.encodeComponent(
+                    FloxIptvIngestionService.stripBearerPrefix(
+                      FloxSettingsStore.connectionById(pid).apiKey,
+                    ),
+                  );
+                  final pName = switch (pid) {
+                    'torbox' => 'torbox',
+                    'alldebrid' => 'alldebrid',
+                    'premiumize' => 'premiumize',
+                    _ => 'realdebrid',
+                  };
+                  return 'https://torrentio.strem.fun/$pName=$cleanKey/stream/$normalizedType/$targetId.json';
+                }(),
             if (apiKey.isEmpty)
               'https://torrentio.strem.fun/stream/$normalizedType/$targetId.json',
           ];
@@ -1027,23 +1165,20 @@ class FloxPlaybackProviderService {
             if (!addon.isEnabled || !u.startsWith('http') || !addon.providesStreams) {
               continue;
             }
-            final uri = Uri.tryParse(u);
-            if (uri == null) continue;
-            var bp = uri.path;
-            if (bp.endsWith('/manifest.json')) {
-              bp = bp.substring(0, bp.length - '/manifest.json'.length);
-            } else if (bp.endsWith('/')) {
-              bp = bp.substring(0, bp.length - 1);
-            }
-            endpoints.add(
-              uri.replace(path: '$bp/stream/$normalizedType/$targetId.json').toString(),
+            final ep = buildStremioResourceUrl(
+              u,
+              resource: 'stream',
+              mediaType: normalizedType,
+              targetId: targetId,
             );
+            if (ep.isNotEmpty) endpoints.add(ep);
           }
 
           for (final ep in endpoints.take(5)) {
             try {
               final res = await FloxIptvIngestionService.resilientGet(
                 ep,
+                retryOnAuthFailure: false,
                 timeout: const Duration(seconds: 8),
               );
               if (res.statusCode != 200) continue;
@@ -1099,6 +1234,7 @@ class FloxPlaybackProviderService {
                   'from': 0,
                   'size': 8,
                 }),
+                retryOnAuthFailure: false,
                 timeout: const Duration(seconds: 8),
               );
               if (res.statusCode == 200) {
@@ -1139,6 +1275,7 @@ class FloxPlaybackProviderService {
                   providerLabel = switch (hit.pid) {
                     'torbox' => 'TorBox',
                     'alldebrid' => 'AllDebrid',
+                    'premiumize' => 'Premiumize',
                     _ => 'Real-Debrid',
                   };
                   break;
@@ -1366,6 +1503,7 @@ class FloxPlaybackProviderService {
     if (upper.contains('RD+') ||
         upper.contains('TB+') ||
         upper.contains('AD+') ||
+        upper.contains('PM+') ||
         upper.contains('CACHED') ||
         upper.contains('INSTANT')) {
       score += 400;
@@ -1410,6 +1548,9 @@ class FloxPlaybackProviderService {
     }
     if (upper.contains('AD+') || upper.contains('ALLDEBRID')) {
       badges.add('[AD+]');
+    }
+    if (upper.contains('PM+') || upper.contains('PREMIUMIZE')) {
+      badges.add('[PM+]');
     }
     if (upper.contains('2160P') || upper.contains('4K')) {
       badges.add('4K');
@@ -1458,18 +1599,17 @@ class FloxPlaybackProviderService {
     return true;
   }
 
-  /// Queries configured Real-Debrid [RD], TorBox [TB], and AllDebrid [AD]
-  /// cloud accounts in parallel (8s timeout per provider) for matching items.
+  /// Queries configured Real-Debrid [RD], TorBox [TB], AllDebrid [AD], and
+  /// Premiumize [PM] cloud accounts in parallel (8s timeout per provider).
   static Future<List<FloxUnifiedStreamCandidate>> resolveDebridCloudStreams({
     required String title,
     required String mediaType,
     int? season,
     int? episode,
+    void Function(String providerName, int count, String? error)?
+        onProviderResult,
   }) async {
-    final normType = mediaType.toLowerCase().contains('series') ||
-            mediaType.toLowerCase() == 'tv'
-        ? 'series'
-        : 'movie';
+    final normType = normalizeMediaType(mediaType);
     final rdKey = FloxIptvIngestionService.stripBearerPrefix(
       FloxSettingsStore.connectionById('real_debrid').apiKey,
     );
@@ -1479,22 +1619,38 @@ class FloxPlaybackProviderService {
     final adKey = FloxIptvIngestionService.stripBearerPrefix(
       FloxSettingsStore.connectionById('alldebrid').apiKey,
     );
+    final pmKey = FloxIptvIngestionService.stripBearerPrefix(
+      FloxSettingsStore.connectionById('premiumize').apiKey,
+    );
 
     final out = <FloxUnifiedStreamCandidate>[];
     final tasks = <Future<void>>[];
 
     if (rdKey.isNotEmpty) {
       tasks.add(() async {
+        final batch = <FloxUnifiedStreamCandidate>[];
         final headers = {
           'Authorization': 'Bearer $rdKey',
           'User-Agent': FloxIptvIngestionService.defaultBrowserUserAgent,
         };
         try {
-          final dlRes = await FloxIptvIngestionService.resilientGet(
-            'https://api.real-debrid.com/rest/1.0/downloads?limit=50',
-            extraHeaders: headers,
-            timeout: const Duration(seconds: 8),
-          );
+          final responses = await Future.wait([
+            FloxIptvIngestionService.resilientGet(
+              'https://api.real-debrid.com/rest/1.0/downloads?limit=50',
+              extraHeaders: headers,
+              retryOnAuthFailure: false,
+              timeout: const Duration(seconds: 8),
+            ),
+            FloxIptvIngestionService.resilientGet(
+              'https://api.real-debrid.com/rest/1.0/torrents?limit=50',
+              extraHeaders: headers,
+              retryOnAuthFailure: false,
+              timeout: const Duration(seconds: 8),
+            ),
+          ]).timeout(const Duration(seconds: 8));
+          final dlRes = responses[0];
+          final tRes = responses[1];
+
           if (dlRes.statusCode == 200) {
             final dec = jsonDecode(
               utf8.decode(dlRes.bodyBytes, allowMalformed: true),
@@ -1515,7 +1671,7 @@ class FloxPlaybackProviderService {
                   continue;
                 }
                 final sizeStr = formatFileSizeBytes(d['filesize']);
-                out.add(
+                batch.add(
                   FloxUnifiedStreamCandidate(
                     providerName: 'RD Cloud',
                     addonName: 'Real-Debrid Cloud',
@@ -1539,11 +1695,6 @@ class FloxPlaybackProviderService {
               }
             }
           }
-          final tRes = await FloxIptvIngestionService.resilientGet(
-            'https://api.real-debrid.com/rest/1.0/torrents?limit=50',
-            extraHeaders: headers,
-            timeout: const Duration(seconds: 8),
-          );
           if (tRes.statusCode == 200) {
             final dec = jsonDecode(
               utf8.decode(tRes.bodyBytes, allowMalformed: true),
@@ -1566,7 +1717,7 @@ class FloxPlaybackProviderService {
                   continue;
                 }
                 final sizeStr = formatFileSizeBytes(t['bytes']);
-                out.add(
+                batch.add(
                   FloxUnifiedStreamCandidate(
                     providerName: 'RD Cloud',
                     addonName: 'Real-Debrid Torrent',
@@ -1587,12 +1738,24 @@ class FloxPlaybackProviderService {
               }
             }
           }
-        } catch (_) {}
+          out.addAll(batch);
+          final errCode = (dlRes.statusCode != 200 && tRes.statusCode != 200)
+              ? 'HTTP ${dlRes.statusCode}/${tRes.statusCode}'
+              : null;
+          debugPrint(
+            '[StreamAggregator] Real-Debrid Cloud: ${batch.length} streams${errCode != null ? ' / $errCode' : ''}',
+          );
+          onProviderResult?.call('Real-Debrid Cloud', batch.length, errCode);
+        } catch (e) {
+          debugPrint('[StreamAggregator] Real-Debrid Cloud: 0 streams / $e');
+          onProviderResult?.call('Real-Debrid Cloud', 0, '$e');
+        }
       }());
     }
 
     if (tbKey.isNotEmpty) {
       tasks.add(() async {
+        final batch = <FloxUnifiedStreamCandidate>[];
         final headers = {
           'Authorization': 'Bearer $tbKey',
           'User-Agent': FloxIptvIngestionService.defaultBrowserUserAgent,
@@ -1601,6 +1764,7 @@ class FloxPlaybackProviderService {
           final res = await FloxIptvIngestionService.resilientGet(
             'https://api.torbox.app/v1/api/torrents/mylist',
             extraHeaders: headers,
+            retryOnAuthFailure: false,
             timeout: const Duration(seconds: 8),
           );
           if (res.statusCode == 200) {
@@ -1656,6 +1820,7 @@ class FloxPlaybackProviderService {
                   final dlRes = await FloxIptvIngestionService.resilientGet(
                     'https://api.torbox.app/v1/api/torrents/requestdl?token=${Uri.encodeQueryComponent(tbKey)}&torrent_id=$torrentId&file_id=$fileId&zip_link=false',
                     extraHeaders: headers,
+                    retryOnAuthFailure: false,
                     timeout: const Duration(seconds: 5),
                   );
                   if (dlRes.statusCode == 200) {
@@ -1668,7 +1833,7 @@ class FloxPlaybackProviderService {
               }
               if (directUrl.isEmpty && ih.isEmpty) continue;
               final sizeStr = formatFileSizeBytes(t['size']);
-              out.add(
+              batch.add(
                 FloxUnifiedStreamCandidate(
                   providerName: 'TB Cloud',
                   addonName: 'TorBox Cloud',
@@ -1693,15 +1858,26 @@ class FloxPlaybackProviderService {
               );
             }
           }
-        } catch (_) {}
+          out.addAll(batch);
+          final errCode = res.statusCode != 200 ? 'HTTP ${res.statusCode}' : null;
+          debugPrint(
+            '[StreamAggregator] TorBox Cloud: ${batch.length} streams${errCode != null ? ' / $errCode' : ''}',
+          );
+          onProviderResult?.call('TorBox Cloud', batch.length, errCode);
+        } catch (e) {
+          debugPrint('[StreamAggregator] TorBox Cloud: 0 streams / $e');
+          onProviderResult?.call('TorBox Cloud', 0, '$e');
+        }
       }());
     }
 
     if (adKey.isNotEmpty) {
       tasks.add(() async {
+        final batch = <FloxUnifiedStreamCandidate>[];
         try {
           final magRes = await FloxIptvIngestionService.resilientGet(
             'https://api.alldebrid.com/v4/magnet/status?agent=FLOX&apikey=${Uri.encodeQueryComponent(adKey)}',
+            retryOnAuthFailure: false,
             timeout: const Duration(seconds: 8),
           );
           if (magRes.statusCode == 200) {
@@ -1736,6 +1912,7 @@ class FloxPlaybackProviderService {
                   try {
                     final ulRes = await FloxIptvIngestionService.resilientGet(
                       'https://api.alldebrid.com/v4/link/unlock?agent=FLOX&apikey=${Uri.encodeQueryComponent(adKey)}&link=${Uri.encodeQueryComponent(rawLink)}',
+                      retryOnAuthFailure: false,
                       timeout: const Duration(seconds: 5),
                     );
                     if (ulRes.statusCode == 200) {
@@ -1752,7 +1929,7 @@ class FloxPlaybackProviderService {
               }
               if (unlockedUrl.isEmpty && ih.isEmpty) continue;
               final sizeStr = formatFileSizeBytes(m['size']);
-              out.add(
+              batch.add(
                 FloxUnifiedStreamCandidate(
                   providerName: 'AD Cloud',
                   addonName: 'AllDebrid Cloud',
@@ -1777,69 +1954,110 @@ class FloxPlaybackProviderService {
               );
             }
           }
-        } catch (_) {}
+          out.addAll(batch);
+          final errCode =
+              magRes.statusCode != 200 ? 'HTTP ${magRes.statusCode}' : null;
+          debugPrint(
+            '[StreamAggregator] AllDebrid Cloud: ${batch.length} streams${errCode != null ? ' / $errCode' : ''}',
+          );
+          onProviderResult?.call('AllDebrid Cloud', batch.length, errCode);
+        } catch (e) {
+          debugPrint('[StreamAggregator] AllDebrid Cloud: 0 streams / $e');
+          onProviderResult?.call('AllDebrid Cloud', 0, '$e');
+        }
       }());
     }
 
-    if (FloxIptvIngestionStore.entries.isNotEmpty) {
-      final normTarget =
-          title.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
-      if (normTarget.length >= 3) {
-        for (final entry in FloxIptvIngestionStore.entries) {
-          final mk = entry.mediaKind.toLowerCase();
-          if (mk != 'movie' && mk != 'vod' && mk != 'series') continue;
-          if (normType == 'movie' && mk == 'series') continue;
-          if (entry.streamUrl.trim().isEmpty) continue;
-          final normName =
-              entry.name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
-          final isMatch = normName == normTarget ||
-              normName.contains(normTarget) ||
-              (normName.length >= 4 && normTarget.contains(normName));
-          if (!isMatch) continue;
-          if (normType == 'series' &&
-              season != null &&
-              episode != null &&
-              !_matchesMediaNameAndEpisode(
-                entry.name,
+    if (pmKey.isNotEmpty) {
+      tasks.add(() async {
+        final batch = <FloxUnifiedStreamCandidate>[];
+        try {
+          final res = await FloxIptvIngestionService.resilientGet(
+            'https://www.premiumize.me/api/item/listall?apikey=${Uri.encodeQueryComponent(pmKey)}',
+            retryOnAuthFailure: false,
+            timeout: const Duration(seconds: 8),
+          );
+          if (res.statusCode == 200) {
+            final dec = jsonDecode(
+              utf8.decode(res.bodyBytes, allowMalformed: true),
+            );
+            final files =
+                (dec is Map ? dec['files'] as List? : null) ?? const [];
+            for (final f in files) {
+              if (f is! Map) continue;
+              final name = (f['name'] ?? '').toString().trim();
+              final lower = name.toLowerCase();
+              if (!(lower.endsWith('.mkv') ||
+                  lower.endsWith('.mp4') ||
+                  lower.endsWith('.avi') ||
+                  lower.endsWith('.mov'))) {
+                continue;
+              }
+              if (!_matchesMediaNameAndEpisode(
+                name,
                 title: title,
                 mediaType: normType,
                 season: season,
                 episode: episode,
               )) {
-            continue;
+                continue;
+              }
+              final itemId = (f['id'] ?? '').toString().trim();
+              String directUrl =
+                  (f['link'] ?? f['stream_link'] ?? '').toString().trim();
+              if (!directUrl.startsWith('http') && itemId.isNotEmpty) {
+                try {
+                  final detRes = await FloxIptvIngestionService.resilientGet(
+                    'https://www.premiumize.me/api/item/details?apikey=${Uri.encodeQueryComponent(pmKey)}&id=${Uri.encodeQueryComponent(itemId)}',
+                    retryOnAuthFailure: false,
+                    timeout: const Duration(seconds: 5),
+                  );
+                  if (detRes.statusCode == 200) {
+                    final det = jsonDecode(detRes.body);
+                    if (det is Map) {
+                      directUrl = (det['link'] ?? det['stream_link'] ?? '')
+                          .toString()
+                          .trim();
+                    }
+                  }
+                } catch (_) {}
+              }
+              if (!directUrl.startsWith('http')) continue;
+              final sizeStr = formatFileSizeBytes(f['size']);
+              batch.add(
+                FloxUnifiedStreamCandidate(
+                  providerName: 'PM Cloud',
+                  addonName: 'Premiumize Cloud',
+                  title: name,
+                  description:
+                      'Premiumize Cloud${sizeStr.isNotEmpty ? ' • $sizeStr' : ''}',
+                  url: directUrl,
+                  qualityBadges: extractQualityBadges(
+                    name,
+                    extraBadge: '[PM+]',
+                  ),
+                  fileSizeLabel: sizeStr,
+                  sourceCategory: 'PM',
+                  score: scoreStreamCandidate('PM+ $name', isDirect: true),
+                ),
+              );
+            }
           }
-          final iptvHeaders = FloxIptvIngestionService.buildRequestHeaders(
-            customHeader: entry.customHeader,
+          out.addAll(batch);
+          final errCode = res.statusCode != 200 ? 'HTTP ${res.statusCode}' : null;
+          debugPrint(
+            '[StreamAggregator] Premiumize Cloud: ${batch.length} streams${errCode != null ? ' / $errCode' : ''}',
           );
-          final label = entry.sourceName.isNotEmpty
-              ? entry.sourceName
-              : 'IPTV VOD';
-          out.add(
-            FloxUnifiedStreamCandidate(
-              providerName: label,
-              addonName: label,
-              title: entry.name,
-              description:
-                  '$label • ${entry.group.isNotEmpty ? entry.group : 'VOD Library'}',
-              url: entry.streamUrl,
-              qualityBadges: [
-                '[IPTV VOD]',
-                ...extractQualityBadges(entry.name),
-              ],
-              sourceCategory: 'Emby / Media',
-              httpHeaders: iptvHeaders,
-              score: scoreStreamCandidate(
-                'IPTV VOD ${entry.name} 1080p',
-                isDirect: true,
-              ),
-            ),
-          );
+          onProviderResult?.call('Premiumize Cloud', batch.length, errCode);
+        } catch (e) {
+          debugPrint('[StreamAggregator] Premiumize Cloud: 0 streams / $e');
+          onProviderResult?.call('Premiumize Cloud', 0, '$e');
         }
-      }
+      }());
     }
 
     try {
-      await Future.wait(tasks).timeout(const Duration(seconds: 8));
+      await Future.wait(tasks).timeout(const Duration(seconds: 9));
     } catch (_) {}
     return out;
   }
@@ -2225,8 +2443,7 @@ class FloxPlaybackProviderService {
     final repoUrl = FloxExtensionItem.normalizeAddonUrl(repo.url);
     if (!repoUrl.startsWith('http')) return out;
 
-    final normalizedType =
-        mediaType.toLowerCase().contains('series') ? 'series' : 'movie';
+    final normalizedType = normalizeMediaType(mediaType);
     final streamTargetId = (imdbId != null && imdbId.isNotEmpty)
         ? (normalizedType == 'series'
             ? '$imdbId:${season ?? 1}:${episode ?? 1}'
@@ -2258,193 +2475,671 @@ class FloxPlaybackProviderService {
             combined,
             extraBadge: 'CLOUDSTREAM',
           ),
+          fileSizeLabel: extractFileSizeLabel('$streamTitle $desc'),
+          sourceCategory: 'CloudStream',
           httpHeaders: headers,
           score: scoreStreamCandidate(combined, isDirect: true),
         ),
       );
     }
 
-    try {
-      final res = await FloxIptvIngestionService.resilientGet(
-        repoUrl,
-        timeout: const Duration(seconds: 8),
-      );
-      if (res.statusCode != 200) return out;
-      final dec = jsonDecode(utf8.decode(res.bodyBytes, allowMalformed: true));
-      final lists = (dec is Map ? dec['pluginLists'] as List? : null) ??
-          (dec is List ? [repoUrl] : const []);
+    final res = await FloxIptvIngestionService.resilientGet(
+      repoUrl,
+      retryOnAuthFailure: false,
+      timeout: const Duration(seconds: 6),
+    );
+    if (res.statusCode != 200) {
+      throw Exception('HTTP ${res.statusCode}');
+    }
+    final dec = jsonDecode(utf8.decode(res.bodyBytes, allowMalformed: true));
+    final lists = (dec is Map ? dec['pluginLists'] as List? : null) ??
+        (dec is List ? [repoUrl] : const []);
 
-      for (final lUrl in lists.take(3)) {
+    await Future.wait(
+      lists.take(3).map((lUrl) async {
         final sUrl = lUrl.toString().trim();
-        if (!sUrl.startsWith('http')) continue;
+        if (!sUrl.startsWith('http')) return;
         try {
           final pRes = await FloxIptvIngestionService.resilientGet(
             sUrl,
-            timeout: const Duration(seconds: 7),
+            retryOnAuthFailure: false,
+            timeout: const Duration(seconds: 5),
           );
-          if (pRes.statusCode != 200) continue;
+          if (pRes.statusCode != 200) return;
           final pDec =
               jsonDecode(utf8.decode(pRes.bodyBytes, allowMalformed: true));
-          if (pDec is! List) continue;
+          if (pDec is! List) return;
 
-          for (final plugin in pDec.take(12)) {
-            if (plugin is! Map) continue;
-            final pluginName =
-                (plugin['name'] ?? plugin['internalName'] ?? repo.name)
-                    .toString()
-                    .trim();
+          await Future.wait(
+            pDec.take(12).map((plugin) async {
+              if (plugin is! Map) return;
+              final pluginName =
+                  (plugin['name'] ?? plugin['internalName'] ?? repo.name)
+                      .toString()
+                      .trim();
 
-            // 1. Stremio manifest bridges embedded in CloudStream plugin entries
-            final stremioManifest =
-                (plugin['stremioUrl'] ?? plugin['manifestUrl'] ?? '')
-                    .toString()
-                    .trim();
-            if (stremioManifest.isNotEmpty && streamTargetId != null) {
-              final uri = Uri.tryParse(
-                FloxExtensionItem.normalizeAddonUrl(stremioManifest),
-              );
-              if (uri != null) {
-                var bp = uri.path;
-                if (bp.endsWith('/manifest.json')) {
-                  bp = bp.substring(0, bp.length - '/manifest.json'.length);
-                } else if (bp.endsWith('/')) {
-                  bp = bp.substring(0, bp.length - 1);
-                }
-                final ep = uri
-                    .replace(
-                      path: '$bp/stream/$normalizedType/$streamTargetId.json',
-                    )
-                    .toString();
-                try {
-                  final sr = await FloxIptvIngestionService.resilientGet(
-                    ep,
-                    timeout: const Duration(seconds: 7),
-                  );
-                  if (sr.statusCode == 200) {
-                    final sd = jsonDecode(
-                      utf8.decode(sr.bodyBytes, allowMalformed: true),
+              // 1. Stremio manifest bridges embedded in CloudStream plugin entries
+              final stremioManifest =
+                  (plugin['stremioUrl'] ?? plugin['manifestUrl'] ?? '')
+                      .toString()
+                      .trim();
+              if (stremioManifest.isNotEmpty && streamTargetId != null) {
+                final ep = buildStremioResourceUrl(
+                  stremioManifest,
+                  resource: 'stream',
+                  mediaType: normalizedType,
+                  targetId: streamTargetId,
+                );
+                if (ep.isNotEmpty) {
+                  try {
+                    final sr = await FloxIptvIngestionService.resilientGet(
+                      ep,
+                      retryOnAuthFailure: false,
+                      timeout: const Duration(seconds: 5),
                     );
-                    final arr =
-                        (sd is Map ? sd['streams'] as List? : null) ?? const [];
-                    for (final st in arr) {
-                      if (st is! Map) continue;
-                      addCandidate(
-                        addonName: pluginName,
-                        streamTitle: (st['title'] ?? title).toString(),
-                        desc: (st['description'] ?? 'CloudStream plugin stream')
-                            .toString(),
-                        url: (st['url'] ?? '').toString(),
+                    if (sr.statusCode == 200) {
+                      final sd = jsonDecode(
+                        utf8.decode(sr.bodyBytes, allowMalformed: true),
                       );
-                    }
-                  }
-                } catch (_) {}
-              }
-            }
-
-            // 2. JSON/HTTP search + link-extractor endpoints declared in Dart-safe JSON fields
-            final searchTmpl = (plugin['searchUrl'] ??
-                    plugin['apiSearchUrl'] ??
-                    plugin['streamUrl'] ??
-                    plugin['streamsUrl'] ??
-                    plugin['endpoint'] ??
-                    '')
-                .toString()
-                .trim();
-            if (!searchTmpl.startsWith('http') ||
-                searchTmpl.toLowerCase().endsWith('.cs3')) {
-              continue;
-            }
-            final reqUrl = _substituteTemplate(
-              searchTmpl,
-              query: title,
-              mediaType: normalizedType,
-              imdbId: imdbId,
-              season: season,
-              episode: episode,
-            );
-            try {
-              final er = await FloxIptvIngestionService.resilientGet(
-                reqUrl,
-                timeout: const Duration(seconds: 7),
-              );
-              if (er.statusCode != 200) continue;
-              final rawBody = utf8.decode(er.bodyBytes, allowMalformed: true);
-              try {
-                final jsonOut = jsonDecode(rawBody);
-                void inspectNode(dynamic node) {
-                  if (node is Map) {
-                    final directU = (node['url'] ??
-                            node['streamUrl'] ??
-                            node['file'] ??
-                            node['src'] ??
-                            node['link'] ??
-                            '')
-                        .toString()
-                        .trim();
-                    if (directU.startsWith('http') &&
-                        (directU.contains('.m3u8') ||
-                            directU.contains('.mp4') ||
-                            directU.contains('.mkv'))) {
-                      final h = <String, String>{};
-                      if (node['headers'] is Map) {
-                        for (final e in (node['headers'] as Map).entries) {
-                          h[e.key.toString()] = e.value.toString();
-                        }
+                      final arr =
+                          (sd is Map ? sd['streams'] as List? : null) ??
+                              const [];
+                      for (final st in arr) {
+                        if (st is! Map) continue;
+                        addCandidate(
+                          addonName: pluginName,
+                          streamTitle: (st['title'] ?? title).toString(),
+                          desc:
+                              (st['description'] ?? 'CloudStream plugin stream')
+                                  .toString(),
+                          url: (st['url'] ?? '').toString(),
+                        );
                       }
-                      addCandidate(
-                        addonName: pluginName,
-                        streamTitle: (node['title'] ??
-                                node['label'] ??
-                                node['quality'] ??
-                                title)
-                            .toString(),
-                        desc: (node['description'] ??
-                                node['server'] ??
-                                pluginName)
-                            .toString(),
-                        url: directU,
-                        headers: h,
-                      );
                     }
-                    for (final v in node.values) {
-                      if (v is List || v is Map) inspectNode(v);
-                    }
-                  } else if (node is List) {
-                    for (final v in node.take(15)) {
-                      inspectNode(v);
-                    }
-                  }
-                }
-
-                inspectNode(jsonOut);
-              } catch (_) {
-                // Safe regex extractor fallback over HTTP response text for direct media URLs
-                final mediaMatches = RegExp(
-                  r'''https?://[^\s"'<>]+?\.(?:m3u8|mp4|mkv)(?:\?[^\s"'<>]*)?''',
-                  caseSensitive: false,
-                ).allMatches(rawBody);
-                for (final m in mediaMatches.take(8)) {
-                  final foundUrl = m.group(0) ?? '';
-                  addCandidate(
-                    addonName: pluginName,
-                    streamTitle: title,
-                    desc: 'Extracted from $pluginName',
-                    url: foundUrl,
-                  );
+                  } catch (_) {}
                 }
               }
-            } catch (_) {}
-          }
+
+              // 2. JSON/HTTP search + link-extractor endpoints declared in Dart-safe JSON fields
+              final searchTmpl = (plugin['searchUrl'] ??
+                      plugin['apiSearchUrl'] ??
+                      plugin['streamUrl'] ??
+                      plugin['streamsUrl'] ??
+                      plugin['endpoint'] ??
+                      '')
+                  .toString()
+                  .trim();
+              if (!searchTmpl.startsWith('http') ||
+                  searchTmpl.toLowerCase().endsWith('.cs3')) {
+                return;
+              }
+              final reqUrl = _substituteTemplate(
+                searchTmpl,
+                query: title,
+                mediaType: normalizedType,
+                imdbId: imdbId,
+                season: season,
+                episode: episode,
+              );
+              try {
+                final er = await FloxIptvIngestionService.resilientGet(
+                  reqUrl,
+                  retryOnAuthFailure: false,
+                  timeout: const Duration(seconds: 5),
+                );
+                if (er.statusCode != 200) return;
+                final rawBody = utf8.decode(er.bodyBytes, allowMalformed: true);
+                try {
+                  final jsonOut = jsonDecode(rawBody);
+                  void inspectNode(dynamic node) {
+                    if (node is Map) {
+                      final directU = (node['url'] ??
+                              node['streamUrl'] ??
+                              node['file'] ??
+                              node['src'] ??
+                              node['link'] ??
+                              '')
+                          .toString()
+                          .trim();
+                      if (directU.startsWith('http') &&
+                          (directU.contains('.m3u8') ||
+                              directU.contains('.mp4') ||
+                              directU.contains('.mkv'))) {
+                        final h = <String, String>{};
+                        if (node['headers'] is Map) {
+                          for (final e in (node['headers'] as Map).entries) {
+                            h[e.key.toString()] = e.value.toString();
+                          }
+                        }
+                        addCandidate(
+                          addonName: pluginName,
+                          streamTitle: (node['title'] ??
+                                  node['label'] ??
+                                  node['quality'] ??
+                                  title)
+                              .toString(),
+                          desc: (node['description'] ??
+                                  node['server'] ??
+                                  pluginName)
+                              .toString(),
+                          url: directU,
+                          headers: h,
+                        );
+                      }
+                      for (final v in node.values) {
+                        if (v is List || v is Map) inspectNode(v);
+                      }
+                    } else if (node is List) {
+                      for (final v in node.take(15)) {
+                        inspectNode(v);
+                      }
+                    }
+                  }
+
+                  inspectNode(jsonOut);
+                } catch (_) {
+                  // Safe regex extractor fallback over HTTP response text for direct media URLs
+                  final mediaMatches = RegExp(
+                    r'''https?://[^\s"'<>]+?\.(?:m3u8|mp4|mkv)(?:\?[^\s"'<>]*)?''',
+                    caseSensitive: false,
+                  ).allMatches(rawBody);
+                  for (final m in mediaMatches.take(8)) {
+                    final foundUrl = m.group(0) ?? '';
+                    addCandidate(
+                      addonName: pluginName,
+                      streamTitle: title,
+                      desc: 'Extracted from $pluginName',
+                      url: foundUrl,
+                    );
+                  }
+                }
+              } catch (_) {}
+            }),
+          );
         } catch (_) {}
-      }
-    } catch (_) {}
+      }),
+    );
 
     return out;
   }
 
-  /// Queries all enabled Stremio addons (`manifest.json` `types` / `idPrefixes`),
-  /// CloudStream repos, and active Debrid configuration in parallel, sorting
-  /// merged stream candidates by resolution and direct-play readiness.
+  static String _resolveExtraMagnetBadge({
+    required String rdKey,
+    required String tbKey,
+    required String adKey,
+    required String pmKey,
+  }) {
+    if (rdKey.isNotEmpty) return 'RD RESOLVE';
+    if (tbKey.isNotEmpty) return 'TB RESOLVE';
+    if (adKey.isNotEmpty) return 'AD RESOLVE';
+    if (pmKey.isNotEmpty) return 'PM RESOLVE';
+    return 'MAGNET';
+  }
+
+  /// Queries a single enabled Torrent search indexer (APIBay, Knaben,
+  /// SolidTorrents, Nyaa, TheRARBG) with an isolated 8s timeout.
+  static Future<List<FloxUnifiedStreamCandidate>> _querySingleTorrentIndexer({
+    required FloxExtensionItem engine,
+    required String torrentQuery,
+    required String rdKey,
+    required String tbKey,
+    required String adKey,
+    required String pmKey,
+  }) async {
+    final lowerUrl = engine.url.toLowerCase();
+    final resolveBadge = _resolveExtraMagnetBadge(
+      rdKey: rdKey,
+      tbKey: tbKey,
+      adKey: adKey,
+      pmKey: pmKey,
+    );
+    final found = <FloxUnifiedStreamCandidate>[];
+
+    void addTorrentHit({
+      required String providerLabel,
+      required String infoHash,
+      required String tName,
+      required String seeds,
+      required String sizeStr,
+    }) {
+      final cleanHash = infoHash.trim();
+      if (cleanHash.isEmpty ||
+          cleanHash == '0000000000000000000000000000000000000000') {
+        return;
+      }
+      found.add(
+        FloxUnifiedStreamCandidate(
+          providerName: providerLabel,
+          addonName: providerLabel,
+          title: tName,
+          description:
+              'Seeders: $seeds${sizeStr.isNotEmpty ? ' • $sizeStr' : ''}',
+          url: 'magnet:?xt=urn:btih:$cleanHash',
+          infoHash: cleanHash,
+          qualityBadges: {
+            '[TORRENT]',
+            ...extractQualityBadges(tName, extraBadge: resolveBadge),
+          }.toList(),
+          fileSizeLabel: sizeStr,
+          sourceCategory: 'Torrent / External',
+          score: scoreStreamCandidate(tName, isDirect: false),
+        ),
+      );
+    }
+
+    if (lowerUrl.contains('apibay.org')) {
+      final res = await FloxIptvIngestionService.resilientGet(
+        'https://apibay.org/q.php?q=${Uri.encodeQueryComponent(torrentQuery)}',
+        retryOnAuthFailure: false,
+        timeout: const Duration(seconds: 8),
+      );
+      if (res.statusCode != 200) throw Exception('HTTP ${res.statusCode}');
+      final dec = jsonDecode(utf8.decode(res.bodyBytes, allowMalformed: true));
+      if (dec is List) {
+        for (final item in dec.take(12)) {
+          if (item is! Map) continue;
+          addTorrentHit(
+            providerLabel: 'ThePirateBay',
+            infoHash: (item['info_hash'] ?? '').toString(),
+            tName: (item['name'] ?? torrentQuery).toString(),
+            seeds: (item['seeders'] ?? '0').toString(),
+            sizeStr: formatFileSizeBytes(item['size']),
+          );
+        }
+      }
+    } else if (lowerUrl.contains('knaben.org')) {
+      final res = await FloxIptvIngestionService.resilientPost(
+        'https://api.knaben.org/v1',
+        headers: const {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+        },
+        body: jsonEncode({
+          'query': torrentQuery,
+          'order_by': 'seeders',
+          'order_direction': 'desc',
+          'size': 12,
+        }),
+        retryOnAuthFailure: false,
+        timeout: const Duration(seconds: 8),
+      );
+      if (res.statusCode != 200) throw Exception('HTTP ${res.statusCode}');
+      final dec = jsonDecode(utf8.decode(res.bodyBytes, allowMalformed: true));
+      final hits = (dec is Map ? dec['hits'] as List? : null) ?? const [];
+      for (final item in hits.take(12)) {
+        if (item is! Map) continue;
+        addTorrentHit(
+          providerLabel: 'Knaben',
+          infoHash: (item['hash'] ?? item['infoHash'] ?? '').toString(),
+          tName: (item['title'] ?? torrentQuery).toString(),
+          seeds: (item['seeders'] ?? '0').toString(),
+          sizeStr: formatFileSizeBytes(item['bytes']),
+        );
+      }
+    } else if (lowerUrl.contains('solidtorrents.to')) {
+      final res = await FloxIptvIngestionService.resilientGet(
+        'https://solidtorrents.to/api/v1/search?q=${Uri.encodeQueryComponent(torrentQuery)}&sort=seeders',
+        retryOnAuthFailure: false,
+        timeout: const Duration(seconds: 8),
+      );
+      if (res.statusCode != 200) throw Exception('HTTP ${res.statusCode}');
+      final dec = jsonDecode(utf8.decode(res.bodyBytes, allowMalformed: true));
+      final results =
+          (dec is Map ? dec['results'] as List? : null) ?? const [];
+      for (final item in results.take(12)) {
+        if (item is! Map) continue;
+        final swarm = item['swarm'];
+        final seeds = (swarm is Map ? swarm['seeders'] : item['seeders']) ?? 0;
+        addTorrentHit(
+          providerLabel: 'SolidTorrents',
+          infoHash: (item['infohash'] ?? '').toString(),
+          tName: (item['title'] ?? torrentQuery).toString(),
+          seeds: seeds.toString(),
+          sizeStr: formatFileSizeBytes(item['size']),
+        );
+      }
+    } else if (lowerUrl.contains('nyaa.si')) {
+      final res = await FloxIptvIngestionService.resilientGet(
+        'https://nyaa.si/?page=rss&q=${Uri.encodeQueryComponent(torrentQuery)}',
+        retryOnAuthFailure: false,
+        timeout: const Duration(seconds: 8),
+      );
+      if (res.statusCode != 200) throw Exception('HTTP ${res.statusCode}');
+      final xml = utf8.decode(res.bodyBytes, allowMalformed: true);
+      final items =
+          RegExp(r'<item>(.*?)</item>', dotAll: true).allMatches(xml).take(12);
+      for (final m in items) {
+        final block = m.group(1) ?? '';
+        final tName = RegExp(r'<title>(.*?)</title>', dotAll: true)
+                .firstMatch(block)
+                ?.group(1)
+                ?.replaceAll('<![CDATA[', '')
+                .replaceAll(']]>', '')
+                .trim() ??
+            torrentQuery;
+        final ih = RegExp(r'<nyaa:infoHash>([^<]+)</nyaa:infoHash>')
+                .firstMatch(block)
+                ?.group(1)
+                ?.trim() ??
+            '';
+        final seeds = RegExp(r'<nyaa:seeders>([^<]+)</nyaa:seeders>')
+                .firstMatch(block)
+                ?.group(1)
+                ?.trim() ??
+            '0';
+        final size = RegExp(r'<nyaa:size>([^<]+)</nyaa:size>')
+                .firstMatch(block)
+                ?.group(1)
+                ?.trim() ??
+            '';
+        addTorrentHit(
+          providerLabel: 'Nyaa',
+          infoHash: ih,
+          tName: tName,
+          seeds: seeds,
+          sizeStr: size,
+        );
+      }
+    } else if (lowerUrl.contains('therarbg.to')) {
+      final res = await FloxIptvIngestionService.resilientGet(
+        'https://therarbg.to/get-posts/keywords:${Uri.encodeComponent(torrentQuery)}/?format=json',
+        retryOnAuthFailure: false,
+        timeout: const Duration(seconds: 8),
+      );
+      if (res.statusCode != 200) throw Exception('HTTP ${res.statusCode}');
+      final dec = jsonDecode(utf8.decode(res.bodyBytes, allowMalformed: true));
+      final results =
+          (dec is Map ? dec['results'] as List? : null) ?? const [];
+      for (final item in results.take(12)) {
+        if (item is! Map) continue;
+        addTorrentHit(
+          providerLabel: 'TheRARBG',
+          infoHash: (item['h'] ?? item['info_hash'] ?? '').toString(),
+          tName: (item['n'] ?? item['name'] ?? torrentQuery).toString(),
+          seeds: (item['se'] ?? item['seeders'] ?? '0').toString(),
+          sizeStr: formatFileSizeBytes(item['s'] ?? item['size']),
+        );
+      }
+    }
+
+    // Optional fast TorBox instant-cache check so cached torrents sort higher.
+    if (found.isNotEmpty && tbKey.isNotEmpty) {
+      try {
+        final hashesParam = found.map((e) => e.infoHash).join(',');
+        final cleanTb = FloxIptvIngestionService.stripBearerPrefix(tbKey);
+        final cacheRes = await FloxIptvIngestionService.resilientGet(
+          'https://api.torbox.app/v1/api/torrents/checkcached?hash=$hashesParam&format=list',
+          extraHeaders: {'Authorization': 'Bearer $cleanTb'},
+          retryOnAuthFailure: false,
+          timeout: const Duration(seconds: 3),
+        );
+        if (cacheRes.statusCode == 200) {
+          final cDec = jsonDecode(cacheRes.body);
+          final cList =
+              (cDec is Map ? cDec['data'] as List? : null) ?? const [];
+          final cachedHashes = <String>{};
+          for (final c in cList) {
+            if (c is Map && c['hash'] != null) {
+              cachedHashes.add(c['hash'].toString().toLowerCase());
+            }
+          }
+          for (int i = 0; i < found.length; i++) {
+            final opt = found[i];
+            if (cachedHashes.contains(opt.infoHash.toLowerCase())) {
+              found[i] = FloxUnifiedStreamCandidate(
+                providerName: opt.providerName,
+                addonName: opt.addonName,
+                title: opt.title,
+                description: opt.description,
+                url: opt.url,
+                infoHash: opt.infoHash,
+                fileIdx: opt.fileIdx,
+                sources: opt.sources,
+                qualityBadges: {'TB+ CACHED', ...opt.qualityBadges}.toList(),
+                httpHeaders: opt.httpHeaders,
+                notWebReady: opt.notWebReady,
+                subtitles: opt.subtitles,
+                fileSizeLabel: opt.fileSizeLabel,
+                sourceCategory: opt.sourceCategory,
+                score: opt.score + 400,
+              );
+            }
+          }
+        }
+      } catch (_) {}
+    }
+
+    return found;
+  }
+
+  /// Queries a configured Prowlarr or Jackett custom indexer aggregator.
+  static Future<List<FloxUnifiedStreamCandidate>> _queryProwlarrJackettStreams({
+    required String query,
+    required String rdKey,
+    required String tbKey,
+    required String adKey,
+    required String pmKey,
+  }) async {
+    final conn = FloxSettingsStore.connectionById('jackett_prowlarr');
+    final base = FloxIptvIngestionService.normalizeServerBase(conn.serverUrl);
+    final apiKey = conn.apiKey.trim();
+    if (base.isEmpty || apiKey.isEmpty) return const [];
+
+    final resolveBadge = _resolveExtraMagnetBadge(
+      rdKey: rdKey,
+      tbKey: tbKey,
+      adKey: adKey,
+      pmKey: pmKey,
+    );
+    final out = <FloxUnifiedStreamCandidate>[];
+    final prowlarrUrl =
+        '$base/api/v1/search?query=${Uri.encodeQueryComponent(query)}&type=search';
+    final res = await FloxIptvIngestionService.resilientGet(
+      prowlarrUrl,
+      extraHeaders: {'X-Api-Key': apiKey, 'Accept': 'application/json'},
+      retryOnAuthFailure: false,
+      timeout: const Duration(seconds: 7),
+    );
+    if (res.statusCode == 200) {
+      final dec = jsonDecode(utf8.decode(res.bodyBytes, allowMalformed: true));
+      if (dec is List) {
+        for (final item in dec.take(15)) {
+          if (item is! Map) continue;
+          final tName = (item['title'] ?? query).toString().trim();
+          final ih = (item['infoHash'] ?? '').toString().trim();
+          final mag = (item['magnetUrl'] ?? '').toString().trim();
+          final dl = (item['downloadUrl'] ?? '').toString().trim();
+          final effectiveUrl = mag.startsWith('magnet:')
+              ? mag
+              : (ih.isNotEmpty
+                  ? 'magnet:?xt=urn:btih:$ih'
+                  : (dl.startsWith('http') ? dl : ''));
+          if (effectiveUrl.isEmpty) continue;
+          final seeds = (item['seeders'] ?? 0).toString();
+          final sizeStr = formatFileSizeBytes(item['size']);
+          final indexer = (item['indexer'] ?? 'Prowlarr').toString();
+          out.add(
+            FloxUnifiedStreamCandidate(
+              providerName: 'Prowlarr • $indexer',
+              addonName: indexer,
+              title: tName,
+              description:
+                  'Seeders: $seeds${sizeStr.isNotEmpty ? ' • $sizeStr' : ''}',
+              url: effectiveUrl,
+              infoHash: ih,
+              qualityBadges: {
+                '[TORRENT]',
+                ...extractQualityBadges(tName, extraBadge: resolveBadge),
+              }.toList(),
+              fileSizeLabel: sizeStr,
+              sourceCategory: 'Torrent / External',
+              score: scoreStreamCandidate(
+                tName,
+                isDirect: effectiveUrl.startsWith('http'),
+              ),
+            ),
+          );
+        }
+        return out;
+      }
+    }
+
+    // Fallback to Jackett Torznab XML search endpoint
+    final jackettUrl =
+        '$base/api/v2.0/indexers/all/results/torznab/api?apikey=${Uri.encodeQueryComponent(apiKey)}&t=search&q=${Uri.encodeQueryComponent(query)}';
+    final jRes = await FloxIptvIngestionService.resilientGet(
+      jackettUrl,
+      retryOnAuthFailure: false,
+      timeout: const Duration(seconds: 7),
+    );
+    if (jRes.statusCode != 200) {
+      throw Exception('HTTP ${res.statusCode}/${jRes.statusCode}');
+    }
+    final xml = utf8.decode(jRes.bodyBytes, allowMalformed: true);
+    final items =
+        RegExp(r'<item>(.*?)</item>', dotAll: true).allMatches(xml).take(15);
+    for (final m in items) {
+      final block = m.group(1) ?? '';
+      final tName = RegExp(r'<title>(.*?)</title>', dotAll: true)
+              .firstMatch(block)
+              ?.group(1)
+              ?.replaceAll('<![CDATA[', '')
+              .replaceAll(']]>', '')
+              .trim() ??
+          query;
+      final ih = RegExp(
+            r'name="infohash"\s+value="([^"]+)"',
+            caseSensitive: false,
+          ).firstMatch(block)?.group(1)?.trim() ??
+          '';
+      final mag = RegExp(
+            r'name="magneturl"\s+value="([^"]+)"',
+            caseSensitive: false,
+          ).firstMatch(block)?.group(1)?.trim() ??
+          '';
+      final effectiveUrl = mag.startsWith('magnet:')
+          ? mag
+          : (ih.isNotEmpty ? 'magnet:?xt=urn:btih:$ih' : '');
+      if (effectiveUrl.isEmpty) continue;
+      final seeds = RegExp(
+            r'name="seeders"\s+value="([^"]+)"',
+            caseSensitive: false,
+          ).firstMatch(block)?.group(1)?.trim() ??
+          '0';
+      final sizeBytes = RegExp(r'<size>([^<]+)</size>').firstMatch(block)?.group(1);
+      final sizeStr = formatFileSizeBytes(sizeBytes);
+      out.add(
+        FloxUnifiedStreamCandidate(
+          providerName: 'Jackett',
+          addonName: 'Jackett',
+          title: tName,
+          description:
+              'Seeders: $seeds${sizeStr.isNotEmpty ? ' • $sizeStr' : ''}',
+          url: effectiveUrl,
+          infoHash: ih,
+          qualityBadges: {
+            '[TORRENT]',
+            ...extractQualityBadges(tName, extraBadge: resolveBadge),
+          }.toList(),
+          fileSizeLabel: sizeStr,
+          sourceCategory: 'Torrent / External',
+          score: scoreStreamCandidate(tName, isDirect: false),
+        ),
+      );
+    }
+    return out;
+  }
+
+  /// Queries configured EasyNews direct Usenet HTTP search when credentials are saved.
+  static Future<List<FloxUnifiedStreamCandidate>> _queryEasyNewsDirectStreams({
+    required String query,
+  }) async {
+    final conn = FloxSettingsStore.connectionById('easynews');
+    var user = conn.username.trim();
+    var pass = conn.password.trim();
+    if ((user.isEmpty || pass.isEmpty) && conn.apiKey.contains(':')) {
+      final idx = conn.apiKey.indexOf(':');
+      user = conn.apiKey.substring(0, idx).trim();
+      pass = conn.apiKey.substring(idx + 1).trim();
+    }
+    if (user.isEmpty || pass.isEmpty) return const [];
+
+    final authHeader = 'Basic ${base64Encode(utf8.encode('$user:$pass'))}';
+    final uri = Uri.https(
+      'members.easynews.com',
+      '/2.0/search/solr-search/',
+      {
+        'fly': '2',
+        'gps': query,
+        'fex': 'mkv,mp4,avi',
+        's1': 'dsize',
+        's1d': '-',
+        'pby': '15',
+        'pno': '1',
+      },
+    );
+    final res = await FloxIptvIngestionService.resilientGet(
+      uri.toString(),
+      extraHeaders: {
+        'Authorization': authHeader,
+        'Accept': 'application/json',
+      },
+      retryOnAuthFailure: false,
+      timeout: const Duration(seconds: 8),
+    );
+    if (res.statusCode != 200) throw Exception('HTTP ${res.statusCode}');
+    final dec = jsonDecode(utf8.decode(res.bodyBytes, allowMalformed: true));
+    if (dec is! Map) return const [];
+    final downUrl = (dec['downURL'] ?? 'https://members.easynews.com/dl').toString();
+    final dlFarm = (dec['dlFarm'] ?? '').toString();
+    final dlPort = (dec['dlPort'] ?? '').toString();
+    final dataList = (dec['data'] as List?) ?? const [];
+    final out = <FloxUnifiedStreamCandidate>[];
+    for (final raw in dataList.take(12)) {
+      if (raw is! Map) continue;
+      final hash = (raw['0'] ?? '').toString().trim();
+      final fn = (raw['10'] ?? raw['filename'] ?? '').toString().trim();
+      final ext = (raw['11'] ?? raw['ext'] ?? '.mkv').toString().trim();
+      final sizeLabel = (raw['4'] ?? '').toString().trim();
+      final sig = (raw['sig'] ?? '').toString().trim();
+      if (hash.isEmpty || fn.isEmpty) continue;
+      final farmPart = dlFarm.isNotEmpty
+          ? '/$dlFarm${dlPort.isNotEmpty ? '/$dlPort' : ''}'
+          : '';
+      final streamUrl =
+          '$downUrl$farmPart/${Uri.encodeComponent('$hash$ext')}/${Uri.encodeComponent('$fn$ext')}${sig.isNotEmpty ? '?sid=${Uri.encodeQueryComponent(sig)}' : ''}';
+      out.add(
+        FloxUnifiedStreamCandidate(
+          providerName: 'EasyNews',
+          addonName: 'EasyNews Usenet',
+          title: '$fn$ext',
+          description:
+              'EasyNews Direct Usenet${sizeLabel.isNotEmpty ? ' • $sizeLabel' : ''}',
+          url: streamUrl,
+          qualityBadges: {
+            '[EXTERNAL]',
+            '[EASYNEWS]',
+            ...extractQualityBadges('$fn$ext'),
+          }.toList(),
+          fileSizeLabel: sizeLabel.toUpperCase(),
+          sourceCategory: 'Torrent / External',
+          httpHeaders: {'Authorization': authHeader},
+          score: scoreStreamCandidate('EASYNEWS $fn$ext', isDirect: true),
+        ),
+      );
+    }
+    return out;
+  }
+
+  /// Unified Stream Aggregator: queries ALL configured and enabled providers
+  /// concurrently with isolated per-provider 8s timeouts and streams results
+  /// progressively via [onProgress]:
+  /// 1. Debrid services (Real-Debrid, TorBox, AllDebrid, Premiumize)
+  /// 2. Stremio addons (manifest-based stream endpoints)
+  /// 3. CloudStream repositories / extractors
+  /// 4. Torrent indexers / scrapers (Knaben, APIBay, Nyaa, SolidTorrents, TheRARBG, Prowlarr/Jackett)
+  /// 5. External addons (Umax, FlixStreams, EasyNews, AIOStreams, StremThru, Nuvio, etc.)
+  /// + Personal media servers (Emby, Jellyfin, Silo, WebDAV, IPTV VOD)
   static Future<List<FloxUnifiedStreamCandidate>> discoverUnifiedMultiSourceStreams({
     required String title,
     required String mediaType,
@@ -2453,48 +3148,74 @@ class FloxPlaybackProviderService {
     int? season,
     int? episode,
     void Function(List<FloxUnifiedStreamCandidate> partial)? onProgress,
+    void Function(String statusLine)? onStatus,
+    void Function(String providerName, int count, String? error)? onProviderResult,
   }) async {
     await FloxProfileStorage.reloadConnectionsAndAddonsOnly();
-    final normalizedType =
-        mediaType.toLowerCase().contains('series') ? 'series' : 'movie';
+    final normalizedType = normalizeMediaType(mediaType);
+    final cleanNumericTmdb = mediaId
+        .trim()
+        .replaceFirst(RegExp(r'^tmdb:?', caseSensitive: false), '');
+    final tmdbId =
+        RegExp(r'^\d+$').hasMatch(cleanNumericTmdb) ? cleanNumericTmdb : null;
+
     final resolvedImdb = (imdbId != null && imdbId.trim().startsWith('tt'))
-        ? imdbId.trim()
+        ? imdbId.trim().split(':').first
         : await resolveImdbId(
             mediaId: mediaId,
             title: title,
             mediaType: normalizedType,
           );
-    final streamTargetId = resolvedImdb != null
+    final imdbTargetId = resolvedImdb != null
         ? (normalizedType == 'series'
             ? '$resolvedImdb:${season ?? 1}:${episode ?? 1}'
             : resolvedImdb)
         : null;
 
-    final rdKey = FloxSettingsStore.connectionById('real_debrid').apiKey.trim();
-    final tbKey = FloxSettingsStore.connectionById('torbox').apiKey.trim();
-    final adKey = FloxSettingsStore.connectionById('alldebrid').apiKey.trim();
+    debugPrint(
+      '[StreamAggregator] Starting query: title="$title" type=$normalizedType mediaId="$mediaId" imdb=${resolvedImdb ?? "none"} tmdb=${tmdbId ?? "none"} S${season ?? "-"}E${episode ?? "-"}',
+    );
+
+    final rdKey = FloxIptvIngestionService.stripBearerPrefix(
+      FloxSettingsStore.connectionById('real_debrid').apiKey,
+    );
+    final tbKey = FloxIptvIngestionService.stripBearerPrefix(
+      FloxSettingsStore.connectionById('torbox').apiKey,
+    );
+    final adKey = FloxIptvIngestionService.stripBearerPrefix(
+      FloxSettingsStore.connectionById('alldebrid').apiKey,
+    );
+    final pmKey = FloxIptvIngestionService.stripBearerPrefix(
+      FloxSettingsStore.connectionById('premiumize').apiKey,
+    );
 
     final stremioEndpoints =
         <({String name, String url, String sourceCategory, String badge})>[];
     final subtitleUrls = <String>[];
     final seenUrls = <String>{};
 
-    if (streamTargetId != null) {
-      for (final conn in FloxSettingsStore.connections) {
-        if (conn.apiKey.trim().isEmpty) continue;
-        if (conn.id != 'real_debrid' &&
-            conn.id != 'torbox' &&
-            conn.id != 'alldebrid') {
-          continue;
-        }
-        final paramName = conn.id == 'real_debrid'
-            ? 'realdebrid'
-            : (conn.id == 'torbox' ? 'torbox' : 'alldebrid');
-        final cat = conn.id == 'real_debrid'
-            ? 'RD'
-            : (conn.id == 'torbox' ? 'TB' : 'AD');
+    // 1. Debrid-injected Torrentio endpoints for all configured Debrid services (RD, TB, AD, PM)
+    if (imdbTargetId != null) {
+      for (final conn in FloxSettingsStore.configuredDebridConnections) {
+        final cleanKey = FloxIptvIngestionService.stripBearerPrefix(conn.apiKey);
+        if (cleanKey.isEmpty) continue;
+        final paramName = switch (conn.id) {
+          'real_debrid' => 'realdebrid',
+          'torbox' => 'torbox',
+          'alldebrid' => 'alldebrid',
+          'premiumize' => 'premiumize',
+          _ => '',
+        };
+        if (paramName.isEmpty) continue;
+        final cat = switch (conn.id) {
+          'real_debrid' => 'RD',
+          'torbox' => 'TB',
+          'alldebrid' => 'AD',
+          'premiumize' => 'PM',
+          _ => 'Stremio',
+        };
         final torrentioUrl =
-            'https://torrentio.strem.fun/$paramName=${conn.apiKey.trim()}/stream/$normalizedType/$streamTargetId.json';
+            'https://torrentio.strem.fun/$paramName=${Uri.encodeComponent(cleanKey)}/stream/$normalizedType/$imdbTargetId.json';
         if (seenUrls.add(torrentioUrl)) {
           stremioEndpoints.add((
             name: 'Torrentio (${conn.badgeCode})',
@@ -2504,72 +3225,109 @@ class FloxPlaybackProviderService {
           ));
         }
       }
+    }
 
-      for (final addon in [
-        ...AddonsRegistry.sharedStremioAddons,
-        ...AddonsRegistry.sharedTorrentEngines,
-      ]) {
-        if (!addon.isEnabled) continue;
-        final rawUrl = addon.needsDebrid
-            ? injectDebridTokenIntoAddonUrl(addon.url)
-            : FloxExtensionItem.normalizeAddonUrl(addon.url);
-        if (!rawUrl.startsWith('http') ||
-            rawUrl.endsWith('repo.json') ||
-            rawUrl.endsWith('CS.json')) {
-          continue;
-        }
-        final isStremioEndpoint = rawUrl.contains('manifest.json') ||
-            AddonsRegistry.sharedStremioAddons.contains(addon);
-        if (!isStremioEndpoint) continue;
-        if (!addon.providesStreams ||
-            !addon.supportsStreamQuery(normalizedType, streamTargetId)) {
-          continue;
-        }
-        final uri = Uri.tryParse(rawUrl);
-        if (uri == null) continue;
-        var basePath = uri.path;
-        if (basePath.endsWith('/manifest.json')) {
-          basePath =
-              basePath.substring(0, basePath.length - '/manifest.json'.length);
-        } else if (basePath.endsWith('/')) {
-          basePath = basePath.substring(0, basePath.length - 1);
-        }
-        final ep = uri
-            .replace(path: '$basePath/stream/$normalizedType/$streamTargetId.json')
-            .toString();
-        final isTorrentOrExt =
-            addon.sourceType == AddonSourceFilter.external ||
-                AddonsRegistry.sharedTorrentEngines.contains(addon);
-        final cat = isTorrentOrExt ? 'Torrent / External' : 'Stremio';
-        final badge = addon.sourceType == AddonSourceFilter.external
-            ? '[EXTERNAL]'
-            : (AddonsRegistry.sharedTorrentEngines.contains(addon)
-                ? '[TORRENT]'
-                : '[STREMIO]');
-        if (seenUrls.add(ep)) {
-          stremioEndpoints.add((
-            name: addon.name,
-            url: ep,
-            sourceCategory: cat,
-            badge: badge,
-          ));
-        }
-        if (addon.providesSubtitles) {
-          subtitleUrls.add(
-            uri
-                .replace(
-                  path:
-                      '$basePath/subtitles/$normalizedType/$streamTargetId.json',
-                )
-                .toString(),
-          );
-        }
+    // 2 & 5. Enabled Stremio Addons & External Addons (Umax, FlixStreams, EasyNews, AIOStreams, etc.)
+    final seenAddonIds = <String>{};
+    for (final addon in [
+      ...AddonsRegistry.sharedStremioAddons,
+      ...AddonsRegistry.sharedTorrentEngines,
+    ]) {
+      if (!addon.isEnabled) continue;
+      final normalizedRaw = FloxExtensionItem.normalizeAddonUrl(addon.url);
+      if (!normalizedRaw.startsWith('http') ||
+          normalizedRaw.contains('.example') ||
+          isTorrentSearchEngineUrl(normalizedRaw) ||
+          normalizedRaw.toLowerCase().endsWith('repo.json') ||
+          normalizedRaw.toLowerCase().endsWith('cs.json')) {
+        continue;
+      }
+      if (!addon.providesStreams) continue;
+      if (!seenAddonIds.add('${addon.id}:${normalizedRaw.toLowerCase()}')) {
+        continue;
+      }
+
+      final addonTargetId = addon.resolveStreamTargetId(
+        mediaType: normalizedType,
+        imdbId: resolvedImdb,
+        tmdbId: tmdbId,
+        season: season,
+        episode: episode,
+      );
+      if (addonTargetId == null) {
+        debugPrint(
+          '[StreamAggregator] ${addon.name}: 0 streams / skipped (no matching IMDb/TMDB ID for prefixes=${addon.idPrefixes})',
+        );
+        continue;
+      }
+
+      final preparedUrl = addon.needsDebrid
+          ? injectDebridTokenIntoAddonUrl(normalizedRaw)
+          : normalizedRaw;
+      final ep = buildStremioResourceUrl(
+        preparedUrl,
+        resource: 'stream',
+        mediaType: normalizedType,
+        targetId: addonTargetId,
+      );
+      if (ep.isEmpty) continue;
+
+      final isExternal = addon.sourceType == AddonSourceFilter.external;
+      final isTorrentEngine = AddonsRegistry.sharedTorrentEngines.contains(addon);
+      final cat =
+          (isExternal || isTorrentEngine) ? 'Torrent / External' : 'Stremio';
+      final badge = isExternal
+          ? '[EXTERNAL]'
+          : (isTorrentEngine ? '[TORRENT]' : '[STREMIO]');
+      if (seenUrls.add(ep)) {
+        stremioEndpoints.add((
+          name: addon.name,
+          url: ep,
+          sourceCategory: cat,
+          badge: badge,
+        ));
+      }
+      if (addon.providesSubtitles && imdbTargetId != null) {
+        final subEp = buildStremioResourceUrl(
+          normalizedRaw,
+          resource: 'subtitles',
+          mediaType: normalizedType,
+          targetId: imdbTargetId,
+        );
+        if (subEp.isNotEmpty) subtitleUrls.add(subEp);
+      }
+    }
+
+    // Public Torrentio fallback when IMDb ID is known and no Torrentio endpoint is queued yet
+    if (imdbTargetId != null &&
+        !stremioEndpoints.any((e) => e.url.contains('torrentio.strem.fun'))) {
+      final publicTorrentio =
+          'https://torrentio.strem.fun/stream/$normalizedType/$imdbTargetId.json';
+      if (seenUrls.add(publicTorrentio)) {
+        stremioEndpoints.add((
+          name: 'Torrentio',
+          url: publicTorrentio,
+          sourceCategory: 'Stremio',
+          badge: '[STREMIO]',
+        ));
       }
     }
 
     final results = <FloxUnifiedStreamCandidate>[];
     final seenStreamKeys = <String>{};
     final collectedSubs = <String>[];
+    int providersCompleted = 0;
+
+    void reportProvider(String providerName, int count, String? error) {
+      providersCompleted++;
+      final errSuffix =
+          (error != null && error.trim().isNotEmpty) ? ' / $error' : '';
+      debugPrint('[StreamAggregator] $providerName: $count streams$errSuffix');
+      onProviderResult?.call(providerName, count, error);
+      onStatus?.call(
+        'Queried $providersCompleted provider(s) • ${results.length} streams found',
+      );
+    }
 
     void addAllAndNotify(Iterable<FloxUnifiedStreamCandidate> items) {
       bool changed = false;
@@ -2590,69 +3348,104 @@ class FloxPlaybackProviderService {
 
     final tasks = <Future<void>>[];
 
-    tasks.add(() async {
-      final serverItems = await resolvePersonalMediaServerStreams(
-        title: title,
-        mediaType: normalizedType,
-        imdbId: resolvedImdb,
-        tmdbId: mediaId,
-        season: season,
-        episode: episode,
-      );
-      addAllAndNotify(serverItems);
-    }());
-
-    tasks.add(() async {
-      final cloudItems = await resolveDebridCloudStreams(
-        title: title,
-        mediaType: normalizedType,
-        season: season,
-        episode: episode,
-      );
-      addAllAndNotify(cloudItems);
-    }());
-
-    // Subtitles fetch (when IMDb ID is known)
-    if (streamTargetId != null) {
+    // Group 1 (Cloud): Configured Debrid Cloud Libraries (RD, TB, AD, PM)
+    if (rdKey.isNotEmpty ||
+        tbKey.isNotEmpty ||
+        adKey.isNotEmpty ||
+        pmKey.isNotEmpty) {
       tasks.add(() async {
-        final subEndpoints = <String>[
-          ...subtitleUrls.take(2),
-          'https://opensubtitles-v3.strem.io/subtitles/$normalizedType/$streamTargetId.json',
-        ];
-        for (final ep in subEndpoints.take(3)) {
-          try {
-            final res = await FloxIptvIngestionService.resilientGet(
-              ep,
-              timeout: const Duration(seconds: 5),
-            );
-            if (res.statusCode != 200) continue;
-            final dec = jsonDecode(
-              utf8.decode(res.bodyBytes, allowMalformed: true),
-            );
-            final subs = (dec is Map ? dec['subtitles'] as List? : null) ??
-                const [];
-            for (final s in subs.take(8)) {
-              if (s is! Map) continue;
-              final url = (s['url'] ?? '').toString().trim();
-              if (!url.startsWith('http')) continue;
-              final lang = (s['lang'] ?? 'sub').toString().trim();
-              final entry = '$lang: $url';
-              if (!collectedSubs.contains(entry)) collectedSubs.add(entry);
-            }
-          } catch (_) {}
+        try {
+          final cloudItems = await resolveDebridCloudStreams(
+            title: title,
+            mediaType: normalizedType,
+            season: season,
+            episode: episode,
+            onProviderResult: (name, count, err) {
+              providersCompleted++;
+              onProviderResult?.call(name, count, err);
+            },
+          ).timeout(const Duration(seconds: 9));
+          addAllAndNotify(cloudItems);
+        } catch (e) {
+          debugPrint('[StreamAggregator] Debrid Cloud: 0 streams / $e');
         }
       }());
     }
 
-    // Parallel Stremio, Torrent & External manifest addons (8s per-provider timeout)
+    // Personal Media Servers (Emby, Jellyfin, Silo, WebDAV, IPTV VOD)
+    tasks.add(() async {
+      try {
+        final serverItems = await resolvePersonalMediaServerStreams(
+          title: title,
+          mediaType: normalizedType,
+          imdbId: resolvedImdb,
+          tmdbId: mediaId,
+          season: season,
+          episode: episode,
+        ).timeout(const Duration(seconds: 8));
+        addAllAndNotify(serverItems);
+        if (serverItems.isNotEmpty) {
+          reportProvider('Personal Media / IPTV', serverItems.length, null);
+        }
+      } catch (e) {
+        reportProvider('Personal Media / IPTV', 0, '$e');
+      }
+    }());
+
+    // Subtitles fetch (when IMDb ID is known)
+    if (imdbTargetId != null) {
+      tasks.add(() async {
+        final subEndpoints = <String>[
+          ...subtitleUrls.take(2),
+          'https://opensubtitles-v3.strem.io/subtitles/$normalizedType/$imdbTargetId.json',
+        ];
+        await Future.wait(
+          subEndpoints.take(3).map((ep) async {
+            try {
+              final res = await FloxIptvIngestionService.resilientGet(
+                ep,
+                retryOnAuthFailure: false,
+                timeout: const Duration(seconds: 5),
+              );
+              if (res.statusCode != 200) return;
+              final dec = jsonDecode(
+                utf8.decode(res.bodyBytes, allowMalformed: true),
+              );
+              final subs = (dec is Map ? dec['subtitles'] as List? : null) ??
+                  const [];
+              for (final s in subs.take(8)) {
+                if (s is! Map) continue;
+                final url = (s['url'] ?? '').toString().trim();
+                if (!url.startsWith('http')) continue;
+                final lang = (s['lang'] ?? 'sub').toString().trim();
+                final entry = '$lang: $url';
+                if (!collectedSubs.contains(entry)) collectedSubs.add(entry);
+              }
+            } catch (_) {}
+          }),
+        );
+      }());
+    }
+
+    // Groups 1 (Debrid Scrapers), 2 (Stremio Addons) & 5 (External Manifest Addons)
+    final resolveBadge = _resolveExtraMagnetBadge(
+      rdKey: rdKey,
+      tbKey: tbKey,
+      adKey: adKey,
+      pmKey: pmKey,
+    );
     for (final ep in stremioEndpoints) {
       tasks.add(() async {
         try {
           final res = await FloxIptvIngestionService.resilientGet(
             ep.url,
+            retryOnAuthFailure: false,
             timeout: const Duration(seconds: 8),
-          );
-          if (res.statusCode != 200) return;
+          ).timeout(const Duration(seconds: 9));
+          if (res.statusCode != 200) {
+            reportProvider(ep.name, 0, 'HTTP ${res.statusCode}');
+            return;
+          }
           final decoded = jsonDecode(
             utf8.decode(res.bodyBytes, allowMalformed: true),
           );
@@ -2685,13 +3478,8 @@ class FloxPlaybackProviderService {
                     s['label'] ??
                     'Direct Stream')
                 .toString();
-            final extraBadge = (directUrl.isEmpty && infoHash.isNotEmpty)
-                ? (rdKey.isNotEmpty
-                    ? 'RD RESOLVE'
-                    : (tbKey.isNotEmpty
-                        ? 'TB RESOLVE'
-                        : (adKey.isNotEmpty ? 'AD RESOLVE' : 'TORRENT')))
-                : null;
+            final extraBadge =
+                (directUrl.isEmpty && infoHash.isNotEmpty) ? resolveBadge : null;
             final headers = <String, String>{};
             bool notWebReady = false;
             final bHints = s['behaviorHints'];
@@ -2720,10 +3508,11 @@ class FloxPlaybackProviderService {
                 infoHash: infoHash,
                 fileIdx: fileIdx,
                 sources: trackers,
-                qualityBadges: [
+                qualityBadges: {
                   ep.badge,
                   ...extractQualityBadges(combined, extraBadge: extraBadge),
-                ],
+                  if (notWebReady) 'NATIVE ONLY',
+                }.toList(),
                 fileSizeLabel: sizeLabel,
                 sourceCategory: ep.sourceCategory,
                 httpHeaders: headers,
@@ -2737,14 +3526,18 @@ class FloxPlaybackProviderService {
             );
           }
           addAllAndNotify(batch);
-        } catch (_) {}
+          reportProvider(ep.name, batch.length, null);
+        } catch (e) {
+          reportProvider(ep.name, 0, '$e');
+        }
       }());
     }
 
-    // Parallel CloudStream repos (8s per-provider timeout)
+    // Group 3: Parallel CloudStream Repositories / Extractors (8s timeout per repo)
     for (final repo in AddonsRegistry.sharedCloudStreamRepos
         .where((r) => r.isEnabled && r.url.startsWith('http'))) {
       tasks.add(() async {
+        final label = 'CloudStream (${repo.name})';
         try {
           final found = await resolveCloudStreamRepoStreams(
             repo: repo,
@@ -2754,35 +3547,116 @@ class FloxPlaybackProviderService {
             season: season,
             episode: episode,
           ).timeout(const Duration(seconds: 8));
-          addAllAndNotify(
-            found.map(
-              (c) => FloxUnifiedStreamCandidate(
-                providerName: c.providerName,
-                addonName: c.addonName,
-                title: c.title,
-                description: c.description,
-                url: c.url,
-                infoHash: c.infoHash,
-                fileIdx: c.fileIdx,
-                sources: c.sources,
-                qualityBadges: ['[CLOUDSTREAM]', ...c.qualityBadges].toSet().toList(),
-                fileSizeLabel: c.fileSizeLabel.isNotEmpty
-                    ? c.fileSizeLabel
-                    : extractFileSizeLabel(c.description),
-                sourceCategory: 'CloudStream',
-                httpHeaders: c.httpHeaders,
-                notWebReady: c.notWebReady,
-                score: c.score,
-              ),
-            ),
-          );
-        } catch (_) {}
+          final normalizedBatch = found
+              .map(
+                (c) => FloxUnifiedStreamCandidate(
+                  providerName: c.providerName,
+                  addonName: c.addonName,
+                  title: c.title,
+                  description: c.description,
+                  url: c.url,
+                  infoHash: c.infoHash,
+                  fileIdx: c.fileIdx,
+                  sources: c.sources,
+                  qualityBadges: {'[CLOUDSTREAM]', ...c.qualityBadges}.toList(),
+                  fileSizeLabel: c.fileSizeLabel.isNotEmpty
+                      ? c.fileSizeLabel
+                      : extractFileSizeLabel(c.description),
+                  sourceCategory: 'CloudStream',
+                  httpHeaders: c.httpHeaders,
+                  notWebReady: c.notWebReady,
+                  score: c.score,
+                ),
+              )
+              .toList();
+          addAllAndNotify(normalizedBatch);
+          reportProvider(label, normalizedBatch.length, null);
+        } catch (e) {
+          reportProvider(label, 0, '$e');
+        }
       }());
     }
 
+    // Group 4: Parallel Torrent Indexers / Scrapers (Knaben, APIBay, Nyaa, SolidTorrents, TheRARBG, Prowlarr/Jackett)
+    final cleanSearchTitle = title
+        .replaceAll(RegExp(r'[\(\[]\d{4}[\)\]]'), ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    final torrentQuery = normalizedType == 'series'
+        ? '$cleanSearchTitle S${(season ?? 1).toString().padLeft(2, '0')}E${(episode ?? 1).toString().padLeft(2, '0')}'
+        : cleanSearchTitle;
+
+    if (torrentQuery.isNotEmpty) {
+      final enabledSearchEngines = AddonsRegistry.sharedTorrentEngines
+          .where((e) => e.isEnabled && isTorrentSearchEngineUrl(e.url))
+          .toList();
+      for (final engine in enabledSearchEngines) {
+        tasks.add(() async {
+          try {
+            final hits = await _querySingleTorrentIndexer(
+              engine: engine,
+              torrentQuery: torrentQuery,
+              rdKey: rdKey,
+              tbKey: tbKey,
+              adKey: adKey,
+              pmKey: pmKey,
+            ).timeout(const Duration(seconds: 8));
+            addAllAndNotify(hits);
+            reportProvider(engine.name, hits.length, null);
+          } catch (e) {
+            reportProvider(engine.name, 0, '$e');
+          }
+        }());
+      }
+
+      // Configured Prowlarr / Jackett connection
+      final pjConn = FloxSettingsStore.connectionById('jackett_prowlarr');
+      if (pjConn.serverUrl.trim().isNotEmpty && pjConn.apiKey.trim().isNotEmpty) {
+        tasks.add(() async {
+          try {
+            final hits = await _queryProwlarrJackettStreams(
+              query: torrentQuery,
+              rdKey: rdKey,
+              tbKey: tbKey,
+              adKey: adKey,
+              pmKey: pmKey,
+            ).timeout(const Duration(seconds: 8));
+            addAllAndNotify(hits);
+            reportProvider('Prowlarr / Jackett', hits.length, null);
+          } catch (e) {
+            reportProvider('Prowlarr / Jackett', 0, '$e');
+          }
+        }());
+      }
+
+      // Group 5 (Direct): Configured EasyNews credentials
+      final enConn = FloxSettingsStore.connectionById('easynews');
+      if ((enConn.username.trim().isNotEmpty &&
+              enConn.password.trim().isNotEmpty) ||
+          enConn.apiKey.contains(':')) {
+        tasks.add(() async {
+          try {
+            final hits = await _queryEasyNewsDirectStreams(
+              query: torrentQuery,
+            ).timeout(const Duration(seconds: 8));
+            addAllAndNotify(hits);
+            reportProvider('EasyNews', hits.length, null);
+          } catch (e) {
+            reportProvider('EasyNews', 0, '$e');
+          }
+        }());
+      }
+    }
+
     try {
-      await Future.wait(tasks).timeout(const Duration(seconds: 10));
-    } catch (_) {}
+      await Future.wait(tasks).timeout(const Duration(seconds: 12));
+    } catch (e) {
+      debugPrint('[StreamAggregator] Global ceiling reached: $e');
+    }
+
+    debugPrint(
+      '[StreamAggregator] Completed: ${results.length} total streams from $providersCompleted provider(s)',
+    );
 
     if (collectedSubs.isNotEmpty && results.isNotEmpty) {
       return results
@@ -2800,6 +3674,8 @@ class FloxPlaybackProviderService {
               httpHeaders: c.httpHeaders,
               notWebReady: c.notWebReady,
               subtitles: collectedSubs,
+              fileSizeLabel: c.fileSizeLabel,
+              sourceCategory: c.sourceCategory,
               score: c.score,
             ),
           )
@@ -2809,11 +3685,12 @@ class FloxPlaybackProviderService {
   }
 
   /// Displays FLOX's unified glassmorphic TV multi-source stream picker combining
-  /// enabled Stremio addons, CloudStream repos, and Real-Debrid / TorBox links.
+  /// enabled Debrid, Stremio, CloudStream, Torrent, and External providers.
   static Future<FloxResolvedPlayback?> showUnifiedMultiSourcePicker(
     BuildContext context, {
     required String title,
     required String mediaType,
+    String mediaId = '',
     String? imdbId,
     int? season,
     int? episode,
@@ -2828,6 +3705,7 @@ class FloxPlaybackProviderService {
       discoverUnifiedMultiSourceStreams(
         title: title,
         mediaType: mediaType,
+        mediaId: mediaId,
         imdbId: imdbId,
         season: season,
         episode: episode,
@@ -2915,7 +3793,7 @@ class FloxPlaybackProviderService {
                                   ),
                                 ),
                                 Text(
-                                  '$title • Stremio, CloudStream & Debrid',
+                                  '$title • Debrid, Stremio, CloudStream, Torrent & External',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
@@ -2943,9 +3821,13 @@ class FloxPlaybackProviderService {
                       ),
                       const SizedBox(height: 14),
                       Flexible(
-                        child: ValueListenableBuilder<List<FloxUnifiedStreamCandidate>>(
-                          valueListenable: streamsNotifier,
-                          builder: (ctx2, list, _) {
+                        child: AnimatedBuilder(
+                          animation: Listenable.merge([
+                            streamsNotifier,
+                            loadingNotifier,
+                          ]),
+                          builder: (ctx2, _) {
+                            final list = streamsNotifier.value;
                             final isLoading = loadingNotifier.value;
                             if (list.isEmpty) {
                               return Padding(
@@ -2953,7 +3835,8 @@ class FloxPlaybackProviderService {
                                 child: Center(
                                   child: isLoading
                                       ? const Text(
-                                          'Querying Stremio addons, CloudStream repos & Debrid...',
+                                          'Querying Debrid, Stremio, CloudStream, Torrent & External providers...',
+                                          textAlign: TextAlign.center,
                                           style: TextStyle(
                                             color: Colors.white70,
                                             fontSize: FloxTypography.bodyTitleSize,
@@ -2963,7 +3846,7 @@ class FloxPlaybackProviderService {
                                           mainAxisSize: MainAxisSize.min,
                                           children: [
                                             const Text(
-                                              'No addon or CloudStream streams found.',
+                                              'No streams returned by enabled providers.',
                                               style: TextStyle(
                                                 color: Colors.white70,
                                                 fontSize:
@@ -2978,12 +3861,12 @@ class FloxPlaybackProviderService {
                                               ),
                                               onPressed: () => Navigator.pop(
                                                 ctx,
-                                                FloxUnifiedStreamCandidate(
+                                                const FloxUnifiedStreamCandidate(
                                                   providerName: 'Debrid Fallback',
                                                   addonName: 'Debrid Discovery',
-                                                  title: 'Search Debrid (RD / TB+)',
+                                                  title: 'Search Debrid (RD / TB / AD / PM)',
                                                   description:
-                                                      'Choose Real-Debrid or TorBox',
+                                                      'Choose Real-Debrid, TorBox, AllDebrid, or Premiumize',
                                                   url: '__debrid_fallback__',
                                                 ),
                                               ),
@@ -3043,6 +3926,7 @@ class FloxPlaybackProviderService {
         context,
         title: title,
         mediaType: mediaType,
+        mediaId: mediaId,
         imdbId: imdbId,
         season: season,
         episode: episode,
@@ -3080,6 +3964,54 @@ class FloxPlaybackProviderService {
 
   static List<FloxExtensionItem> curatedExternalCommunityAddons() => [
         FloxExtensionItem(
+          id: 'ext-umax-streams',
+          name: 'Umax | External Streams',
+          version: 'v1.0.0',
+          categoryLabel: 'External Direct HTTP & Multi-Server Streams',
+          badges: ['STREAMS', 'EXTERNAL'],
+          description:
+              'External Umax movie & series direct stream provider (Stremio manifest compatible).',
+          url: 'https://umax.strem.fun/manifest.json',
+          sourceType: AddonSourceFilter.external,
+          needsDebrid: false,
+          isInstalled: false,
+          isEnabled: false,
+          resources: ['stream'],
+          types: ['movie', 'series'],
+        ),
+        FloxExtensionItem(
+          id: 'ext-flixstreams',
+          name: 'FlixStreams | External HLS',
+          version: 'v1.0.0',
+          categoryLabel: 'External Direct HTTP / HLS Streams',
+          badges: ['STREAMS', 'EXTERNAL'],
+          description:
+              'External FlixStreams direct HTTP/HLS stream resolver for movies and TV episodes.',
+          url: 'https://flixstreams.strem.fun/manifest.json',
+          sourceType: AddonSourceFilter.external,
+          needsDebrid: false,
+          isInstalled: false,
+          isEnabled: false,
+          resources: ['stream'],
+          types: ['movie', 'series'],
+        ),
+        FloxExtensionItem(
+          id: 'ext-easynews-plus',
+          name: 'EasyNews+ | External Usenet',
+          version: 'v1.5.0',
+          categoryLabel: 'External EasyNews Usenet Direct Streams',
+          badges: ['STREAMS', 'USENET', 'EXTERNAL'],
+          description:
+              'Direct Usenet HTTP streaming via EasyNews (also supports EasyNews credentials in Settings > Connections).',
+          url: 'https://b89262c192b0-stremio-easynews-addon.baby-beamup.club/manifest.json',
+          sourceType: AddonSourceFilter.external,
+          needsDebrid: false,
+          isInstalled: false,
+          isEnabled: false,
+          resources: ['stream'],
+          types: ['movie', 'series'],
+        ),
+        FloxExtensionItem(
           id: 'ext-aiostreams-elfhosted',
           name: 'AIOStreams | ElfHosted',
           version: 'v2.14.0',
@@ -3090,6 +4022,8 @@ class FloxPlaybackProviderService {
           url: 'https://aiostreams.elfhosted.com/manifest.json',
           sourceType: AddonSourceFilter.external,
           needsDebrid: true,
+          isInstalled: false,
+          isEnabled: false,
           resources: ['stream'],
           types: ['movie', 'series'],
         ),
@@ -3104,6 +4038,8 @@ class FloxPlaybackProviderService {
           url: 'https://stremthru.elfhosted.com/stremio/store/manifest.json',
           sourceType: AddonSourceFilter.external,
           needsDebrid: true,
+          isInstalled: false,
+          isEnabled: false,
           resources: ['catalog', 'stream'],
           types: ['movie', 'series'],
         ),
@@ -3118,6 +4054,8 @@ class FloxPlaybackProviderService {
           url: 'https://peerflix-addon.onrender.com/manifest.json',
           sourceType: AddonSourceFilter.external,
           needsDebrid: true,
+          isInstalled: false,
+          isEnabled: false,
           resources: ['stream'],
           types: ['movie', 'series'],
         ),
@@ -3132,6 +4070,8 @@ class FloxPlaybackProviderService {
           url: 'https://mediafusion.elfhosted.com/manifest.json',
           sourceType: AddonSourceFilter.external,
           needsDebrid: true,
+          isInstalled: false,
+          isEnabled: false,
           resources: ['catalog', 'stream'],
           types: ['movie', 'series', 'tv'],
         ),
@@ -3146,6 +4086,8 @@ class FloxPlaybackProviderService {
           url: 'https://usenetstreamer.elfhosted.com/manifest.json',
           sourceType: AddonSourceFilter.external,
           needsDebrid: true,
+          isInstalled: false,
+          isEnabled: false,
           resources: ['stream'],
           types: ['movie', 'series'],
         ),
@@ -3159,6 +4101,9 @@ class FloxPlaybackProviderService {
               'External direct HTTP/HLS stream provider without torrent requirements.',
           url: 'https://nuviostreams.hayd.uk/manifest.json',
           sourceType: AddonSourceFilter.external,
+          needsDebrid: false,
+          isInstalled: false,
+          isEnabled: false,
           resources: ['stream'],
           types: ['movie', 'series'],
         ),
@@ -3168,18 +4113,29 @@ class FloxPlaybackProviderService {
   /// token to compatible Debrid Stremio manifest URLs when present.
   static String injectDebridTokenIntoAddonUrl(String rawUrl) {
     final normalized = FloxExtensionItem.normalizeAddonUrl(rawUrl).trim();
-    final activeDebrid = FloxSettingsStore.activeDebrid;
-    if (activeDebrid == null || activeDebrid.apiKey.trim().isEmpty) {
+    final configured = FloxSettingsStore.configuredDebridConnections;
+    if (configured.isEmpty) {
       return normalized;
     }
-    final key = Uri.encodeComponent(activeDebrid.apiKey.trim());
+    final lower = normalized.toLowerCase();
+    // Do not double-inject if a Debrid config segment is already present in the URL.
+    if (lower.contains('realdebrid=') ||
+        lower.contains('torbox=') ||
+        lower.contains('alldebrid=') ||
+        lower.contains('premiumize=')) {
+      return normalized;
+    }
+
+    final activeDebrid = FloxSettingsStore.activeDebrid ?? configured.first;
+    final cleanKey = FloxIptvIngestionService.stripBearerPrefix(activeDebrid.apiKey);
+    if (cleanKey.isEmpty) return normalized;
+    final key = Uri.encodeComponent(cleanKey);
     final paramName = switch (activeDebrid.id) {
       'real_debrid' => 'realdebrid',
       'torbox' => 'torbox',
       'alldebrid' => 'alldebrid',
       _ => 'premiumize',
     };
-    final lower = normalized.toLowerCase();
     if (lower.contains('torrentio.strem.fun/manifest.json')) {
       return normalized.replaceFirst(
         '/manifest.json',

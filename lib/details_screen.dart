@@ -67,11 +67,14 @@ class ResolvedStreamOption {
     if (p.contains('AD+') || p.contains('ALLDEBRID') || p.contains('(AD)')) {
       return 'AD';
     }
+    if (p.contains('PM+') || p.contains('PREMIUMIZE') || p.contains('(PM)')) {
+      return 'PM';
+    }
     if (p.contains('EMBY') || p.contains('JELLYFIN') || p.contains('SILO') || p.contains('SILLO') || p.contains('WEBDAV') || p.contains('PERSONAL SERVER')) {
       return 'Emby / Media';
     }
     if (p.contains('CLOUDSTREAM')) return 'CloudStream';
-    if (p.contains('TORRENT') || p.contains('KNABEN') || p.contains('PIRATEBAY') || p.contains('NYAA') || p.contains('SOLIDTORRENTS') || p.contains('RARBG') || p.contains('EXTERNAL')) {
+    if (p.contains('TORRENT') || p.contains('KNABEN') || p.contains('PIRATEBAY') || p.contains('NYAA') || p.contains('SOLIDTORRENTS') || p.contains('RARBG') || p.contains('PROWLARR') || p.contains('JACKETT') || p.contains('EASYNEWS') || p.contains('UMAX') || p.contains('FLIXSTREAMS') || p.contains('EXTERNAL')) {
       return 'Torrent / External';
     }
     return 'Stremio';
@@ -282,6 +285,8 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
   List<ResolvedStreamOption> resolvedStreams = [];
   ResolvedStreamOption? pinnedStream;
   String? _resolvedImdbId;
+  int _streamQueryToken = 0;
+  bool _hasStartedInitialStreamQuery = false;
   final ValueNotifier<List<ResolvedStreamOption>> _streamsNotifier =
       ValueNotifier<List<ResolvedStreamOption>>([]);
   final ValueNotifier<bool> _streamsLoadingNotifier =
@@ -299,7 +304,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
     backdropUrl = widget.initialBackdropUrl;
     rating = widget.initialRating;
     if (widget.mediaId.startsWith('tt')) {
-      _resolvedImdbId = widget.mediaId;
+      _resolvedImdbId = widget.mediaId.split(':').first;
     }
     if (widget.mediaId.startsWith('tt') && FloxSettingsStore.fetchClearLogos) {
       clearLogoUrl =
@@ -308,7 +313,8 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
     maturityRating = _inferMaturityRating(
       rawCertification: '',
       genres: const [],
-      isSeries: widget.mediaType.toLowerCase().contains('series'),
+      isSeries: FloxPlaybackProviderService.normalizeMediaType(widget.mediaType) ==
+          'series',
       text: '$title $synopsis $metaLine',
     );
     _initProfileAndContent();
@@ -1073,13 +1079,20 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
 
   Future<void> loadFullMetadataAndAddonStreams() async {
     final normalizedType =
-        widget.mediaType.toLowerCase().contains('series') ? 'series' : 'movie';
+        FloxPlaybackProviderService.normalizeMediaType(widget.mediaType);
     final effectiveImdb = await _resolveImdbId(normalizedType);
     final metaLookupId =
         (effectiveImdb != null && effectiveImdb.startsWith('tt'))
             ? effectiveImdb
             : widget.mediaId;
 
+    // Kick off movie stream aggregation immediately in parallel with metadata
+    // enrichment instead of blocking behind IMDb HTML scrapes and TMDB calls.
+    if (normalizedType == 'movie' && !_hasStartedInitialStreamQuery) {
+      unawaited(queryInstalledStreamAddons());
+    }
+
+    Future<void> enrichmentFuture = Future<void>.value();
     try {
       final metaUri = Uri.parse(
         _buildSafeUrl(
@@ -1090,6 +1103,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
       );
       final res = await FloxIptvIngestionService.resilientGet(
         _proxiedUri(metaUri.toString()).toString(),
+        retryOnAuthFailure: false,
         timeout: const Duration(seconds: 6),
       );
 
@@ -1257,7 +1271,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
           final targetImdb = (effectiveImdb != null && effectiveImdb.startsWith('tt'))
               ? effectiveImdb
               : widget.mediaId;
-          await Future.wait([
+          enrichmentFuture = Future.wait([
             _enrichWithTmdb(
               imdbId: targetImdb,
               isSeries: normalizedType == 'series',
@@ -1275,7 +1289,8 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
             (effectiveImdb != null && effectiveImdb.startsWith('tt'))
                 ? effectiveImdb
                 : widget.mediaId.trim();
-        await Future.wait([
+        if (mounted) setState(() => isLoadingMeta = false);
+        enrichmentFuture = Future.wait([
           _enrichWithTmdb(
             imdbId: targetId,
             isSeries: normalizedType == 'series',
@@ -1286,7 +1301,6 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
             genres: genresList,
           ),
         ]);
-        if (mounted) setState(() => isLoadingMeta = false);
       } else {
         if (mounted) setState(() => isLoadingMeta = false);
       }
@@ -1295,8 +1309,9 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
     }
 
     await Future.wait([
-      queryInstalledStreamAddons(),
+      if (!_hasStartedInitialStreamQuery) queryInstalledStreamAddons(),
       _fetchExternalSubtitles(normalizedType: normalizedType),
+      enrichmentFuture,
     ]);
   }
 
@@ -1569,53 +1584,31 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
     );
   }
 
-  String _injectActiveDebridToUrl(String rawUrl) {
-    final rdKey = FloxSettingsStore.connectionById('real_debrid').apiKey.trim();
-    final tbKey = FloxSettingsStore.connectionById('torbox').apiKey.trim();
-    final adKey = FloxSettingsStore.connectionById('alldebrid').apiKey.trim();
-    final activeConn = FloxSettingsStore.activeDebrid;
-    if (activeConn == null && rdKey.isEmpty && tbKey.isEmpty && adKey.isEmpty) {
-      return rawUrl;
-    }
-
-    final lower = rawUrl.toLowerCase();
-    if (lower.contains('torrentio.strem.fun/manifest.json')) {
-      final params = <String>[];
-      if (rdKey.isNotEmpty) params.add('realdebrid=$rdKey');
-      if (tbKey.isNotEmpty) params.add('torbox=$tbKey');
-      if (adKey.isNotEmpty) params.add('alldebrid=$adKey');
-      if (params.isNotEmpty) {
-        return 'https://torrentio.strem.fun/${params.join('|')}/manifest.json';
-      }
-    }
-    return rawUrl;
-  }
-
-  List<String> _extractStreamBadges(String combinedText, {String? extraBadge}) =>
-      FloxPlaybackProviderService.extractQualityBadges(
-        combinedText,
-        extraBadge: extraBadge,
-      );
-
-  String _formatBytes(dynamic bytesRaw) {
-    final b = double.tryParse(bytesRaw?.toString() ?? '') ?? 0;
-    if (b <= 0) return '';
-    final gb = b / (1024 * 1024 * 1024);
-    if (gb >= 1.0) return '${gb.toStringAsFixed(2)} GB';
-    final mb = b / (1024 * 1024);
-    return '${mb.toStringAsFixed(0)} MB';
-  }
-
-  bool _isTorrentSearchEngineUrl(String url) {
-    final l = url.toLowerCase();
-    return l.contains('apibay.org') ||
-        l.contains('knaben.org') ||
-        l.contains('nyaa.si') ||
-        l.contains('solidtorrents.to') ||
-        l.contains('therarbg.to');
+  ResolvedStreamOption _mapUnifiedCandidate(FloxUnifiedStreamCandidate c) {
+    return ResolvedStreamOption(
+      providerName: c.providerName,
+      addonName: c.addonName,
+      title: c.title,
+      description: c.description,
+      url: c.url,
+      infoHash: c.infoHash,
+      fileIdx: c.fileIdx,
+      sources: c.sources,
+      qualityBadges: c.qualityBadges,
+      detectedLanguages: _detectLanguagesFromStream(
+        '${c.addonName} ${c.title} ${c.description}',
+      ),
+      httpHeaders: c.httpHeaders,
+      notWebReady: c.notWebReady,
+      sourceCategory: c.sourceCategory,
+      fileSizeLabel: c.fileSizeLabel,
+    );
   }
 
   Future<void> queryInstalledStreamAddons() async {
+    _hasStartedInitialStreamQuery = true;
+    final token = ++_streamQueryToken;
+
     if (mounted) {
       setState(() {
         isLoadingStreams = true;
@@ -1623,738 +1616,95 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
       });
       _streamsLoadingNotifier.value = true;
       _streamsNotifier.value = [];
-      _streamStatusNotifier.value = 'Reloading profile sources & resolving IMDb ID...';
+      _streamStatusNotifier.value =
+          'Reloading profile sources & resolving IMDb / TMDB ID...';
     }
 
     await FloxProfileStorage.reloadConnectionsAndAddonsOnly();
+    if (!mounted || token != _streamQueryToken) return;
 
     final normalizedType =
-        widget.mediaType.toLowerCase().contains('series') ? 'series' : 'movie';
+        FloxPlaybackProviderService.normalizeMediaType(widget.mediaType);
     final imdbId = await _resolveImdbId(normalizedType);
+    if (!mounted || token != _streamQueryToken) return;
+
     final idsDiag =
         'TMDB: ${widget.mediaId.trim().isNotEmpty ? widget.mediaId.trim() : 'n/a'} | IMDb: ${imdbId ?? 'unresolved'}';
     final activeConnLabels = <String>[
       for (final conn in FloxSettingsStore.connections)
         if (conn.isConnected ||
             conn.apiKey.trim().isNotEmpty ||
-            conn.serverUrl.trim().isNotEmpty)
+            conn.serverUrl.trim().isNotEmpty ||
+            conn.username.trim().isNotEmpty)
           (conn.badgeCode.trim().isNotEmpty ? conn.badgeCode.trim() : conn.name),
       if (FloxSettingsStore.iptvSources.any((s) => s.isEnabled)) 'IPTV',
     ];
     final activeStreamAddonsCount = [
       ...AddonsRegistry.sharedStremioAddons,
       ...AddonsRegistry.sharedTorrentEngines,
+      ...AddonsRegistry.sharedCloudStreamRepos,
     ].where((a) => a.isEnabled && a.providesStreams).length;
     final countsDiag =
-        'Connections: ${activeConnLabels.isNotEmpty ? activeConnLabels.join('/') : 'none'} • Active Stream Addons: $activeStreamAddonsCount';
-    if (mounted) {
-      _streamStatusNotifier.value = '$idsDiag • $countsDiag • Querying sources...';
+        'Connections: ${activeConnLabels.isNotEmpty ? activeConnLabels.join('/') : 'none'} • Active Providers: $activeStreamAddonsCount';
+
+    if (mounted && token == _streamQueryToken) {
+      _streamStatusNotifier.value =
+          '$idsDiag • $countsDiag • Querying providers in parallel...';
     }
 
-    String? streamTargetId;
-    if (imdbId != null && imdbId.startsWith('tt')) {
-      if (normalizedType == 'series') {
-        final epId = selectedEpisode?.id ?? '';
-        if (epId.startsWith('tt') && epId.contains(':')) {
-          streamTargetId = epId;
-        } else {
-          final s = selectedEpisode?.season ?? 1;
-          final e = selectedEpisode?.episode ?? 1;
-          streamTargetId = '$imdbId:$s:$e';
-        }
-      } else {
-        streamTargetId = imdbId;
-      }
-    }
-
-    final rdKey = FloxSettingsStore.connectionById('real_debrid').apiKey.trim();
-    final tbKey = FloxSettingsStore.connectionById('torbox').apiKey.trim();
-    final adKey = FloxSettingsStore.connectionById('alldebrid').apiKey.trim();
-
-    final List<
-        ({
-          String name,
-          String url,
-          String sourceCategory,
-          String sourceBadge,
-        })> stremioEndpoints = [];
-    final Set<String> seenUrls = {};
-
-    if (streamTargetId != null) {
-      for (final conn in FloxSettingsStore.connections) {
-        if (conn.apiKey.trim().isEmpty) continue;
-        if (conn.id != 'real_debrid' &&
-            conn.id != 'torbox' &&
-            conn.id != 'alldebrid') {
-          continue;
-        }
-        final paramName = conn.id == 'real_debrid'
-            ? 'realdebrid'
-            : conn.id == 'torbox'
-                ? 'torbox'
-                : 'alldebrid';
-        final cat = conn.id == 'real_debrid'
-            ? 'RD'
-            : (conn.id == 'torbox' ? 'TB' : 'AD');
-        final torrentioDebridUrl = _buildSafeUrl(
-          'torrentio',
-          'strem.fun',
-          '/$paramName=${conn.apiKey.trim()}/stream/$normalizedType/$streamTargetId.json',
-        );
-        if (seenUrls.add(torrentioDebridUrl)) {
-          stremioEndpoints.add((
-            name: 'Torrentio (${conn.badgeCode})',
-            url: torrentioDebridUrl,
-            sourceCategory: cat,
-            sourceBadge: '[${conn.badgeCode}+]',
-          ));
-        }
-      }
-
-      final candidateAddons = <FloxExtensionItem>[
-        ...AddonsRegistry.sharedStremioAddons,
-        ...AddonsRegistry.sharedTorrentEngines,
-      ];
-
-      for (final addon in candidateAddons) {
-        final rawUrl = FloxExtensionItem.normalizeAddonUrl(addon.url);
-        if (!addon.isEnabled ||
-            rawUrl.contains('.example') ||
-            !rawUrl.startsWith('http') ||
-            _isTorrentSearchEngineUrl(rawUrl) ||
-            rawUrl.endsWith('repo.json') ||
-            rawUrl.endsWith('CS.json')) {
-          continue;
-        }
-        if (!addon.providesStreams ||
-            !addon.supportsStreamQuery(normalizedType, streamTargetId)) {
-          continue;
-        }
-
-        final preparedUrl = addon.needsDebrid
-            ? _injectActiveDebridToUrl(rawUrl)
-            : rawUrl;
-        final uri = Uri.tryParse(preparedUrl);
-        if (uri == null) continue;
-
-        var basePath = uri.path;
-        if (basePath.endsWith('/manifest.json')) {
-          basePath =
-              basePath.substring(0, basePath.length - '/manifest.json'.length);
-        } else if (basePath.endsWith('/')) {
-          basePath = basePath.substring(0, basePath.length - 1);
-        }
-
-        final streamUri = uri.replace(
-          path: '$basePath/stream/$normalizedType/$streamTargetId.json',
-        );
-        final endpointUrl = streamUri.toString();
-        final isTorrentOrExt =
-            addon.sourceType == AddonSourceFilter.external ||
-                AddonsRegistry.sharedTorrentEngines.contains(addon);
-        final cat = isTorrentOrExt ? 'Torrent / External' : 'Stremio';
-        final badge = addon.sourceType == AddonSourceFilter.external
-            ? '[EXTERNAL]'
-            : (AddonsRegistry.sharedTorrentEngines.contains(addon)
-                ? '[TORRENT]'
-                : '[STREMIO]');
-        if (seenUrls.add(endpointUrl)) {
-          stremioEndpoints.add((
-            name: addon.name,
-            url: endpointUrl,
-            sourceCategory: cat,
-            sourceBadge: badge,
-          ));
-        }
-      }
-
-      final publicTorrentio = _buildSafeUrl(
-        'torrentio',
-        'strem.fun',
-        '/stream/$normalizedType/$streamTargetId.json',
-      );
-      if (seenUrls.add(publicTorrentio) &&
-          !stremioEndpoints.any((e) => e.url.contains('torrentio.strem.fun'))) {
-        stremioEndpoints.add((
-          name: 'Torrentio',
-          url: publicTorrentio,
-          sourceCategory: 'Stremio',
-          sourceBadge: '[STREMIO]',
-        ));
-      }
-    }
-
-    final List<ResolvedStreamOption> liveResults = [];
-    final Set<String> seenStreamKeys = {};
     final List<String> diagnostics = [];
-
-    if (streamTargetId == null) {
+    if (imdbId == null) {
       diagnostics.add(
-        'No IMDb ID (tt...) found for "$title" — Stremio addons skipped',
+        'No IMDb ID (tt...) found for "$title" — querying TMDB/Torrent/CloudStream/Debrid',
       );
     }
-
-    void publishIncremental(ResolvedStreamOption option) {
-      final key = option.infoHash.isNotEmpty
-          ? 'ih:${option.infoHash.toLowerCase()}:${option.fileIdx ?? 0}:${option.providerName}'
-          : 'url:${option.url}';
-      if (!seenStreamKeys.add(key)) return;
-      liveResults.add(option);
-      liveResults.sort((a, b) {
-        final sa = FloxPlaybackProviderService.scoreStreamCandidate(
-          '${a.addonName} ${a.title} ${a.qualityBadges.join(' ')}',
-          isDirect: !a.needsDebridResolution,
-          notWebReady: a.qualityBadges.contains('NATIVE ONLY'),
-        );
-        final sb = FloxPlaybackProviderService.scoreStreamCandidate(
-          '${b.addonName} ${b.title} ${b.qualityBadges.join(' ')}',
-          isDirect: !b.needsDebridResolution,
-          notWebReady: b.qualityBadges.contains('NATIVE ONLY'),
-        );
-        return sb.compareTo(sa);
-      });
-      if (mounted) {
-        _streamsNotifier.value = List<ResolvedStreamOption>.from(liveResults);
-      }
-    }
-
-    final tasks = <Future<void>>[];
-
-    // Task Group A: Stremio & External Addons (8s timeout per provider)
-    for (final ep in stremioEndpoints) {
-      tasks.add(() async {
-        try {
-          final res = await FloxIptvIngestionService.resilientGet(
-            _proxiedUri(ep.url).toString(),
-            timeout: const Duration(seconds: 8),
-          );
-          if (res.statusCode != 200) {
-            diagnostics.add('${ep.name}: HTTP ${res.statusCode}');
-            return;
-          }
-          final decoded =
-              jsonDecode(utf8.decode(res.bodyBytes, allowMalformed: true));
-          final List rawStreams = decoded is Map
-              ? ((decoded['streams'] as List?) ?? const [])
-              : decoded is List
-                  ? decoded
-                  : const [];
-
-          for (final s in rawStreams) {
-            if (s is! Map) continue;
-            var directUrl =
-                (s['url'] ?? s['externalUrl'] ?? s['streamUrl'] ?? '')
-                    .toString()
-                    .trim();
-            final infoHash = (s['infoHash'] ?? '').toString().trim();
-            final fileIdx = s['fileIdx'] is int
-                ? s['fileIdx'] as int
-                : int.tryParse((s['fileIdx'] ?? '').toString());
-            final trackers = (s['sources'] as List?)
-                    ?.map((e) => e.toString())
-                    .toList() ??
-                const <String>[];
-
-            if (directUrl.isEmpty && s['ytId'] != null) {
-              directUrl = 'https://www.youtube.com/watch?v=${s['ytId']}';
-            }
-            if (directUrl.isEmpty && infoHash.isEmpty) continue;
-
-            final rawName = (s['name'] ?? s['provider'] ?? ep.name).toString();
-            final rawTitle = (s['title'] ??
-                    s['description'] ??
-                    s['label'] ??
-                    'Direct Stream')
-                .toString();
-            final extraBadge = (directUrl.isEmpty && infoHash.isNotEmpty)
-                ? (rdKey.isNotEmpty
-                    ? 'RD RESOLVE'
-                    : tbKey.isNotEmpty
-                        ? 'TB RESOLVE'
-                        : (adKey.isNotEmpty ? 'AD RESOLVE' : 'TORRENT'))
-                : null;
-            final bHints = s['behaviorHints'];
-            final notWebReady =
-                bHints is Map && bHints['notWebReady'] == true;
-            final badges = [
-              ep.sourceBadge,
-              ..._extractStreamBadges(
-                '$rawName $rawTitle',
-                extraBadge: extraBadge,
-              ),
-              if (notWebReady) 'NATIVE ONLY',
-            ].toSet().toList();
-            final firstLine = rawTitle.split('\n').first;
-            final detectedLangs = _detectLanguagesFromStream(
-              '$rawName $rawTitle',
-            );
-            final sizeLabel =
-                FloxPlaybackProviderService.extractFileSizeLabel(rawTitle);
-            final Map<String, String> proxyRequestHeaders = {};
-            if (bHints is Map && bHints['proxyHeaders'] is Map) {
-              final pHeaders = bHints['proxyHeaders'] as Map;
-              final reqHeaders = pHeaders['request'];
-              if (reqHeaders is Map) {
-                for (final e in reqHeaders.entries) {
-                  final k = e.key.toString().trim();
-                  final v = e.value.toString().trim();
-                  if (k.isNotEmpty && v.isNotEmpty) {
-                    proxyRequestHeaders[k] = v;
-                  }
-                }
-              }
-            }
-
-            publishIncremental(
-              ResolvedStreamOption(
-                providerName: ep.name,
-                addonName: rawName.replaceAll('\n', ' '),
-                title: firstLine,
-                description: rawTitle,
-                url: directUrl.isNotEmpty
-                    ? directUrl
-                    : 'magnet:?xt=urn:btih:$infoHash',
-                infoHash: infoHash,
-                fileIdx: fileIdx,
-                sources: trackers,
-                qualityBadges: badges,
-                detectedLanguages: detectedLangs,
-                httpHeaders: proxyRequestHeaders,
-                notWebReady: notWebReady,
-                sourceCategory: ep.sourceCategory,
-                fileSizeLabel: sizeLabel,
-              ),
-            );
-          }
-        } catch (e) {
-          diagnostics.add('${ep.name}: timeout/error');
-        }
-      }());
-    }
-
-    // Task Group B: Enabled Torrent Engines (Knaben, ThePirateBay, Nyaa, SolidTorrents, TheRARBG)
-    final torrentQuery = normalizedType == 'series'
-        ? '$title S${(selectedEpisode?.season ?? 1).toString().padLeft(2, '0')}E${(selectedEpisode?.episode ?? 1).toString().padLeft(2, '0')}'
-        : title;
-    final enabledSearchEngines = AddonsRegistry.sharedTorrentEngines
-        .where((e) => e.isEnabled && _isTorrentSearchEngineUrl(e.url))
-        .toList();
-
-    for (final engine in enabledSearchEngines) {
-      tasks.add(() async {
-        final foundHashes = <ResolvedStreamOption>[];
-        try {
-          final lowerUrl = engine.url.toLowerCase();
-          if (lowerUrl.contains('apibay.org')) {
-            final res = await FloxIptvIngestionService.resilientGet(
-              'https://apibay.org/q.php?q=${Uri.encodeQueryComponent(torrentQuery)}',
-              timeout: const Duration(seconds: 10),
-            );
-            if (res.statusCode == 200) {
-              final dec = jsonDecode(
-                utf8.decode(res.bodyBytes, allowMalformed: true),
-              );
-              if (dec is List) {
-                for (final item in dec.take(12)) {
-                  if (item is! Map) continue;
-                  final ih = (item['info_hash'] ?? '').toString().trim();
-                  if (ih.isEmpty || ih == '0000000000000000000000000000000000000000') {
-                    continue;
-                  }
-                  final tName = (item['name'] ?? torrentQuery).toString();
-                  final seeds = (item['seeders'] ?? '0').toString();
-                  final sizeStr = _formatBytes(item['size']);
-                  foundHashes.add(
-                    ResolvedStreamOption(
-                      providerName: 'ThePirateBay',
-                      addonName: 'ThePirateBay',
-                      title: tName,
-                      description:
-                          'Seeders: $seeds${sizeStr.isNotEmpty ? ' • $sizeStr' : ''}',
-                      url: 'magnet:?xt=urn:btih:$ih',
-                      infoHash: ih,
-                      qualityBadges: _extractStreamBadges(
-                        tName,
-                        extraBadge: rdKey.isNotEmpty
-                            ? 'RD RESOLVE'
-                            : tbKey.isNotEmpty
-                                ? 'TB RESOLVE'
-                                : 'MAGNET',
-                      ),
-                      detectedLanguages: _detectLanguagesFromStream(tName),
-                    ),
-                  );
-                }
-              }
-            }
-          } else if (lowerUrl.contains('knaben.org')) {
-            final res = await FloxIptvIngestionService.resilientPost(
-              'https://api.knaben.org/v1',
-              headers: const {
-                'Content-Type': 'application/json',
-                'Accept': 'application/json',
-              },
-              body: jsonEncode({
-                'query': torrentQuery,
-                'order_by': 'seeders',
-                'order_direction': 'desc',
-                'size': 12,
-              }),
-              timeout: const Duration(seconds: 10),
-            );
-            if (res.statusCode == 200) {
-              final dec = jsonDecode(
-                utf8.decode(res.bodyBytes, allowMalformed: true),
-              );
-              final hits = (dec is Map ? dec['hits'] as List? : null) ?? const [];
-              for (final item in hits.take(12)) {
-                if (item is! Map) continue;
-                final ih = (item['hash'] ?? item['infoHash'] ?? '')
-                    .toString()
-                    .trim();
-                if (ih.isEmpty) continue;
-                final tName = (item['title'] ?? torrentQuery).toString();
-                final seeds = (item['seeders'] ?? '0').toString();
-                final sizeStr = _formatBytes(item['bytes']);
-                foundHashes.add(
-                  ResolvedStreamOption(
-                    providerName: 'Knaben',
-                    addonName: 'Knaben',
-                    title: tName,
-                    description:
-                        'Seeders: $seeds${sizeStr.isNotEmpty ? ' • $sizeStr' : ''}',
-                    url: 'magnet:?xt=urn:btih:$ih',
-                    infoHash: ih,
-                    qualityBadges: _extractStreamBadges(
-                      tName,
-                      extraBadge: rdKey.isNotEmpty
-                          ? 'RD RESOLVE'
-                          : tbKey.isNotEmpty
-                              ? 'TB RESOLVE'
-                              : 'MAGNET',
-                    ),
-                    detectedLanguages: _detectLanguagesFromStream(tName),
-                  ),
-                );
-              }
-            }
-          } else if (lowerUrl.contains('solidtorrents.to')) {
-            final res = await FloxIptvIngestionService.resilientGet(
-              'https://solidtorrents.to/api/v1/search?q=${Uri.encodeQueryComponent(torrentQuery)}&sort=seeders',
-              timeout: const Duration(seconds: 10),
-            );
-            if (res.statusCode == 200) {
-              final dec = jsonDecode(
-                utf8.decode(res.bodyBytes, allowMalformed: true),
-              );
-              final results =
-                  (dec is Map ? dec['results'] as List? : null) ?? const [];
-              for (final item in results.take(12)) {
-                if (item is! Map) continue;
-                final ih = (item['infohash'] ?? '').toString().trim();
-                if (ih.isEmpty) continue;
-                final tName = (item['title'] ?? torrentQuery).toString();
-                final swarm = item['swarm'];
-                final seeds =
-                    (swarm is Map ? swarm['seeders'] : item['seeders']) ?? 0;
-                final sizeStr = _formatBytes(item['size']);
-                foundHashes.add(
-                  ResolvedStreamOption(
-                    providerName: 'SolidTorrents',
-                    addonName: 'SolidTorrents',
-                    title: tName,
-                    description:
-                        'Seeders: $seeds${sizeStr.isNotEmpty ? ' • $sizeStr' : ''}',
-                    url: 'magnet:?xt=urn:btih:$ih',
-                    infoHash: ih,
-                    qualityBadges: _extractStreamBadges(
-                      tName,
-                      extraBadge: rdKey.isNotEmpty
-                          ? 'RD RESOLVE'
-                          : tbKey.isNotEmpty
-                              ? 'TB RESOLVE'
-                              : 'MAGNET',
-                    ),
-                    detectedLanguages: _detectLanguagesFromStream(tName),
-                  ),
-                );
-              }
-            }
-          } else if (lowerUrl.contains('nyaa.si')) {
-            final res = await FloxIptvIngestionService.resilientGet(
-              'https://nyaa.si/?page=rss&q=${Uri.encodeQueryComponent(torrentQuery)}',
-              timeout: const Duration(seconds: 10),
-            );
-            if (res.statusCode == 200) {
-              final xml = utf8.decode(res.bodyBytes, allowMalformed: true);
-              final items = RegExp(r'<item>(.*?)</item>', dotAll: true)
-                  .allMatches(xml)
-                  .take(12);
-              for (final m in items) {
-                final block = m.group(1) ?? '';
-                final tName = RegExp(r'<title>(.*?)</title>', dotAll: true)
-                        .firstMatch(block)
-                        ?.group(1)
-                        ?.replaceAll('<![CDATA[', '')
-                        .replaceAll(']]>', '')
-                        .trim() ??
-                    torrentQuery;
-                final ih = RegExp(r'<nyaa:infoHash>([^<]+)</nyaa:infoHash>')
-                        .firstMatch(block)
-                        ?.group(1)
-                        ?.trim() ??
-                    '';
-                if (ih.isEmpty) continue;
-                final seeds = RegExp(r'<nyaa:seeders>([^<]+)</nyaa:seeders>')
-                        .firstMatch(block)
-                        ?.group(1)
-                        ?.trim() ??
-                    '0';
-                final size = RegExp(r'<nyaa:size>([^<]+)</nyaa:size>')
-                        .firstMatch(block)
-                        ?.group(1)
-                        ?.trim() ??
-                    '';
-                foundHashes.add(
-                  ResolvedStreamOption(
-                    providerName: 'Nyaa',
-                    addonName: 'Nyaa',
-                    title: tName,
-                    description:
-                        'Seeders: $seeds${size.isNotEmpty ? ' • $size' : ''}',
-                    url: 'magnet:?xt=urn:btih:$ih',
-                    infoHash: ih,
-                    qualityBadges: _extractStreamBadges(
-                      tName,
-                      extraBadge: rdKey.isNotEmpty
-                          ? 'RD RESOLVE'
-                          : tbKey.isNotEmpty
-                              ? 'TB RESOLVE'
-                              : 'MAGNET',
-                    ),
-                    detectedLanguages: _detectLanguagesFromStream(tName),
-                  ),
-                );
-              }
-            }
-          } else if (lowerUrl.contains('therarbg.to')) {
-            final res = await FloxIptvIngestionService.resilientGet(
-              'https://therarbg.to/get-posts/keywords:${Uri.encodeComponent(torrentQuery)}/?format=json',
-              timeout: const Duration(seconds: 10),
-            );
-            if (res.statusCode == 200) {
-              final dec = jsonDecode(
-                utf8.decode(res.bodyBytes, allowMalformed: true),
-              );
-              final results =
-                  (dec is Map ? dec['results'] as List? : null) ?? const [];
-              for (final item in results.take(12)) {
-                if (item is! Map) continue;
-                final ih = (item['h'] ?? item['info_hash'] ?? '')
-                    .toString()
-                    .trim();
-                if (ih.isEmpty) continue;
-                final tName = (item['n'] ?? item['name'] ?? torrentQuery)
-                    .toString();
-                final seeds = (item['se'] ?? item['seeders'] ?? '0').toString();
-                final sizeStr = _formatBytes(item['s'] ?? item['size']);
-                foundHashes.add(
-                  ResolvedStreamOption(
-                    providerName: 'TheRARBG',
-                    addonName: 'TheRARBG',
-                    title: tName,
-                    description:
-                        'Seeders: $seeds${sizeStr.isNotEmpty ? ' • $sizeStr' : ''}',
-                    url: 'magnet:?xt=urn:btih:$ih',
-                    infoHash: ih,
-                    qualityBadges: _extractStreamBadges(
-                      tName,
-                      extraBadge: rdKey.isNotEmpty
-                          ? 'RD RESOLVE'
-                          : tbKey.isNotEmpty
-                              ? 'TB RESOLVE'
-                              : 'MAGNET',
-                    ),
-                    detectedLanguages: _detectLanguagesFromStream(tName),
-                  ),
-                );
-              }
-            }
-          }
-
-          if (foundHashes.isNotEmpty && tbKey.isNotEmpty) {
-            try {
-              final hashesParam = foundHashes.map((e) => e.infoHash).join(',');
-              final cleanTb = FloxIptvIngestionService.stripBearerPrefix(tbKey);
-              final cacheRes = await FloxIptvIngestionService.resilientGet(
-                'https://api.torbox.app/v1/api/torrents/checkcached?hash=$hashesParam&format=list',
-                extraHeaders: {'Authorization': 'Bearer $cleanTb'},
-                timeout: const Duration(seconds: 5),
-              );
-              if (cacheRes.statusCode == 200) {
-                final cDec = jsonDecode(cacheRes.body);
-                final cList =
-                    (cDec is Map ? cDec['data'] as List? : null) ?? const [];
-                final cachedHashes = <String>{};
-                for (final c in cList) {
-                  if (c is Map && c['hash'] != null) {
-                    cachedHashes.add(c['hash'].toString().toLowerCase());
-                  }
-                }
-                for (int i = 0; i < foundHashes.length; i++) {
-                  final opt = foundHashes[i];
-                  if (cachedHashes.contains(opt.infoHash.toLowerCase())) {
-                    foundHashes[i] = opt.copyWith(
-                      qualityBadges: ['TB+ CACHED', ...opt.qualityBadges],
-                    );
-                  }
-                }
-              }
-            } catch (_) {}
-          }
-
-          for (final opt in foundHashes) {
-            publishIncremental(opt);
-          }
-        } catch (_) {
-          diagnostics.add('${engine.name}: unreachable');
-        }
-      }());
-    }
-
-    // Task Group C: Enabled CloudStream Repos (discover pluginLists & safe Dart JSON/HTTP extractors)
-    final enabledCsRepos = AddonsRegistry.sharedCloudStreamRepos
-        .where((r) => r.isEnabled && r.url.startsWith('http'))
-        .toList();
-    for (final repo in enabledCsRepos) {
-      tasks.add(() async {
-        try {
-          final candidates =
-              await FloxPlaybackProviderService.resolveCloudStreamRepoStreams(
-            repo: repo,
-            title: title,
-            mediaType: normalizedType,
-            imdbId: _resolvedImdbId,
-            season: selectedEpisode?.season,
-            episode: selectedEpisode?.episode,
-          ).timeout(const Duration(seconds: 8));
-          for (final c in candidates) {
-            publishIncremental(
-              ResolvedStreamOption(
-                providerName: c.providerName,
-                addonName: c.addonName,
-                title: c.title,
-                description: c.description,
-                url: c.url,
-                qualityBadges: [
-                  '[CLOUDSTREAM]',
-                  ...c.qualityBadges,
-                ].toSet().toList(),
-                detectedLanguages: const ['English'],
-                httpHeaders: c.httpHeaders,
-                sourceCategory: 'CloudStream',
-                fileSizeLabel: c.fileSizeLabel.isNotEmpty
-                    ? c.fileSizeLabel
-                    : FloxPlaybackProviderService.extractFileSizeLabel(
-                        c.description,
-                      ),
-              ),
-            );
-          }
-        } catch (_) {
-          diagnostics.add('${repo.name}: unreachable');
-        }
-      }());
-    }
-
-    // Task Group D: Configured Debrid Cloud Libraries (Real-Debrid, TorBox, AllDebrid)
-    tasks.add(() async {
-      try {
-        final cloudHits =
-            await FloxPlaybackProviderService.resolveDebridCloudStreams(
-          title: title,
-          mediaType: normalizedType,
-          season: selectedEpisode?.season,
-          episode: selectedEpisode?.episode,
-        );
-        for (final c in cloudHits) {
-          publishIncremental(
-            ResolvedStreamOption(
-              providerName: c.providerName,
-              addonName: c.addonName,
-              title: c.title,
-              description: c.description,
-              url: c.url,
-              infoHash: c.infoHash,
-              qualityBadges: c.qualityBadges,
-              detectedLanguages: _detectLanguagesFromStream(c.title),
-              httpHeaders: c.httpHeaders,
-              sourceCategory: c.sourceCategory,
-              fileSizeLabel: c.fileSizeLabel,
-            ),
-          );
-        }
-      } catch (_) {}
-    }());
-
-    // Task Group E: Connected Personal Media Servers (Emby, Jellyfin, Sillo/Silo, WebDAV)
-    tasks.add(() async {
-      try {
-        final srvHits = await FloxPlaybackProviderService
-            .resolvePersonalMediaServerStreams(
-          title: title,
-          mediaType: normalizedType,
-          imdbId: imdbId,
-          tmdbId: widget.mediaId,
-          season: selectedEpisode?.season,
-          episode: selectedEpisode?.episode,
-        );
-        for (final c in srvHits) {
-          publishIncremental(
-            ResolvedStreamOption(
-              providerName: c.providerName,
-              addonName: c.addonName,
-              title: c.title,
-              description: c.description,
-              url: c.url,
-              qualityBadges: c.qualityBadges,
-              detectedLanguages: const ['English'],
-              httpHeaders: c.httpHeaders,
-              sourceCategory: 'Emby / Media',
-              fileSizeLabel: c.fileSizeLabel,
-            ),
-          );
-        }
-      } catch (_) {}
-    }());
 
     try {
-      await Future.wait(tasks).timeout(const Duration(seconds: 10));
-    } catch (_) {}
+      final finalCandidates = await FloxPlaybackProviderService
+          .discoverUnifiedMultiSourceStreams(
+        title: title,
+        mediaType: normalizedType,
+        mediaId: widget.mediaId,
+        imdbId: imdbId,
+        season: selectedEpisode?.season ?? (normalizedType == 'series' ? selectedSeason : null),
+        episode: selectedEpisode?.episode ?? (normalizedType == 'series' ? 1 : null),
+        onProgress: (partial) {
+          if (!mounted || token != _streamQueryToken) return;
+          final mapped = partial.map(_mapUnifiedCandidate).toList();
+          _streamsNotifier.value = mapped;
+          setState(() {
+            resolvedStreams = mapped;
+          });
+        },
+        onProviderResult: (providerName, count, error) {
+          if (!mounted || token != _streamQueryToken) return;
+          if (error != null && error.trim().isNotEmpty) {
+            diagnostics.add('$providerName: $error');
+          }
+          _streamStatusNotifier.value =
+              'Streaming results (${_streamsNotifier.value.length} found) • $idsDiag\n$countsDiag';
+        },
+      );
 
-    if (mounted) {
-      if (liveResults.isNotEmpty) {
-        liveResults.sort((a, b) {
-          final sa = FloxPlaybackProviderService.scoreStreamCandidate(
-            '${a.addonName} ${a.title} ${a.description} ${a.qualityBadges.join(' ')}',
-            isDirect: !a.needsDebridResolution,
-            notWebReady: a.notWebReady,
-          );
-          final sb = FloxPlaybackProviderService.scoreStreamCandidate(
-            '${b.addonName} ${b.title} ${b.description} ${b.qualityBadges.join(' ')}',
-            isDirect: !b.needsDebridResolution,
-            notWebReady: b.notWebReady,
-          );
-          return sb.compareTo(sa);
-        });
+      if (!mounted || token != _streamQueryToken) return;
+
+      final mappedFinal = finalCandidates.map(_mapUnifiedCandidate).toList();
+      if (finalCandidates.isNotEmpty &&
+          finalCandidates.first.subtitles.isNotEmpty) {
+        final mergedSubs = <String>{
+          ...fetchedExternalSubtitles,
+          ...finalCandidates.first.subtitles,
+        }.toList();
+        fetchedExternalSubtitles = mergedSubs;
       }
+
       setState(() {
         isLoadingStreams = false;
-        resolvedStreams = List<ResolvedStreamOption>.from(liveResults);
+        resolvedStreams = mappedFinal;
       });
       _streamsLoadingNotifier.value = false;
-      _streamsNotifier.value = List<ResolvedStreamOption>.from(liveResults);
-      if (liveResults.isEmpty) {
+      _streamsNotifier.value = mappedFinal;
+      if (mappedFinal.isEmpty) {
         final errPart = diagnostics.isNotEmpty
             ? diagnostics.take(3).join(' • ')
             : 'No playable streams returned by enabled providers.';
@@ -2364,12 +1714,24 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
             ? ' • Notes: ${diagnostics.take(2).join(', ')}'
             : '';
         _streamStatusNotifier.value =
-            'Loaded ${liveResults.length} streams • $idsDiag\n$countsDiag$notePart';
+            'Loaded ${mappedFinal.length} streams • $idsDiag\n$countsDiag$notePart';
       }
+    } catch (e) {
+      debugPrint('[StreamAggregator] Fatal error: $e');
+      if (!mounted || token != _streamQueryToken) return;
+      setState(() {
+        isLoadingStreams = false;
+      });
+      _streamsLoadingNotifier.value = false;
+      _streamStatusNotifier.value =
+          '$idsDiag\n$countsDiag\nStream query error: $e';
     }
   }
 
   void openChooseSourceScreen() {
+    if (!isLoadingStreams && resolvedStreams.isEmpty) {
+      unawaited(queryInstalledStreamAddons());
+    }
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (context) => FloxChooseSourceScreen(
@@ -2390,6 +1752,9 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
           onChoosePlayer: (stream) => showPlayerChoiceSheet(stream),
           onPinStream: (stream) {
             setState(() => pinnedStream = stream);
+          },
+          onRefresh: () {
+            unawaited(queryInstalledStreamAddons());
           },
         ),
       ),
@@ -2677,7 +2042,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
     }
 
     final normalizedType =
-        widget.mediaType.toLowerCase().contains('series') ? 'series' : 'movie';
+        FloxPlaybackProviderService.normalizeMediaType(widget.mediaType);
     final targetId = normalizedType == 'series'
         ? (selectedEpisode?.id ?? '${widget.mediaId}:1:1')
         : widget.mediaId;
@@ -2870,9 +2235,12 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
     );
     if (!mounted) return;
     setState(() {});
+    unawaited(queryInstalledStreamAddons());
     await _enrichWithTmdb(
       imdbId: widget.mediaId,
-      isSeries: widget.mediaType.toLowerCase().contains('series'),
+      isSeries:
+          FloxPlaybackProviderService.normalizeMediaType(widget.mediaType) ==
+              'series',
     );
   }
 
@@ -3383,6 +2751,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                     context,
                     title: title,
                     mediaType: widget.mediaType,
+                    mediaId: widget.mediaId,
                     imdbId: _resolvedImdbId,
                     season: selectedEpisode?.season,
                     episode: selectedEpisode?.episode,
@@ -4533,7 +3902,8 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
   @override
   Widget build(BuildContext context) {
     final isSeries = episodesBySeason.isNotEmpty ||
-        widget.mediaType.toLowerCase().contains('series');
+        FloxPlaybackProviderService.normalizeMediaType(widget.mediaType) ==
+            'series';
     final seasonNumbers = episodesBySeason.keys.toList()..sort();
     final currentEpisodes = episodesBySeason[selectedSeason] ?? [];
     final screenHeight = MediaQuery.of(context).size.height;
@@ -5609,6 +4979,7 @@ class FloxChooseSourceScreen extends StatefulWidget {
   final ValueChanged<ResolvedStreamOption> onSelectStream;
   final ValueChanged<ResolvedStreamOption> onChoosePlayer;
   final ValueChanged<ResolvedStreamOption> onPinStream;
+  final VoidCallback? onRefresh;
 
   const FloxChooseSourceScreen({
     super.key,
@@ -5626,6 +4997,7 @@ class FloxChooseSourceScreen extends StatefulWidget {
     required this.onSelectStream,
     required this.onChoosePlayer,
     required this.onPinStream,
+    this.onRefresh,
   });
 
   @override
@@ -5648,6 +5020,7 @@ class _FloxChooseSourceScreenState extends State<FloxChooseSourceScreen> {
     'RD',
     'TB',
     'AD',
+    'PM',
     'Emby / Media',
     'Stremio',
     'CloudStream',
@@ -6026,6 +5399,48 @@ class _FloxChooseSourceScreenState extends State<FloxChooseSourceScreen> {
                         ],
                       ),
                     ),
+                    if (widget.onRefresh != null) ...[
+                      const SizedBox(width: 10),
+                      FloxTvFocusable(
+                        borderRadius: BorderRadius.circular(10),
+                        onTap: widget.onRefresh!,
+                        builder: (context, focused) => Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 9,
+                          ),
+                          decoration: BoxDecoration(
+                            color: focused
+                                ? kFloxTvFocusFill
+                                : const Color(0xFF131824),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: focused ? kFloxTvAccent : Colors.white12,
+                              width: focused ? 2.0 : 1.0,
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.refresh_rounded,
+                                size: 15,
+                                color: focused ? kFloxTvAccent : Colors.white70,
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                'Refresh',
+                                style: TextStyle(
+                                  color: focused ? kFloxTvAccent : Colors.white70,
+                                  fontSize: FloxTypography.bodyTitleSize,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
                 if (activeStatus.isNotEmpty) ...[
@@ -6258,7 +5673,10 @@ class _FloxChooseSourceScreenState extends State<FloxChooseSourceScreen> {
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
                                     Text(
-                                      'No streams match "$selectedLanguageFilter"${exactTitleOnly ? ' with Exact Title' : ''}.',
+                                      activeStreams.isEmpty
+                                          ? 'No streams returned by enabled providers.'
+                                          : 'No streams match "$effectiveProvider" / "$selectedLanguageFilter"${exactTitleOnly ? ' with Exact Title' : ''}.',
+                                      textAlign: TextAlign.center,
                                       style: TextStyle(
                                         color:
                                             Colors.white.withValues(alpha: 0.65),
@@ -6267,21 +5685,48 @@ class _FloxChooseSourceScreenState extends State<FloxChooseSourceScreen> {
                                         fontWeight: FontWeight.w600,
                                       ),
                                     ),
-                                    const SizedBox(height: 10),
-                                    TextButton(
-                                      onPressed: () {
-                                        setState(() {
-                                          selectedLanguageFilter = 'All';
-                                          exactTitleOnly = false;
-                                        });
-                                      },
-                                      child: const Text(
-                                        'Show All Languages',
-                                        style: TextStyle(
-                                          color: Color(0xFF38BDF8),
-                                          fontWeight: FontWeight.w700,
-                                        ),
-                                      ),
+                                    const SizedBox(height: 12),
+                                    Wrap(
+                                      spacing: 12,
+                                      children: [
+                                        if (activeStreams.isNotEmpty)
+                                          TextButton(
+                                            onPressed: () {
+                                              setState(() {
+                                                selectedProviderFilter = 'All';
+                                                selectedLanguageFilter = 'All';
+                                                exactTitleOnly = false;
+                                              });
+                                            },
+                                            child: const Text(
+                                              'Reset Filters',
+                                              style: TextStyle(
+                                                color: Color(0xFF38BDF8),
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                            ),
+                                          ),
+                                        if (widget.onRefresh != null)
+                                          ElevatedButton.icon(
+                                            style: ElevatedButton.styleFrom(
+                                              backgroundColor:
+                                                  const Color(0xFF38BDF8),
+                                              foregroundColor:
+                                                  const Color(0xFF090B10),
+                                            ),
+                                            onPressed: widget.onRefresh,
+                                            icon: const Icon(
+                                              Icons.refresh_rounded,
+                                              size: 18,
+                                            ),
+                                            label: const Text(
+                                              'Retry / Refresh Streams',
+                                              style: TextStyle(
+                                                fontWeight: FontWeight.w800,
+                                              ),
+                                            ),
+                                          ),
+                                      ],
                                     ),
                                   ],
                                 ),
