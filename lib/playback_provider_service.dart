@@ -149,6 +149,43 @@ class FloxUnifiedStreamCandidate {
 
 class FloxPlaybackProviderService {
   static final RegExp validImdbRegex = RegExp(r'^tt\d+$');
+  static String lastImdbResolutionTrace = '';
+
+  @visibleForTesting
+  static Future<http.Response> Function(
+    String url, {
+    Map<String, String>? extraHeaders,
+    Duration timeout,
+  })? debugHttpGetOverride;
+
+  static Future<http.Response> _httpGet(
+    String url, {
+    Map<String, String>? extraHeaders,
+    Duration timeout = const Duration(seconds: 6),
+  }) {
+    final override = debugHttpGetOverride;
+    if (override != null) {
+      return override(url, extraHeaders: extraHeaders, timeout: timeout);
+    }
+    return FloxIptvIngestionService.resilientGet(
+      url,
+      extraHeaders: extraHeaders,
+      retryOnAuthFailure: false,
+      timeout: timeout,
+    );
+  }
+
+  /// Extracts a numeric TMDB ID from raw inputs like `"693134"`,
+  /// `"tmdb:693134"`, `"movie:693134"`, or `"tv:1396"`.
+  static String? normalizeNumericTmdbId(String? raw) {
+    if (raw == null) return null;
+    final trimmed = raw.trim();
+    if (validImdbRegex.hasMatch(trimmed)) return null;
+    final stripped = trimmed
+        .replaceFirst(RegExp(r'^(tmdb|movie|tv):?', caseSensitive: false), '')
+        .trim();
+    return RegExp(r'^\d+$').hasMatch(stripped) ? stripped : null;
+  }
 
   /// Returns `true` only when [raw] is a strict IMDb ID (`tt` + digits).
   static bool isValidImdbId(String? raw) => normalizeValidImdbId(raw) != null;
@@ -371,30 +408,38 @@ class FloxPlaybackProviderService {
     String mediaId = '',
     required String title,
     required String mediaType,
+    String? releaseYear,
   }) async {
     final normalizedType = normalizeMediaType(mediaType);
     final rawId = mediaId.trim();
     final directImdb = normalizeValidImdbId(rawId);
     if (directImdb != null) {
+      lastImdbResolutionTrace = 'Direct IMDb ($directImdb)';
       return directImdb;
     }
 
-    final cleanNumeric = rawId
-        .replaceFirst(RegExp(r'^tmdb:?', caseSensitive: false), '')
-        .trim();
-    final isNumericTmdb = RegExp(r'^\d+$').hasMatch(cleanNumeric);
+    final cleanNumeric = normalizeNumericTmdbId(rawId) ?? '';
+    final isNumericTmdb = cleanNumeric.isNotEmpty;
     if (isNumericTmdb) {
       await _ensureTmdbImdbCacheLoaded();
       final cached = normalizeValidImdbId(
         _tmdbImdbMemoryCache[_tmdbCacheKey(normalizedType, cleanNumeric)],
       );
       if (cached != null) {
+        lastImdbResolutionTrace = 'Cached TMDB:$cleanNumeric -> $cached';
         return cached;
       }
     }
 
     final tmdbKey = FloxSettingsStore.tmdbApiKey.trim();
     final tmdbType = normalizedType == 'series' ? 'tv' : 'movie';
+    String tmdbNote = isNumericTmdb
+        ? (tmdbKey.isEmpty ? 'TMDB key missing' : 'TMDB lookup skipped')
+        : 'No numeric TMDB ID';
+
+    debugPrint(
+      '[StreamAggregator] resolveImdbId: mediaId="$rawId" tmdb=${isNumericTmdb ? cleanNumeric : "none"} title="$title" year="${releaseYear ?? ""}" tmdbKey=${tmdbKey.isNotEmpty ? "present(len=${tmdbKey.length})" : "MISSING"}',
+    );
 
     if (isNumericTmdb && tmdbKey.isNotEmpty) {
       try {
@@ -402,10 +447,9 @@ class FloxPlaybackProviderService {
           '/3/$tmdbType/$cleanNumeric/external_ids',
           apiKeyOrToken: tmdbKey,
         );
-        final res = await FloxIptvIngestionService.resilientGet(
+        final res = await _httpGet(
           tmdbReq.uri.toString(),
           extraHeaders: tmdbReq.headers,
-          retryOnAuthFailure: false,
           timeout: const Duration(seconds: 6),
         );
         if (res.statusCode == 200) {
@@ -421,14 +465,28 @@ class FloxPlaybackProviderService {
                   imdbId: imdb,
                 ),
               );
+              lastImdbResolutionTrace = 'via TMDB /external_ids';
               return imdb;
             }
           }
+          tmdbNote = 'TMDB HTTP 200 (no imdb_id)';
+        } else {
+          tmdbNote = 'TMDB HTTP ${res.statusCode}';
+          debugPrint(
+            '[StreamAggregator] TMDB /3/$tmdbType/$cleanNumeric/external_ids returned HTTP ${res.statusCode}',
+          );
         }
       } catch (e) {
+        tmdbNote = 'TMDB failed ($e)';
         debugPrint('[StreamAggregator] TMDB external_ids lookup failed: $e');
       }
     }
+
+    final yearFromTitle =
+        RegExp(r'\b(19\d{2}|20\d{2})\b').firstMatch(title)?.group(1) ?? '';
+    final targetYear =
+        RegExp(r'\b(19\d{2}|20\d{2})\b').firstMatch(releaseYear ?? '')?.group(1) ??
+            yearFromTitle;
 
     final cleanTitle = title
         .replaceAll(RegExp(r'\.(mkv|mp4|avi|mov|webm|m3u8|ts)$', caseSensitive: false), '')
@@ -439,39 +497,54 @@ class FloxPlaybackProviderService {
         .trim();
     if (cleanTitle.isNotEmpty) {
       try {
-        final searchUri = Uri.https(
-          'v3-cinemeta.strem.io',
-          '/catalog/$normalizedType/search=${Uri.encodeComponent(cleanTitle)}.json',
-        );
-        final res = await FloxIptvIngestionService.resilientGet(
-          searchUri.toString(),
-          retryOnAuthFailure: false,
-          timeout: const Duration(seconds: 6),
+        final searchUrl =
+            'https://v3-cinemeta.strem.io/catalog/$normalizedType/top/search=${Uri.encodeComponent(cleanTitle)}.json';
+        final res = await _httpGet(
+          searchUrl,
+          timeout: const Duration(seconds: 7),
         );
         if (res.statusCode == 200) {
           final dec =
               jsonDecode(utf8.decode(res.bodyBytes, allowMalformed: true));
           final metas = (dec is Map ? dec['metas'] as List? : null) ?? const [];
           final normTitle = cleanTitle.toLowerCase();
+          final normTargetAlnum =
+              normTitle.replaceAll(RegExp(r'[^a-z0-9]'), '');
+
           String? bestTt;
+          int bestScore = -1;
           for (final m in metas) {
             if (m is! Map) continue;
-            final mid = (m['id'] ?? '').toString().trim();
-            if (!mid.startsWith('tt')) continue;
+            final mid = normalizeValidImdbId((m['id'] ?? '').toString());
+            if (mid == null) continue;
             final mName = (m['name'] ?? '').toString().toLowerCase().trim();
-            if (mName == normTitle) {
-              if (isNumericTmdb) {
-                unawaited(
-                  cacheTmdbToImdbMapping(
-                    mediaType: normalizedType,
-                    tmdbId: cleanNumeric,
-                    imdbId: mid,
-                  ),
-                );
-              }
-              return mid;
+            final normMAlnum = mName.replaceAll(RegExp(r'[^a-z0-9]'), '');
+            final mYearStr =
+                '${m['releaseInfo'] ?? ''} ${m['year'] ?? ''}'.trim();
+            final mYearMatch =
+                RegExp(r'\b(19\d{2}|20\d{2})\b').firstMatch(mYearStr)?.group(1) ??
+                    '';
+
+            int score = 1;
+            if (mName == normTitle ||
+                (normTargetAlnum.isNotEmpty && normMAlnum == normTargetAlnum)) {
+              score = 100;
+            } else if (normTargetAlnum.isNotEmpty &&
+                (normMAlnum.contains(normTargetAlnum) ||
+                    normTargetAlnum.contains(normMAlnum))) {
+              score = 40;
             }
-            bestTt ??= mid;
+            if (targetYear.isNotEmpty && mYearMatch.isNotEmpty) {
+              if (mYearMatch == targetYear) {
+                score += 50;
+              } else {
+                score -= 20;
+              }
+            }
+            if (score > bestScore) {
+              bestScore = score;
+              bestTt = mid;
+            }
           }
           if (bestTt != null) {
             if (isNumericTmdb) {
@@ -483,12 +556,21 @@ class FloxPlaybackProviderService {
                 ),
               );
             }
+            lastImdbResolutionTrace = '$tmdbNote -> via Cinemeta ($bestTt)';
             return bestTt;
           }
+          lastImdbResolutionTrace =
+              '$tmdbNote -> Cinemeta HTTP 200 (${metas.length} metas, 0 tt matches)';
+        } else {
+          lastImdbResolutionTrace =
+              '$tmdbNote -> Cinemeta HTTP ${res.statusCode}';
         }
       } catch (e) {
+        lastImdbResolutionTrace = '$tmdbNote -> Cinemeta error ($e)';
         debugPrint('[StreamAggregator] Cinemeta IMDb lookup failed: $e');
       }
+    } else {
+      lastImdbResolutionTrace = '$tmdbNote (empty title)';
     }
     return null;
   }
@@ -3559,20 +3641,18 @@ class FloxPlaybackProviderService {
     required String mediaType,
     String mediaId = '',
     String? imdbId,
+    String? releaseYear,
     int? season,
     int? episode,
     void Function(List<String> providerNames)? onProvidersQueued,
     void Function(List<FloxUnifiedStreamCandidate> partial)? onProgress,
     void Function(String statusLine)? onStatus,
+    void Function(String traceLine)? onDiagnosticTrace,
     void Function(String providerName, int count, String? error)? onProviderResult,
   }) async {
     await FloxProfileStorage.reloadConnectionsAndAddonsOnly();
     final normalizedType = normalizeMediaType(mediaType);
-    final cleanNumericTmdb = mediaId
-        .trim()
-        .replaceFirst(RegExp(r'^tmdb:?', caseSensitive: false), '');
-    final tmdbId =
-        RegExp(r'^\d+$').hasMatch(cleanNumericTmdb) ? cleanNumericTmdb : null;
+    final tmdbId = normalizeNumericTmdbId(mediaId);
 
     final validInputImdb = normalizeValidImdbId(imdbId);
     final resolvedImdb = validInputImdb ??
@@ -3580,7 +3660,11 @@ class FloxPlaybackProviderService {
           mediaId: mediaId,
           title: title,
           mediaType: normalizedType,
+          releaseYear: releaseYear,
         );
+    if (validInputImdb != null) {
+      lastImdbResolutionTrace = 'Provided IMDb ($validInputImdb)';
+    }
     final imdbTargetId = resolvedImdb != null
         ? (normalizedType == 'series'
             ? '$resolvedImdb:${season ?? 1}:${episode ?? 1}'
@@ -3644,6 +3728,7 @@ class FloxPlaybackProviderService {
 
     // 2 & 5. Enabled Stremio Addons & External Addons (Umax, FlixStreams, EasyNews, AIOStreams, etc.)
     final seenAddonIds = <String>{};
+    final skippedAddons = <({String name, String reason})>[];
     for (final addon in [
       ...AddonsRegistry.sharedStremioAddons,
       ...AddonsRegistry.sharedTorrentEngines,
@@ -3662,17 +3747,23 @@ class FloxPlaybackProviderService {
         continue;
       }
 
-      final addonTargetId = addon.resolveStreamTargetId(
+      var addonTargetId = addon.resolveStreamTargetId(
         mediaType: normalizedType,
         imdbId: resolvedImdb,
         tmdbId: tmdbId,
         season: season,
         episode: episode,
       );
+      // Never skip a stream addon when a valid IMDb ID (tt...) is resolved.
+      if (addonTargetId == null && imdbTargetId != null) {
+        addonTargetId = imdbTargetId;
+      }
       if (addonTargetId == null) {
+        final reason = 'Skipped (IMDb unresolved)';
         debugPrint(
-          '[StreamAggregator] ${addon.name}: 0 streams / skipped (no matching IMDb/TMDB ID for prefixes=${addon.idPrefixes})',
+          '[StreamAggregator] ${addon.name}: $reason (prefixes=${addon.idPrefixes})',
         );
+        skippedAddons.add((name: addon.name, reason: reason));
         continue;
       }
 
@@ -3799,6 +3890,7 @@ class FloxPlaybackProviderService {
 
     final queuedProviders = <String>[
       for (final ep in stremioEndpoints) ep.name,
+      for (final sk in skippedAddons) sk.name,
       if (rdKey.isNotEmpty) 'Real-Debrid Cloud',
       if (tbKey.isNotEmpty) 'TorBox Cloud',
       if (adKey.isNotEmpty) 'AllDebrid Cloud',
@@ -3825,6 +3917,16 @@ class FloxPlaybackProviderService {
       if (hasEasyNews && torrentQuery.isNotEmpty) 'EasyNews',
     ];
     onProvidersQueued?.call(queuedProviders);
+    onDiagnosticTrace?.call(
+      'TMDB: ${tmdbId ?? (mediaId.trim().isNotEmpty ? mediaId.trim() : 'n/a')} | '
+      'IMDb: ${resolvedImdb ?? 'NONE'} | '
+      'Addons loaded: ${stremioEndpoints.length}'
+      '${skippedAddons.isNotEmpty ? ' (${skippedAddons.length} skipped)' : ''}'
+      '${lastImdbResolutionTrace.isNotEmpty ? ' • $lastImdbResolutionTrace' : ''}',
+    );
+    for (final sk in skippedAddons) {
+      reportProvider(sk.name, 0, sk.reason);
+    }
 
     // Group 1 (Cloud): Configured Debrid Cloud Libraries (RD, TB, AD, PM)
     if (rdKey.isNotEmpty ||
@@ -4028,6 +4130,8 @@ class FloxPlaybackProviderService {
           }
           addAllAndNotify(batch);
           reportProvider(ep.name, batch.length, null);
+        } on TimeoutException {
+          reportProvider(ep.name, 0, 'Timeout (15s)');
         } catch (e) {
           reportProvider(ep.name, 0, '$e');
         }

@@ -73,23 +73,7 @@ class FloxExtensionItem {
     final rawVer = (data['version'] ?? '').toString().trim();
     final desc = (data['description'] ?? '').toString().trim();
 
-    final parsedResources = <String>[];
-    final badges = <String>[];
-    final resList = data['resources'];
-    if (resList is List) {
-      for (final r in resList) {
-        final rName = (r is Map ? r['name'] : r)?.toString().trim() ?? '';
-        if (rName.isNotEmpty) {
-          parsedResources.add(rName.toLowerCase());
-          badges.add(rName.toUpperCase());
-        }
-      }
-    }
-    if (!badges.any((b) => b.contains('STREAM'))) {
-      badges.add('STREAMS');
-    }
-
-    final parsedTypes = <String>[];
+    final parsedTypes = <String>{};
     final typesList = data['types'];
     if (typesList is List) {
       for (final t in typesList) {
@@ -98,13 +82,46 @@ class FloxExtensionItem {
       }
     }
 
-    final parsedPrefixes = <String>[];
+    final parsedPrefixes = <String>{};
     final prefixesList = data['idPrefixes'];
     if (prefixesList is List) {
       for (final p in prefixesList) {
         final s = p.toString().trim();
         if (s.isNotEmpty) parsedPrefixes.add(s);
       }
+    }
+
+    final parsedResources = <String>[];
+    final badges = <String>[];
+    final resList = data['resources'];
+    if (resList is List) {
+      for (final r in resList) {
+        final rName = (r is Map ? r['name'] : r)?.toString().trim() ?? '';
+        if (rName.isNotEmpty) {
+          final normRes = rName.toLowerCase();
+          parsedResources.add(normRes);
+          badges.add(rName.toUpperCase());
+          if (r is Map && normRes.contains('stream')) {
+            final resTypes = r['types'];
+            if (resTypes is List) {
+              for (final t in resTypes) {
+                final s = t.toString().trim().toLowerCase();
+                if (s.isNotEmpty) parsedTypes.add(s);
+              }
+            }
+            final resPrefixes = r['idPrefixes'];
+            if (resPrefixes is List) {
+              for (final p in resPrefixes) {
+                final s = p.toString().trim();
+                if (s.isNotEmpty) parsedPrefixes.add(s);
+              }
+            }
+          }
+        }
+      }
+    }
+    if (!badges.any((b) => b.contains('STREAM'))) {
+      badges.add('STREAMS');
     }
 
     return (
@@ -116,16 +133,16 @@ class FloxExtensionItem {
       description: desc.isNotEmpty ? desc : fallbackDescription,
       badges: badges.take(4).toList(),
       resources: parsedResources.toSet().toList(),
-      types: parsedTypes.toSet().toList(),
-      idPrefixes: parsedPrefixes.toSet().toList(),
+      types: parsedTypes.toList(),
+      idPrefixes: parsedPrefixes.toList(),
     );
   }
 
   /// Normalizes `stremio://` addon URLs into fetchable `https://` endpoints.
   static String normalizeAddonUrl(String rawUrl) {
-    final trimmed = rawUrl.trim();
+    var trimmed = rawUrl.trim().replaceAll('"', '').replaceAll("'", '');
     if (trimmed.toLowerCase().startsWith('stremio://')) {
-      return 'https://${trimmed.substring('stremio://'.length)}';
+      trimmed = 'https://${trimmed.substring('stremio://'.length)}';
     }
     return trimmed;
   }
@@ -136,6 +153,13 @@ class FloxExtensionItem {
     if (resources.isNotEmpty &&
         !resources.any((r) => r.toLowerCase().contains('stream'))) {
       return false;
+    }
+    final isImdbTarget =
+        itemId != null && RegExp(r'^tt\d+').hasMatch(itemId.trim());
+    // When a valid IMDb ID (tt...) is resolved, never block a stream addon due
+    // to omitted/non-standard top-level idPrefixes or types metadata.
+    if (isImdbTarget) {
+      return providesStreams;
     }
     if (types.isNotEmpty) {
       final matchesType = types.any((t) {
@@ -169,18 +193,26 @@ class FloxExtensionItem {
         : 'movie';
     final epSuffix =
         normType == 'series' ? ':${season ?? 1}:${episode ?? 1}' : '';
-    final cleanImdb = (imdbId ?? '').trim();
+    final cleanImdb = (imdbId ?? '').trim().split(':').first.trim();
     final imdbTarget =
         RegExp(r'^tt\d+$').hasMatch(cleanImdb) ? '$cleanImdb$epSuffix' : null;
     final cleanTmdb = (tmdbId ?? '')
         .trim()
-        .replaceFirst(RegExp(r'^tmdb:?', caseSensitive: false), '');
+        .replaceFirst(RegExp(r'^(tmdb|movie|tv):?', caseSensitive: false), '');
+    final explicitTmdbOnly =
+        idPrefixes.any((p) => p.trim().toLowerCase().contains('tmdb')) &&
+            !idPrefixes.any((p) => p.trim().toLowerCase().startsWith('tt'));
     final explicitTmdbPrefix =
         idPrefixes.any((p) => p.trim().toLowerCase().contains('tmdb'));
     final tmdbTarget = explicitTmdbPrefix && RegExp(r'^\d+$').hasMatch(cleanTmdb)
         ? 'tmdb:$cleanTmdb$epSuffix'
         : null;
 
+    if (explicitTmdbOnly &&
+        tmdbTarget != null &&
+        supportsStreamQuery(normType, tmdbTarget)) {
+      return tmdbTarget;
+    }
     if (imdbTarget != null && supportsStreamQuery(normType, imdbTarget)) {
       return imdbTarget;
     }
@@ -1677,7 +1709,7 @@ class _AddonsManagerScreenState extends State<AddonsManagerScreen> {
   Future<void> installFromUrl(String rawUrl) async {
     setState(() => isLoading = true);
     try {
-      final cleanUrl = rawUrl.replaceFirst('stremio://', 'https://').trim();
+      final cleanUrl = FloxExtensionItem.normalizeAddonUrl(rawUrl);
       if (selectedCategory == AddonCategory.cloudStreamRepos ||
           cleanUrl.endsWith('repo.json') ||
           cleanUrl.endsWith('CS.json')) {
@@ -1697,8 +1729,11 @@ class _AddonsManagerScreenState extends State<AddonsManagerScreen> {
       }
 
       final normalizedUrl = injectActiveDebridIntoAddonUrl(cleanUrl);
+      final manifestFetchUrl = normalizedUrl.toLowerCase().endsWith('.json')
+          ? normalizedUrl
+          : '${normalizedUrl.replaceAll(RegExp(r'/+$'), '')}/manifest.json';
       final res = await FloxIptvIngestionService.resilientGet(
-        normalizedUrl,
+        manifestFetchUrl,
         timeout: const Duration(seconds: 7),
       );
 

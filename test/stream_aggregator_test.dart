@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:flox/addons_screen.dart';
 import 'package:flox/changelog_data.dart';
 import 'package:flox/flox_media_engine.dart';
@@ -299,29 +300,155 @@ void main() {
       }
     });
 
-    test('all 4 version locations are synced to 1.1.8+19', () {
-      expect(FloxVersionService.appVersion, '1.1.8');
-      expect(FloxVersionService.appBuildNumber, '19');
-      expect(FloxChangelogData.releases.first.version, 'v1.1.8');
+    test('falls back to Cinemeta /top/search when TMDB /external_ids fails and queries empty/top-level idPrefixes manifests', () async {
+      final prevKey = FloxSettingsStore.tmdbApiKey;
+      final prevHook = FloxPlaybackProviderService.debugHttpGetOverride;
+      final requestedUrls = <String>[];
+      try {
+        FloxSettingsStore.tmdbApiKey = 'bad_tmdb_key_test';
+        FloxPlaybackProviderService.debugHttpGetOverride = (
+          url, {
+          extraHeaders,
+          timeout = const Duration(seconds: 6),
+        }) async {
+          requestedUrls.add(url);
+          if (url.contains('api.themoviedb.org')) {
+            return http.Response('{"status_message":"Invalid API key"}', 401);
+          }
+          if (url.contains('v3-cinemeta.strem.io/catalog/movie/top/search=')) {
+            return http.Response(
+              jsonEncode({
+                'metas': [
+                  {
+                    'id': 'tt0087182',
+                    'name': 'Dune',
+                    'releaseInfo': '1984',
+                  },
+                  {
+                    'id': 'tt15239678',
+                    'name': 'Dune: Part Two',
+                    'releaseInfo': '2024',
+                  },
+                ],
+              }),
+              200,
+            );
+          }
+          return http.Response('Not found', 404);
+        };
+
+        final resolved = await FloxPlaybackProviderService.resolveImdbId(
+          mediaId: '693134',
+          title: 'Dune: Part Two',
+          mediaType: 'movie',
+          releaseYear: '2024',
+        );
+        expect(resolved, 'tt15239678');
+        expect(
+          requestedUrls.any(
+            (u) => u.contains('/3/movie/693134/external_ids'),
+          ),
+          isTrue,
+        );
+        expect(
+          requestedUrls.any(
+            (u) => u.contains(
+              'https://v3-cinemeta.strem.io/catalog/movie/top/search=Dune%3A%20Part%20Two.json',
+            ),
+          ),
+          isTrue,
+        );
+        expect(
+          FloxPlaybackProviderService.lastImdbResolutionTrace,
+          contains('via Cinemeta'),
+        );
+
+        // Parse manifest declaring types/idPrefixes inside resources[] or omitted
+        final resMeta = FloxExtensionItem.parseStremioManifestMetadata({
+          'id': 'org.aiostreams.test',
+          'name': 'AIOStreams',
+          'version': '2.0.0',
+          'resources': [
+            {
+              'name': 'stream',
+              'types': ['movie', 'series'],
+              'idPrefixes': ['tt'],
+            },
+          ],
+        });
+        expect(resMeta.idPrefixes, contains('tt'));
+        expect(resMeta.types, containsAll(['movie', 'series']));
+
+        final topLevelMeta = FloxExtensionItem.parseStremioManifestMetadata({
+          'id': 'org.comet.test',
+          'name': 'Comet',
+          'version': '2.0.0',
+          'resources': ['stream'],
+          'types': ['movie', 'series'],
+          'idPrefixes': ['tt'],
+        });
+        final emptyManifestAddon = FloxExtensionItem(
+          id: topLevelMeta.id,
+          name: topLevelMeta.name,
+          version: topLevelMeta.version,
+          categoryLabel: 'Debrid',
+          badges: const ['STREAMS'],
+          description: 'Omitted idPrefixes',
+          url: FloxExtensionItem.normalizeAddonUrl(
+            'stremio://comet.example.test/abc%2Fcfg/manifest.json',
+          ),
+          resources: const [],
+          types: const [],
+          idPrefixes: const [],
+        );
+        expect(
+          emptyManifestAddon.url,
+          'https://comet.example.test/abc%2Fcfg/manifest.json',
+        );
+        final target = emptyManifestAddon.resolveStreamTargetId(
+          mediaType: 'movie',
+          imdbId: resolved,
+          tmdbId: '693134',
+        );
+        expect(target, 'tt15239678');
+        expect(
+          FloxPlaybackProviderService.buildStremioResourceUrl(
+            emptyManifestAddon.url,
+            resource: 'stream',
+            mediaType: 'movie',
+            targetId: target!,
+          ),
+          'https://comet.example.test/abc%2Fcfg/stream/movie/tt15239678.json',
+        );
+      } finally {
+        FloxSettingsStore.tmdbApiKey = prevKey;
+        FloxPlaybackProviderService.debugHttpGetOverride = prevHook;
+      }
+    });
+
+    test('all 4 version locations are synced to 1.1.9+20', () {
+      expect(FloxVersionService.appVersion, '1.1.9');
+      expect(FloxVersionService.appBuildNumber, '20');
+      expect(FloxChangelogData.releases.first.version, 'v1.1.9');
       expect(
         FloxChangelogData.releases.map((r) => r.version).take(4).toList(),
-        ['v1.1.8', 'v1.1.7', 'v1.1.6', 'v1.1.5'],
+        ['v1.1.9', 'v1.1.8', 'v1.1.7', 'v1.1.6'],
       );
 
       final pubspecText = File('pubspec.yaml').readAsStringSync();
-      expect(pubspecText, contains('version: 1.1.8+19'));
+      expect(pubspecText, contains('version: 1.1.9+20'));
 
       final rootVer = jsonDecode(File('version.json').readAsStringSync())
           as Map<String, dynamic>;
-      expect(rootVer['version'], '1.1.8');
-      expect(rootVer['build_number'], '19');
-      expect(rootVer['buildNumber'], 19);
+      expect(rootVer['version'], '1.1.9');
+      expect(rootVer['build_number'], '20');
+      expect(rootVer['buildNumber'], 20);
 
       final webVer = jsonDecode(File('web/version.json').readAsStringSync())
           as Map<String, dynamic>;
-      expect(webVer['version'], '1.1.8');
-      expect(webVer['build_number'], '19');
-      expect(webVer['buildNumber'], 19);
+      expect(webVer['version'], '1.1.9');
+      expect(webVer['build_number'], '20');
+      expect(webVer['buildNumber'], 20);
     });
   });
 }

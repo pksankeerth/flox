@@ -452,7 +452,7 @@ class FloxQrImportService {
           final rawAddonUrl =
               (map['url'] ?? map['manifestUrl'] ?? '').toString().trim();
           final addonUrl =
-              rawAddonUrl.replaceFirst('stremio://', 'https://').trim();
+              FloxExtensionItem.normalizeAddonUrl(rawAddonUrl);
           if (addonUrl.isEmpty) continue;
 
           if (addonUrl.endsWith('repo.json') || addonUrl.endsWith('CS.json')) {

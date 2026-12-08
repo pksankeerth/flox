@@ -1,11 +1,11 @@
 {
   "app_name": "FLOX",
-  "version": "1.1.8",
-  "build_number": "19",
-  "buildNumber": 19,
+  "version": "1.1.9",
+  "build_number": "20",
+  "buildNumber": 20,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.1.8/flox-v1.1.8.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.1.8/flox-v1.1.8.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.1.8/flox-v1.1.8.apk",
-  "notes": "v1.1.8+19: Strict TMDB-to-IMDb (tt...) validation preventing tmdb: HTTP 400 errors, 15s independent parallel stream aggregation excluding Live IPTV, and Debrify-style two-pane Choose a source UI with Sort/Filter & rich release tags."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.1.9/flox-v1.1.9.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.1.9/flox-v1.1.9.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.1.9/flox-v1.1.9.apk",
+  "notes": "v1.1.9+20: Fixed Cinemeta /top/search fallback when TMDB fails/missing, stopped skipping addons with empty/nested idPrefixes on valid tt IDs, and added live per-addon Diagnostics banner on Choose a source."
 }

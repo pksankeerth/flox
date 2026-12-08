@@ -13,6 +13,15 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.1.9',
+      title: 'Live Cinemeta IMDb Fallback, Per-Addon Diagnostics & Zero Addon Skipping',
+      changes: [
+        'Fixed Cinemeta catalog search fallback (/catalog/{type}/top/search={query}.json without double URL encoding) with title + release-year scoring whenever TMDB /external_ids is missing, rate-limited, or returns non-200',
+        'Fixed Stremio manifest parsing for types/idPrefixes nested inside resources[] and prevented stream addons from being skipped due to empty or differing idPrefixes once a valid tt... IMDb ID is resolved',
+        'Added a live per-addon Diagnostics banner & toggle chip on Choose a source (TMDB | IMDb | Addons loaded + per-addon HTTP/timeout badges in the sidebar and banner)',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.1.8',
       title: 'Debrify Two-Pane Source Chooser, Strict IMDb tt Resolution & 15s Parallel Aggregator',
       changes: [

@@ -382,6 +382,8 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
   final ValueNotifier<bool> _streamsLoadingNotifier =
       ValueNotifier<bool>(false);
   final ValueNotifier<String> _streamStatusNotifier = ValueNotifier<String>('');
+  final ValueNotifier<String> _diagnosticTraceNotifier =
+      ValueNotifier<String>('');
   final ValueNotifier<List<FloxProviderSourceStatus>> _providerStatusesNotifier =
       ValueNotifier<List<FloxProviderSourceStatus>>([]);
 
@@ -432,6 +434,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
     _streamsNotifier.dispose();
     _streamsLoadingNotifier.dispose();
     _streamStatusNotifier.dispose();
+    _diagnosticTraceNotifier.dispose();
     _providerStatusesNotifier.dispose();
     scrollController.dispose();
     super.dispose();
@@ -1122,6 +1125,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
       mediaId: widget.mediaId,
       title: title,
       mediaType: normalizedType,
+      releaseYear: _resolveDisplayYear(),
     );
     final validResolved =
         FloxPlaybackProviderService.normalizeValidImdbId(resolved);
@@ -1672,6 +1676,11 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
       _streamsLoadingNotifier.value = true;
       _streamsNotifier.value = [];
       _providerStatusesNotifier.value = [];
+      final tmdbNum =
+          FloxPlaybackProviderService.normalizeNumericTmdbId(widget.mediaId) ??
+              (widget.mediaId.trim().isNotEmpty ? widget.mediaId.trim() : 'n/a');
+      _diagnosticTraceNotifier.value =
+          'TMDB: $tmdbNum | IMDb: resolving... | Addons loaded: ...';
       _streamStatusNotifier.value =
           'Reloading profile sources & resolving IMDb / TMDB ID...';
     }
@@ -1684,8 +1693,10 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
     final imdbId = await _resolveImdbId(normalizedType);
     if (!mounted || token != _streamQueryToken) return;
 
-    final idsDiag =
-        'TMDB: ${widget.mediaId.trim().isNotEmpty ? widget.mediaId.trim() : 'n/a'} | IMDb: ${imdbId ?? 'unresolved'}';
+    final tmdbDisplay =
+        FloxPlaybackProviderService.normalizeNumericTmdbId(widget.mediaId) ??
+            (widget.mediaId.trim().isNotEmpty ? widget.mediaId.trim() : 'n/a');
+    final idsDiag = 'TMDB: $tmdbDisplay | IMDb: ${imdbId ?? 'NONE'}';
     final activeConnLabels = <String>[
       for (final conn in FloxSettingsStore.connections)
         if (conn.isConnected ||
@@ -1703,6 +1714,8 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
         'Connections: ${activeConnLabels.isNotEmpty ? activeConnLabels.join('/') : 'none'} • Active Providers: $activeStreamAddonsCount';
 
     if (mounted && token == _streamQueryToken) {
+      _diagnosticTraceNotifier.value =
+          '$idsDiag | Addons loaded: $activeStreamAddonsCount';
       _streamStatusNotifier.value =
           '$idsDiag • $countsDiag • Querying providers in parallel...';
     }
@@ -1710,7 +1723,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
     final List<String> diagnostics = [];
     if (imdbId == null) {
       diagnostics.add(
-        'No IMDb ID (tt...) found for "$title" — querying TMDB/Torrent/CloudStream/Debrid',
+        'No IMDb ID (tt...) found for "$title" (${FloxPlaybackProviderService.lastImdbResolutionTrace})',
       );
     }
 
@@ -1721,8 +1734,13 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
         mediaType: normalizedType,
         mediaId: widget.mediaId,
         imdbId: imdbId,
+        releaseYear: _resolveDisplayYear(),
         season: selectedEpisode?.season ?? (normalizedType == 'series' ? selectedSeason : null),
         episode: selectedEpisode?.episode ?? (normalizedType == 'series' ? 1 : null),
+        onDiagnosticTrace: (traceLine) {
+          if (!mounted || token != _streamQueryToken) return;
+          _diagnosticTraceNotifier.value = traceLine;
+        },
         onProvidersQueued: (providerNames) {
           if (!mounted || token != _streamQueryToken) return;
           _providerStatusesNotifier.value = [
@@ -1860,6 +1878,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
           streamsListenable: _streamsNotifier,
           loadingListenable: _streamsLoadingNotifier,
           statusListenable: _streamStatusNotifier,
+          diagnosticTraceListenable: _diagnosticTraceNotifier,
           providerStatusesListenable: _providerStatusesNotifier,
           isLoading: isLoadingStreams,
           pinnedStream: pinnedStream,
@@ -5110,6 +5129,7 @@ class FloxChooseSourceScreen extends StatefulWidget {
   final ValueListenable<List<ResolvedStreamOption>>? streamsListenable;
   final ValueListenable<bool>? loadingListenable;
   final ValueListenable<String>? statusListenable;
+  final ValueListenable<String>? diagnosticTraceListenable;
   final ValueListenable<List<FloxProviderSourceStatus>>?
       providerStatusesListenable;
   final bool isLoading;
@@ -5131,6 +5151,7 @@ class FloxChooseSourceScreen extends StatefulWidget {
     this.streamsListenable,
     this.loadingListenable,
     this.statusListenable,
+    this.diagnosticTraceListenable,
     this.providerStatusesListenable,
     this.isLoading = false,
     this.pinnedStream,
@@ -5161,8 +5182,11 @@ class _FloxChooseSourceScreenState extends State<FloxChooseSourceScreen> {
   _DebrifyQualityFilter selectedQualityFilter = _DebrifyQualityFilter.all;
   String selectedLanguageFilter = 'All';
   bool exactTitleOnly = false;
+  bool showDiagnostics = false;
 
   final FocusNode _detailsBackNode = FocusNode(debugLabel: 'choose_source_back');
+  final FocusNode _diagnosticsBtnNode =
+      FocusNode(debugLabel: 'choose_source_diagnostics');
   final FocusNode _sortBtnNode = FocusNode(debugLabel: 'choose_source_sort');
   final FocusNode _filterBtnNode = FocusNode(debugLabel: 'choose_source_filter');
   bool _requestedInitialCardFocus = false;
@@ -5182,9 +5206,24 @@ class _FloxChooseSourceScreenState extends State<FloxChooseSourceScreen> {
   @override
   void dispose() {
     _detailsBackNode.dispose();
+    _diagnosticsBtnNode.dispose();
     _sortBtnNode.dispose();
     _filterBtnNode.dispose();
     super.dispose();
+  }
+
+  static String _shortProviderError(String? rawError) {
+    final err = (rawError ?? '').trim();
+    if (err.isEmpty) return '';
+    final httpMatch = RegExp(r'HTTP\s*\d+').firstMatch(err);
+    if (httpMatch != null) return httpMatch.group(0)!;
+    final lower = err.toLowerCase();
+    if (lower.contains('timeout')) return 'Timeout';
+    if (lower.contains('skipped')) return 'Skipped';
+    if (lower.contains('socket') || lower.contains('failed host')) {
+      return 'Network err';
+    }
+    return err.length > 22 ? '${err.substring(0, 19)}...' : err;
   }
 
   bool get _hasActiveFilters =>
@@ -5727,7 +5766,7 @@ class _FloxChooseSourceScreenState extends State<FloxChooseSourceScreen> {
                             height: 74,
                             fit: BoxFit.cover,
                             webHtmlElementStrategy: WebHtmlElementStrategy.prefer,
-                            errorBuilder: (_, __, ___) => _posterFallback(),
+                            errorBuilder: (_, _, _) => _posterFallback(),
                           )
                         : _posterFallback(),
                   ),
@@ -5798,6 +5837,7 @@ class _FloxChooseSourceScreenState extends State<FloxChooseSourceScreen> {
                       hasError: prov.error != null &&
                           prov.error!.trim().isNotEmpty &&
                           prov.count == 0,
+                      errorText: prov.error,
                       onTap: () =>
                           setState(() => selectedSourceName = prov.name),
                     ),
@@ -5889,6 +5929,8 @@ class _FloxChooseSourceScreenState extends State<FloxChooseSourceScreen> {
       if (widget.streamsListenable != null) widget.streamsListenable!,
       if (widget.loadingListenable != null) widget.loadingListenable!,
       if (widget.statusListenable != null) widget.statusListenable!,
+      if (widget.diagnosticTraceListenable != null)
+        widget.diagnosticTraceListenable!,
       if (widget.providerStatusesListenable != null)
         widget.providerStatusesListenable!,
     ];
@@ -5897,6 +5939,7 @@ class _FloxChooseSourceScreenState extends State<FloxChooseSourceScreen> {
       final activeStreams = widget.streamsListenable?.value ?? widget.streams;
       final activeLoading = widget.loadingListenable?.value ?? widget.isLoading;
       final activeStatus = widget.statusListenable?.value ?? '';
+      final diagnosticTrace = widget.diagnosticTraceListenable?.value ?? '';
       final rawStatuses =
           widget.providerStatusesListenable?.value ?? const [];
       final providerRows = _buildSidebarProviders(activeStreams, rawStatuses);
@@ -6055,6 +6098,59 @@ class _FloxChooseSourceScreenState extends State<FloxChooseSourceScreen> {
                                       color: Colors.white,
                                       fontSize: FloxTypography.subtitleSize,
                                       fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                FloxTvFocusable(
+                                  focusNode: _diagnosticsBtnNode,
+                                  borderRadius: BorderRadius.circular(10),
+                                  onTap: () => setState(
+                                    () => showDiagnostics = !showDiagnostics,
+                                  ),
+                                  builder: (_, focused) => Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 8,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: showDiagnostics
+                                          ? const Color(0xFF38BDF8)
+                                              .withValues(alpha: 0.16)
+                                          : (focused
+                                              ? kFloxTvFocusFill
+                                              : const Color(0xFF131824)),
+                                      borderRadius: BorderRadius.circular(10),
+                                      border: Border.all(
+                                        color: focused || showDiagnostics
+                                            ? const Color(0xFF38BDF8)
+                                            : Colors.white12,
+                                        width: focused ? 2.0 : 1.0,
+                                      ),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          Icons.bug_report_outlined,
+                                          size: 16,
+                                          color: focused || showDiagnostics
+                                              ? const Color(0xFF38BDF8)
+                                              : Colors.white70,
+                                        ),
+                                        const SizedBox(width: 5),
+                                        Text(
+                                          'Diagnostics',
+                                          style: TextStyle(
+                                            color: focused || showDiagnostics
+                                                ? const Color(0xFF38BDF8)
+                                                : Colors.white,
+                                            fontSize:
+                                                FloxTypography.subtitleSize,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                   ),
                                 ),
@@ -6224,7 +6320,154 @@ class _FloxChooseSourceScreenState extends State<FloxChooseSourceScreen> {
                                 ),
                               ),
                             ],
-                            const SizedBox(height: 14),
+                            if (diagnosticTrace.isNotEmpty ||
+                                providerRows.isNotEmpty ||
+                                showDiagnostics) ...[
+                              const SizedBox(height: 10),
+                              Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 8,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF0E1420),
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                    color: diagnosticTrace.contains('IMDb: NONE') ||
+                                            diagnosticTrace.contains(
+                                                'Addons loaded: 0')
+                                        ? const Color(0xFFF43F5E)
+                                            .withValues(alpha: 0.45)
+                                        : Colors.white12,
+                                  ),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Icon(
+                                          diagnosticTrace
+                                                  .contains('IMDb: NONE')
+                                              ? Icons.warning_amber_rounded
+                                              : Icons.monitor_heart_outlined,
+                                          size: 14,
+                                          color: diagnosticTrace
+                                                  .contains('IMDb: NONE')
+                                              ? const Color(0xFFFBBF24)
+                                              : const Color(0xFF38BDF8),
+                                        ),
+                                        const SizedBox(width: 7),
+                                        Expanded(
+                                          child: Text(
+                                            diagnosticTrace.isNotEmpty
+                                                ? diagnosticTrace
+                                                : (activeStatus.isNotEmpty
+                                                    ? activeStatus
+                                                    : 'Addons loaded: ${providerRows.length}'),
+                                            maxLines: 2,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              color: Color(0xFFCBD5E1),
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    if (showDiagnostics ||
+                                        (!activeLoading &&
+                                            visibleStreams.isEmpty)) ...[
+                                      const SizedBox(height: 7),
+                                      if (providerRows.isEmpty)
+                                        const Text(
+                                          'Manifest 0 addons enabled/loaded — verify addons in Settings > Addons & Extensions.',
+                                          style: TextStyle(
+                                            color: Color(0xFFFCA5A5),
+                                            fontSize: 11.5,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        )
+                                      else
+                                        Wrap(
+                                          spacing: 6,
+                                          runSpacing: 5,
+                                          children: [
+                                            for (final prov in providerRows)
+                                              Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                  horizontal: 8,
+                                                  vertical: 3,
+                                                ),
+                                                decoration: BoxDecoration(
+                                                  color: prov.isLoading
+                                                      ? const Color(0xFF38BDF8)
+                                                          .withValues(
+                                                              alpha: 0.12)
+                                                      : (prov.count > 0
+                                                          ? const Color(
+                                                                  0xFF34D399)
+                                                              .withValues(
+                                                                  alpha: 0.14)
+                                                          : ((prov.error !=
+                                                                      null &&
+                                                                  prov.error!
+                                                                      .trim()
+                                                                      .isNotEmpty)
+                                                              ? const Color(
+                                                                      0xFFF43F5E)
+                                                                  .withValues(
+                                                                      alpha:
+                                                                          0.14)
+                                                              : Colors.white
+                                                                  .withValues(
+                                                                      alpha:
+                                                                          0.06))),
+                                                  borderRadius:
+                                                      BorderRadius.circular(6),
+                                                ),
+                                                child: Text(
+                                                  prov.isLoading
+                                                      ? '${prov.name}: querying...'
+                                                      : (prov.error != null &&
+                                                              prov.error!
+                                                                  .trim()
+                                                                  .isNotEmpty &&
+                                                              prov.count == 0
+                                                          ? '${prov.name}: ${_shortProviderError(prov.error)}'
+                                                          : '${prov.name}: ${prov.count} streams'),
+                                                  style: TextStyle(
+                                                    color: prov.isLoading
+                                                        ? const Color(
+                                                            0xFF7DD3FC)
+                                                        : (prov.count > 0
+                                                            ? const Color(
+                                                                0xFF34D399)
+                                                            : ((prov.error !=
+                                                                        null &&
+                                                                    prov.error!
+                                                                        .trim()
+                                                                        .isNotEmpty)
+                                                                ? const Color(
+                                                                    0xFFFDA4AF)
+                                                                : Colors
+                                                                    .white60)),
+                                                    fontSize: 11.5,
+                                                    fontWeight: FontWeight.w700,
+                                                  ),
+                                                ),
+                                              ),
+                                          ],
+                                        ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                            ],
+                            const SizedBox(height: 12),
                             Expanded(
                               child: visibleStreams.isEmpty
                                   ? Center(
@@ -6389,6 +6632,7 @@ class _SidebarSourceRow extends StatelessWidget {
   final bool isSelected;
   final bool isLoading;
   final bool hasError;
+  final String? errorText;
   final IconData? leadingIcon;
   final VoidCallback onTap;
 
@@ -6398,9 +6642,22 @@ class _SidebarSourceRow extends StatelessWidget {
     required this.isSelected,
     required this.isLoading,
     this.hasError = false,
+    this.errorText,
     this.leadingIcon,
     required this.onTap,
   });
+
+  String? get _shortErr {
+    if (!hasError || errorText == null || errorText!.trim().isEmpty) return null;
+    final err = errorText!.trim();
+    final httpMatch = RegExp(r'HTTP\s*\d+').firstMatch(err);
+    if (httpMatch != null) return httpMatch.group(0)!;
+    final lower = err.toLowerCase();
+    if (lower.contains('timeout')) return 'Timeout';
+    if (lower.contains('skipped')) return 'Skipped';
+    if (lower.contains('socket') || lower.contains('failed host')) return 'NetErr';
+    return 'Err';
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -6488,15 +6745,19 @@ class _SidebarSourceRow extends StatelessWidget {
                 decoration: BoxDecoration(
                   color: isSelected
                       ? const Color(0xFF38BDF8).withValues(alpha: 0.22)
-                      : Colors.white.withValues(alpha: 0.07),
+                      : (_shortErr != null && count == 0
+                          ? const Color(0xFFF43F5E).withValues(alpha: 0.16)
+                          : Colors.white.withValues(alpha: 0.07)),
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Text(
-                  '$count',
+                  _shortErr != null && count == 0 ? _shortErr! : '$count',
                   style: TextStyle(
                     color: isSelected
                         ? const Color(0xFF7DD3FC)
-                        : (count > 0 ? Colors.white70 : Colors.white38),
+                        : (_shortErr != null && count == 0
+                            ? const Color(0xFFFDA4AF)
+                            : (count > 0 ? Colors.white70 : Colors.white38)),
                     fontSize: FloxTypography.badgeSize,
                     fontWeight: FontWeight.w800,
                   ),
