@@ -4,5 +4,8 @@
   "build_number": "18",
   "buildNumber": 18,
   "package_name": "flox",
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.1.7/flox-v1.1.7.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.1.7/flox-v1.1.7.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.1.7/flox-v1.1.7.apk",
   "notes": "v1.1.7+18: Web hls.js embedded IPTV Live Preview playback with deferred DOM mount & autoplay fallback, EXO | VLC | MPV | DEOVR preview player bar with hover/focus auto-hide, and Settings/IPTV tab focus & click navigation fixes."
 }

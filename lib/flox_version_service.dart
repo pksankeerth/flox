@@ -62,6 +62,8 @@ class FloxVersionService {
 
   static const String appVersion = '1.1.7';
   static const String appBuildNumber = '18';
+  static const String defaultReleaseApkUrl =
+      'https://github.com/pksankeerth/flox/releases/download/v1.1.7/flox-v1.1.7.apk';
 
   static String get _fallbackSemver {
     final latest = FloxChangelogData.releases.isNotEmpty
@@ -200,8 +202,12 @@ class FloxVersionService {
               splitVer.build;
           final rawNotes =
               (data['notes'] ?? data['body'] ?? '').toString().trim();
-          var rawApkUrl =
-              (data['apk_url'] ?? data['apkUrl'] ?? '').toString().trim();
+          var rawApkUrl = (data['apk_url'] ??
+                  data['apkUrl'] ??
+                  data['downloadUrl'] ??
+                  '')
+              .toString()
+              .trim();
           var rawDesktopUrl = (data['windows_url'] ??
                   data['desktop_url'] ??
                   data['windowsUrl'] ??
@@ -275,10 +281,16 @@ class FloxVersionService {
             ) >
             0;
 
+    final effectiveVersion =
+        foundVersion.isNotEmpty ? foundVersion : runningInfo.version;
+    final resolvedApkUrl = foundApkUrl.isNotEmpty
+        ? foundApkUrl
+        : (effectiveVersion == appVersion ? defaultReleaseApkUrl : '');
+
     return FloxOtaReleaseInfo(
-      version: foundVersion.isNotEmpty ? foundVersion : runningInfo.version,
+      version: effectiveVersion,
       buildNumber: foundBuild,
-      apkUrl: foundApkUrl,
+      apkUrl: resolvedApkUrl,
       desktopUrl: foundDesktopUrl,
       releasePageUrl: foundReleasePageUrl,
       notes: foundNotes,
