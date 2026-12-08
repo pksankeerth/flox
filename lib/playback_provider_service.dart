@@ -64,6 +64,12 @@ class FloxUnifiedStreamCandidate {
   final String fileSizeLabel;
   final String sourceCategory;
   final int score;
+  final int? seeders;
+  final int? leechers;
+  final String trackerName;
+  final String ageLabel;
+  final double sizeBytes;
+  final bool isCachedDebrid;
 
   const FloxUnifiedStreamCandidate({
     required this.providerName,
@@ -81,13 +87,79 @@ class FloxUnifiedStreamCandidate {
     this.fileSizeLabel = '',
     this.sourceCategory = '',
     this.score = 0,
+    this.seeders,
+    this.leechers,
+    this.trackerName = '',
+    this.ageLabel = '',
+    this.sizeBytes = 0,
+    this.isCachedDebrid = false,
   });
+
+  FloxUnifiedStreamCandidate copyWith({
+    String? providerName,
+    String? addonName,
+    String? title,
+    String? description,
+    String? url,
+    String? infoHash,
+    int? fileIdx,
+    List<String>? sources,
+    List<String>? qualityBadges,
+    Map<String, String>? httpHeaders,
+    bool? notWebReady,
+    List<String>? subtitles,
+    String? fileSizeLabel,
+    String? sourceCategory,
+    int? score,
+    int? seeders,
+    int? leechers,
+    String? trackerName,
+    String? ageLabel,
+    double? sizeBytes,
+    bool? isCachedDebrid,
+  }) {
+    return FloxUnifiedStreamCandidate(
+      providerName: providerName ?? this.providerName,
+      addonName: addonName ?? this.addonName,
+      title: title ?? this.title,
+      description: description ?? this.description,
+      url: url ?? this.url,
+      infoHash: infoHash ?? this.infoHash,
+      fileIdx: fileIdx ?? this.fileIdx,
+      sources: sources ?? this.sources,
+      qualityBadges: qualityBadges ?? this.qualityBadges,
+      httpHeaders: httpHeaders ?? this.httpHeaders,
+      notWebReady: notWebReady ?? this.notWebReady,
+      subtitles: subtitles ?? this.subtitles,
+      fileSizeLabel: fileSizeLabel ?? this.fileSizeLabel,
+      sourceCategory: sourceCategory ?? this.sourceCategory,
+      score: score ?? this.score,
+      seeders: seeders ?? this.seeders,
+      leechers: leechers ?? this.leechers,
+      trackerName: trackerName ?? this.trackerName,
+      ageLabel: ageLabel ?? this.ageLabel,
+      sizeBytes: sizeBytes ?? this.sizeBytes,
+      isCachedDebrid: isCachedDebrid ?? this.isCachedDebrid,
+    );
+  }
 
   bool get needsDebridResolution =>
       infoHash.isNotEmpty || url.toLowerCase().startsWith('magnet:');
 }
 
 class FloxPlaybackProviderService {
+  static final RegExp validImdbRegex = RegExp(r'^tt\d+$');
+
+  /// Returns `true` only when [raw] is a strict IMDb ID (`tt` + digits).
+  static bool isValidImdbId(String? raw) => normalizeValidImdbId(raw) != null;
+
+  /// Normalizes and validates an IMDb ID (`tt1234567`), stripping episode
+  /// suffixes if present and rejecting numeric TMDB IDs or malformed values.
+  static String? normalizeValidImdbId(String? raw) {
+    if (raw == null) return null;
+    final head = raw.trim().split(':').first.trim();
+    return validImdbRegex.hasMatch(head) ? head : null;
+  }
   static const Color _bg = Color(0xFF090B10);
   static const Color _surface = Color(0xFF131824);
   static const Color _focusFill = Color(0xFF162032);
@@ -255,8 +327,8 @@ class FloxPlaybackProviderService {
         .trim()
         .replaceFirst(RegExp(r'^tmdb:?', caseSensitive: false), '')
         .trim();
-    final cleanImdb = imdbId.trim().split(':').first;
-    if (!RegExp(r'^\d+$').hasMatch(cleanNumeric) || !cleanImdb.startsWith('tt')) {
+    final cleanImdb = normalizeValidImdbId(imdbId);
+    if (!RegExp(r'^\d+$').hasMatch(cleanNumeric) || cleanImdb == null) {
       return;
     }
     final key = _tmdbCacheKey(mediaType, cleanNumeric);
@@ -289,7 +361,9 @@ class FloxPlaybackProviderService {
         .replaceFirst(RegExp(r'^tmdb:?', caseSensitive: false), '')
         .trim();
     if (!RegExp(r'^\d+$').hasMatch(cleanNumeric)) return null;
-    return _tmdbImdbMemoryCache[_tmdbCacheKey(mediaType, cleanNumeric)];
+    return normalizeValidImdbId(
+      _tmdbImdbMemoryCache[_tmdbCacheKey(mediaType, cleanNumeric)],
+    );
   }
 
   /// Resolves an IMDb ID (`tt...`) from an ID, local TMDB cache, TMDB `/external_ids`, or Cinemeta.
@@ -300,8 +374,9 @@ class FloxPlaybackProviderService {
   }) async {
     final normalizedType = normalizeMediaType(mediaType);
     final rawId = mediaId.trim();
-    if (rawId.startsWith('tt')) {
-      return rawId.split(':').first;
+    final directImdb = normalizeValidImdbId(rawId);
+    if (directImdb != null) {
+      return directImdb;
     }
 
     final cleanNumeric = rawId
@@ -310,8 +385,10 @@ class FloxPlaybackProviderService {
     final isNumericTmdb = RegExp(r'^\d+$').hasMatch(cleanNumeric);
     if (isNumericTmdb) {
       await _ensureTmdbImdbCacheLoaded();
-      final cached = _tmdbImdbMemoryCache[_tmdbCacheKey(normalizedType, cleanNumeric)];
-      if (cached != null && cached.startsWith('tt')) {
+      final cached = normalizeValidImdbId(
+        _tmdbImdbMemoryCache[_tmdbCacheKey(normalizedType, cleanNumeric)],
+      );
+      if (cached != null) {
         return cached;
       }
     }
@@ -335,8 +412,8 @@ class FloxPlaybackProviderService {
           final data =
               jsonDecode(utf8.decode(res.bodyBytes, allowMalformed: true));
           if (data is Map) {
-            final imdb = (data['imdb_id'] ?? '').toString().trim();
-            if (imdb.startsWith('tt')) {
+            final imdb = normalizeValidImdbId(data['imdb_id']?.toString());
+            if (imdb != null) {
               unawaited(
                 cacheTmdbToImdbMapping(
                   mediaType: normalizedType,
@@ -1241,18 +1318,17 @@ class FloxPlaybackProviderService {
 
       if (finalUrl == null) {
         final normalizedType = normalizeMediaType(mediaType);
-        final effectiveImdb = (imdbId != null && imdbId.startsWith('tt'))
-            ? imdbId
-            : await resolveImdbId(
-                mediaId: mediaId,
-                title: title,
-                mediaType: normalizedType,
-              );
+        final effectiveImdb = normalizeValidImdbId(imdbId) ??
+            await resolveImdbId(
+              mediaId: mediaId,
+              title: title,
+              mediaType: normalizedType,
+            );
 
         final List<String> directUrls = [];
         final List<({String hash, int? fileIdx})> magnetCandidates = [];
 
-        if (effectiveImdb != null && effectiveImdb.startsWith('tt')) {
+        if (effectiveImdb != null && isValidImdbId(effectiveImdb)) {
           final targetId = normalizedType == 'series'
               ? '$effectiveImdb:${season ?? 1}:${episode ?? 1}'
               : effectiveImdb;
@@ -1635,18 +1711,138 @@ class FloxPlaybackProviderService {
   static String formatFileSizeBytes(dynamic bytesRaw) {
     final b = double.tryParse(bytesRaw?.toString() ?? '') ?? 0;
     if (b <= 0) return '';
+    final tb = b / (1024 * 1024 * 1024 * 1024);
+    if (tb >= 1.0) return '${tb.toStringAsFixed(2)} TB';
     final gb = b / (1024 * 1024 * 1024);
     if (gb >= 1.0) return '${gb.toStringAsFixed(2)} GB';
     final mb = b / (1024 * 1024);
     return '${mb.toStringAsFixed(0)} MB';
   }
 
+  static double parseFileSizeBytes(String text) {
+    final m = RegExp(
+      r'(\d+(?:\.\d+)?)\s*(TB|TiB|GB|GiB|MB|MiB|KB|KiB)\b',
+      caseSensitive: false,
+    ).firstMatch(text);
+    if (m == null) return 0;
+    final val = double.tryParse(m.group(1) ?? '') ?? 0;
+    if (val <= 0) return 0;
+    final unit = (m.group(2) ?? '').toUpperCase();
+    if (unit == 'TB' || unit == 'TIB') return val * 1024 * 1024 * 1024 * 1024;
+    if (unit == 'GB' || unit == 'GIB') return val * 1024 * 1024 * 1024;
+    if (unit == 'MB' || unit == 'MIB') return val * 1024 * 1024;
+    if (unit == 'KB' || unit == 'KIB') return val * 1024;
+    return val;
+  }
+
   static String extractFileSizeLabel(String text) {
     final m = RegExp(
-      r'\b(\d+(?:\.\d+)?\s*(?:GB|GiB|MB|MiB|TB))\b',
+      r'\b(\d+(?:\.\d+)?\s*(?:TB|TiB|GB|GiB|MB|MiB))\b',
       caseSensitive: false,
     ).firstMatch(text);
     return (m?.group(1) ?? '').replaceAll(RegExp(r'\s+'), ' ').toUpperCase();
+  }
+
+  static int? extractSeedersCount(String text) {
+    final patterns = [
+      RegExp(r'(?:👤|↑)\s*(\d+)'),
+      RegExp(r'\bseeders?\s*[:=]?\s*(\d+)\b', caseSensitive: false),
+      RegExp(r'\b(\d+)\s*seeders?\b', caseSensitive: false),
+      RegExp(r'(?:^|\s|\|)S:\s*(\d+)\b', caseSensitive: false),
+    ];
+    for (final rx in patterns) {
+      final m = rx.firstMatch(text);
+      if (m != null) {
+        return int.tryParse(m.group(1) ?? '');
+      }
+    }
+    return null;
+  }
+
+  static int? extractLeechersCount(String text) {
+    final patterns = [
+      RegExp(r'↓\s*(\d+)'),
+      RegExp(r'\bleechers?\s*[:=]?\s*(\d+)\b', caseSensitive: false),
+      RegExp(r'\b(\d+)\s*leechers?\b', caseSensitive: false),
+      RegExp(r'(?:^|\s|\|)L:\s*(\d+)\b', caseSensitive: false),
+    ];
+    for (final rx in patterns) {
+      final m = rx.firstMatch(text);
+      if (m != null) {
+        return int.tryParse(m.group(1) ?? '');
+      }
+    }
+    return null;
+  }
+
+  static String extractTrackerName(String text, {String fallback = ''}) {
+    final emojiMatch =
+        RegExp(r'(?:⚙️|🌐|🔎|🔍|📡)\s*([^\n·•|]{2,28})').firstMatch(text);
+    if (emojiMatch != null) {
+      final cand = (emojiMatch.group(1) ?? '').trim();
+      if (cand.isNotEmpty) return cand;
+    }
+    const knownTrackers = [
+      'Torrentio',
+      'Comet',
+      'MediaFusion',
+      'Sootio',
+      'AIOStreams',
+      'Flix-Streams',
+      'YTS',
+      'RARBG',
+      'TheRARBG',
+      '1337x',
+      'TorrentGalaxy',
+      'TGx',
+      'EZTV',
+      'Nyaa',
+      'Rutracker',
+      'Knaben',
+      'SolidTorrents',
+      'ThePirateBay',
+      'Zilean',
+      'BitSearch',
+      'Kickass',
+      'LimeTorrents',
+    ];
+    final lower = text.toLowerCase();
+    for (final t in knownTrackers) {
+      if (lower.contains(t.toLowerCase())) return t;
+    }
+    return fallback.trim();
+  }
+
+  static String extractAgeLabel(String text) {
+    final m = RegExp(
+      r'(?:^|[\s·•|])(\d+\s*(?:y|yr|yrs|mo|mos|w|wk|wks|d|h))\b',
+      caseSensitive: false,
+    ).firstMatch(text);
+    if (m == null) return '';
+    return (m.group(1) ?? '').replaceAll(RegExp(r'\s+'), '').toLowerCase();
+  }
+
+  static bool isCachedDebridText(String text, {bool hasDirectHttp = false}) {
+    final upper = text.toUpperCase();
+    if (upper.contains('[RD+]') ||
+        upper.contains('[TB+]') ||
+        upper.contains('[AD+]') ||
+        upper.contains('[PM+]') ||
+        upper.contains('RD+') ||
+        upper.contains('TB+') ||
+        upper.contains('AD+') ||
+        upper.contains('PM+') ||
+        upper.contains('CACHED') ||
+        upper.contains('INSTANT') ||
+        text.contains('⚡')) {
+      return true;
+    }
+    return hasDirectHttp &&
+        (upper.contains('DEBRID') ||
+            upper.contains('TORBOX') ||
+            upper.contains('REAL-DEBRID') ||
+            upper.contains('ALLDEBRID') ||
+            upper.contains('PREMIUMIZE'));
   }
 
   static List<String> extractQualityBadges(
@@ -1668,20 +1864,56 @@ class FloxPlaybackProviderService {
     if (upper.contains('PM+') || upper.contains('PREMIUMIZE')) {
       badges.add('[PM+]');
     }
-    if (upper.contains('2160P') || upper.contains('4K')) {
+    if (upper.contains('2160P') || upper.contains('4K') || upper.contains('UHD')) {
       badges.add('4K');
-    } else if (upper.contains('1080P')) {
+    } else if (upper.contains('1080P') || upper.contains('FHD')) {
       badges.add('1080p');
     } else if (upper.contains('720P')) {
       badges.add('720p');
+    } else if (upper.contains('480P')) {
+      badges.add('480p');
     }
-    if (upper.contains('HDR')) badges.add('HDR');
-    if (upper.contains('DV') || upper.contains('DOLBY VISION')) {
-      badges.add('DV');
+    if (upper.contains('REMUX')) badges.add('REMUX');
+    if (upper.contains('WEB-DL') || upper.contains('WEBDL')) {
+      badges.add('WEB-DL');
+    } else if (upper.contains('WEBRIP')) {
+      badges.add('WEBRip');
     }
-    if (upper.contains('ATMOS')) badges.add('ATMOS');
-    if (upper.contains('HEVC') || upper.contains('X265')) {
+    if (upper.contains('BLURAY') ||
+        upper.contains('BLU-RAY') ||
+        upper.contains('BDRIP')) {
+      badges.add('BluRay');
+    }
+    if (upper.contains('DV') ||
+        upper.contains('DOVI') ||
+        upper.contains('DOLBY VISION') ||
+        upper.contains('DOLBY.VISION')) {
+      badges.add('Dolby Vision');
+    }
+    if (upper.contains('HDR10+') || upper.contains('HDR10PLUS')) {
+      badges.add('HDR10+');
+    } else if (upper.contains('HDR')) {
+      badges.add('HDR');
+    }
+    if (upper.contains('IMAX')) badges.add('IMAX');
+    if (upper.contains('HEVC') ||
+        upper.contains('X265') ||
+        upper.contains('H265') ||
+        upper.contains('H.265')) {
       badges.add('HEVC');
+    }
+    if (upper.contains('AV1')) badges.add('AV1');
+    if (upper.contains('ATMOS')) badges.add('Atmos');
+    if (upper.contains('DTS-HD') ||
+        upper.contains('DTSHD') ||
+        upper.contains('DTS:X')) {
+      badges.add('DTS-HD');
+    }
+    if (upper.contains('DD+') ||
+        upper.contains('DDP') ||
+        upper.contains('EAC3') ||
+        upper.contains('E-AC3')) {
+      badges.add('DD+');
     }
     return badges.isEmpty ? ['DIRECT'] : badges.toSet().toList();
   }
@@ -1786,6 +2018,7 @@ class FloxPlaybackProviderService {
                 )) {
                   continue;
                 }
+                final rawBytes = double.tryParse(d['filesize']?.toString() ?? '') ?? 0;
                 final sizeStr = formatFileSizeBytes(d['filesize']);
                 batch.add(
                   FloxUnifiedStreamCandidate(
@@ -1800,6 +2033,8 @@ class FloxPlaybackProviderService {
                       extraBadge: '[RD+]',
                     ),
                     fileSizeLabel: sizeStr,
+                    sizeBytes: rawBytes > 0 ? rawBytes : parseFileSizeBytes(fn),
+                    isCachedDebrid: true,
                     sourceCategory: 'RD',
                     httpHeaders: {
                       'User-Agent':
@@ -1832,6 +2067,7 @@ class FloxPlaybackProviderService {
                 )) {
                   continue;
                 }
+                final rawBytes = double.tryParse(t['bytes']?.toString() ?? '') ?? 0;
                 final sizeStr = formatFileSizeBytes(t['bytes']);
                 batch.add(
                   FloxUnifiedStreamCandidate(
@@ -1847,6 +2083,8 @@ class FloxPlaybackProviderService {
                       extraBadge: '[RD+]',
                     ),
                     fileSizeLabel: sizeStr,
+                    sizeBytes: rawBytes > 0 ? rawBytes : parseFileSizeBytes(fn),
+                    isCachedDebrid: true,
                     sourceCategory: 'RD',
                     score: scoreStreamCandidate('RD+ $fn', isDirect: true),
                   ),
@@ -1948,6 +2186,7 @@ class FloxPlaybackProviderService {
                 } catch (_) {}
               }
               if (directUrl.isEmpty && ih.isEmpty) continue;
+              final rawBytes = double.tryParse(t['size']?.toString() ?? '') ?? 0;
               final sizeStr = formatFileSizeBytes(t['size']);
               batch.add(
                 FloxUnifiedStreamCandidate(
@@ -1965,6 +2204,9 @@ class FloxPlaybackProviderService {
                     extraBadge: '[TB+]',
                   ),
                   fileSizeLabel: sizeStr,
+                  sizeBytes:
+                      rawBytes > 0 ? rawBytes : parseFileSizeBytes(matchedName),
+                  isCachedDebrid: true,
                   sourceCategory: 'TB',
                   score: scoreStreamCandidate(
                     'TB+ $matchedName',
@@ -2044,6 +2286,7 @@ class FloxPlaybackProviderService {
                 }
               }
               if (unlockedUrl.isEmpty && ih.isEmpty) continue;
+              final rawBytes = double.tryParse(m['size']?.toString() ?? '') ?? 0;
               final sizeStr = formatFileSizeBytes(m['size']);
               batch.add(
                 FloxUnifiedStreamCandidate(
@@ -2061,6 +2304,8 @@ class FloxPlaybackProviderService {
                     extraBadge: '[AD+]',
                   ),
                   fileSizeLabel: sizeStr,
+                  sizeBytes: rawBytes > 0 ? rawBytes : parseFileSizeBytes(fn),
+                  isCachedDebrid: true,
                   sourceCategory: 'AD',
                   score: scoreStreamCandidate(
                     'AD+ $fn',
@@ -2139,6 +2384,7 @@ class FloxPlaybackProviderService {
                 } catch (_) {}
               }
               if (!directUrl.startsWith('http')) continue;
+              final rawBytes = double.tryParse(f['size']?.toString() ?? '') ?? 0;
               final sizeStr = formatFileSizeBytes(f['size']);
               batch.add(
                 FloxUnifiedStreamCandidate(
@@ -2153,6 +2399,8 @@ class FloxPlaybackProviderService {
                     extraBadge: '[PM+]',
                   ),
                   fileSizeLabel: sizeStr,
+                  sizeBytes: rawBytes > 0 ? rawBytes : parseFileSizeBytes(name),
+                  isCachedDebrid: true,
                   sourceCategory: 'PM',
                   score: scoreStreamCandidate('PM+ $name', isDirect: true),
                 ),
@@ -2173,13 +2421,13 @@ class FloxPlaybackProviderService {
     }
 
     try {
-      await Future.wait(tasks).timeout(const Duration(seconds: 9));
+      await Future.wait(tasks).timeout(const Duration(seconds: 15));
     } catch (_) {}
     return out;
   }
 
   /// Queries all configured Emby, Jellyfin, Silo/Sillo, and WebDAV connections
-  /// in parallel (8s timeout per server) for matching direct-play streams.
+  /// in parallel (15s timeout per server) for matching direct-play streams.
   static Future<List<FloxUnifiedStreamCandidate>>
       resolvePersonalMediaServerStreams({
     required String title,
@@ -2188,6 +2436,8 @@ class FloxPlaybackProviderService {
     String? tmdbId,
     int? season,
     int? episode,
+    void Function(String providerName, int count, String? error)?
+        onProviderResult,
   }) async {
     final normType = mediaType.toLowerCase().contains('series') ||
             mediaType.toLowerCase() == 'tv'
@@ -2204,9 +2454,13 @@ class FloxPlaybackProviderService {
               srv.username.trim().isEmpty)) {
         continue;
       }
+      final label = serverId == 'emby'
+          ? 'Emby'
+          : (serverId == 'jellyfin' ? 'Jellyfin' : srv.name);
       tasks.add(() async {
+        int foundCount = 0;
         final client = FloxIptvIngestionService.createClient(
-          connectionTimeout: const Duration(seconds: 8),
+          connectionTimeout: const Duration(seconds: 15),
         );
         try {
           final base =
@@ -2282,7 +2536,7 @@ class FloxPlaybackProviderService {
           );
           final res = await client
               .get(uri, headers: headers)
-              .timeout(const Duration(seconds: 8));
+              .timeout(const Duration(seconds: 15));
           if (res.statusCode == 200) {
             final dec = jsonDecode(
               utf8.decode(res.bodyBytes, allowMalformed: true),
@@ -2296,6 +2550,10 @@ class FloxPlaybackProviderService {
 
             for (final raw in items) {
               if (raw is! Map) continue;
+              final itemType = (raw['Type'] ?? '').toString().toLowerCase();
+              if (itemType == 'tvchannel' || itemType.contains('livetv')) {
+                continue;
+              }
               final itemImdb = (raw['ProviderIds']?['Imdb'] ?? '').toString();
               final itemTmdb = (raw['ProviderIds']?['Tmdb'] ?? '').toString();
               final itemName = (raw['Name'] ?? '').toString();
@@ -2336,6 +2594,7 @@ class FloxPlaybackProviderService {
                   : const <String, dynamic>{};
               final msId = (msMap['Id'] ?? '').toString();
               final containerHint = (msMap['Container'] ?? '').toString();
+              final rawBytes = double.tryParse(msMap['Size']?.toString() ?? '') ?? 0;
               final sizeStr = formatFileSizeBytes(msMap['Size']);
               final pb = await resolveEmbyJellyfinPlayback(
                 serverUrl: base,
@@ -2345,10 +2604,8 @@ class FloxPlaybackProviderService {
                 initialMediaSourceId: msId,
                 initialContainer: containerHint,
               );
-              final label = serverId == 'emby'
-                  ? 'Emby'
-                  : (serverId == 'jellyfin' ? 'Jellyfin' : srv.name);
               final badge = serverId == 'emby' ? '[EMBY]' : '[JELLYFIN]';
+              foundCount++;
               out.add(
                 FloxUnifiedStreamCandidate(
                   providerName: label,
@@ -2364,6 +2621,7 @@ class FloxPlaybackProviderService {
                     ...extractQualityBadges('$itemName ${pb.container}'),
                   ],
                   fileSizeLabel: sizeStr,
+                  sizeBytes: rawBytes > 0 ? rawBytes : parseFileSizeBytes(itemName),
                   sourceCategory: 'Emby / Media',
                   httpHeaders: pb.headers,
                   score: scoreStreamCandidate('$badge $itemName 1080p', isDirect: true),
@@ -2371,7 +2629,13 @@ class FloxPlaybackProviderService {
               );
             }
           }
-        } catch (_) {
+          onProviderResult?.call(
+            label,
+            foundCount,
+            res.statusCode == 200 ? null : 'HTTP ${res.statusCode}',
+          );
+        } catch (e) {
+          onProviderResult?.call(label, foundCount, '$e');
         } finally {
           client.close();
         }
@@ -2386,9 +2650,11 @@ class FloxPlaybackProviderService {
               srv.username.trim().isEmpty)) {
         continue;
       }
+      final label = davId == 'webdav' ? 'WebDAV' : 'Silo';
       tasks.add(() async {
+        int foundCount = 0;
         final client = FloxIptvIngestionService.createClient(
-          connectionTimeout: const Duration(seconds: 8),
+          connectionTimeout: const Duration(seconds: 15),
         );
         try {
           final base =
@@ -2408,7 +2674,7 @@ class FloxPlaybackProviderService {
           req.headers['Depth'] = '2';
           req.headers.addAll(davHeaders);
           final streamed =
-              await client.send(req).timeout(const Duration(seconds: 8));
+              await client.send(req).timeout(const Duration(seconds: 15));
           final body = await streamed.stream.bytesToString();
           if (streamed.statusCode == 207 || streamed.statusCode == 200) {
             final hrefs = RegExp(
@@ -2434,10 +2700,10 @@ class FloxPlaybackProviderService {
                 continue;
               }
               final resolved = Uri.parse('$base/').resolve(rawHref).toString();
-              final label = davId == 'webdav' ? 'WebDAV' : 'Silo';
               final badge = davId == 'webdav' ? '[WEBDAV]' : '[SILO]';
               final fileName =
                   rawHref.split('/').where((s) => s.isNotEmpty).last;
+              foundCount++;
               out.add(
                 FloxUnifiedStreamCandidate(
                   providerName: label,
@@ -2447,6 +2713,7 @@ class FloxPlaybackProviderService {
                   url: resolved,
                   qualityBadges: [badge, ...extractQualityBadges(fileName)],
                   fileSizeLabel: extractFileSizeLabel(fileName),
+                  sizeBytes: parseFileSizeBytes(fileName),
                   sourceCategory: 'Emby / Media',
                   httpHeaders: davHeaders,
                   score: scoreStreamCandidate('$badge $fileName', isDirect: true),
@@ -2454,7 +2721,9 @@ class FloxPlaybackProviderService {
               );
             }
           }
-        } catch (_) {
+          onProviderResult?.call(label, foundCount, null);
+        } catch (e) {
+          onProviderResult?.call(label, foundCount, '$e');
         } finally {
           client.close();
         }
@@ -2465,11 +2734,24 @@ class FloxPlaybackProviderService {
       final normTarget =
           title.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
       if (normTarget.length >= 3) {
+        int vodCount = 0;
         for (final entry in FloxIptvIngestionStore.entries) {
+          // Completely exclude Live IPTV channels from Movie/TV stream results.
+          if (entry.isLive || entry.currentlyOnLive) continue;
           final mk = entry.mediaKind.toLowerCase();
+          if (mk == 'live' || mk == 'tv' || mk == 'channel') continue;
           if (mk != 'movie' && mk != 'vod' && mk != 'series') continue;
           if (normType == 'movie' && mk == 'series') continue;
-          if (entry.streamUrl.trim().isEmpty) continue;
+          final rawUrl = entry.streamUrl.trim();
+          if (rawUrl.isEmpty) continue;
+          final lowerUrl = rawUrl.toLowerCase();
+          final lowerGroup = entry.group.toLowerCase();
+          if (lowerUrl.contains('/live/') ||
+              lowerUrl.contains('type=live') ||
+              lowerGroup.contains('live tv') ||
+              lowerGroup.startsWith('live ')) {
+            continue;
+          }
           final normName =
               entry.name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
           final isMatch = normName == normTarget ||
@@ -2493,7 +2775,8 @@ class FloxPlaybackProviderService {
           );
           final label = entry.sourceName.isNotEmpty
               ? entry.sourceName
-              : 'IPTV VOD';
+              : 'VOD Library';
+          vodCount++;
           out.add(
             FloxUnifiedStreamCandidate(
               providerName: label,
@@ -2501,25 +2784,28 @@ class FloxPlaybackProviderService {
               title: entry.name,
               description:
                   '$label • ${entry.group.isNotEmpty ? entry.group : 'VOD Library'}',
-              url: entry.streamUrl,
+              url: rawUrl,
               qualityBadges: [
-                '[IPTV VOD]',
+                '[VOD]',
                 ...extractQualityBadges(entry.name),
               ],
               sourceCategory: 'Emby / Media',
               httpHeaders: iptvHeaders,
               score: scoreStreamCandidate(
-                'IPTV VOD ${entry.name} 1080p',
+                'VOD ${entry.name} 1080p',
                 isDirect: true,
               ),
             ),
           );
         }
+        if (vodCount > 0) {
+          onProviderResult?.call('VOD Library', vodCount, null);
+        }
       }
     }
 
     try {
-      await Future.wait(tasks).timeout(const Duration(seconds: 8));
+      await Future.wait(tasks).timeout(const Duration(seconds: 15));
     } catch (_) {}
     return out;
   }
@@ -2817,12 +3103,19 @@ class FloxPlaybackProviderService {
       required String tName,
       required String seeds,
       required String sizeStr,
+      String leeches = '',
+      String age = '',
+      double rawSizeBytes = 0,
     }) {
       final cleanHash = infoHash.trim();
       if (cleanHash.isEmpty ||
           cleanHash == '0000000000000000000000000000000000000000') {
         return;
       }
+      final seedCount = int.tryParse(seeds.trim());
+      final leechCount = int.tryParse(leeches.trim());
+      final resolvedBytes =
+          rawSizeBytes > 0 ? rawSizeBytes : parseFileSizeBytes(sizeStr);
       found.add(
         FloxUnifiedStreamCandidate(
           providerName: providerLabel,
@@ -2837,6 +3130,11 @@ class FloxPlaybackProviderService {
             ...extractQualityBadges(tName, extraBadge: resolveBadge),
           }.toList(),
           fileSizeLabel: sizeStr,
+          sizeBytes: resolvedBytes,
+          seeders: seedCount,
+          leechers: leechCount,
+          trackerName: providerLabel,
+          ageLabel: age,
           sourceCategory: 'Torrent / External',
           score: scoreStreamCandidate(tName, isDirect: false),
         ),
@@ -3002,21 +3300,9 @@ class FloxPlaybackProviderService {
           for (int i = 0; i < found.length; i++) {
             final opt = found[i];
             if (cachedHashes.contains(opt.infoHash.toLowerCase())) {
-              found[i] = FloxUnifiedStreamCandidate(
-                providerName: opt.providerName,
-                addonName: opt.addonName,
-                title: opt.title,
-                description: opt.description,
-                url: opt.url,
-                infoHash: opt.infoHash,
-                fileIdx: opt.fileIdx,
-                sources: opt.sources,
+              found[i] = opt.copyWith(
                 qualityBadges: {'TB+ CACHED', ...opt.qualityBadges}.toList(),
-                httpHeaders: opt.httpHeaders,
-                notWebReady: opt.notWebReady,
-                subtitles: opt.subtitles,
-                fileSizeLabel: opt.fileSizeLabel,
-                sourceCategory: opt.sourceCategory,
+                isCachedDebrid: true,
                 score: opt.score + 400,
               );
             }
@@ -3072,6 +3358,8 @@ class FloxPlaybackProviderService {
                   : (dl.startsWith('http') ? dl : ''));
           if (effectiveUrl.isEmpty) continue;
           final seeds = (item['seeders'] ?? 0).toString();
+          final rawBytes =
+              double.tryParse(item['size']?.toString() ?? '') ?? 0;
           final sizeStr = formatFileSizeBytes(item['size']);
           final indexer = (item['indexer'] ?? 'Prowlarr').toString();
           out.add(
@@ -3088,6 +3376,9 @@ class FloxPlaybackProviderService {
                 ...extractQualityBadges(tName, extraBadge: resolveBadge),
               }.toList(),
               fileSizeLabel: sizeStr,
+              sizeBytes: rawBytes > 0 ? rawBytes : parseFileSizeBytes(sizeStr),
+              seeders: int.tryParse(seeds),
+              trackerName: indexer,
               sourceCategory: 'Torrent / External',
               score: scoreStreamCandidate(
                 tName,
@@ -3143,6 +3434,7 @@ class FloxPlaybackProviderService {
           ).firstMatch(block)?.group(1)?.trim() ??
           '0';
       final sizeBytes = RegExp(r'<size>([^<]+)</size>').firstMatch(block)?.group(1);
+      final rawBytes = double.tryParse(sizeBytes ?? '') ?? 0;
       final sizeStr = formatFileSizeBytes(sizeBytes);
       out.add(
         FloxUnifiedStreamCandidate(
@@ -3158,6 +3450,9 @@ class FloxPlaybackProviderService {
             ...extractQualityBadges(tName, extraBadge: resolveBadge),
           }.toList(),
           fileSizeLabel: sizeStr,
+          sizeBytes: rawBytes > 0 ? rawBytes : parseFileSizeBytes(sizeStr),
+          seeders: int.tryParse(seeds),
+          trackerName: 'Jackett',
           sourceCategory: 'Torrent / External',
           score: scoreStreamCandidate(tName, isDirect: false),
         ),
@@ -3238,6 +3533,9 @@ class FloxPlaybackProviderService {
             ...extractQualityBadges('$fn$ext'),
           }.toList(),
           fileSizeLabel: sizeLabel.toUpperCase(),
+          sizeBytes: parseFileSizeBytes(sizeLabel),
+          trackerName: 'EasyNews',
+          isCachedDebrid: true,
           sourceCategory: 'Torrent / External',
           httpHeaders: {'Authorization': authHeader},
           score: scoreStreamCandidate('EASYNEWS $fn$ext', isDirect: true),
@@ -3263,6 +3561,7 @@ class FloxPlaybackProviderService {
     String? imdbId,
     int? season,
     int? episode,
+    void Function(List<String> providerNames)? onProvidersQueued,
     void Function(List<FloxUnifiedStreamCandidate> partial)? onProgress,
     void Function(String statusLine)? onStatus,
     void Function(String providerName, int count, String? error)? onProviderResult,
@@ -3275,13 +3574,13 @@ class FloxPlaybackProviderService {
     final tmdbId =
         RegExp(r'^\d+$').hasMatch(cleanNumericTmdb) ? cleanNumericTmdb : null;
 
-    final resolvedImdb = (imdbId != null && imdbId.trim().startsWith('tt'))
-        ? imdbId.trim().split(':').first
-        : await resolveImdbId(
-            mediaId: mediaId,
-            title: title,
-            mediaType: normalizedType,
-          );
+    final validInputImdb = normalizeValidImdbId(imdbId);
+    final resolvedImdb = validInputImdb ??
+        await resolveImdbId(
+          mediaId: mediaId,
+          title: title,
+          mediaType: normalizedType,
+        );
     final imdbTargetId = resolvedImdb != null
         ? (normalizedType == 'series'
             ? '$resolvedImdb:${season ?? 1}:${episode ?? 1}'
@@ -3476,6 +3775,57 @@ class FloxPlaybackProviderService {
 
     final tasks = <Future<void>>[];
 
+    final cleanSearchTitle = title
+        .replaceAll(RegExp(r'[\(\[]\d{4}[\)\]]'), ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    final torrentQuery = normalizedType == 'series'
+        ? '$cleanSearchTitle S${(season ?? 1).toString().padLeft(2, '0')}E${(episode ?? 1).toString().padLeft(2, '0')}'
+        : cleanSearchTitle;
+    final enabledCloudRepos = AddonsRegistry.sharedCloudStreamRepos
+        .where((r) => r.isEnabled && r.url.startsWith('http'))
+        .toList();
+    final enabledSearchEngines = torrentQuery.isNotEmpty
+        ? AddonsRegistry.sharedTorrentEngines
+            .where((e) => e.isEnabled && isTorrentSearchEngineUrl(e.url))
+            .toList()
+        : const <FloxExtensionItem>[];
+    final pjConn = FloxSettingsStore.connectionById('jackett_prowlarr');
+    final hasPj = pjConn.serverUrl.trim().isNotEmpty && pjConn.apiKey.trim().isNotEmpty;
+    final enConn = FloxSettingsStore.connectionById('easynews');
+    final hasEasyNews = (enConn.username.trim().isNotEmpty &&
+            enConn.password.trim().isNotEmpty) ||
+        enConn.apiKey.contains(':');
+
+    final queuedProviders = <String>[
+      for (final ep in stremioEndpoints) ep.name,
+      if (rdKey.isNotEmpty) 'Real-Debrid Cloud',
+      if (tbKey.isNotEmpty) 'TorBox Cloud',
+      if (adKey.isNotEmpty) 'AllDebrid Cloud',
+      if (pmKey.isNotEmpty) 'Premiumize Cloud',
+      for (final serverId in const ['emby', 'jellyfin', 'jellyfin_emby_plex'])
+        if (FloxSettingsStore.connectionById(serverId).serverUrl.trim().isNotEmpty &&
+            (FloxSettingsStore.connectionById(serverId).isConnected ||
+                FloxSettingsStore.connectionById(serverId).apiKey.trim().isNotEmpty ||
+                FloxSettingsStore.connectionById(serverId).username.trim().isNotEmpty))
+          serverId == 'emby'
+              ? 'Emby'
+              : (serverId == 'jellyfin'
+                  ? 'Jellyfin'
+                  : FloxSettingsStore.connectionById(serverId).name),
+      for (final davId in const ['sillo', 'silo', 'webdav'])
+        if (FloxSettingsStore.connectionById(davId).serverUrl.trim().isNotEmpty &&
+            (FloxSettingsStore.connectionById(davId).isConnected ||
+                FloxSettingsStore.connectionById(davId).apiKey.trim().isNotEmpty ||
+                FloxSettingsStore.connectionById(davId).username.trim().isNotEmpty))
+          davId == 'webdav' ? 'WebDAV' : 'Silo',
+      for (final repo in enabledCloudRepos) 'CloudStream (${repo.name})',
+      for (final engine in enabledSearchEngines) engine.name,
+      if (hasPj && torrentQuery.isNotEmpty) 'Prowlarr / Jackett',
+      if (hasEasyNews && torrentQuery.isNotEmpty) 'EasyNews',
+    ];
+    onProvidersQueued?.call(queuedProviders);
+
     // Group 1 (Cloud): Configured Debrid Cloud Libraries (RD, TB, AD, PM)
     if (rdKey.isNotEmpty ||
         tbKey.isNotEmpty ||
@@ -3493,7 +3843,7 @@ class FloxPlaybackProviderService {
               onProviderResult?.call(name, count, err);
               onStatus?.call(buildLiveCountsSummary());
             },
-          ).timeout(const Duration(seconds: 12));
+          ).timeout(const Duration(seconds: 15));
           addAllAndNotify(cloudItems);
         } catch (e) {
           debugPrint('[StreamAggregator] Debrid Cloud: 0 streams / $e');
@@ -3501,7 +3851,7 @@ class FloxPlaybackProviderService {
       }());
     }
 
-    // Personal Media Servers (Emby, Jellyfin, Silo, WebDAV, IPTV VOD)
+    // Personal Media Servers (Emby, Jellyfin, Silo, WebDAV, non-live VOD)
     tasks.add(() async {
       try {
         final serverItems = await resolvePersonalMediaServerStreams(
@@ -3511,13 +3861,11 @@ class FloxPlaybackProviderService {
           tmdbId: mediaId,
           season: season,
           episode: episode,
-        ).timeout(const Duration(seconds: 12));
+          onProviderResult: reportProvider,
+        ).timeout(const Duration(seconds: 15));
         addAllAndNotify(serverItems);
-        if (serverItems.isNotEmpty) {
-          reportProvider('Personal Media / IPTV', serverItems.length, null);
-        }
       } catch (e) {
-        reportProvider('Personal Media / IPTV', 0, '$e');
+        debugPrint('[StreamAggregator] Personal Media: 0 streams / $e');
       }
     }());
 
@@ -3569,8 +3917,8 @@ class FloxPlaybackProviderService {
           final res = await FloxIptvIngestionService.resilientGet(
             ep.url,
             retryOnAuthFailure: false,
-            timeout: const Duration(seconds: 12),
-          ).timeout(const Duration(seconds: 12));
+            timeout: const Duration(seconds: 15),
+          ).timeout(const Duration(seconds: 15));
           if (res.statusCode != 200) {
             reportProvider(ep.name, 0, 'HTTP ${res.statusCode}');
             return;
@@ -3625,6 +3973,24 @@ class FloxPlaybackProviderService {
             }
             final combined = '$rawName $rawTitle';
             final sizeLabel = extractFileSizeLabel(rawTitle);
+            final sizeBytesVal = parseFileSizeBytes(
+              sizeLabel.isNotEmpty ? sizeLabel : rawTitle,
+            );
+            final seedersCount = extractSeedersCount(combined);
+            final leechersCount = extractLeechersCount(combined);
+            final trackerLabel = extractTrackerName(
+              combined,
+              fallback: ep.name,
+            );
+            final ageStr = extractAgeLabel(combined);
+            final cachedDebrid = isCachedDebridText(
+              combined,
+              hasDirectHttp: directUrl.startsWith('http') &&
+                  (ep.sourceCategory == 'RD' ||
+                      ep.sourceCategory == 'TB' ||
+                      ep.sourceCategory == 'AD' ||
+                      ep.sourceCategory == 'PM'),
+            );
             batch.add(
               FloxUnifiedStreamCandidate(
                 providerName: ep.name,
@@ -3643,6 +4009,12 @@ class FloxPlaybackProviderService {
                   if (notWebReady) 'NATIVE ONLY',
                 }.toList(),
                 fileSizeLabel: sizeLabel,
+                sizeBytes: sizeBytesVal,
+                seeders: seedersCount,
+                leechers: leechersCount,
+                trackerName: trackerLabel,
+                ageLabel: ageStr,
+                isCachedDebrid: cachedDebrid,
                 sourceCategory: ep.sourceCategory,
                 httpHeaders: headers,
                 notWebReady: notWebReady,
@@ -3662,9 +4034,8 @@ class FloxPlaybackProviderService {
       }());
     }
 
-    // Group 3: Parallel CloudStream Repositories / Extractors (12s timeout per repo)
-    for (final repo in AddonsRegistry.sharedCloudStreamRepos
-        .where((r) => r.isEnabled && r.url.startsWith('http'))) {
+    // Group 3: Parallel CloudStream Repositories / Extractors (15s timeout per repo)
+    for (final repo in enabledCloudRepos) {
       tasks.add(() async {
         final label = 'CloudStream (${repo.name})';
         try {
@@ -3675,26 +4046,18 @@ class FloxPlaybackProviderService {
             imdbId: resolvedImdb,
             season: season,
             episode: episode,
-          ).timeout(const Duration(seconds: 12));
+          ).timeout(const Duration(seconds: 15));
           final normalizedBatch = found
               .map(
-                (c) => FloxUnifiedStreamCandidate(
-                  providerName: c.providerName,
-                  addonName: c.addonName,
-                  title: c.title,
-                  description: c.description,
-                  url: c.url,
-                  infoHash: c.infoHash,
-                  fileIdx: c.fileIdx,
-                  sources: c.sources,
+                (c) => c.copyWith(
                   qualityBadges: {'[CLOUDSTREAM]', ...c.qualityBadges}.toList(),
                   fileSizeLabel: c.fileSizeLabel.isNotEmpty
                       ? c.fileSizeLabel
                       : extractFileSizeLabel(c.description),
+                  sizeBytes: c.sizeBytes > 0
+                      ? c.sizeBytes
+                      : parseFileSizeBytes(c.description),
                   sourceCategory: 'CloudStream',
-                  httpHeaders: c.httpHeaders,
-                  notWebReady: c.notWebReady,
-                  score: c.score,
                 ),
               )
               .toList();
@@ -3707,18 +4070,7 @@ class FloxPlaybackProviderService {
     }
 
     // Group 4: Parallel Torrent Indexers / Scrapers (Knaben, APIBay, Nyaa, SolidTorrents, TheRARBG, Prowlarr/Jackett)
-    final cleanSearchTitle = title
-        .replaceAll(RegExp(r'[\(\[]\d{4}[\)\]]'), ' ')
-        .replaceAll(RegExp(r'\s+'), ' ')
-        .trim();
-    final torrentQuery = normalizedType == 'series'
-        ? '$cleanSearchTitle S${(season ?? 1).toString().padLeft(2, '0')}E${(episode ?? 1).toString().padLeft(2, '0')}'
-        : cleanSearchTitle;
-
     if (torrentQuery.isNotEmpty) {
-      final enabledSearchEngines = AddonsRegistry.sharedTorrentEngines
-          .where((e) => e.isEnabled && isTorrentSearchEngineUrl(e.url))
-          .toList();
       for (final engine in enabledSearchEngines) {
         tasks.add(() async {
           try {
@@ -3729,7 +4081,7 @@ class FloxPlaybackProviderService {
               tbKey: tbKey,
               adKey: adKey,
               pmKey: pmKey,
-            ).timeout(const Duration(seconds: 12));
+            ).timeout(const Duration(seconds: 15));
             addAllAndNotify(hits);
             reportProvider(engine.name, hits.length, null);
           } catch (e) {
@@ -3739,8 +4091,7 @@ class FloxPlaybackProviderService {
       }
 
       // Configured Prowlarr / Jackett connection
-      final pjConn = FloxSettingsStore.connectionById('jackett_prowlarr');
-      if (pjConn.serverUrl.trim().isNotEmpty && pjConn.apiKey.trim().isNotEmpty) {
+      if (hasPj) {
         tasks.add(() async {
           try {
             final hits = await _queryProwlarrJackettStreams(
@@ -3749,7 +4100,7 @@ class FloxPlaybackProviderService {
               tbKey: tbKey,
               adKey: adKey,
               pmKey: pmKey,
-            ).timeout(const Duration(seconds: 12));
+            ).timeout(const Duration(seconds: 15));
             addAllAndNotify(hits);
             reportProvider('Prowlarr / Jackett', hits.length, null);
           } catch (e) {
@@ -3759,15 +4110,12 @@ class FloxPlaybackProviderService {
       }
 
       // Group 5 (Direct): Configured EasyNews credentials
-      final enConn = FloxSettingsStore.connectionById('easynews');
-      if ((enConn.username.trim().isNotEmpty &&
-              enConn.password.trim().isNotEmpty) ||
-          enConn.apiKey.contains(':')) {
+      if (hasEasyNews) {
         tasks.add(() async {
           try {
             final hits = await _queryEasyNewsDirectStreams(
               query: torrentQuery,
-            ).timeout(const Duration(seconds: 12));
+            ).timeout(const Duration(seconds: 15));
             addAllAndNotify(hits);
             reportProvider('EasyNews', hits.length, null);
           } catch (e) {
@@ -3778,7 +4126,7 @@ class FloxPlaybackProviderService {
     }
 
     try {
-      await Future.wait(tasks).timeout(const Duration(seconds: 15));
+      await Future.wait(tasks).timeout(const Duration(seconds: 17));
     } catch (e) {
       debugPrint('[StreamAggregator] Global ceiling reached: $e');
     }
@@ -3789,25 +4137,7 @@ class FloxPlaybackProviderService {
 
     if (collectedSubs.isNotEmpty && results.isNotEmpty) {
       return results
-          .map(
-            (c) => FloxUnifiedStreamCandidate(
-              providerName: c.providerName,
-              addonName: c.addonName,
-              title: c.title,
-              description: c.description,
-              url: c.url,
-              infoHash: c.infoHash,
-              fileIdx: c.fileIdx,
-              sources: c.sources,
-              qualityBadges: c.qualityBadges,
-              httpHeaders: c.httpHeaders,
-              notWebReady: c.notWebReady,
-              subtitles: collectedSubs,
-              fileSizeLabel: c.fileSizeLabel,
-              sourceCategory: c.sourceCategory,
-              score: c.score,
-            ),
-          )
+          .map((c) => c.copyWith(subtitles: collectedSubs))
           .toList();
     }
     return results;

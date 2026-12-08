@@ -171,11 +171,13 @@ class FloxExtensionItem {
         normType == 'series' ? ':${season ?? 1}:${episode ?? 1}' : '';
     final cleanImdb = (imdbId ?? '').trim();
     final imdbTarget =
-        cleanImdb.startsWith('tt') ? '$cleanImdb$epSuffix' : null;
+        RegExp(r'^tt\d+$').hasMatch(cleanImdb) ? '$cleanImdb$epSuffix' : null;
     final cleanTmdb = (tmdbId ?? '')
         .trim()
         .replaceFirst(RegExp(r'^tmdb:?', caseSensitive: false), '');
-    final tmdbTarget = RegExp(r'^\d+$').hasMatch(cleanTmdb)
+    final explicitTmdbPrefix =
+        idPrefixes.any((p) => p.trim().toLowerCase().contains('tmdb'));
+    final tmdbTarget = explicitTmdbPrefix && RegExp(r'^\d+$').hasMatch(cleanTmdb)
         ? 'tmdb:$cleanTmdb$epSuffix'
         : null;
 

@@ -6,6 +6,7 @@ import 'package:flox/changelog_data.dart';
 import 'package:flox/flox_media_engine.dart';
 import 'package:flox/flox_services_rail.dart';
 import 'package:flox/flox_version_service.dart';
+import 'package:flox/iptv_ingestion.dart';
 import 'package:flox/playback_provider_service.dart';
 import 'package:flox/settings_screen.dart';
 
@@ -172,29 +173,155 @@ void main() {
       );
     });
 
-    test('all 4 version locations are synced to 1.1.7+18', () {
-      expect(FloxVersionService.appVersion, '1.1.7');
-      expect(FloxVersionService.appBuildNumber, '18');
-      expect(FloxChangelogData.releases.first.version, 'v1.1.7');
+    test('enforces strict tt\\d+ IMDb IDs and blocks tmdb: fallback on non-tmdb addons', () {
+      expect(FloxPlaybackProviderService.isValidImdbId('tt0903747'), isTrue);
+      expect(
+        FloxPlaybackProviderService.normalizeValidImdbId('tt0903747:1:2'),
+        'tt0903747',
+      );
+      expect(FloxPlaybackProviderService.isValidImdbId('27205'), isFalse);
+      expect(FloxPlaybackProviderService.isValidImdbId('tmdb:27205'), isFalse);
+      expect(FloxPlaybackProviderService.isValidImdbId('ttabc'), isFalse);
+
+      final emptyPrefixAddon = FloxExtensionItem(
+        id: 'comet-test',
+        name: 'Comet',
+        version: 'v1.0.0',
+        categoryLabel: 'Debrid',
+        badges: const ['STREAMS'],
+        description: 'IMDb-expecting addon with omitted idPrefixes',
+        url: 'https://comet.example.test/manifest.json',
+        resources: const ['stream'],
+        types: const ['movie', 'series'],
+        idPrefixes: const [],
+      );
+      expect(
+        emptyPrefixAddon.resolveStreamTargetId(
+          mediaType: 'movie',
+          imdbId: '27205',
+          tmdbId: '27205',
+        ),
+        isNull,
+      );
+      expect(
+        emptyPrefixAddon.resolveStreamTargetId(
+          mediaType: 'movie',
+          imdbId: 'tt1375666',
+          tmdbId: '27205',
+        ),
+        'tt1375666',
+      );
+    });
+
+    test('parses Debrify stream tags, size, seeders, leechers, tracker & age', () {
+      const release =
+          'Dune.Part.Two.2024.2160p.IMAX.BluRay.REMUX.DV.HDR10+.HEVC.TrueHD.Atmos.DD+\n'
+          '👤 142 · ↓ 18 · 💾 48.2 GB · ⚙️ YTS · 3d';
+      final badges = FloxPlaybackProviderService.extractQualityBadges(release);
+      expect(
+        badges,
+        containsAll(<String>[
+          '4K',
+          'REMUX',
+          'BluRay',
+          'Dolby Vision',
+          'HDR10+',
+          'IMAX',
+          'HEVC',
+          'Atmos',
+          'DD+',
+        ]),
+      );
+      expect(FloxPlaybackProviderService.extractSeedersCount(release), 142);
+      expect(FloxPlaybackProviderService.extractLeechersCount(release), 18);
+      expect(
+        FloxPlaybackProviderService.extractFileSizeLabel(release),
+        '48.2 GB',
+      );
+      expect(
+        FloxPlaybackProviderService.parseFileSizeBytes('48.2 GB'),
+        greaterThan(40 * 1024 * 1024 * 1024),
+      );
+      expect(
+        FloxPlaybackProviderService.extractTrackerName(release),
+        'YTS',
+      );
+      expect(FloxPlaybackProviderService.extractAgeLabel(release), '3d');
+    });
+
+    test('excludes Live IPTV channels completely from Movie/TV streams', () async {
+      final prevEntries = List<IptvChannelEntry>.from(
+        FloxIptvIngestionStore.entries,
+      );
+      try {
+        FloxIptvIngestionStore.entries = [
+          const IptvChannelEntry(
+            id: 'live-1',
+            number: '1',
+            name: 'Dune Live 24/7',
+            group: 'Live TV',
+            mediaKind: 'live',
+            isLive: true,
+            streamUrl: 'https://iptv.example.com/live/101.m3u8',
+            currentProgram: 'Live Broadcast',
+            currentTimeRange: '00:00-23:59',
+            nextProgram: '',
+            epgSynopsis: '',
+          ),
+          const IptvChannelEntry(
+            id: 'vod-1',
+            number: '2',
+            name: 'Dune.Part.Two.2024.1080p.WEB-DL',
+            group: 'VOD Movies',
+            mediaKind: 'movie',
+            isLive: false,
+            streamUrl: 'https://iptv.example.com/movie/user/pass/555.mkv',
+            currentProgram: '',
+            currentTimeRange: '',
+            nextProgram: '',
+            epgSynopsis: '',
+          ),
+        ];
+
+        final results =
+            await FloxPlaybackProviderService.resolvePersonalMediaServerStreams(
+          title: 'Dune Part Two',
+          mediaType: 'movie',
+        );
+        expect(results.any((r) => r.title.contains('Live')), isFalse);
+        expect(results.length, 1);
+        expect(
+          results.first.url,
+          'https://iptv.example.com/movie/user/pass/555.mkv',
+        );
+      } finally {
+        FloxIptvIngestionStore.entries = prevEntries;
+      }
+    });
+
+    test('all 4 version locations are synced to 1.1.8+19', () {
+      expect(FloxVersionService.appVersion, '1.1.8');
+      expect(FloxVersionService.appBuildNumber, '19');
+      expect(FloxChangelogData.releases.first.version, 'v1.1.8');
       expect(
         FloxChangelogData.releases.map((r) => r.version).take(4).toList(),
-        ['v1.1.7', 'v1.1.6', 'v1.1.5', 'v1.1.4'],
+        ['v1.1.8', 'v1.1.7', 'v1.1.6', 'v1.1.5'],
       );
 
       final pubspecText = File('pubspec.yaml').readAsStringSync();
-      expect(pubspecText, contains('version: 1.1.7+18'));
+      expect(pubspecText, contains('version: 1.1.8+19'));
 
       final rootVer = jsonDecode(File('version.json').readAsStringSync())
           as Map<String, dynamic>;
-      expect(rootVer['version'], '1.1.7');
-      expect(rootVer['build_number'], '18');
-      expect(rootVer['buildNumber'], 18);
+      expect(rootVer['version'], '1.1.8');
+      expect(rootVer['build_number'], '19');
+      expect(rootVer['buildNumber'], 19);
 
       final webVer = jsonDecode(File('web/version.json').readAsStringSync())
           as Map<String, dynamic>;
-      expect(webVer['version'], '1.1.7');
-      expect(webVer['build_number'], '18');
-      expect(webVer['buildNumber'], 18);
+      expect(webVer['version'], '1.1.8');
+      expect(webVer['build_number'], '19');
+      expect(webVer['buildNumber'], 19);
     });
   });
 }

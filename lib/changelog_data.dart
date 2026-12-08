@@ -13,6 +13,15 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.1.8',
+      title: 'Debrify Two-Pane Source Chooser, Strict IMDb tt Resolution & 15s Parallel Aggregator',
+      changes: [
+        'Enforced strict tt\\d+ IMDb validation and TMDB /external_ids resolution before querying Stremio addons, preventing HTTP 400 errors from numeric/tmdb IDs on Comet, TorBox, and AIOStreams',
+        'Built Debrify-style two-pane Choose a source UI with a 260px SOURCES sidebar (live per-provider spinners, counts, search status footer) and Sort / Filter / full release metadata cards (size, seeders, leechers, tracker, age, color-coded quality/HDR/audio tags)',
+        'Upgraded unified aggregator to 15s independent parallel per-provider timeouts, added per-server Personal Media reporting, and completely excluded Live IPTV channels from Movie/TV streams',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.1.7',
       title: 'Web IPTV Preview hls.js, DEOVR Player Bar & Settings Focus Navigation',
       changes: [
