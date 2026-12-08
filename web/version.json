@@ -1,7 +1,8 @@
 {
   "app_name": "FLOX",
-  "version": "1.1.3",
-  "build_number": "14",
+  "version": "1.1.6",
+  "build_number": "17",
+  "buildNumber": 17,
   "package_name": "flox",
-  "notes": "v1.1.3+14: Unified parallel stream aggregator fix across Debrid (RD, TB, AD, PM), Stremio addons, CloudStream repos, Torrent indexers, and External addons (Umax, FlixStreams, EasyNews) with per-provider timeouts, progressive UI updates, and [StreamAggregator] debug logging."
+  "notes": "v1.1.6+17: Unified Debrid/Addon streams with persistent TMDB-to-IMDb caching & 12s parallel timeouts, embedded IPTV live preview surface fix & row Play Arrow (▶), default MPV player & Playback Error D-pad focus fix, real official brand logos for all 23 OTT Services & US region/TV genre fallbacks, clean main navigation with top-level Addons, Web hls.js & desktop protocol launch, standardized icons, and OTA updater."
 }

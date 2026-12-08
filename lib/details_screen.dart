@@ -1003,76 +1003,14 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
     if (_resolvedImdbId != null && _resolvedImdbId!.startsWith('tt')) {
       return _resolvedImdbId;
     }
-    final rawId = widget.mediaId.trim();
-    if (rawId.startsWith('tt')) {
-      _resolvedImdbId = rawId;
-      return rawId;
-    }
-
-    final cleanNumeric = rawId
-        .replaceFirst(RegExp(r'^tmdb:?', caseSensitive: false), '')
-        .trim();
-    final tmdbKey = FloxSettingsStore.tmdbApiKey.trim();
-    final tmdbType = normalizedType == 'series' ? 'tv' : 'movie';
-
-    if (RegExp(r'^\d+$').hasMatch(cleanNumeric) && tmdbKey.isNotEmpty) {
-      try {
-        final tmdbReq = FloxIptvIngestionService.buildTmdbRequest(
-          '/3/$tmdbType/$cleanNumeric/external_ids',
-          apiKeyOrToken: tmdbKey,
-        );
-        final res = await FloxIptvIngestionService.resilientGet(
-          tmdbReq.uri.toString(),
-          extraHeaders: tmdbReq.headers,
-          timeout: const Duration(seconds: 6),
-        );
-        if (res.statusCode == 200) {
-          final data =
-              jsonDecode(utf8.decode(res.bodyBytes, allowMalformed: true));
-          if (data is Map) {
-            final imdb = (data['imdb_id'] ?? '').toString().trim();
-            if (imdb.startsWith('tt')) {
-              _resolvedImdbId = imdb;
-              return imdb;
-            }
-          }
-        }
-      } catch (_) {}
-    }
-
-    if (title.trim().isNotEmpty) {
-      try {
-        final searchUri = Uri.https(
-          'v3-cinemeta.strem.io',
-          '/catalog/$normalizedType/search=${Uri.encodeComponent(title.trim())}.json',
-        );
-        final res = await FloxIptvIngestionService.resilientGet(
-          searchUri.toString(),
-          timeout: const Duration(seconds: 6),
-        );
-        if (res.statusCode == 200) {
-          final dec =
-              jsonDecode(utf8.decode(res.bodyBytes, allowMalformed: true));
-          final metas = (dec is Map ? dec['metas'] as List? : null) ?? const [];
-          final normTitle = title.toLowerCase().trim();
-          String? bestTt;
-          for (final m in metas) {
-            if (m is! Map) continue;
-            final mid = (m['id'] ?? '').toString().trim();
-            if (!mid.startsWith('tt')) continue;
-            final mName = (m['name'] ?? '').toString().toLowerCase().trim();
-            if (mName == normTitle) {
-              _resolvedImdbId = mid;
-              return mid;
-            }
-            bestTt ??= mid;
-          }
-          if (bestTt != null) {
-            _resolvedImdbId = bestTt;
-            return bestTt;
-          }
-        }
-      } catch (_) {}
+    final resolved = await FloxPlaybackProviderService.resolveImdbId(
+      mediaId: widget.mediaId,
+      title: title,
+      mediaType: normalizedType,
+    );
+    if (resolved != null && resolved.startsWith('tt')) {
+      _resolvedImdbId = resolved;
+      return resolved;
     }
     return null;
   }

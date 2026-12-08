@@ -3341,93 +3341,37 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
                               ),
                             ),
                             const SizedBox(height: 16),
-                            Wrap(
-                              spacing: 10,
-                              runSpacing: 10,
-                              alignment: WrapAlignment.center,
-                              children: [
-                                ElevatedButton.icon(
-                                  style: ElevatedButton.styleFrom(
-                                    backgroundColor: const Color(0xFFF43F5E),
-                                    foregroundColor: Colors.white,
-                                  ),
-                                  onPressed: _openCurrentMedia,
-                                  icon: const Icon(Icons.refresh_rounded,
-                                      size: 18),
-                                  label: const Text('Retry'),
-                                ),
-                                if (!_isIptv)
-                                  OutlinedButton.icon(
-                                    style: OutlinedButton.styleFrom(
-                                      foregroundColor: const Color(0xFF38BDF8),
-                                      side: const BorderSide(
-                                        color: Color(0xFF38BDF8),
+                            FocusTraversalGroup(
+                              policy: OrderedTraversalPolicy(),
+                              child: _FloxPlaybackErrorActionRow(
+                                isIptv: _isIptv,
+                                hasWebStreamUrl:
+                                    kIsWeb && _currentStreamUrl.isNotEmpty,
+                                onRetry: _openCurrentMedia,
+                                onMoreSources: _openMoreSourcesFallbackPicker,
+                                onExternalPlayer: _launchInExternalPlayer,
+                                onOpenDesktopVlc: () async {
+                                  await Clipboard.setData(
+                                    ClipboardData(text: _currentStreamUrl),
+                                  );
+                                  await launchUrl(
+                                    Uri.parse(
+                                      FloxMediaEngine
+                                          .buildDesktopExternalProtocolUri(
+                                        'vlc',
+                                        _currentStreamUrl,
                                       ),
                                     ),
-                                    onPressed: _openMoreSourcesFallbackPicker,
-                                    icon: const Icon(Icons.layers_rounded,
-                                        size: 18),
-                                    label: const Text(
-                                      'More Sources (Addons / Debrid)',
-                                    ),
-                                  ),
-                                OutlinedButton.icon(
-                                  style: OutlinedButton.styleFrom(
-                                    foregroundColor: Colors.white,
-                                    side:
-                                        const BorderSide(color: Colors.white30),
-                                  ),
-                                  onPressed: _launchInExternalPlayer,
-                                  icon: const Icon(Icons.open_in_new_rounded,
-                                      size: 18),
-                                  label: const Text('External Player'),
-                                ),
-                                if (kIsWeb && _currentStreamUrl.isNotEmpty) ...[
-                                  ElevatedButton.icon(
-                                    style: ElevatedButton.styleFrom(
-                                      backgroundColor: const Color(0xFF0EA5E9),
-                                      foregroundColor: Colors.black,
-                                    ),
-                                    onPressed: () async {
-                                      await Clipboard.setData(
-                                        ClipboardData(text: _currentStreamUrl),
-                                      );
-                                      await launchUrl(
-                                        Uri.parse(
-                                          FloxMediaEngine
-                                              .buildDesktopExternalProtocolUri(
-                                            'vlc',
-                                            _currentStreamUrl,
-                                          ),
-                                        ),
-                                        mode: LaunchMode.externalApplication,
-                                      );
-                                    },
-                                    icon: const Icon(
-                                      Icons.play_circle_filled_rounded,
-                                      size: 18,
-                                    ),
-                                    label: const Text('Open in Desktop VLC'),
-                                  ),
-                                  OutlinedButton.icon(
-                                    style: OutlinedButton.styleFrom(
-                                      foregroundColor: const Color(0xFF34D399),
-                                      side: const BorderSide(
-                                        color: Color(0xFF34D399),
-                                      ),
-                                    ),
-                                    onPressed: () async {
-                                      await Clipboard.setData(
-                                        ClipboardData(text: _currentStreamUrl),
-                                      );
-                                      _showToast('Stream URL copied');
-                                    },
-                                    icon: const Icon(Icons.copy_rounded,
-                                        size: 17),
-                                    label: const Text('Copy Stream URL'),
-                                  ),
-                                ],
-                              ],
+                                    mode: LaunchMode.externalApplication,
+                                  );
+                                },
+                                onCopyStreamUrl: () async {
+                                  await Clipboard.setData(
+                                    ClipboardData(text: _currentStreamUrl),
+                                  );
+                                  _showToast('Stream URL copied');
+                                },
+                              ),
                             ),
                           ],
                         ),
@@ -3914,3 +3858,213 @@ class _OsdActionButtonState extends State<_OsdActionButton> {
     );
   }
 }
+
+class _FloxPlaybackErrorActionRow extends StatefulWidget {
+  final bool isIptv;
+  final bool hasWebStreamUrl;
+  final VoidCallback onRetry;
+  final VoidCallback onMoreSources;
+  final VoidCallback onExternalPlayer;
+  final VoidCallback onOpenDesktopVlc;
+  final VoidCallback onCopyStreamUrl;
+
+  const _FloxPlaybackErrorActionRow({
+    required this.isIptv,
+    required this.hasWebStreamUrl,
+    required this.onRetry,
+    required this.onMoreSources,
+    required this.onExternalPlayer,
+    required this.onOpenDesktopVlc,
+    required this.onCopyStreamUrl,
+  });
+
+  @override
+  State<_FloxPlaybackErrorActionRow> createState() =>
+      _FloxPlaybackErrorActionRowState();
+}
+
+class _FloxPlaybackErrorActionRowState
+    extends State<_FloxPlaybackErrorActionRow> {
+  final FocusNode _retryNode = FocusNode(debugLabel: 'err_retry');
+  final FocusNode _moreSourcesNode = FocusNode(debugLabel: 'err_more_sources');
+  final FocusNode _externalNode = FocusNode(debugLabel: 'err_external_player');
+  final FocusNode _webVlcNode = FocusNode(debugLabel: 'err_web_vlc');
+  final FocusNode _webCopyNode = FocusNode(debugLabel: 'err_web_copy');
+
+  List<FocusNode> get _orderedNodes => [
+        _retryNode,
+        if (!widget.isIptv) _moreSourcesNode,
+        _externalNode,
+        if (widget.hasWebStreamUrl) _webVlcNode,
+        if (widget.hasWebStreamUrl) _webCopyNode,
+      ];
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _retryNode.canRequestFocus) {
+        _retryNode.requestFocus();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _retryNode.dispose();
+    _moreSourcesNode.dispose();
+    _externalNode.dispose();
+    _webVlcNode.dispose();
+    _webCopyNode.dispose();
+    super.dispose();
+  }
+
+  KeyEventResult _handleHorizontalKey(FocusNode current, KeyEvent event) {
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+      return KeyEventResult.ignored;
+    }
+    final nodes = _orderedNodes;
+    final idx = nodes.indexOf(current);
+    if (idx < 0) return KeyEventResult.ignored;
+    if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
+      final next = nodes[(idx + 1) % nodes.length];
+      if (next.canRequestFocus) next.requestFocus();
+      return KeyEventResult.handled;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
+      final prev = nodes[(idx - 1 + nodes.length) % nodes.length];
+      if (prev.canRequestFocus) prev.requestFocus();
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  Widget _buildBtn({
+    required FocusNode node,
+    required double order,
+    required IconData icon,
+    required String label,
+    required Color baseBg,
+    required Color borderColor,
+    required Color textColor,
+    required VoidCallback onTap,
+    bool autofocus = false,
+  }) {
+    return FocusTraversalOrder(
+      order: NumericFocusOrder(order),
+      child: FloxTvFocusable(
+        focusNode: node,
+        autofocus: autofocus,
+        ensureVisible: false,
+        borderRadius: BorderRadius.circular(10),
+        onKeyEvent: (_, event) => _handleHorizontalKey(node, event),
+        onTap: onTap,
+        builder: (_, focused) => AnimatedContainer(
+          duration: const Duration(milliseconds: 100),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            color: focused ? kFloxTvAccent : baseBg,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: focused ? Colors.white : borderColor,
+              width: focused ? 2.2 : 1.2,
+            ),
+            boxShadow: focused
+                ? [
+                    BoxShadow(
+                      color: kFloxTvAccent.withValues(alpha: 0.45),
+                      blurRadius: 12,
+                    ),
+                  ]
+                : null,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                icon,
+                size: 18,
+                color: focused ? const Color(0xFF090B10) : textColor,
+              ),
+              const SizedBox(width: 7),
+              Text(
+                label,
+                style: TextStyle(
+                  color: focused ? const Color(0xFF090B10) : textColor,
+                  fontSize: FloxTypography.bodyTitleSize,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Wrap(
+      spacing: 10,
+      runSpacing: 10,
+      alignment: WrapAlignment.center,
+      children: [
+        _buildBtn(
+          node: _retryNode,
+          order: 1.0,
+          autofocus: true,
+          icon: Icons.refresh_rounded,
+          label: 'Retry',
+          baseBg: const Color(0xFFF43F5E),
+          borderColor: const Color(0xFFF43F5E),
+          textColor: Colors.white,
+          onTap: widget.onRetry,
+        ),
+        if (!widget.isIptv)
+          _buildBtn(
+            node: _moreSourcesNode,
+            order: 2.0,
+            icon: Icons.layers_rounded,
+            label: 'More Sources (Addons / Debrid)',
+            baseBg: const Color(0xFF141824),
+            borderColor: const Color(0xFF38BDF8),
+            textColor: const Color(0xFF38BDF8),
+            onTap: widget.onMoreSources,
+          ),
+        _buildBtn(
+          node: _externalNode,
+          order: 3.0,
+          icon: Icons.open_in_new_rounded,
+          label: 'External Player',
+          baseBg: const Color(0xFF141824),
+          borderColor: Colors.white30,
+          textColor: Colors.white,
+          onTap: widget.onExternalPlayer,
+        ),
+        if (widget.hasWebStreamUrl) ...[
+          _buildBtn(
+            node: _webVlcNode,
+            order: 4.0,
+            icon: Icons.play_circle_filled_rounded,
+            label: 'Open in Desktop VLC',
+            baseBg: const Color(0xFF0EA5E9),
+            borderColor: const Color(0xFF0EA5E9),
+            textColor: Colors.black,
+            onTap: widget.onOpenDesktopVlc,
+          ),
+          _buildBtn(
+            node: _webCopyNode,
+            order: 5.0,
+            icon: Icons.copy_rounded,
+            label: 'Copy Stream URL',
+            baseBg: const Color(0xFF141824),
+            borderColor: const Color(0xFF34D399),
+            textColor: const Color(0xFF34D399),
+            onTap: widget.onCopyStreamUrl,
+          ),
+        ],
+      ],
+    );
+  }
+}
+

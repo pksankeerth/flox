@@ -60,8 +60,8 @@ class FloxVersionService {
   FloxVersionService._();
   static final FloxVersionService instance = FloxVersionService._();
 
-  static const String appVersion = '1.1.3';
-  static const String appBuildNumber = '14';
+  static const String appVersion = '1.1.6';
+  static const String appBuildNumber = '17';
 
   static String get _fallbackSemver {
     final latest = FloxChangelogData.releases.isNotEmpty
@@ -158,7 +158,8 @@ class FloxVersionService {
         ).toString(),
       if (cleanBase.isNotEmpty) '$cleanBase/version.json?t=$ts',
       if (cleanBase.isNotEmpty) '$cleanBase/api/release?t=$ts',
-      'https://api.github.com/repos/floxtv/flox/releases/latest',
+      'https://api.github.com/repos/pksankeerth/flox/releases/latest',
+      'https://raw.githubusercontent.com/pksankeerth/flox/main/version.json?t=$ts',
     ];
 
     String foundVersion = '';
@@ -168,7 +169,7 @@ class FloxVersionService {
     String foundDesktopUrl = '';
     String foundReleasePageUrl = cleanBase.isNotEmpty
         ? cleanBase
-        : 'https://github.com/floxtv/flox/releases/latest';
+        : 'https://github.com/pksankeerth/flox/releases/latest';
 
     final client = http.Client();
     try {

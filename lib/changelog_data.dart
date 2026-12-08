@@ -13,6 +13,34 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.1.6',
+      title: 'Unified Debrid/Addon Streams, Embedded IPTV Preview, Real OTT Logos & OTA Rollout',
+      changes: [
+        'Added persistent local TMDB-to-IMDb (tt...) caching shared across Home, Services, Genres, Search, Details, and the Stream Aggregator with 12s per-provider parallel timeouts and live per-source stream counts',
+        'Fixed Android / Fire TV embedded IPTV Live Preview video surface attachment (androidAttachSurfaceAfterVideoParameters: false, post-frame surface mount, non-occluding black backing, and automatic VLC/3.0.20 User-Agent + HTTP reconnect fallback)',
+        'Removed the unwanted Play Channel button from the preview box, restored the row Play Arrow (▶) next to Star (☆) and Maximize (⛶), set MPV as the default player engine, fixed the Playback Error D-pad focus trap, and consolidated duplicate sync overlays into one compact header pill',
+        'Upgraded the Home Services rail to clean logo-only dark rounded cards with verified official brand logos for all 23 OTT services (no monograms or region subtitles), automatic US watch_region fallback on 0 results, and full TV Show genre ID mapping (Action 10759, Sci-Fi 10765, War 10768)',
+        'Updated cross-platform OTA updater endpoints to pksankeerth/flox with version.json + GitHub Releases detection, synchronized Android/Web/Windows icons, and verified Web hls.js v1.7.4 + desktop protocol handlers (vlc://, potplayer://, mpv://, iina://)',
+      ],
+    ),
+    FloxChangelogRelease(
+      version: 'v1.1.5',
+      title: 'Embedded IPTV Preview Surface & D-Pad Navigation Polish',
+      changes: [
+        'Restored smooth virtualized IPTV channel row D-pad navigation with row Play Arrow (▶) for inline preview and OK/Maximize (⛶) promotion to fullscreen playback',
+        'Consolidated duplicate IPTV sync overlays into a single non-blocking header indicator and guaranteed sync state cleanup in finally blocks',
+        'Resolved Fire TV D-pad Left/Right focus trap inside the Playback Error dialog across Retry, More Sources, and External Player controls',
+      ],
+    ),
+    FloxChangelogRelease(
+      version: 'v1.1.4',
+      title: 'Services Rail Official Logos & Genres TV Filtering',
+      changes: [
+        'Replaced monogram placeholders and region text subtitles on Home Services cards with real official brand logos across all 23 streaming platforms',
+        'Added automatic US watch_region fallback when regional TMDB provider discovery returns zero items and mapped movie genres to TV Show equivalents',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.1.3',
       title: 'Unified Parallel Stream Aggregator & Multi-Provider Resolution Fix',
       changes: [

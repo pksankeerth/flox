@@ -367,10 +367,72 @@ class FloxWatchProviderCatalog {
       icon: Icons.public_rounded,
       accentColor: Color(0xFF60A5FA),
     ),
+    FloxGenrePreset(
+      id: 'fantasy',
+      name: 'Fantasy',
+      tmdbMovieGenreId: 14,
+      tmdbTvGenreId: 10765,
+      icon: Icons.auto_fix_high_rounded,
+      accentColor: Color(0xFFC084FC),
+    ),
+    FloxGenrePreset(
+      id: 'war',
+      name: 'War',
+      tmdbMovieGenreId: 10752,
+      tmdbTvGenreId: 10768,
+      icon: Icons.shield_rounded,
+      accentColor: Color(0xFF94A3B8),
+    ),
   ];
 
+  /// Maps TMDB Movie genre IDs to their official TMDB TV Show equivalents
+  /// (e.g., Action `28` -> `10759`, Sci-Fi `878` -> `10765`, War `10752` -> `10768`).
+  static int tvGenreIdForMovieGenre(int movieGenreId) {
+    return switch (movieGenreId) {
+      28 || 12 => 10759, // Action / Adventure -> Action & Adventure
+      878 || 14 => 10765, // Sci-Fi / Fantasy -> Sci-Fi & Fantasy
+      10752 => 10768, // War -> War & Politics
+      53 || 27 => 9648, // Thriller / Horror -> Mystery
+      _ => movieGenreId,
+    };
+  }
+
+  /// Verified official brand logos (TMDB `image.tmdb.org` paths + official
+  /// high-res fallbacks) so every service renders its real logo immediately,
+  /// automatically refreshed from live TMDB `/3/watch/providers` when configured.
+  static const Map<int, String> verifiedFallbackLogos = {
+    8: 'https://image.tmdb.org/t/p/w185/pbpMk2JmcoNnQwx5JGpXngfoWtp.jpg', // Netflix
+    9: 'https://image.tmdb.org/t/p/w185/pvske1MyAoymrs5bguRfVqYiM9a.jpg', // Prime Video US
+    119: 'https://image.tmdb.org/t/p/w185/pvske1MyAoymrs5bguRfVqYiM9a.jpg', // Prime Video IN
+    2336: 'https://image.tmdb.org/t/p/w185/7Fl8ylPDclt3ZYgNbW2t7rbZE9I.jpg', // JioHotstar
+    122: 'https://image.tmdb.org/t/p/w185/7Fl8ylPDclt3ZYgNbW2t7rbZE9I.jpg', // Hotstar
+    337: 'https://image.tmdb.org/t/p/w185/97yvRBw1GzX7fXprcF80er19ot.jpg', // Disney+
+    350: 'https://image.tmdb.org/t/p/w185/2E03IAZsX4ZaUqM7tXlctEPMGWS.jpg', // Apple TV+
+    1899: 'https://image.tmdb.org/t/p/w185/jbe4gVSfRlbPTdESXhEKpornsfu.jpg', // Max / HBO Max
+    384: 'https://image.tmdb.org/t/p/w185/jbe4gVSfRlbPTdESXhEKpornsfu.jpg', // HBO Max legacy
+    15: 'https://image.tmdb.org/t/p/w185/bxBlRPEPpMVDc4jMhSrTf2339DW.jpg', // Hulu
+    531: 'https://image.tmdb.org/t/p/w185/h5DcR0J2EESLitnhR8xLG1QymTE.jpg', // Paramount+
+    636: 'https://image.tmdb.org/t/p/w185/efu1Cqc63XrPBoreYnf2mn0Nizj.jpg', // MGM+
+    583: 'https://image.tmdb.org/t/p/w185/efu1Cqc63XrPBoreYnf2mn0Nizj.jpg', // MGM+ alt
+    73: 'https://image.tmdb.org/t/p/w185/zLYr7OPvpskMA4S79E3vlCi71iC.jpg', // Tubi
+    11: 'https://image.tmdb.org/t/p/w185/fj9Y8iIMFUC6952HwxbGixTQPb7.jpg', // MUBI
+    237: 'https://www.google.com/s2/favicons?domain=sonyliv.com&sz=256', // SonyLIV
+    232: 'https://image.tmdb.org/t/p/w185/5vfrJQgNe9UnHVgVNAwZTy0Jo9o.jpg', // ZEE5
+    386: 'https://image.tmdb.org/t/p/w185/2aGrp1xw3qhwCYvNGAJZPdjfeeX.jpg', // Peacock
+    300: 'https://image.tmdb.org/t/p/w185/dB8G41Q6tSL5NBisrIeqByfepBc.jpg', // Pluto TV
+    207: 'https://www.google.com/s2/favicons?domain=therokuchannel.roku.com&sz=256', // The Roku Channel
+    538: 'https://image.tmdb.org/t/p/w185/vLZKlXUNDcZR7ilvfY9Wr9k80FZ.jpg', // Plex
+    561: 'https://www.google.com/s2/favicons?domain=lionsgateplay.com&sz=256', // Lionsgate Play
+    1898: 'https://image.tmdb.org/t/p/w185/68MNrwlkpF7WnmNPXLah69CR5cb.jpg', // Amazon MX Player
+    515: 'https://image.tmdb.org/t/p/w185/9A1JSVmSxsyaBK4SUFsYVqbAYfW.jpg', // MX Player
+    43: 'https://image.tmdb.org/t/p/w185/eWp5LdR4p4uKL0wACBBXapDV2lB.jpg', // Starz
+    309: 'https://image.tmdb.org/t/p/w185/uW4dPCcbXaaFTyfL5HwhuDt5akK.jpg', // Sun NXT
+    532: 'https://www.google.com/s2/favicons?domain=aha.video&sz=256', // Aha
+    315: 'https://www.google.com/s2/favicons?domain=hoichoi.tv&sz=256', // Hoichoi
+  };
+
   static final ValueNotifier<Map<int, String>> logoUrlsNotifier =
-      ValueNotifier<Map<int, String>>(const {});
+      ValueNotifier<Map<int, String>>(verifiedFallbackLogos);
 
   static bool _initialized = false;
   static Future<void>? _inFlightFetch;
@@ -383,6 +445,10 @@ class FloxWatchProviderCatalog {
       final url = logoMap[id];
       if (url != null && url.isNotEmpty) return url;
     }
+    for (final id in service.defaultProviderIds) {
+      final fallback = verifiedFallbackLogos[id];
+      if (fallback != null && fallback.isNotEmpty) return fallback;
+    }
     return null;
   }
 
@@ -394,7 +460,10 @@ class FloxWatchProviderCatalog {
   }
 
   static Future<void> _loadLogosInternal() async {
-    final merged = <int, String>{...logoUrlsNotifier.value};
+    final merged = <int, String>{
+      ...verifiedFallbackLogos,
+      ...logoUrlsNotifier.value,
+    };
     bool cacheFresh = false;
 
     if (!_initialized) {
@@ -415,15 +484,13 @@ class FloxWatchProviderCatalog {
             });
           }
         }
-        if (merged.isNotEmpty && tsMs > 0) {
+        if (tsMs > 0) {
           final age = DateTime.now().millisecondsSinceEpoch - tsMs;
           cacheFresh = age < _cacheTtl.inMilliseconds;
         }
-        if (merged.isNotEmpty) {
-          logoUrlsNotifier.value = Map<int, String>.unmodifiable(merged);
-        }
+        logoUrlsNotifier.value = Map<int, String>.unmodifiable(merged);
       } catch (_) {}
-    } else if (merged.isNotEmpty) {
+    } else if (logoUrlsNotifier.value.length > verifiedFallbackLogos.length) {
       cacheFresh = true;
     }
 
@@ -435,34 +502,39 @@ class FloxWatchProviderCatalog {
     };
 
     try {
-      for (final region in const ['US', 'IN']) {
-        final req = FloxIptvIngestionService.buildTmdbRequest(
-          '/3/watch/providers/movie',
-          queryParameters: {
-            'language': 'en-US',
-            'watch_region': region,
-          },
-          apiKeyOrToken: apiKey,
-        );
-        final res = await FloxIptvIngestionService.resilientGet(
-          req.uri.toString(),
-          extraHeaders: req.headers,
-          timeout: const Duration(seconds: 6),
-        );
-        if (res.statusCode != 200) continue;
-        final decoded =
-            jsonDecode(utf8.decode(res.bodyBytes, allowMalformed: true));
-        final list = (decoded is Map ? decoded['results'] as List? : null) ??
-            const [];
-        for (final raw in list) {
-          if (raw is! Map) continue;
-          final pid = raw['provider_id'] is int
-              ? raw['provider_id'] as int
-              : int.tryParse((raw['provider_id'] ?? '').toString());
-          if (pid == null || !wantedIds.contains(pid)) continue;
-          final logoPath = (raw['logo_path'] ?? '').toString().trim();
-          if (logoPath.isEmpty) continue;
-          merged[pid] = 'https://image.tmdb.org/t/p/w185$logoPath';
+      for (final path in const [
+        '/3/watch/providers/movie',
+        '/3/watch/providers/tv',
+      ]) {
+        for (final region in const ['US', 'IN']) {
+          final req = FloxIptvIngestionService.buildTmdbRequest(
+            path,
+            queryParameters: {
+              'language': 'en-US',
+              'watch_region': region,
+            },
+            apiKeyOrToken: apiKey,
+          );
+          final res = await FloxIptvIngestionService.resilientGet(
+            req.uri.toString(),
+            extraHeaders: req.headers,
+            timeout: const Duration(seconds: 6),
+          );
+          if (res.statusCode != 200) continue;
+          final decoded =
+              jsonDecode(utf8.decode(res.bodyBytes, allowMalformed: true));
+          final list = (decoded is Map ? decoded['results'] as List? : null) ??
+              const [];
+          for (final raw in list) {
+            if (raw is! Map) continue;
+            final pid = raw['provider_id'] is int
+                ? raw['provider_id'] as int
+                : int.tryParse((raw['provider_id'] ?? '').toString());
+            if (pid == null || !wantedIds.contains(pid)) continue;
+            final logoPath = (raw['logo_path'] ?? '').toString().trim();
+            if (logoPath.isEmpty) continue;
+            merged[pid] = 'https://image.tmdb.org/t/p/w185$logoPath';
+          }
         }
       }
 
@@ -568,7 +640,7 @@ class _FloxServicesRailSectionState extends State<FloxServicesRailSection> {
           ),
           const SizedBox(height: 6),
           SizedBox(
-            height: 100,
+            height: 98,
             child: ValueListenableBuilder<Map<int, String>>(
               valueListenable: FloxWatchProviderCatalog.logoUrlsNotifier,
               builder: (_, logoMap, _) => ListView.separated(
@@ -621,132 +693,88 @@ class _ServiceBrandCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      width: 156,
-      height: 84,
-      child: FloxTvFocusable(
-        focusNode: focusNode,
-        borderRadius: BorderRadius.circular(16),
-        scaleOnFocus: 1.04,
-        onKeyEvent: (_, event) {
-          if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
-            return KeyEventResult.ignored;
-          }
-          if (event.logicalKey == LogicalKeyboardKey.arrowLeft &&
-              onMoveLeft != null) {
-            onMoveLeft!();
-            return KeyEventResult.handled;
-          }
-          if (event.logicalKey == LogicalKeyboardKey.arrowUp &&
-              onMoveUp != null) {
-            onMoveUp!();
-            return KeyEventResult.handled;
-          }
-          if (event.logicalKey == LogicalKeyboardKey.arrowDown &&
-              onMoveDown != null) {
-            onMoveDown!();
-            return KeyEventResult.handled;
-          }
-          return KeyEventResult.ignored;
-        },
-        onTap: onTap,
-        builder: (_, focused) => AnimatedContainer(
-          duration: const Duration(milliseconds: 110),
-          curve: Curves.easeOut,
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          decoration: BoxDecoration(
-            color: focused
-                ? const Color(0xFF1A202D)
-                : const Color(0xFF14161D),
+    return Semantics(
+      label: service.name,
+      button: true,
+      child: Tooltip(
+        message: service.name,
+        waitDuration: const Duration(milliseconds: 500),
+        child: SizedBox(
+          width: 120,
+          height: 82,
+          child: FloxTvFocusable(
+            focusNode: focusNode,
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(
-              color: focused
-                  ? const Color(0xFF38BDF8)
-                  : const Color(0xFF262A36),
-              width: focused ? 2.5 : 1.5,
+            scaleOnFocus: 1.05,
+            onKeyEvent: (_, event) {
+              if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+                return KeyEventResult.ignored;
+              }
+              if (event.logicalKey == LogicalKeyboardKey.arrowLeft &&
+                  onMoveLeft != null) {
+                onMoveLeft!();
+                return KeyEventResult.handled;
+              }
+              if (event.logicalKey == LogicalKeyboardKey.arrowUp &&
+                  onMoveUp != null) {
+                onMoveUp!();
+                return KeyEventResult.handled;
+              }
+              if (event.logicalKey == LogicalKeyboardKey.arrowDown &&
+                  onMoveDown != null) {
+                onMoveDown!();
+                return KeyEventResult.handled;
+              }
+              return KeyEventResult.ignored;
+            },
+            onTap: onTap,
+            builder: (_, focused) => AnimatedContainer(
+              duration: const Duration(milliseconds: 110),
+              curve: Curves.easeOut,
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: focused
+                    ? const Color(0xFF1A202D)
+                    : const Color(0xFF14161D),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(
+                  color: focused
+                      ? const Color(0xFF38BDF8)
+                      : const Color(0xFF262A36),
+                  width: focused ? 2.5 : 1.5,
+                ),
+                boxShadow: focused
+                    ? [
+                        BoxShadow(
+                          color: const Color(0xFF38BDF8).withValues(alpha: 0.42),
+                          blurRadius: 14,
+                          spreadRadius: 0.5,
+                        ),
+                        BoxShadow(
+                          color: Colors.white.withValues(alpha: 0.18),
+                          blurRadius: 4,
+                        ),
+                      ]
+                    : null,
+              ),
+              alignment: Alignment.center,
+              child: (logoUrl != null && logoUrl!.isNotEmpty)
+                  ? ClipRRect(
+                      borderRadius: BorderRadius.circular(10),
+                      child: Image.network(
+                        logoUrl!,
+                        width: 60,
+                        height: 60,
+                        fit: BoxFit.contain,
+                        filterQuality: FilterQuality.medium,
+                        webHtmlElementStrategy: WebHtmlElementStrategy.prefer,
+                        errorBuilder: (_, _, _) => _ServiceFallbackWordmark(
+                          service: service,
+                        ),
+                      ),
+                    )
+                  : _ServiceFallbackWordmark(service: service),
             ),
-            boxShadow: focused
-                ? [
-                    BoxShadow(
-                      color: const Color(0xFF38BDF8).withValues(alpha: 0.42),
-                      blurRadius: 14,
-                      spreadRadius: 0.5,
-                    ),
-                    BoxShadow(
-                      color: Colors.white.withValues(alpha: 0.2),
-                      blurRadius: 4,
-                    ),
-                  ]
-                : null,
-          ),
-          child: Row(
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(10),
-                child: Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    color: service.accentColor.withValues(alpha: 0.16),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                      color: service.accentColor.withValues(alpha: 0.45),
-                    ),
-                  ),
-                  alignment: Alignment.center,
-                  child: (logoUrl != null && logoUrl!.isNotEmpty)
-                      ? Image(
-                          image: ResizeImage(
-                            NetworkImage(logoUrl!),
-                            width: 96,
-                            height: 96,
-                          ),
-                          width: 40,
-                          height: 40,
-                          fit: BoxFit.cover,
-                          filterQuality: FilterQuality.medium,
-                          errorBuilder: (_, _, _) => _ServiceFallbackMonogram(
-                            service: service,
-                          ),
-                        )
-                      : _ServiceFallbackMonogram(service: service),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Text(
-                      service.name,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: focused ? Colors.white : Colors.white.withValues(alpha: 0.92),
-                        fontSize: FloxTypography.subtitleSize,
-                        fontWeight: FontWeight.w800,
-                        height: 1.15,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      service.supportedRegions.join(' / '),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: focused
-                            ? const Color(0xFF38BDF8)
-                            : Colors.white.withValues(alpha: 0.48),
-                        fontSize: 10.0,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.5,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
           ),
         ),
       ),
@@ -754,22 +782,24 @@ class _ServiceBrandCard extends StatelessWidget {
   }
 }
 
-class _ServiceFallbackMonogram extends StatelessWidget {
+class _ServiceFallbackWordmark extends StatelessWidget {
   final FloxStreamingServiceSpec service;
 
-  const _ServiceFallbackMonogram({required this.service});
+  const _ServiceFallbackWordmark({required this.service});
 
   @override
   Widget build(BuildContext context) {
     return Text(
-      service.shortCode,
-      maxLines: 1,
-      overflow: TextOverflow.fade,
+      service.name,
+      maxLines: 2,
+      textAlign: TextAlign.center,
+      overflow: TextOverflow.ellipsis,
       style: TextStyle(
-        color: service.accentColor,
-        fontSize: service.shortCode.length > 3 ? 10.0 : 12.0,
+        color: Colors.white.withValues(alpha: 0.92),
+        fontSize: FloxTypography.subtitleSize,
         fontWeight: FontWeight.w900,
         letterSpacing: 0.2,
+        height: 1.15,
       ),
     );
   }
@@ -1080,51 +1110,95 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
 
     try {
       final path = _isTvTab ? '/3/discover/tv' : '/3/discover/movie';
-      final qp = <String, String>{
-        'language': 'en-US',
-        'sort_by': 'popularity.desc',
-        'include_adult': _allowRestricted ? 'true' : 'false',
-        'page': '$nextPage',
-      };
-      if (widget.service != null) {
-        qp['with_watch_providers'] =
-            widget.service!.providerQueryForRegion(_activeRegion);
-        qp['watch_region'] = _activeRegion;
-      } else if (widget.genre != null) {
-        qp['with_genres'] = (_isTvTab
-                ? widget.genre!.tmdbTvGenreId
-                : widget.genre!.tmdbMovieGenreId)
-            .toString();
+      Future<({int statusCode, List results, int totalPages})> fetchDiscover(
+        String region,
+        String providerQuery,
+      ) async {
+        final qp = <String, String>{
+          'language': 'en-US',
+          'sort_by': 'popularity.desc',
+          'include_adult': _allowRestricted ? 'true' : 'false',
+          'page': '$nextPage',
+        };
+        if (widget.service != null) {
+          qp['with_watch_providers'] = providerQuery;
+          qp['watch_region'] = region;
+        } else if (widget.genre != null) {
+          final genreId = _isTvTab
+              ? (widget.genre!.tmdbTvGenreId > 0
+                  ? widget.genre!.tmdbTvGenreId
+                  : FloxWatchProviderCatalog.tvGenreIdForMovieGenre(
+                      widget.genre!.tmdbMovieGenreId,
+                    ))
+              : widget.genre!.tmdbMovieGenreId;
+          qp['with_genres'] = genreId.toString();
+        }
+
+        final req = FloxIptvIngestionService.buildTmdbRequest(
+          path,
+          queryParameters: qp,
+          apiKeyOrToken: apiKey,
+        );
+        final res = await FloxIptvIngestionService.resilientGet(
+          req.uri.toString(),
+          extraHeaders: req.headers,
+          timeout: const Duration(seconds: 8),
+        );
+        if (res.statusCode != 200) {
+          return (statusCode: res.statusCode, results: const [], totalPages: 1);
+        }
+        final decoded =
+            jsonDecode(utf8.decode(res.bodyBytes, allowMalformed: true));
+        final list =
+            (decoded is Map ? decoded['results'] as List? : null) ?? const [];
+        final pages = decoded is Map && decoded['total_pages'] is int
+            ? (decoded['total_pages'] as int).clamp(1, 50)
+            : 1;
+        return (statusCode: 200, results: list, totalPages: pages);
       }
 
-      final req = FloxIptvIngestionService.buildTmdbRequest(
-        path,
-        queryParameters: qp,
-        apiKeyOrToken: apiKey,
-      );
-      final res = await FloxIptvIngestionService.resilientGet(
-        req.uri.toString(),
-        extraHeaders: req.headers,
-        timeout: const Duration(seconds: 8),
+      var effectiveRegion = _activeRegion;
+      var fetchResult = await fetchDiscover(
+        effectiveRegion,
+        widget.service?.providerQueryForRegion(effectiveRegion) ?? '',
       );
       if (!mounted || targetKey != _cacheKey) return;
 
-      if (res.statusCode != 200) {
+      // Automatic watch_region fallback to US if regional query returns 0 results.
+      if (fetchResult.statusCode == 200 &&
+          fetchResult.results.isEmpty &&
+          reset &&
+          widget.service != null &&
+          effectiveRegion != 'US') {
+        final usQuery = widget.service!.providerQueryForRegion('US');
+        final fallback = await fetchDiscover('US', usQuery);
+        if (!mounted || targetKey != _cacheKey) return;
+        if (fallback.statusCode == 200 && fallback.results.isNotEmpty) {
+          fetchResult = fallback;
+          effectiveRegion = 'US';
+        } else if (widget.service!.defaultProviderIds.length > 1) {
+          final allIdsQuery = widget.service!.defaultProviderIds.join('|');
+          final broad = await fetchDiscover('US', allIdsQuery);
+          if (!mounted || targetKey != _cacheKey) return;
+          if (broad.statusCode == 200 && broad.results.isNotEmpty) {
+            fetchResult = broad;
+            effectiveRegion = 'US';
+          }
+        }
+      }
+
+      if (fetchResult.statusCode != 200) {
         setState(() {
           _isLoading = false;
           _isLoadingMore = false;
-          _errorText = 'TMDB returned HTTP ${res.statusCode} for $_headerTitle.';
+          _errorText =
+              'TMDB returned HTTP ${fetchResult.statusCode} for $_headerTitle.';
         });
         return;
       }
 
-      final decoded =
-          jsonDecode(utf8.decode(res.bodyBytes, allowMalformed: true));
-      final results = (decoded is Map ? decoded['results'] as List? : null) ??
-          const [];
-      final totalPages = decoded is Map && decoded['total_pages'] is int
-          ? (decoded['total_pages'] as int).clamp(1, 50)
-          : 1;
+      final results = fetchResult.results;
+      final totalPages = fetchResult.totalPages;
 
       final parsed = <_TmdbDiscoverTitle>[];
       for (final raw in results) {
@@ -1340,24 +1414,23 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
                           return ClipRRect(
                             borderRadius: BorderRadius.circular(10),
                             child: Container(
-                              width: 42,
-                              height: 42,
-                              color: svc.accentColor.withValues(alpha: 0.16),
+                              width: 44,
+                              height: 44,
+                              color: const Color(0xFF14161D),
+                              padding: const EdgeInsets.all(4),
                               alignment: Alignment.center,
                               child: (url != null && url.isNotEmpty)
-                                  ? Image(
-                                      image: ResizeImage(
-                                        NetworkImage(url),
-                                        width: 96,
-                                        height: 96,
-                                      ),
-                                      width: 42,
-                                      height: 42,
-                                      fit: BoxFit.cover,
+                                  ? Image.network(
+                                      url,
+                                      width: 36,
+                                      height: 36,
+                                      fit: BoxFit.contain,
+                                      webHtmlElementStrategy:
+                                          WebHtmlElementStrategy.prefer,
                                       errorBuilder: (_, _, _) =>
-                                          _ServiceFallbackMonogram(service: svc),
+                                          _ServiceFallbackWordmark(service: svc),
                                     )
-                                  : _ServiceFallbackMonogram(service: svc),
+                                  : _ServiceFallbackWordmark(service: svc),
                             ),
                           );
                         },

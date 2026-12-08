@@ -216,7 +216,83 @@ class FloxPlaybackProviderService {
     return '$basePart/$resource/$mediaType/$targetId.json$queryPart';
   }
 
-  /// Resolves an IMDb ID (`tt...`) from an ID, TMDB external_ids, or Cinemeta.
+  static const String _tmdbImdbCachePrefsKey = 'flox_tmdb_to_imdb_cache_v1';
+  static final Map<String, String> _tmdbImdbMemoryCache = <String, String>{};
+  static bool _tmdbImdbCacheLoaded = false;
+
+  static String _tmdbCacheKey(String normalizedType, String numericTmdbId) {
+    final tmdbType = normalizeMediaType(normalizedType) == 'series' ? 'tv' : 'movie';
+    return '$tmdbType:$numericTmdbId';
+  }
+
+  static Future<void> _ensureTmdbImdbCacheLoaded() async {
+    if (_tmdbImdbCacheLoaded) return;
+    _tmdbImdbCacheLoaded = true;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_tmdbImdbCachePrefsKey);
+      if (raw == null || raw.isEmpty) return;
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) {
+        decoded.forEach((k, v) {
+          final key = k.toString().trim();
+          final val = v?.toString().trim() ?? '';
+          if (key.isNotEmpty && val.startsWith('tt')) {
+            _tmdbImdbMemoryCache[key] = val;
+          }
+        });
+      }
+    } catch (_) {}
+  }
+
+  /// Persists a `tmdb_id -> imdb_id` mapping locally so repeated opens avoid redundant TMDB lookups.
+  static Future<void> cacheTmdbToImdbMapping({
+    required String mediaType,
+    required String tmdbId,
+    required String imdbId,
+  }) async {
+    final cleanNumeric = tmdbId
+        .trim()
+        .replaceFirst(RegExp(r'^tmdb:?', caseSensitive: false), '')
+        .trim();
+    final cleanImdb = imdbId.trim().split(':').first;
+    if (!RegExp(r'^\d+$').hasMatch(cleanNumeric) || !cleanImdb.startsWith('tt')) {
+      return;
+    }
+    final key = _tmdbCacheKey(mediaType, cleanNumeric);
+    if (_tmdbImdbMemoryCache[key] == cleanImdb) return;
+    _tmdbImdbMemoryCache[key] = cleanImdb;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      // Keep cache bounded to the most recent 600 entries.
+      if (_tmdbImdbMemoryCache.length > 600) {
+        final removeCount = _tmdbImdbMemoryCache.length - 500;
+        final keysToRemove = _tmdbImdbMemoryCache.keys.take(removeCount).toList();
+        for (final k in keysToRemove) {
+          _tmdbImdbMemoryCache.remove(k);
+        }
+      }
+      await prefs.setString(
+        _tmdbImdbCachePrefsKey,
+        jsonEncode(_tmdbImdbMemoryCache),
+      );
+    } catch (_) {}
+  }
+
+  /// Synchronously returns a cached IMDb ID (`tt...`) if already known in memory.
+  static String? lookupCachedImdbId({
+    required String mediaType,
+    required String tmdbId,
+  }) {
+    final cleanNumeric = tmdbId
+        .trim()
+        .replaceFirst(RegExp(r'^tmdb:?', caseSensitive: false), '')
+        .trim();
+    if (!RegExp(r'^\d+$').hasMatch(cleanNumeric)) return null;
+    return _tmdbImdbMemoryCache[_tmdbCacheKey(mediaType, cleanNumeric)];
+  }
+
+  /// Resolves an IMDb ID (`tt...`) from an ID, local TMDB cache, TMDB `/external_ids`, or Cinemeta.
   static Future<String?> resolveImdbId({
     String mediaId = '',
     required String title,
@@ -231,10 +307,19 @@ class FloxPlaybackProviderService {
     final cleanNumeric = rawId
         .replaceFirst(RegExp(r'^tmdb:?', caseSensitive: false), '')
         .trim();
+    final isNumericTmdb = RegExp(r'^\d+$').hasMatch(cleanNumeric);
+    if (isNumericTmdb) {
+      await _ensureTmdbImdbCacheLoaded();
+      final cached = _tmdbImdbMemoryCache[_tmdbCacheKey(normalizedType, cleanNumeric)];
+      if (cached != null && cached.startsWith('tt')) {
+        return cached;
+      }
+    }
+
     final tmdbKey = FloxSettingsStore.tmdbApiKey.trim();
     final tmdbType = normalizedType == 'series' ? 'tv' : 'movie';
 
-    if (RegExp(r'^\d+$').hasMatch(cleanNumeric) && tmdbKey.isNotEmpty) {
+    if (isNumericTmdb && tmdbKey.isNotEmpty) {
       try {
         final tmdbReq = FloxIptvIngestionService.buildTmdbRequest(
           '/3/$tmdbType/$cleanNumeric/external_ids',
@@ -251,7 +336,16 @@ class FloxPlaybackProviderService {
               jsonDecode(utf8.decode(res.bodyBytes, allowMalformed: true));
           if (data is Map) {
             final imdb = (data['imdb_id'] ?? '').toString().trim();
-            if (imdb.startsWith('tt')) return imdb;
+            if (imdb.startsWith('tt')) {
+              unawaited(
+                cacheTmdbToImdbMapping(
+                  mediaType: normalizedType,
+                  tmdbId: cleanNumeric,
+                  imdbId: imdb,
+                ),
+              );
+              return imdb;
+            }
           }
         }
       } catch (e) {
@@ -288,10 +382,32 @@ class FloxPlaybackProviderService {
             final mid = (m['id'] ?? '').toString().trim();
             if (!mid.startsWith('tt')) continue;
             final mName = (m['name'] ?? '').toString().toLowerCase().trim();
-            if (mName == normTitle) return mid;
+            if (mName == normTitle) {
+              if (isNumericTmdb) {
+                unawaited(
+                  cacheTmdbToImdbMapping(
+                    mediaType: normalizedType,
+                    tmdbId: cleanNumeric,
+                    imdbId: mid,
+                  ),
+                );
+              }
+              return mid;
+            }
             bestTt ??= mid;
           }
-          if (bestTt != null) return bestTt;
+          if (bestTt != null) {
+            if (isNumericTmdb) {
+              unawaited(
+                cacheTmdbToImdbMapping(
+                  mediaType: normalizedType,
+                  tmdbId: cleanNumeric,
+                  imdbId: bestTt,
+                ),
+              );
+            }
+            return bestTt;
+          }
         }
       } catch (e) {
         debugPrint('[StreamAggregator] Cinemeta IMDb lookup failed: $e');
@@ -3318,15 +3434,26 @@ class FloxPlaybackProviderService {
     final collectedSubs = <String>[];
     int providersCompleted = 0;
 
+    String buildLiveCountsSummary() {
+      final counts = <String, int>{};
+      for (final c in results) {
+        final cat = c.sourceCategory.trim().isNotEmpty ? c.sourceCategory : 'Other';
+        counts[cat] = (counts[cat] ?? 0) + 1;
+      }
+      if (counts.isEmpty) {
+        return 'Queried $providersCompleted provider(s) • 0 streams found';
+      }
+      final parts = counts.entries.map((e) => '${e.key}: ${e.value}').join(' • ');
+      return '${results.length} streams ($parts)';
+    }
+
     void reportProvider(String providerName, int count, String? error) {
       providersCompleted++;
       final errSuffix =
           (error != null && error.trim().isNotEmpty) ? ' / $error' : '';
       debugPrint('[StreamAggregator] $providerName: $count streams$errSuffix');
       onProviderResult?.call(providerName, count, error);
-      onStatus?.call(
-        'Queried $providersCompleted provider(s) • ${results.length} streams found',
-      );
+      onStatus?.call(buildLiveCountsSummary());
     }
 
     void addAllAndNotify(Iterable<FloxUnifiedStreamCandidate> items) {
@@ -3343,6 +3470,7 @@ class FloxPlaybackProviderService {
       if (changed) {
         results.sort((a, b) => b.score.compareTo(a.score));
         onProgress?.call(List<FloxUnifiedStreamCandidate>.from(results));
+        onStatus?.call(buildLiveCountsSummary());
       }
     }
 
@@ -3363,8 +3491,9 @@ class FloxPlaybackProviderService {
             onProviderResult: (name, count, err) {
               providersCompleted++;
               onProviderResult?.call(name, count, err);
+              onStatus?.call(buildLiveCountsSummary());
             },
-          ).timeout(const Duration(seconds: 9));
+          ).timeout(const Duration(seconds: 12));
           addAllAndNotify(cloudItems);
         } catch (e) {
           debugPrint('[StreamAggregator] Debrid Cloud: 0 streams / $e');
@@ -3382,7 +3511,7 @@ class FloxPlaybackProviderService {
           tmdbId: mediaId,
           season: season,
           episode: episode,
-        ).timeout(const Duration(seconds: 8));
+        ).timeout(const Duration(seconds: 12));
         addAllAndNotify(serverItems);
         if (serverItems.isNotEmpty) {
           reportProvider('Personal Media / IPTV', serverItems.length, null);
@@ -3405,7 +3534,7 @@ class FloxPlaybackProviderService {
               final res = await FloxIptvIngestionService.resilientGet(
                 ep,
                 retryOnAuthFailure: false,
-                timeout: const Duration(seconds: 5),
+                timeout: const Duration(seconds: 6),
               );
               if (res.statusCode != 200) return;
               final dec = jsonDecode(
@@ -3440,8 +3569,8 @@ class FloxPlaybackProviderService {
           final res = await FloxIptvIngestionService.resilientGet(
             ep.url,
             retryOnAuthFailure: false,
-            timeout: const Duration(seconds: 8),
-          ).timeout(const Duration(seconds: 9));
+            timeout: const Duration(seconds: 12),
+          ).timeout(const Duration(seconds: 12));
           if (res.statusCode != 200) {
             reportProvider(ep.name, 0, 'HTTP ${res.statusCode}');
             return;
@@ -3533,7 +3662,7 @@ class FloxPlaybackProviderService {
       }());
     }
 
-    // Group 3: Parallel CloudStream Repositories / Extractors (8s timeout per repo)
+    // Group 3: Parallel CloudStream Repositories / Extractors (12s timeout per repo)
     for (final repo in AddonsRegistry.sharedCloudStreamRepos
         .where((r) => r.isEnabled && r.url.startsWith('http'))) {
       tasks.add(() async {
@@ -3546,7 +3675,7 @@ class FloxPlaybackProviderService {
             imdbId: resolvedImdb,
             season: season,
             episode: episode,
-          ).timeout(const Duration(seconds: 8));
+          ).timeout(const Duration(seconds: 12));
           final normalizedBatch = found
               .map(
                 (c) => FloxUnifiedStreamCandidate(
@@ -3600,7 +3729,7 @@ class FloxPlaybackProviderService {
               tbKey: tbKey,
               adKey: adKey,
               pmKey: pmKey,
-            ).timeout(const Duration(seconds: 8));
+            ).timeout(const Duration(seconds: 12));
             addAllAndNotify(hits);
             reportProvider(engine.name, hits.length, null);
           } catch (e) {
@@ -3620,7 +3749,7 @@ class FloxPlaybackProviderService {
               tbKey: tbKey,
               adKey: adKey,
               pmKey: pmKey,
-            ).timeout(const Duration(seconds: 8));
+            ).timeout(const Duration(seconds: 12));
             addAllAndNotify(hits);
             reportProvider('Prowlarr / Jackett', hits.length, null);
           } catch (e) {
@@ -3638,7 +3767,7 @@ class FloxPlaybackProviderService {
           try {
             final hits = await _queryEasyNewsDirectStreams(
               query: torrentQuery,
-            ).timeout(const Duration(seconds: 8));
+            ).timeout(const Duration(seconds: 12));
             addAllAndNotify(hits);
             reportProvider('EasyNews', hits.length, null);
           } catch (e) {
@@ -3649,7 +3778,7 @@ class FloxPlaybackProviderService {
     }
 
     try {
-      await Future.wait(tasks).timeout(const Duration(seconds: 12));
+      await Future.wait(tasks).timeout(const Duration(seconds: 15));
     } catch (e) {
       debugPrint('[StreamAggregator] Global ceiling reached: $e');
     }

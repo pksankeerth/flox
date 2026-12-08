@@ -483,6 +483,7 @@ class FloxMediaEngine {
       configuration: VideoControllerConfiguration(
         hwdec: hwdecValue,
         enableHardwareAcceleration: useHw,
+        androidAttachSurfaceAfterVideoParameters: false,
       ),
     );
     _player = created;
@@ -547,7 +548,7 @@ class FloxMediaEngine {
     final effectiveUa = (userAgent != null && userAgent.trim().isNotEmpty)
         ? userAgent.trim()
         : (FloxIptvIngestionService.buildRequestHeaders()['User-Agent'] ??
-            FloxIptvIngestionService.defaultStreamUserAgent);
+            FloxIptvIngestionService.vlcFallbackUserAgent);
     final hwdecValue = effectiveDecoder == 'software'
         ? 'no'
         : (isAndroidNative ? 'mediacodec,mediacodec-copy' : 'auto-safe');
@@ -584,8 +585,8 @@ class FloxMediaEngine {
       'audio-channels':
           FloxExtendedSettingsStore.audioPassthrough ? 'auto-safe' : 'stereo',
       'stream-lavf-o': isVod
-          ? 'reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_delay_max=4,rw_timeout=15000000'
-          : 'reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_delay_max=3,rw_timeout=10000000',
+          ? 'reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_on_http_error=4xx,5xx,reconnect_delay_max=4,rw_timeout=15000000'
+          : 'reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_on_http_error=4xx,5xx,reconnect_delay_max=3,rw_timeout=10000000',
       if (effectiveDv == 'auto') ...{
         'hdr-compute-peak': 'auto',
         'tone-mapping': 'auto',
@@ -810,15 +811,46 @@ class FloxMediaEngine {
             return FloxMediaOpenResult.cancelled();
           }
 
-          await _player!
-              .open(
-                Media(
-                  resolvedUrl,
-                  httpHeaders: kIsWeb ? const <String, String>{} : mergedHeaders,
-                ),
-                play: play,
-              )
-              .timeout(effectiveTimeout);
+          try {
+            await _player!
+                .open(
+                  Media(
+                    resolvedUrl,
+                    httpHeaders: kIsWeb ? const <String, String>{} : mergedHeaders,
+                  ),
+                  play: play,
+                )
+                .timeout(effectiveTimeout);
+          } catch (firstErr) {
+            if (!kIsWeb &&
+                token == _streamToken &&
+                _player != null &&
+                effectiveUa != FloxIptvIngestionService.vlcFallbackUserAgent &&
+                resolvedUrl.startsWith('http')) {
+              final vlcHeaders = Map<String, String>.from(mergedHeaders)
+                ..['User-Agent'] = FloxIptvIngestionService.vlcFallbackUserAgent;
+              await _configureFireTvNativeProperties(
+                _player!,
+                networkTimeout: effectiveTimeout,
+                userAgent: FloxIptvIngestionService.vlcFallbackUserAgent,
+                profile: profile,
+                videoDecoder: effectiveDecoder,
+                dolbyVisionMode: effectiveDv,
+                targetUrl: resolvedUrl,
+              );
+              await _player!
+                  .open(
+                    Media(resolvedUrl, httpHeaders: vlcHeaders),
+                    play: play,
+                  )
+                  .timeout(effectiveTimeout);
+              mergedHeaders
+                ..clear()
+                ..addAll(vlcHeaders);
+            } else {
+              rethrow;
+            }
+          }
 
           if (token != _streamToken) {
             return FloxMediaOpenResult.cancelled();

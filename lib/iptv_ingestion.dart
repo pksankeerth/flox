@@ -1460,6 +1460,7 @@ class FloxIptvIngestionService {
   }
 
   static const String defaultStreamUserAgent = 'IPTVSmartersPro';
+  static const String vlcFallbackUserAgent = 'VLC/3.0.20 LibVLC/3.0.20';
   static const String altStreamUserAgent =
       'iMPlayer/4.1.1 (Linux;Android 9) AndroidXMedia3';
   static const String defaultBrowserUserAgent =
@@ -1653,7 +1654,7 @@ class FloxIptvIngestionService {
         primaryUa,
         if (primaryUa != defaultStreamUserAgent) defaultStreamUserAgent,
         if (primaryUa != altStreamUserAgent) altStreamUserAgent,
-        if (primaryUa != 'VLC/3.0.18 LibVLC/3.0.18') 'VLC/3.0.18 LibVLC/3.0.18',
+        if (primaryUa != vlcFallbackUserAgent) vlcFallbackUserAgent,
         defaultBrowserUserAgent,
       ];
 
@@ -1917,7 +1918,7 @@ class FloxIptvIngestionService {
         final fallbackUas = <String>[
           if (firstUa != defaultStreamUserAgent) defaultStreamUserAgent,
           if (firstUa != altStreamUserAgent) altStreamUserAgent,
-          if (firstUa != 'VLC/3.0.18 LibVLC/3.0.18') 'VLC/3.0.18 LibVLC/3.0.18',
+          if (firstUa != vlcFallbackUserAgent) vlcFallbackUserAgent,
           if (firstUa != defaultBrowserUserAgent) defaultBrowserUserAgent,
         ];
         for (final altUa in fallbackUas) {
@@ -2878,7 +2879,7 @@ class FloxIptvIngestionService {
         final fallbackUas = <String>[
           if (firstUa != defaultStreamUserAgent) defaultStreamUserAgent,
           if (firstUa != altStreamUserAgent) altStreamUserAgent,
-          if (firstUa != 'VLC/3.0.18 LibVLC/3.0.18') 'VLC/3.0.18 LibVLC/3.0.18',
+          if (firstUa != vlcFallbackUserAgent) vlcFallbackUserAgent,
           if (firstUa != defaultBrowserUserAgent) defaultBrowserUserAgent,
         ];
         for (final altUa in fallbackUas) {

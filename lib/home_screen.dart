@@ -946,7 +946,8 @@ class _FloxHomeScreenState extends State<FloxHomeScreen> {
                     child: ValueListenableBuilder<IptvIngestionProgress>(
                       valueListenable: FloxIptvIngestionStore.progressNotifier,
                       builder: (_, progress, _) {
-                        if (!progress.isUpdating) {
+                        if (!progress.isUpdating ||
+                            activeMenu.label == 'IPTV') {
                           return const SizedBox.shrink();
                         }
                         final eta = progress.etaSeconds;
