@@ -29,6 +29,14 @@ class FloxProviderSourceStatus {
     this.error,
   });
 
+  bool get isNotFound {
+    final lower = (error ?? '').toLowerCase();
+    return lower.contains('404') || lower.contains('not found');
+  }
+
+  bool get isRealError =>
+      count == 0 && !isNotFound && (error ?? '').trim().isNotEmpty;
+
   FloxProviderSourceStatus copyWith({
     bool? isLoading,
     int? count,
@@ -1758,7 +1766,11 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
         },
         onProviderResult: (providerName, count, error) {
           if (!mounted || token != _streamQueryToken) return;
-          if (error != null && error.trim().isNotEmpty) {
+          final errLower = (error ?? '').toLowerCase();
+          if (error != null &&
+              error.trim().isNotEmpty &&
+              !errLower.contains('404') &&
+              !errLower.contains('not found')) {
             diagnostics.add('$providerName: $error');
           }
           final current = List<FloxProviderSourceStatus>.from(
@@ -2072,6 +2084,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
         sources: stream.sources,
         qualityBadges: [...stream.qualityBadges, resolved.providerLabel.toUpperCase()],
         detectedLanguages: stream.detectedLanguages,
+        httpHeaders: resolved.headers,
       );
     }
     return null;
@@ -5834,10 +5847,8 @@ class _FloxChooseSourceScreenState extends State<FloxChooseSourceScreen> {
                       count: prov.count,
                       isSelected: selectedSourceName == prov.name,
                       isLoading: prov.isLoading,
-                      hasError: prov.error != null &&
-                          prov.error!.trim().isNotEmpty &&
-                          prov.count == 0,
-                      errorText: prov.error,
+                      hasError: prov.isRealError,
+                      errorText: prov.isNotFound ? null : prov.error,
                       onTap: () =>
                           setState(() => selectedSourceName = prov.name),
                     ),
@@ -6320,9 +6331,7 @@ class _FloxChooseSourceScreenState extends State<FloxChooseSourceScreen> {
                                 ),
                               ),
                             ],
-                            if (diagnosticTrace.isNotEmpty ||
-                                providerRows.isNotEmpty ||
-                                showDiagnostics) ...[
+                            if (showDiagnostics) ...[
                               const SizedBox(height: 10),
                               Container(
                                 width: double.infinity,
@@ -6377,92 +6386,76 @@ class _FloxChooseSourceScreenState extends State<FloxChooseSourceScreen> {
                                         ),
                                       ],
                                     ),
-                                    if (showDiagnostics ||
-                                        (!activeLoading &&
-                                            visibleStreams.isEmpty)) ...[
-                                      const SizedBox(height: 7),
-                                      if (providerRows.isEmpty)
-                                        const Text(
-                                          'Manifest 0 addons enabled/loaded — verify addons in Settings > Addons & Extensions.',
-                                          style: TextStyle(
-                                            color: Color(0xFFFCA5A5),
-                                            fontSize: 11.5,
-                                            fontWeight: FontWeight.w600,
-                                          ),
-                                        )
-                                      else
-                                        Wrap(
-                                          spacing: 6,
-                                          runSpacing: 5,
-                                          children: [
-                                            for (final prov in providerRows)
-                                              Container(
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                  horizontal: 8,
-                                                  vertical: 3,
-                                                ),
-                                                decoration: BoxDecoration(
+                                    const SizedBox(height: 7),
+                                    if (providerRows.isEmpty)
+                                      const Text(
+                                        'Manifest 0 addons enabled/loaded — verify addons in Settings > Addons & Extensions.',
+                                        style: TextStyle(
+                                          color: Color(0xFFFCA5A5),
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      )
+                                    else
+                                      Wrap(
+                                        spacing: 6,
+                                        runSpacing: 5,
+                                        children: [
+                                          for (final prov in providerRows)
+                                            Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                horizontal: 8,
+                                                vertical: 3,
+                                              ),
+                                              decoration: BoxDecoration(
+                                                color: prov.isLoading
+                                                    ? const Color(0xFF38BDF8)
+                                                        .withValues(alpha: 0.12)
+                                                    : (prov.count > 0
+                                                        ? const Color(
+                                                                0xFF34D399)
+                                                            .withValues(
+                                                                alpha: 0.14)
+                                                        : (prov.isRealError
+                                                            ? const Color(
+                                                                    0xFFF43F5E)
+                                                                .withValues(
+                                                                    alpha: 0.14)
+                                                            : Colors.white
+                                                                .withValues(
+                                                                    alpha:
+                                                                        0.06))),
+                                                borderRadius:
+                                                    BorderRadius.circular(6),
+                                              ),
+                                              child: Text(
+                                                prov.isLoading
+                                                    ? '${prov.name}: querying...'
+                                                    : (prov.isNotFound &&
+                                                            prov.count == 0
+                                                        ? '${prov.name}: 0 streams (Not found)'
+                                                        : (prov.isRealError
+                                                            ? '${prov.name}: ${_shortProviderError(prov.error)}'
+                                                            : '${prov.name}: ${prov.count} streams')),
+                                                style: TextStyle(
                                                   color: prov.isLoading
-                                                      ? const Color(0xFF38BDF8)
-                                                          .withValues(
-                                                              alpha: 0.12)
+                                                      ? const Color(0xFF7DD3FC)
                                                       : (prov.count > 0
                                                           ? const Color(
-                                                                  0xFF34D399)
-                                                              .withValues(
-                                                                  alpha: 0.14)
-                                                          : ((prov.error !=
-                                                                      null &&
-                                                                  prov.error!
-                                                                      .trim()
-                                                                      .isNotEmpty)
+                                                              0xFF34D399)
+                                                          : (prov.isRealError
                                                               ? const Color(
-                                                                      0xFFF43F5E)
-                                                                  .withValues(
-                                                                      alpha:
-                                                                          0.14)
-                                                              : Colors.white
-                                                                  .withValues(
-                                                                      alpha:
-                                                                          0.06))),
-                                                  borderRadius:
-                                                      BorderRadius.circular(6),
-                                                ),
-                                                child: Text(
-                                                  prov.isLoading
-                                                      ? '${prov.name}: querying...'
-                                                      : (prov.error != null &&
-                                                              prov.error!
-                                                                  .trim()
-                                                                  .isNotEmpty &&
-                                                              prov.count == 0
-                                                          ? '${prov.name}: ${_shortProviderError(prov.error)}'
-                                                          : '${prov.name}: ${prov.count} streams'),
-                                                  style: TextStyle(
-                                                    color: prov.isLoading
-                                                        ? const Color(
-                                                            0xFF7DD3FC)
-                                                        : (prov.count > 0
-                                                            ? const Color(
-                                                                0xFF34D399)
-                                                            : ((prov.error !=
-                                                                        null &&
-                                                                    prov.error!
-                                                                        .trim()
-                                                                        .isNotEmpty)
-                                                                ? const Color(
-                                                                    0xFFFDA4AF)
-                                                                : Colors
-                                                                    .white60)),
-                                                    fontSize: 11.5,
-                                                    fontWeight: FontWeight.w700,
-                                                  ),
+                                                                  0xFFFDA4AF)
+                                                              : Colors
+                                                                  .white60)),
+                                                  fontSize: 11.5,
+                                                  fontWeight: FontWeight.w700,
                                                 ),
                                               ),
-                                          ],
-                                        ),
-                                    ],
+                                            ),
+                                        ],
+                                      ),
                                   ],
                                 ),
                               ),

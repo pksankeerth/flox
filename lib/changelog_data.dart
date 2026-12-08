@@ -13,6 +13,15 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.1.11',
+      title: 'Internal EXO/MPV Playback Fix, Silent Fallback & Clean 404 Handling',
+      changes: [
+        'Configured EXO (Media3 ExoPlayer) and MPV (libmpv) to default to VLC/3.0.20 HTTP headers (User-Agent + Accept: */*), bypass the Dart DoH proxy on fast Debrid/CDN hosts, and mount native video surfaces before initialize()/open()',
+        'Enabled EXO as the primary internal engine with silent automatic EXO -> MPV hybrid software/hardware fallback (mediacodec-copy,auto-safe,no) before reporting any Playback Error, plus defaulted IPTV preview player bar selection to EXO',
+        'Treated HTTP 404 addon stream responses as neutral 0 streams (Not found) and collapsed the Diagnostics banner by default behind the Diagnostics button on Choose a source',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.1.10',
       title: 'Fix DoH HTTPS TLS Handshake (Resolved Global HTTP 400 on All Addons & Debrid)',
       changes: [

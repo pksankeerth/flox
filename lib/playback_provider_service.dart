@@ -4021,6 +4021,10 @@ class FloxPlaybackProviderService {
             retryOnAuthFailure: false,
             timeout: const Duration(seconds: 15),
           ).timeout(const Duration(seconds: 15));
+          if (res.statusCode == 404) {
+            reportProvider(ep.name, 0, 'Not found (404)');
+            return;
+          }
           if (res.statusCode != 200) {
             reportProvider(ep.name, 0, 'HTTP ${res.statusCode}');
             return;

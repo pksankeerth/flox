@@ -7252,7 +7252,7 @@ class _FloxPreviewPlayerBarState extends State<_FloxPreviewPlayerBar> {
   static const MethodChannel _externalChannel =
       MethodChannel('com.flox.app.flox/external_player');
 
-  String _selected = 'MPV';
+  String _selected = 'EXO';
   bool _barVisible = true;
   bool _isHovered = false;
   bool _barHasFocus = false;

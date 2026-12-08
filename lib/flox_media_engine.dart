@@ -1,6 +1,12 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart'
-    show TargetPlatform, ValueListenable, ValueNotifier, defaultTargetPlatform, kIsWeb;
+    show
+        TargetPlatform,
+        ValueListenable,
+        ValueNotifier,
+        debugPrint,
+        defaultTargetPlatform,
+        kIsWeb;
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -392,11 +398,67 @@ class FloxMediaEngine {
     });
   }
 
-  /// Determines whether Android native Media3 (`video_player`) should be used
-  /// primarily (for VOD: Emby, Jellyfin, Silo, WebDAV, RD, TB+, Xtream VOD).
-  /// Live IPTV (`mediaType == 'iptv'`) uses persistent `libmpv` (`MediaCodec`)
-  /// across channel switches to avoid surface teardown thrashing, falling back
-  /// to Media3 only if `libmpv` fails to open.
+  static bool _isDebridOrPublicCdnHost(String host) {
+    final h = host.trim().toLowerCase();
+    return h.contains('real-debrid.com') ||
+        h.contains('torbox.app') ||
+        h.contains('alldebrid.') ||
+        h.contains('premiumize.') ||
+        h.contains('easynews.com');
+  }
+
+  static Map<String, String> buildPlaybackHeaders({
+    Map<String, String>? baseHeaders,
+    String customHeader = '',
+  }) {
+    final merged = <String, String>{};
+    if (baseHeaders != null) {
+      merged.addAll(baseHeaders);
+    }
+    if (customHeader.trim().isNotEmpty) {
+      for (final part in customHeader.split(RegExp(r'[\r\n;]+'))) {
+        final seg = part.trim();
+        if (seg.isEmpty) continue;
+        final colon = seg.indexOf(':');
+        final eq = seg.indexOf('=');
+        final splitIdx = (colon > 0 && (eq == -1 || colon < eq))
+            ? colon
+            : (eq > 0 ? eq : -1);
+        if (splitIdx > 0) {
+          final k = seg.substring(0, splitIdx).trim();
+          final v = seg.substring(splitIdx + 1).trim();
+          if (k.isNotEmpty && v.isNotEmpty) merged[k] = v;
+        }
+      }
+    }
+
+    String? existingUaKey;
+    String existingUaVal = '';
+    bool hasAccept = false;
+    for (final e in merged.entries) {
+      final lk = e.key.toLowerCase();
+      if (lk == 'user-agent') {
+        existingUaKey = e.key;
+        existingUaVal = e.value.trim();
+      } else if (lk == 'accept' && e.value.trim().isNotEmpty) {
+        hasAccept = true;
+      }
+    }
+    if (existingUaKey == null ||
+        existingUaVal.isEmpty ||
+        existingUaVal == FloxIptvIngestionService.defaultStreamUserAgent) {
+      if (existingUaKey != null) merged.remove(existingUaKey);
+      merged['User-Agent'] = FloxIptvIngestionService.vlcFallbackUserAgent;
+    }
+    if (!hasAccept) {
+      merged['Accept'] = '*/*';
+    }
+    return merged;
+  }
+
+  /// Determines whether Android native Media3 / ExoPlayer (`video_player`) should be
+  /// tried first. Defaults to `true` on Android so EXO runs first and falls back
+  /// seamlessly to MPV (`libmpv`) on any source, container, or Dolby Vision error.
   static bool shouldUseMedia3({
     required String streamUrl,
     required String mediaType,
@@ -416,11 +478,7 @@ class FloxMediaEngine {
     if (normDecoder == 'software') {
       return false;
     }
-    final isIptv = mediaType.trim().toLowerCase() == 'iptv';
-    if (!isIptv) {
-      return true; // Emby, Jellyfin, Silo, WebDAV, RD, TB+, Xtream VOD
-    }
-    return false;
+    return true;
   }
 
   Future<void> _ensurePlayerLocked({
@@ -450,15 +508,16 @@ class FloxMediaEngine {
 
     final targetHost = targetUrl != null ? (Uri.tryParse(targetUrl)?.host ?? '') : '';
     final targetIsLan = flox_io.isPrivateOrLanHost(targetHost);
+    final bypassDohRelay = targetIsLan || _isDebridOrPublicCdnHost(targetHost);
     final expectedProxy =
-        (!kIsWeb && FloxIptvIngestionService.isDohActive && !targetIsLan)
+        (!kIsWeb && FloxIptvIngestionService.isDohActive && !bypassDohRelay)
             ? _activeProxyUrl
             : '';
     final dohNeedsRefresh = (!kIsWeb &&
             FloxIptvIngestionService.isDohActive &&
-            !targetIsLan &&
+            !bypassDohRelay &&
             _activeProxyUrl.isEmpty) ||
-        ((!FloxIptvIngestionService.isDohActive || targetIsLan) &&
+        ((!FloxIptvIngestionService.isDohActive || bypassDohRelay) &&
             _activeProxyUrl.isNotEmpty) ||
         (targetHost.isNotEmpty && targetHost != _activeTargetHost);
 
@@ -487,7 +546,7 @@ class FloxMediaEngine {
         !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
     final hwdecValue = effectiveDecoder == 'software'
         ? 'no'
-        : (isAndroidNative ? 'mediacodec,mediacodec-copy' : 'auto-safe');
+        : (isAndroidNative ? 'mediacodec-copy,auto-safe,no' : 'auto-safe');
     final useHw = effectiveDecoder != 'software';
     final created = Player(
       configuration: PlayerConfiguration(
@@ -562,19 +621,21 @@ class FloxMediaEngine {
         !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
     final timeoutSecs =
         _clampTimeout(networkTimeout, profile: profile).inSeconds.toString();
-    final effectiveUa = (userAgent != null && userAgent.trim().isNotEmpty)
+    final effectiveUa = (userAgent != null &&
+            userAgent.trim().isNotEmpty &&
+            userAgent.trim() != FloxIptvIngestionService.defaultStreamUserAgent)
         ? userAgent.trim()
-        : (FloxIptvIngestionService.buildRequestHeaders()['User-Agent'] ??
-            FloxIptvIngestionService.vlcFallbackUserAgent);
+        : FloxIptvIngestionService.vlcFallbackUserAgent;
     final hwdecValue = effectiveDecoder == 'software'
         ? 'no'
-        : (isAndroidNative ? 'mediacodec,mediacodec-copy' : 'auto-safe');
+        : (isAndroidNative ? 'mediacodec-copy,auto-safe,no' : 'auto-safe');
     final targetHost =
         targetUrl != null ? (Uri.tryParse(targetUrl)?.host ?? '') : _activeTargetHost;
     _activeTargetHost = targetHost;
     final targetIsLan = flox_io.isPrivateOrLanHost(targetHost);
+    final bypassDohRelay = targetIsLan || _isDebridOrPublicCdnHost(targetHost);
     final dohProxyUrl =
-        (!kIsWeb && FloxIptvIngestionService.isDohActive && !targetIsLan)
+        (!kIsWeb && FloxIptvIngestionService.isDohActive && !bypassDohRelay)
             ? (await FloxIptvIngestionService.ensureDohProxyUrl() ?? '')
             : '';
     _activeProxyUrl = dohProxyUrl;
@@ -667,6 +728,8 @@ class FloxMediaEngine {
     bool play = true,
     bool resolveRedirects = true,
     bool forceReopen = false,
+    Future<void> Function(Player player, VideoController controller)?
+        onControllerReady,
   }) async {
     final trimmedUrl =
         FloxIptvIngestionService.preparePlayableStreamUrl(rawUrl);
@@ -752,12 +815,10 @@ class FloxMediaEngine {
     final initialAuth = kIsWeb
         ? (
             url: trimmedUrl,
-            headers: <String, String>{
-              ...FloxIptvIngestionService.buildRequestHeaders(
-                customHeader: customHeader,
-              ),
-              ...?extraHeaders,
-            },
+            headers: buildPlaybackHeaders(
+              baseHeaders: extraHeaders,
+              customHeader: customHeader,
+            ),
           )
         : FloxIptvIngestionService.extractUrlAuthAndHeaders(
             trimmedUrl,
@@ -766,7 +827,10 @@ class FloxMediaEngine {
             useStreamHeaders: true,
           );
     String resolvedUrl = initialAuth.url;
-    Map<String, String> mergedHeaders = Map<String, String>.from(initialAuth.headers);
+    Map<String, String> mergedHeaders = buildPlaybackHeaders(
+      baseHeaders: initialAuth.headers,
+      customHeader: customHeader,
+    );
 
     try {
       if (!kIsWeb &&
@@ -775,11 +839,17 @@ class FloxMediaEngine {
         final resolved = await FloxIptvIngestionService.resolvePlayableStream(
           trimmedUrl,
           customHeader: customHeader,
-          extraHeaders: extraHeaders,
+          extraHeaders: buildPlaybackHeaders(
+            baseHeaders: extraHeaders,
+            customHeader: customHeader,
+          ),
           timeout: effectiveTimeout,
         ).timeout(effectiveTimeout);
         resolvedUrl = resolved.url;
-        mergedHeaders = Map<String, String>.from(resolved.headers);
+        mergedHeaders = buildPlaybackHeaders(
+          baseHeaders: resolved.headers,
+          customHeader: customHeader,
+        );
       }
 
       if (token != _streamToken) {
@@ -806,12 +876,21 @@ class FloxMediaEngine {
             return FloxMediaOpenResult.cancelled();
           }
 
+          if (onControllerReady != null && _videoController != null) {
+            await onControllerReady(_player!, _videoController!);
+            if (token != _streamToken || _player == null) {
+              return FloxMediaOpenResult.cancelled();
+            }
+          }
+
           final effectiveUa = mergedHeaders['User-Agent'] ??
               mergedHeaders['user-agent'] ??
-              FloxIptvIngestionService.buildRequestHeaders()['User-Agent'] ??
-              FloxIptvIngestionService.defaultStreamUserAgent;
+              FloxIptvIngestionService.vlcFallbackUserAgent;
           if (!mergedHeaders.keys.any((k) => k.toLowerCase() == 'user-agent')) {
             mergedHeaders['User-Agent'] = effectiveUa;
+          }
+          if (!mergedHeaders.keys.any((k) => k.toLowerCase() == 'accept')) {
+            mergedHeaders['Accept'] = '*/*';
           }
 
           await _configureFireTvNativeProperties(
@@ -829,6 +908,9 @@ class FloxMediaEngine {
           }
 
           try {
+            debugPrint(
+              '[FloxMediaEngine] MPV open (hwdec=$effectiveDecoder) -> $resolvedUrl',
+            );
             await _player!
                 .open(
                   Media(
@@ -1060,6 +1142,7 @@ class FloxMediaEngine {
     FloxPlaybackProfile profile = FloxPlaybackProfile.vod,
     String? learningKey,
     bool play = true,
+    Future<void> Function(VideoPlayerController controller)? onControllerCreated,
   }) async {
     final trimmedUrl =
         FloxIptvIngestionService.preparePlayableStreamUrl(rawUrl);
@@ -1083,22 +1166,21 @@ class FloxMediaEngine {
     _isOpeningStream = true;
     _isOpeningStreamNotifier.value = true;
 
+    final playbackRequestHeaders = buildPlaybackHeaders(
+      baseHeaders: extraHeaders,
+      customHeader: customHeader,
+    );
     final resolved = (!kIsWeb &&
             (parsedUri.scheme == 'http' || parsedUri.scheme == 'https'))
         ? await FloxIptvIngestionService.resolvePlayableStream(
             trimmedUrl,
             customHeader: customHeader,
-            extraHeaders: extraHeaders,
+            extraHeaders: playbackRequestHeaders,
             timeout: effectiveTimeout,
           ).timeout(effectiveTimeout)
         : (
             url: trimmedUrl,
-            headers: <String, String>{
-              ...FloxIptvIngestionService.buildRequestHeaders(
-                customHeader: customHeader,
-              ),
-              ...?extraHeaders,
-            },
+            headers: playbackRequestHeaders,
           );
 
     if (token != _streamToken) {
@@ -1120,17 +1202,17 @@ class FloxMediaEngine {
         await _disposeMedia3Locked();
 
         final resolvedUri = Uri.parse(resolved.url);
-        final effectiveHeaders = Map<String, String>.from(resolved.headers);
-        if (!effectiveHeaders.keys.any((k) => k.toLowerCase() == 'user-agent')) {
-          effectiveHeaders['User-Agent'] =
-              FloxIptvIngestionService.buildRequestHeaders()['User-Agent'] ??
-                  FloxIptvIngestionService.defaultStreamUserAgent;
-        }
+        final effectiveHeaders = buildPlaybackHeaders(
+          baseHeaders: resolved.headers,
+          customHeader: customHeader,
+        );
         if (!effectiveHeaders.keys.any((k) => k.toLowerCase() == 'connection')) {
           effectiveHeaders['Connection'] = 'keep-alive';
         }
         final isLan = flox_io.isPrivateOrLanHost(resolvedUri.host);
-        final needsDoH = FloxIptvIngestionService.isDohActive && !isLan;
+        final isPublicDebridCdn = _isDebridOrPublicCdnHost(resolvedUri.host);
+        final needsDoH =
+            FloxIptvIngestionService.isDohActive && !isLan && !isPublicDebridCdn;
         final needsSelfSignedHttps = resolvedUri.scheme == 'https' &&
             (isLan ||
                 resolvedUri.host.contains('sslip.io') ||
@@ -1165,6 +1247,15 @@ class FloxMediaEngine {
           playbackUri,
           httpHeaders: directHeaders,
           videoPlayerOptions: VideoPlayerOptions(mixWithOthers: false),
+        );
+        if (onControllerCreated != null) {
+          await onControllerCreated(created);
+          if (token != _streamToken) {
+            throw Exception('Cancelled');
+          }
+        }
+        debugPrint(
+          '[FloxMediaEngine] EXO Media3 initialize -> $playbackUri (relay=${relayUrl != null})',
         );
         await created.initialize().timeout(effectiveTimeout);
         if (token != _streamToken) {

@@ -1,11 +1,11 @@
 {
   "app_name": "FLOX",
-  "version": "1.1.10",
-  "build_number": "21",
-  "buildNumber": 21,
+  "version": "1.1.11",
+  "build_number": "22",
+  "buildNumber": 22,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.1.10/flox-v1.1.10.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.1.10/flox-v1.1.10.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.1.10/flox-v1.1.10.apk",
-  "notes": "v1.1.10+21: Fixed DoH HTTPS connectionFactory TLS handshake (SecureSocket.secure with SNI) resolving global HTTP 400 errors across Stremio addons, Debrid clouds, Emby, CloudStream, and torrent indexers."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.1.11/flox-v1.1.11.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.1.11/flox-v1.1.11.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.1.11/flox-v1.1.11.apk",
+  "notes": "v1.1.11+22: Fixed internal EXO/MPV playback with VLC/3.0.20 headers, pre-open video surface mount, Debrid CDN DoH bypass, silent EXO->MPV hybrid fallback, clean HTTP 404 addon status, and collapsed Diagnostics banner."
 }

@@ -703,8 +703,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
   }
 
   bool _tryAutoLearnAndRecoverFromError(String err) {
-    if (!FloxExtendedSettingsStore.playbackLearningEnabled ||
-        _autoRecoveryAttempted) {
+    if (_autoRecoveryAttempted) {
       return false;
     }
     final lower = err.toLowerCase();
@@ -714,9 +713,13 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
         lower.contains('decoder') ||
         lower.contains('dolby') ||
         lower.contains('dovi') ||
+        lower.contains('mkv') ||
+        lower.contains('matroska') ||
         lower.contains('surface') ||
         lower.contains('hdr') ||
-        lower.contains('video');
+        lower.contains('video') ||
+        lower.contains('failed to open') ||
+        lower.contains('error');
     if (!isPictureOrCodecError) return false;
 
     final curDecoder = _engine.activeVideoDecoder;
@@ -730,7 +733,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
     if (looksDv && curDv == 'auto') {
       nextDv = 'hdr10';
     }
-    if (curDecoder == 'hardware' || curDecoder == 'auto') {
+    if (curDecoder != 'software') {
       nextDecoder = 'software';
     }
     if (nextDecoder == null && nextDv == null) return false;
@@ -742,18 +745,18 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
       _forceLibMpvFallback = true;
     }
 
-    FloxExtendedSettingsStore.recordLearnedWorkaround(
-      _currentLearningKey,
-      videoDecoderOverride: _sessionVideoDecoderOverride,
-      dolbyVisionOverride: _sessionDolbyVisionOverride,
-      reason: 'Auto-learned from: $err',
-    );
-    unawaited(FloxProfileStorage.saveExtendedSettings());
+    if (FloxExtendedSettingsStore.playbackLearningEnabled) {
+      FloxExtendedSettingsStore.recordLearnedWorkaround(
+        _currentLearningKey,
+        videoDecoderOverride: _sessionVideoDecoderOverride,
+        dolbyVisionOverride: _sessionDolbyVisionOverride,
+        reason: 'Auto-learned from: $err',
+      );
+      unawaited(FloxProfileStorage.saveExtendedSettings());
+    }
 
-    _showToast(
-      nextDecoder == 'software'
-          ? 'Auto-switched to Software decoder (learned for this stream)'
-          : 'Switched to HDR10 fallback (learned for this stream)',
+    debugPrint(
+      '[FloxMediaEngine] MPV hybrid recovery -> decoder=$_sessionVideoDecoderOverride dv=$_sessionDolbyVisionOverride ($err)',
     );
     unawaited(_openCurrentMedia(forceReopen: true));
     return true;
@@ -1133,7 +1136,9 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
     if (!_isIptv && resumePos > const Duration(seconds: 2)) {
       _pendingResumePosition = resumePos;
     }
-    _showToast('Media3 fallback -> libmpv');
+    debugPrint(
+      '[FloxMediaEngine] EXO -> MPV silent fallback triggered: $reason',
+    );
     unawaited(_openCurrentMedia(forceReopen: true));
   }
 
@@ -1171,7 +1176,13 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
     }
     final preparedUrl = _preparePlaybackUrl(_currentStreamUrl);
     final nativeAuth = kIsWeb
-        ? (url: preparedUrl, headers: const <String, String>{})
+        ? (
+            url: preparedUrl,
+            headers: FloxMediaEngine.buildPlaybackHeaders(
+              baseHeaders: _activeHttpHeaders,
+              customHeader: widget.customHeader,
+            ),
+          )
         : FloxIptvIngestionService.extractUrlAuthAndHeaders(
             preparedUrl,
             baseHeaders: _activeHttpHeaders,
@@ -1179,7 +1190,10 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
             useStreamHeaders: true,
           );
     final rawUrl = nativeAuth.url;
-    final streamHeaders = nativeAuth.headers;
+    final streamHeaders = FloxMediaEngine.buildPlaybackHeaders(
+      baseHeaders: nativeAuth.headers,
+      customHeader: widget.customHeader,
+    );
 
     if (rawUrl.isEmpty) {
       if (!mounted) return;
@@ -1345,12 +1359,21 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
           learningKey: _currentLearningKey,
           timeout: effectiveTimeout,
           play: true,
+          onControllerCreated: (createdCtrl) async {
+            if (!mounted || token != _loadToken) return;
+            _media3Controller = createdCtrl;
+            createdCtrl.addListener(_onMedia3Update);
+            setState(() {});
+            await WidgetsBinding.instance.endOfFrame;
+          },
         );
         if (!mounted || token != _loadToken) return;
 
         final ctrl = m3Session.controller;
-        _media3Controller = ctrl;
-        ctrl.addListener(_onMedia3Update);
+        if (!identical(_media3Controller, ctrl)) {
+          _media3Controller = ctrl;
+          ctrl.addListener(_onMedia3Update);
+        }
 
         final resumeTarget = _pendingResumePosition;
         _pendingResumePosition = null;
@@ -1377,7 +1400,11 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
       } catch (e) {
         if (!mounted || token != _loadToken || _isExiting) return;
         if (e.toString().contains('Cancelled')) return;
+        debugPrint('[FloxMediaEngine] EXO init error ($e) -> silent MPV retry');
         _detachMedia3Listener();
+        if (mounted) {
+          setState(() {});
+        }
         _forceLibMpvFallback = true;
       }
     }
@@ -1396,6 +1423,12 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
         timeout: effectiveTimeout,
         forceReopen: forceReopen || _forceLibMpvFallback,
         play: true,
+        onControllerReady: (player, controller) async {
+          if (!mounted || token != _loadToken) return;
+          _bindEngineSession(player, controller);
+          setState(() {});
+          await WidgetsBinding.instance.endOfFrame;
+        },
       );
       if (!mounted || token != _loadToken) return;
       if (res.cancelled) return;
@@ -2471,11 +2504,8 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
     if (m3 != null) {
       return ValueListenableBuilder<VideoPlayerValue>(
         valueListenable: m3,
-        builder: (_, v, __) {
-          if (!v.isInitialized) {
-            return const ColoredBox(color: Colors.black);
-          }
-          final sz = v.size;
+        builder: (_, v, _) {
+          final sz = v.isInitialized ? v.size : Size.zero;
           final w = sz.width > 0 ? sz.width : 1920.0;
           final h = sz.height > 0 ? sz.height : 1080.0;
           return SizedBox.expand(
