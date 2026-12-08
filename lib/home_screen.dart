@@ -1704,7 +1704,7 @@ class _FloxHomeScreenState extends State<FloxHomeScreen> {
                                       ),
                                     ),
                                   ),
-                                  if (index == 4)
+                                  if (index == 3)
                                     ValueListenableBuilder<IptvHydratedCounts>(
                                       valueListenable:
                                           FloxIptvIngestionStore.countsNotifier,

@@ -148,7 +148,7 @@ void main() {
       expect(FloxWatchProviderCatalog.tvGenreIdForMovieGenre(10752), 10768);
     });
 
-    test('builds desktop protocol URIs for VLC, PotPlayer, MPV, and IINA', () {
+    test('builds desktop protocol URIs for VLC, PotPlayer, MPV, IINA, and DeoVR', () {
       const sample = 'https://example.com/live/channel.m3u8';
       expect(
         FloxMediaEngine.buildDesktopExternalProtocolUri('vlc', sample),
@@ -166,31 +166,35 @@ void main() {
         FloxMediaEngine.buildDesktopExternalProtocolUri('iina', sample),
         'iina://weblink?url=${Uri.encodeComponent(sample)}',
       );
+      expect(
+        FloxMediaEngine.buildDesktopExternalProtocolUri('deovr', sample),
+        'deovr://$sample',
+      );
     });
 
-    test('all 4 version locations are synced to 1.1.6+17', () {
-      expect(FloxVersionService.appVersion, '1.1.6');
-      expect(FloxVersionService.appBuildNumber, '17');
-      expect(FloxChangelogData.releases.first.version, 'v1.1.6');
+    test('all 4 version locations are synced to 1.1.7+18', () {
+      expect(FloxVersionService.appVersion, '1.1.7');
+      expect(FloxVersionService.appBuildNumber, '18');
+      expect(FloxChangelogData.releases.first.version, 'v1.1.7');
       expect(
         FloxChangelogData.releases.map((r) => r.version).take(4).toList(),
-        ['v1.1.6', 'v1.1.5', 'v1.1.4', 'v1.1.3'],
+        ['v1.1.7', 'v1.1.6', 'v1.1.5', 'v1.1.4'],
       );
 
       final pubspecText = File('pubspec.yaml').readAsStringSync();
-      expect(pubspecText, contains('version: 1.1.6+17'));
+      expect(pubspecText, contains('version: 1.1.7+18'));
 
       final rootVer = jsonDecode(File('version.json').readAsStringSync())
           as Map<String, dynamic>;
-      expect(rootVer['version'], '1.1.6');
-      expect(rootVer['build_number'], '17');
-      expect(rootVer['buildNumber'], 17);
+      expect(rootVer['version'], '1.1.7');
+      expect(rootVer['build_number'], '18');
+      expect(rootVer['buildNumber'], 18);
 
       final webVer = jsonDecode(File('web/version.json').readAsStringSync())
           as Map<String, dynamic>;
-      expect(webVer['version'], '1.1.6');
-      expect(webVer['build_number'], '17');
-      expect(webVer['buildNumber'], 17);
+      expect(webVer['version'], '1.1.7');
+      expect(webVer['build_number'], '18');
+      expect(webVer['buildNumber'], 18);
     });
   });
 }

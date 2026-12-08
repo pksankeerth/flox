@@ -120,6 +120,7 @@
       });
 
       var _floxHlsInstances = {};
+      var _floxHlsPendingTimers = {};
       function _emitHlsEvent(viewType, payload) {
         try {
           window.dispatchEvent(new CustomEvent('flox-hls-state', {
@@ -127,19 +128,22 @@
           }));
         } catch (_) {}
       }
+      function _cancelPendingOpen(viewType) {
+        var timerId = _floxHlsPendingTimers[viewType];
+        if (timerId) {
+          cancelAnimationFrame(timerId);
+          delete _floxHlsPendingTimers[viewType];
+        }
+      }
       function _destroyHlsInstance(viewType) {
+        _cancelPendingOpen(viewType);
         var inst = _floxHlsInstances[viewType];
         if (inst) {
           try { inst.destroy(); } catch (_) {}
           delete _floxHlsInstances[viewType];
         }
       }
-      window.addEventListener('flox-hls-cmd', function (e) {
-        var cmd;
-        try {
-          cmd = typeof e.detail === 'string' ? JSON.parse(e.detail) : e.detail;
-        } catch (_) { return; }
-        if (!cmd || !cmd.viewType) return;
+      function _executeHlsCmd(cmd, attempt) {
         var vt = cmd.viewType;
         var video = document.getElementById(vt);
         if (cmd.action === 'destroy') {
@@ -149,7 +153,19 @@
           }
           return;
         }
-        if (!video || cmd.action !== 'open') return;
+        if (cmd.action !== 'open') return;
+        if (!video) {
+          if (attempt < 24) {
+            _cancelPendingOpen(vt);
+            _floxHlsPendingTimers[vt] = requestAnimationFrame(function () {
+              delete _floxHlsPendingTimers[vt];
+              _executeHlsCmd(cmd, attempt + 1);
+            });
+          } else {
+            _emitHlsEvent(vt, { type: 'error', code: null, details: 'videoElementNotMounted', url: (cmd.url || '').trim() });
+          }
+          return;
+        }
         _destroyHlsInstance(vt);
         var url = (cmd.url || '').trim();
         var isHls = !!cmd.isHls;
@@ -159,7 +175,17 @@
         var safePlay = function () {
           try {
             var p = video.play();
-            if (p && typeof p.catch === 'function') p.catch(function () {});
+            if (p && typeof p.catch === 'function') {
+              p.catch(function (err) {
+                if (err && (err.name === 'NotAllowedError' || String(err).indexOf('NotAllowed') !== -1) && !video.muted) {
+                  try {
+                    video.muted = true;
+                    var mp = video.play();
+                    if (mp && typeof mp.catch === 'function') mp.catch(function () {});
+                  } catch (_) {}
+                }
+              });
+            }
           } catch (_) {}
         };
         if (isHls && window.Hls && typeof window.Hls.isSupported === 'function' && window.Hls.isSupported()) {
@@ -204,6 +230,14 @@
         video.src = url;
         video.load();
         if (autoPlay) safePlay();
+      }
+      window.addEventListener('flox-hls-cmd', function (e) {
+        var cmd;
+        try {
+          cmd = typeof e.detail === 'string' ? JSON.parse(e.detail) : e.detail;
+        } catch (_) { return; }
+        if (!cmd || !cmd.viewType) return;
+        _executeHlsCmd(cmd, 0);
       });
     })();
   </script>

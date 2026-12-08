@@ -230,6 +230,7 @@ class _FloxTvFocusableState extends State<FloxTvFocusable> {
           return KeyEventResult.ignored;
         },
         child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
           onTap: widget.onTap,
           onLongPress: widget.onLongPress,
           child: content,

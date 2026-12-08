@@ -13,6 +13,15 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.1.7',
+      title: 'Web IPTV Preview hls.js, DEOVR Player Bar & Settings Focus Navigation',
+      changes: [
+        'Added Web hls.js v1.7.4 playback to embedded IPTV Live Preview & Sports Hub match previews with deferred DOM attach, muted autoplay fallback, and pointer-transparent HTML5 <video> surface',
+        'Added DEOVR (deovr:// on Web, com.deovr.player on Android/Fire TV) to the preview player bar (EXO | VLC | MPV | DEOVR) with hover/focus visibility, 4-second auto-hide timer, and untangled preview click hit-testing',
+        'Fixed Settings menu tab click/D-pad focus sync, prevented child panes from stealing category focus, isolated IPTV sync progress rebuilds, cleared top-left Home pill overlap, and wired ArrowLeft in IPTV Guide to open Categories',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.1.6',
       title: 'Unified Debrid/Addon Streams, Embedded IPTV Preview, Real OTT Logos & OTA Rollout',
       changes: [

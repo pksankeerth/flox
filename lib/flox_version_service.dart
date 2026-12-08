@@ -60,8 +60,8 @@ class FloxVersionService {
   FloxVersionService._();
   static final FloxVersionService instance = FloxVersionService._();
 
-  static const String appVersion = '1.1.6';
-  static const String appBuildNumber = '17';
+  static const String appVersion = '1.1.7';
+  static const String appBuildNumber = '18';
 
   static String get _fallbackSemver {
     final latest = FloxChangelogData.releases.isNotEmpty

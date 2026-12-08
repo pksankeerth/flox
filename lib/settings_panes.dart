@@ -72,7 +72,6 @@ class _PaneActionRow extends StatefulWidget {
   final String subtitle;
   final String? trailingValue;
   final Color? accentOverride;
-  final bool autofocus;
   final FocusNode? focusNode;
   final VoidCallback onTap;
 
@@ -82,7 +81,6 @@ class _PaneActionRow extends StatefulWidget {
     required this.subtitle,
     this.trailingValue,
     this.accentOverride,
-    this.autofocus = false,
     this.focusNode,
     required this.onTap,
   });
@@ -108,7 +106,6 @@ class _PaneActionRowState extends State<_PaneActionRow> {
         widget.accentOverride ?? FloxExtendedSettingsStore.effectiveAccent;
     return FloxTvFocusable(
       focusNode: _effectiveFocusNode,
-      autofocus: widget.autofocus,
       onTap: widget.onTap,
       builder: (context, focused) => AnimatedContainer(
         duration: const Duration(milliseconds: 120),
@@ -3487,7 +3484,6 @@ class _FloxPlaybackPaneState extends State<FloxPlaybackPane> {
             DefaultPlayerMode.justPlayer => 'DeoVR',
             _ => 'External Player',
           },
-          autofocus: true,
           onTap: () => setState(() => _subView = 'player'),
         ),
         const SizedBox(height: 8),

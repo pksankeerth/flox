@@ -247,7 +247,8 @@ class FloxWebStreamHandle {
       ..style.width = '100%'
       ..style.height = '100%'
       ..style.backgroundColor = '#000000'
-      ..style.objectFit = 'contain';
+      ..style.objectFit = 'contain'
+      ..style.pointerEvents = 'none';
     return FloxWebStreamHandle._(vt, video);
   }
 

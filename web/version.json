@@ -1,8 +1,8 @@
 {
   "app_name": "FLOX",
-  "version": "1.1.6",
-  "build_number": "17",
-  "buildNumber": 17,
+  "version": "1.1.7",
+  "build_number": "18",
+  "buildNumber": 18,
   "package_name": "flox",
-  "notes": "v1.1.6+17: Unified Debrid/Addon streams with persistent TMDB-to-IMDb caching & 12s parallel timeouts, embedded IPTV live preview surface fix & row Play Arrow (▶), default MPV player & Playback Error D-pad focus fix, real official brand logos for all 23 OTT Services & US region/TV genre fallbacks, clean main navigation with top-level Addons, Web hls.js & desktop protocol launch, standardized icons, and OTA updater."
+  "notes": "v1.1.7+18: Web hls.js embedded IPTV Live Preview playback with deferred DOM mount & autoplay fallback, EXO | VLC | MPV | DEOVR preview player bar with hover/focus auto-hide, and Settings/IPTV tab focus & click navigation fixes."
 }

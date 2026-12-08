@@ -668,7 +668,6 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
     unawaited(_loadInstalledVersion());
     FloxSettingsStore.syncRevision.addListener(_onSyncRevisionChanged);
     FloxIptvIngestionStore.countsNotifier.addListener(_onSyncRevisionChanged);
-    FloxIptvIngestionStore.progressNotifier.addListener(_onSyncRevisionChanged);
     _configSyncTimer = Timer.periodic(
       const Duration(seconds: 3),
       (_) => _pollVercelSyncIfVisible(),
@@ -710,8 +709,6 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
     }
     FloxSettingsStore.syncRevision.removeListener(_onSyncRevisionChanged);
     FloxIptvIngestionStore.countsNotifier.removeListener(_onSyncRevisionChanged);
-    FloxIptvIngestionStore.progressNotifier
-        .removeListener(_onSyncRevisionChanged);
     super.dispose();
   }
 
@@ -3206,7 +3203,7 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
       backgroundColor: FloxExtendedSettingsStore.effectiveBackground,
       body: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(28, 36, 28, 12),
+          padding: EdgeInsets.fromLTRB(28, isStandaloneRoute ? 36 : 62, 28, 12),
           child: FocusTraversalGroup(
             policy: OrderedTraversalPolicy(),
             child: Column(
@@ -3327,7 +3324,7 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
 
                                   return _TvFocusableContainer(
                                     focusNode: _categoryFocusNodes[realIndex],
-                                    autofocus: idx == 0,
+                                    autofocus: realIndex == selectedCategoryIndex,
                                     onKeyEvent: (node, event) {
                                       if (event is! KeyDownEvent) {
                                         return KeyEventResult.ignored;
@@ -3355,9 +3352,17 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
                                       return KeyEventResult.ignored;
                                     },
                                     onTap: () {
-                                      setState(
-                                        () => selectedCategoryIndex = realIndex,
-                                      );
+                                      if (_categoryFocusNodes[realIndex]
+                                          .canRequestFocus) {
+                                        _categoryFocusNodes[realIndex]
+                                            .requestFocus();
+                                      }
+                                      if (selectedCategoryIndex != realIndex) {
+                                        setState(
+                                          () =>
+                                              selectedCategoryIndex = realIndex,
+                                        );
+                                      }
                                       if (item.title == 'Connections' ||
                                           item.title == 'Trackers') {
                                         Future.microtask(
@@ -3509,24 +3514,29 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
                           },
                           child: FocusTraversalGroup(
                             policy: ReadingOrderTraversalPolicy(),
-                            child: switch (activeCategory.title) {
-                              'Configuration' => buildConfigurationPane(),
-                              'Connections' => buildConnectionsPane(),
-                              'Trackers' => buildTrackersPane(),
-                              'Metadata' => FloxMetadataPane(
-                                  onEditTmdbKey: _openTmdbKeyDialog,
-                                ),
-                              'Appearance' => const FloxAppearancePane(),
-                              'Playback' => const FloxPlaybackPane(),
-                              'Home & Display' => const FloxHomeAndDisplayPane(),
-                              'Collections' => const FloxCollectionsPane(),
-                              'Profiles' => buildProfilesPane(),
-                              'Live TV & EPG' => buildLiveTvPane(),
-                              'Addons' => const FloxAddonsManagerPane(),
-                              'Sources & Addons' => buildSourcesAndAddonsPane(),
-                              'About' => const FloxAboutPane(),
-                              _ => buildGenericSettingsPane(activeCategory),
-                            },
+                            child: KeyedSubtree(
+                              key: ValueKey<String>(activeCategory.title),
+                              child: switch (activeCategory.title) {
+                                'Configuration' => buildConfigurationPane(),
+                                'Connections' => buildConnectionsPane(),
+                                'Trackers' => buildTrackersPane(),
+                                'Metadata' => FloxMetadataPane(
+                                    onEditTmdbKey: _openTmdbKeyDialog,
+                                  ),
+                                'Appearance' => const FloxAppearancePane(),
+                                'Playback' => const FloxPlaybackPane(),
+                                'Home & Display' =>
+                                  const FloxHomeAndDisplayPane(),
+                                'Collections' => const FloxCollectionsPane(),
+                                'Profiles' => buildProfilesPane(),
+                                'Live TV & EPG' => buildLiveTvPane(),
+                                'Addons' => const FloxAddonsManagerPane(),
+                                'Sources & Addons' =>
+                                  buildSourcesAndAddonsPane(),
+                                'About' => const FloxAboutPane(),
+                                _ => buildGenericSettingsPane(activeCategory),
+                              },
+                            ),
                           ),
                         ),
                       ),
@@ -4062,11 +4072,14 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
   }
 
   Widget buildLiveTvPane() {
-    return FloxIptvSettingsPanel(
-      onOpenPlaylistsScreen: _openIptvPlaylistsScreen,
-      onOpenSportsHub: _openSportsHubFromSettings,
-      onDisconnectPlaylist: _confirmDisconnectAllOrPickPlaylist,
-      onQuickAddPlaylist: _quickAddPlaylistDialog,
+    return ValueListenableBuilder<IptvIngestionProgress>(
+      valueListenable: FloxIptvIngestionStore.progressNotifier,
+      builder: (_, __, ___) => FloxIptvSettingsPanel(
+        onOpenPlaylistsScreen: _openIptvPlaylistsScreen,
+        onOpenSportsHub: _openSportsHubFromSettings,
+        onDisconnectPlaylist: _confirmDisconnectAllOrPickPlaylist,
+        onQuickAddPlaylist: _quickAddPlaylistDialog,
+      ),
     );
   }
 

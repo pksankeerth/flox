@@ -263,7 +263,7 @@ class FloxMediaEngine {
     }
   }
 
-  /// Builds desktop custom-protocol URI (`vlc://`, `potplayer://`, `mpv://`, `iina://`)
+  /// Builds desktop custom-protocol URI (`vlc://`, `potplayer://`, `mpv://`, `iina://`, `deovr://`)
   /// so Web browsers launch native desktop media players instead of downloading streams.
   static String buildDesktopExternalProtocolUri(
     String playerApp,
@@ -275,6 +275,7 @@ class FloxMediaEngine {
       'potplayer' => 'potplayer://$cleanUrl',
       'mpv' => 'mpv://$cleanUrl',
       'iina' => 'iina://weblink?url=${Uri.encodeComponent(cleanUrl)}',
+      'deovr' => 'deovr://$cleanUrl',
       _ => 'vlc://$cleanUrl',
     };
   }
@@ -284,6 +285,7 @@ class FloxMediaEngine {
       'potplayer' => 'PotPlayer',
       'mpv' => 'MPV',
       'iina' => 'IINA',
+      'deovr' => 'DeoVR',
       _ => 'VLC',
     };
   }
@@ -318,6 +320,21 @@ class FloxMediaEngine {
     if (!kIsWeb) return false;
     final clean = streamUrl.trim();
     return clean.isNotEmpty;
+  }
+
+  Future<flox_io.FloxWebStreamHandle?> acquireWebPreviewHandle({
+    required String ownerId,
+  }) {
+    return _serialize(() async {
+      if (!kIsWeb) return null;
+      await _disposeMedia3Locked();
+      await _disposeLibMpvLocked();
+      final handle = _webHlsHandle ?? flox_io.createWebHlsStreamHandle();
+      if (handle == null) return null;
+      _webHlsHandle = handle;
+      _activeOwnerId = ownerId;
+      return handle;
+    });
   }
 
   Future<flox_io.FloxWebStreamHandle> openWebHlsStream({
