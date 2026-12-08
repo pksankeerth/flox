@@ -6,6 +6,47 @@ import 'package:flutter/widgets.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
 
+Future<ConnectionTask<Socket>> _startDohAwareConnection(
+  Uri uri, {
+  Future<String?> Function(String host)? dohHostResolver,
+  bool allowBadCert = true,
+}) async {
+  final targetHost = uri.host;
+  final isHttps = uri.scheme.toLowerCase() == 'https';
+  final targetPort = uri.hasPort ? uri.port : (isHttps ? 443 : 80);
+
+  Object connectTarget = targetHost;
+  if (dohHostResolver != null &&
+      targetHost.isNotEmpty &&
+      !isIpLiteral(targetHost) &&
+      !isPrivateOrLanHost(targetHost)) {
+    try {
+      final resolvedIp = await dohHostResolver(targetHost);
+      if (resolvedIp != null && resolvedIp.isNotEmpty) {
+        final addr = InternetAddress.tryParse(resolvedIp);
+        if (addr != null) {
+          connectTarget = addr;
+        }
+      }
+    } catch (_) {}
+  }
+
+  final tcpTask = await Socket.startConnect(connectTarget, targetPort);
+  if (!isHttps) {
+    return tcpTask;
+  }
+  // Upgrade raw TCP socket to TLS with original SNI hostname; otherwise Dart
+  // writes plaintext HTTP onto port 443 (causing HTTP 400 on HTTPS endpoints).
+  final secureFuture = tcpTask.socket.then(
+    (rawSocket) => SecureSocket.secure(
+      rawSocket,
+      host: targetHost,
+      onBadCertificate: allowBadCert ? (_) => true : null,
+    ),
+  );
+  return ConnectionTask.fromSocket(secureFuture, tcpTask.cancel);
+}
+
 http.Client createFloxHttpClient({
   Duration connectionTimeout = const Duration(seconds: 60),
   Future<String?> Function(String host)? dohHostResolver,
@@ -18,24 +59,12 @@ http.Client createFloxHttpClient({
       return true;
     };
   if (dohHostResolver != null) {
-    ioClient.connectionFactory = (Uri uri, String? proxyHost, int? proxyPort) async {
-      final targetHost = uri.host;
-      final targetPort = uri.hasPort
-          ? uri.port
-          : (uri.scheme == 'https' ? 443 : 80);
-      if (targetHost.isNotEmpty &&
-          !isIpLiteral(targetHost) &&
-          !isPrivateOrLanHost(targetHost)) {
-        final resolvedIp = await dohHostResolver(targetHost);
-        if (resolvedIp != null && resolvedIp.isNotEmpty) {
-          final addr = InternetAddress.tryParse(resolvedIp);
-          if (addr != null) {
-            return Socket.startConnect(addr, targetPort);
-          }
-        }
-      }
-      return Socket.startConnect(targetHost, targetPort);
-    };
+    ioClient.connectionFactory =
+        (Uri uri, String? proxyHost, int? proxyPort) => _startDohAwareConnection(
+              uri,
+              dohHostResolver: dohHostResolver,
+              allowBadCert: true,
+            );
   }
   return IOClient(ioClient);
 }
@@ -150,23 +179,12 @@ Future<void> _serveLocalDohProxy(HttpServer server) async {
     ..autoUncompress = false
     ..userAgent = 'IPTVSmartersPro'
     ..badCertificateCallback = (_, __, ___) => true;
-  ioClient.connectionFactory = (Uri uri, String? proxyHost, int? proxyPort) async {
-    final targetHost = uri.host;
-    final targetPort =
-        uri.hasPort ? uri.port : (uri.scheme == 'https' ? 443 : 80);
-    final resolver = _activeProxyDohResolver;
-    if (resolver != null &&
-        targetHost.isNotEmpty &&
-        !isIpLiteral(targetHost) &&
-        !isPrivateOrLanHost(targetHost)) {
-      final ip = await resolver(targetHost);
-      final addr = ip != null ? InternetAddress.tryParse(ip) : null;
-      if (addr != null) {
-        return Socket.startConnect(addr, targetPort);
-      }
-    }
-    return Socket.startConnect(targetHost, targetPort);
-  };
+  ioClient.connectionFactory =
+      (Uri uri, String? proxyHost, int? proxyPort) => _startDohAwareConnection(
+            uri,
+            dohHostResolver: _activeProxyDohResolver,
+            allowBadCert: true,
+          );
 
   await for (final req in server) {
     unawaited(_handleProxyRequest(req, ioClient));

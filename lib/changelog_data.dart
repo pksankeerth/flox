@@ -13,6 +13,14 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.1.10',
+      title: 'Fix DoH HTTPS TLS Handshake (Resolved Global HTTP 400 on All Addons & Debrid)',
+      changes: [
+        'Fixed critical DoH connectionFactory bug in flox_platform_io_native.dart where Socket.startConnect bypassed TLS (SecureSocket.secure) on port 443, sending plaintext HTTP to HTTPS endpoints and causing HTTP 400 / Invalid request method across Torrentio, AIOStreams, Comet, Real-Debrid, TorBox, Emby, CloudStream, and Torrent indexers',
+        'Applied SNI-preserving SecureSocket.secure upgrade to both createFloxHttpClient and the local DoH proxy server so DoH DNS resolution and HTTPS TLS handshakes succeed cleanly across Android TV, Fire TV, and Desktop',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.1.9',
       title: 'Live Cinemeta IMDb Fallback, Per-Addon Diagnostics & Zero Addon Skipping',
       changes: [

@@ -1678,7 +1678,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
       _providerStatusesNotifier.value = [];
       final tmdbNum =
           FloxPlaybackProviderService.normalizeNumericTmdbId(widget.mediaId) ??
-              (widget.mediaId.trim().isNotEmpty ? widget.mediaId.trim() : 'n/a');
+              'n/a';
       _diagnosticTraceNotifier.value =
           'TMDB: $tmdbNum | IMDb: resolving... | Addons loaded: ...';
       _streamStatusNotifier.value =
@@ -1695,7 +1695,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
 
     final tmdbDisplay =
         FloxPlaybackProviderService.normalizeNumericTmdbId(widget.mediaId) ??
-            (widget.mediaId.trim().isNotEmpty ? widget.mediaId.trim() : 'n/a');
+            'n/a';
     final idsDiag = 'TMDB: $tmdbDisplay | IMDb: ${imdbId ?? 'NONE'}';
     final activeConnLabels = <String>[
       for (final conn in FloxSettingsStore.connections)

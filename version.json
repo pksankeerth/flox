@@ -1,11 +1,11 @@
 {
   "app_name": "FLOX",
-  "version": "1.1.9",
-  "build_number": "20",
-  "buildNumber": 20,
+  "version": "1.1.10",
+  "build_number": "21",
+  "buildNumber": 21,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.1.9/flox-v1.1.9.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.1.9/flox-v1.1.9.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.1.9/flox-v1.1.9.apk",
-  "notes": "v1.1.9+20: Fixed Cinemeta /top/search fallback when TMDB fails/missing, stopped skipping addons with empty/nested idPrefixes on valid tt IDs, and added live per-addon Diagnostics banner on Choose a source."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.1.10/flox-v1.1.10.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.1.10/flox-v1.1.10.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.1.10/flox-v1.1.10.apk",
+  "notes": "v1.1.10+21: Fixed DoH HTTPS connectionFactory TLS handshake (SecureSocket.secure with SNI) resolving global HTTP 400 errors across Stremio addons, Debrid clouds, Emby, CloudStream, and torrent indexers."
 }

@@ -3918,7 +3918,7 @@ class FloxPlaybackProviderService {
     ];
     onProvidersQueued?.call(queuedProviders);
     onDiagnosticTrace?.call(
-      'TMDB: ${tmdbId ?? (mediaId.trim().isNotEmpty ? mediaId.trim() : 'n/a')} | '
+      'TMDB: ${tmdbId ?? 'n/a'} | '
       'IMDb: ${resolvedImdb ?? 'NONE'} | '
       'Addons loaded: ${stremioEndpoints.length}'
       '${skippedAddons.isNotEmpty ? ' (${skippedAddons.length} skipped)' : ''}'
