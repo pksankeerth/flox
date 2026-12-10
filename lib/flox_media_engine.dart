@@ -105,7 +105,7 @@ class FloxMediaEngine {
   String _activeProxyUrl = '';
   String _activeTargetHost = '';
 
-  Future<void> _opMutex = Future<void>.value();
+  Future<void> _switchLock = Future<void>.value();
   bool _isOpeningStream = false;
   int _streamToken = 0;
 
@@ -170,7 +170,7 @@ class FloxMediaEngine {
 
   Future<T> _serialize<T>(Future<T> Function() action) {
     final completer = Completer<T>();
-    _opMutex = _opMutex.then((_) async {
+    _switchLock = _switchLock.then((_) async {
       try {
         final result = await action();
         if (!completer.isCompleted) completer.complete(result);
@@ -239,6 +239,7 @@ class FloxMediaEngine {
       try {
         await m3.dispose();
       } catch (_) {}
+      await Future<void>.delayed(const Duration(milliseconds: 60));
     }
   }
 
@@ -266,6 +267,7 @@ class FloxMediaEngine {
       try {
         await oldPlayer.dispose();
       } catch (_) {}
+      await Future<void>.delayed(const Duration(milliseconds: 60));
     }
   }
 
@@ -475,7 +477,7 @@ class FloxMediaEngine {
     final normDecoder = FloxExtendedSettingsStore.normalizeVideoDecoder(
       videoDecoder,
     );
-    if (normDecoder == 'software') {
+    if (normDecoder == 'software' && mediaType != 'iptv') {
       return false;
     }
     return true;
@@ -641,7 +643,7 @@ class FloxMediaEngine {
     _activeProxyUrl = dohProxyUrl;
 
     final props = <String, String>{
-      'vo': 'gpu',
+      if (!isAndroidNative) 'vo': 'gpu',
       'hwdec': hwdecValue,
       if (effectiveDecoder == 'software') 'vd-lavc-threads': '4',
       'cache': 'yes',
@@ -835,6 +837,7 @@ class FloxMediaEngine {
     try {
       if (!kIsWeb &&
           resolveRedirects &&
+          profile != FloxPlaybackProfile.liveIptv &&
           (parsedUri.scheme == 'http' || parsedUri.scheme == 'https')) {
         final resolved = await FloxIptvIngestionService.resolvePlayableStream(
           trimmedUrl,
@@ -1142,7 +1145,9 @@ class FloxMediaEngine {
     FloxPlaybackProfile profile = FloxPlaybackProfile.vod,
     String? learningKey,
     bool play = true,
+    bool isFullscreen = true,
     Future<void> Function(VideoPlayerController controller)? onControllerCreated,
+    Future<void> Function(VideoPlayerController controller)? onControllerDisposing,
   }) async {
     final trimmedUrl =
         FloxIptvIngestionService.preparePlayableStreamUrl(rawUrl);
@@ -1170,7 +1175,20 @@ class FloxMediaEngine {
       baseHeaders: extraHeaders,
       customHeader: customHeader,
     );
+    final initialAuth = (!kIsWeb &&
+            (parsedUri.scheme == 'http' || parsedUri.scheme == 'https'))
+        ? FloxIptvIngestionService.extractUrlAuthAndHeaders(
+            trimmedUrl,
+            baseHeaders: playbackRequestHeaders,
+            customHeader: customHeader,
+            useStreamHeaders: true,
+          )
+        : (
+            url: trimmedUrl,
+            headers: playbackRequestHeaders,
+          );
     final resolved = (!kIsWeb &&
+            profile != FloxPlaybackProfile.liveIptv &&
             (parsedUri.scheme == 'http' || parsedUri.scheme == 'https'))
         ? await FloxIptvIngestionService.resolvePlayableStream(
             trimmedUrl,
@@ -1179,8 +1197,11 @@ class FloxMediaEngine {
             timeout: effectiveTimeout,
           ).timeout(effectiveTimeout)
         : (
-            url: trimmedUrl,
-            headers: playbackRequestHeaders,
+            url: initialAuth.url,
+            headers: buildPlaybackHeaders(
+              baseHeaders: initialAuth.headers,
+              customHeader: customHeader,
+            ),
           );
 
     if (token != _streamToken) {
@@ -1211,8 +1232,13 @@ class FloxMediaEngine {
         }
         final isLan = flox_io.isPrivateOrLanHost(resolvedUri.host);
         final isPublicDebridCdn = _isDebridOrPublicCdnHost(resolvedUri.host);
-        final needsDoH =
-            FloxIptvIngestionService.isDohActive && !isLan && !isPublicDebridCdn;
+        final isHlsPlaylist = resolvedUri.path.toLowerCase().contains('.m3u8') ||
+            resolvedUri.path.toLowerCase().contains('.m3u');
+        final needsDoH = FloxIptvIngestionService.isDohActive &&
+            !isLan &&
+            !isPublicDebridCdn &&
+            !isHlsPlaylist &&
+            profile != FloxPlaybackProfile.liveIptv;
         final needsSelfSignedHttps = resolvedUri.scheme == 'https' &&
             (isLan ||
                 resolvedUri.host.contains('sslip.io') ||
@@ -1273,7 +1299,7 @@ class FloxMediaEngine {
         _activeResolvedUrl = resolved.url;
         _activeHeaders = Map<String, String>.unmodifiable(resolved.headers);
         _activeProfile = profile;
-        _isFullscreenActive = true;
+        _isFullscreenActive = isFullscreen;
         _hasBufferedMedia = true;
         return (
           controller: created,
@@ -1285,9 +1311,18 @@ class FloxMediaEngine {
           flox_io.unregisterLocalStreamRelay(relayUrl);
         }
         if (created != null && !identical(created, _media3Controller)) {
+          if (onControllerDisposing != null) {
+            try {
+              await onControllerDisposing(created);
+            } catch (_) {}
+          }
+          try {
+            await created.pause();
+          } catch (_) {}
           try {
             await created.dispose();
           } catch (_) {}
+          await Future<void>.delayed(const Duration(milliseconds: 60));
         }
         rethrow;
       } finally {

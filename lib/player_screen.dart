@@ -108,6 +108,8 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
   final List<StreamSubscription<dynamic>> _subs = [];
   int _loadToken = 0;
   bool _isExiting = false;
+  bool _isDisposed = false;
+  bool _engineExitedCleanly = false;
 
   bool get _isMedia3Active => _media3Controller != null;
 
@@ -426,12 +428,34 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
     return true;
   }
 
-  void _exitFullscreenCleanly() {
-    if (_isExiting || !mounted) return;
+  Future<void> _exitFullscreenCleanly() async {
+    if (_isExiting || !mounted || _isDisposed) return;
     _isExiting = true;
     _loadToken++;
     _connectionWatchdogTimer?.cancel();
+    _hideTimer?.cancel();
+    for (final s in _subs) {
+      unawaited(s.cancel());
+    }
+    _subs.clear();
+    _detachMedia3Listener();
+    _detachWebHlsCallbacks();
+    _player = null;
+    _videoController = null;
     _engine.cancelPendingOpens();
+    if (mounted && !_isDisposed) {
+      setState(() {});
+      await WidgetsBinding.instance.endOfFrame;
+    }
+    _engineExitedCleanly = true;
+    try {
+      await _engine.exitFullscreen(
+        ownerId: _engineOwnerId,
+        returnToPreviewOwnerId: _effectiveReturnPreviewOwnerId,
+        pauseIfKeepingPreview: widget.pausePreviewOnExit,
+      );
+    } catch (_) {}
+    if (!mounted || _isDisposed) return;
     final nav = Navigator.of(context);
     if (nav.canPop()) {
       nav.pop(_activeChannelId);
@@ -523,7 +547,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
 
     _subs.add(
       activePlayer.stream.playing.listen((playing) {
-        if (!mounted) return;
+        if (!mounted || _isDisposed || _isExiting) return;
         if (playing && !activePlayer.state.buffering) {
           _connectionWatchdogTimer?.cancel();
         }
@@ -537,7 +561,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
 
     _subs.add(
       activePlayer.stream.buffering.listen((buffering) {
-        if (!mounted) return;
+        if (!mounted || _isDisposed || _isExiting) return;
         if (!buffering && activePlayer.state.playing) {
           _connectionWatchdogTimer?.cancel();
         }
@@ -550,14 +574,14 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
 
     _subs.add(
       activePlayer.stream.buffer.listen((bufDur) {
-        if (!mounted || bufDur == _bufferDurationNotifier.value) return;
+        if (!mounted || _isDisposed || _isExiting || bufDur == _bufferDurationNotifier.value) return;
         _bufferDurationNotifier.value = bufDur;
       }),
     );
 
     _subs.add(
       activePlayer.stream.duration.listen((dur) {
-        if (!mounted || dur == _duration) return;
+        if (!mounted || _isDisposed || _isExiting || dur == _duration) return;
         _durationNotifier.value = dur;
         if (dur.inMilliseconds > 0 && !_isSeeking) {
           _seekProgressNotifier.value =
@@ -568,7 +592,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
 
     _subs.add(
       activePlayer.stream.position.listen((pos) {
-        if (!mounted) return;
+        if (!mounted || _isDisposed || _isExiting) return;
         if (pos > Duration.zero) {
           _connectionWatchdogTimer?.cancel();
         }
@@ -586,7 +610,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
 
     _subs.add(
       activePlayer.stream.error.listen((err) {
-        if (!mounted || err.trim().isEmpty) return;
+        if (!mounted || _isDisposed || _isExiting || err.trim().isEmpty) return;
         _connectionWatchdogTimer?.cancel();
         if (_tryActivateFallbackStream(err)) return;
         if (_tryFallbackToMedia3ForIptv(err)) return;
@@ -600,7 +624,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
 
     _subs.add(
       activePlayer.stream.tracks.listen((tracks) {
-        if (!mounted) return;
+        if (!mounted || _isDisposed || _isExiting) return;
         _tryAutoAttachSubtitleTrack(tracks.subtitle);
         _tryPreferNonDolbyVisionTrack(tracks.video);
       }),
@@ -1071,7 +1095,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
 
   void _onMedia3Update() {
     final c = _media3Controller;
-    if (!mounted || c == null || _isExiting) return;
+    if (!mounted || _isDisposed || c == null || _isExiting) return;
     final v = c.value;
     if (v.hasError) {
       final desc = v.errorDescription ?? 'Media3 codec or container error';
@@ -1120,7 +1144,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
   }
 
   void _fallbackToLibMpv(String reason) {
-    if (!mounted || _isExiting || _forceLibMpvFallback) return;
+    if (!mounted || _isDisposed || _isExiting || _forceLibMpvFallback) return;
     if (_forceMedia3Fallback) {
       _connectionWatchdogTimer?.cancel();
       _detachMedia3Listener();
@@ -1139,11 +1163,15 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
     debugPrint(
       '[FloxMediaEngine] EXO -> MPV silent fallback triggered: $reason',
     );
+    if (mounted && !_isDisposed) {
+      setState(() {});
+    }
     unawaited(_openCurrentMedia(forceReopen: true));
   }
 
   bool _tryFallbackToMedia3ForIptv(String reason) {
     if (!mounted ||
+        _isDisposed ||
         _isExiting ||
         !_isIptv ||
         kIsWeb ||
@@ -1154,7 +1182,9 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
       return false;
     }
     _forceMedia3Fallback = true;
-    _showToast('Switching Live stream to Media3 fallback...');
+    debugPrint(
+      '[FloxMediaEngine] MPV -> EXO silent fallback triggered: $reason',
+    );
     unawaited(_openCurrentMedia(forceReopen: true));
     return true;
   }
@@ -1232,7 +1262,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
 
     final effectiveTimeout = _effectiveConnectionTimeout;
     _connectionWatchdogTimer = Timer(effectiveTimeout, () {
-      if (!mounted || token != _loadToken) return;
+      if (!mounted || _isDisposed || _isExiting || token != _loadToken) return;
       if (_isMedia3Active) {
         final v = _media3Controller!.value;
         final m3Stalled = !v.hasError &&
@@ -1359,12 +1389,22 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
           learningKey: _currentLearningKey,
           timeout: effectiveTimeout,
           play: true,
+          isFullscreen: true,
           onControllerCreated: (createdCtrl) async {
-            if (!mounted || token != _loadToken) return;
+            if (!mounted || _isDisposed || _isExiting || token != _loadToken) return;
             _media3Controller = createdCtrl;
             createdCtrl.addListener(_onMedia3Update);
             setState(() {});
             await WidgetsBinding.instance.endOfFrame;
+          },
+          onControllerDisposing: (disposingCtrl) async {
+            if (identical(_media3Controller, disposingCtrl)) {
+              _detachMedia3Listener();
+              if (mounted && !_isDisposed) {
+                setState(() {});
+                await WidgetsBinding.instance.endOfFrame;
+              }
+            }
           },
         );
         if (!mounted || token != _loadToken) return;
@@ -1491,6 +1531,8 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
 
   @override
   void dispose() {
+    _isDisposed = true;
+    _isExiting = true;
     FloxIptvIngestionService.setPlaybackActive(false);
     FloxTvBackCoordinator.unregister(_handlePlayerBack);
     _loadToken++;
@@ -1507,6 +1549,8 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
     _subs.clear();
     _detachMedia3Listener();
     _detachWebHlsCallbacks();
+    _player = null;
+    _videoController = null;
     _backBtnNode.dispose();
     _sliderFocusNode.dispose();
     _playPauseNode.dispose();
@@ -1522,13 +1566,16 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
         FullScreenWindow.setFullScreen(false);
       } catch (_) {}
     }
-    unawaited(
-      _engine.exitFullscreen(
-        ownerId: _engineOwnerId,
-        returnToPreviewOwnerId: _effectiveReturnPreviewOwnerId,
-        pauseIfKeepingPreview: widget.pausePreviewOnExit,
-      ),
-    );
+    if (!_engineExitedCleanly) {
+      _engineExitedCleanly = true;
+      unawaited(
+        _engine.exitFullscreen(
+          ownerId: _engineOwnerId,
+          returnToPreviewOwnerId: _effectiveReturnPreviewOwnerId,
+          pauseIfKeepingPreview: widget.pausePreviewOnExit,
+        ),
+      );
+    }
     super.dispose();
   }
 

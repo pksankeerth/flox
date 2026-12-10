@@ -1,11 +1,11 @@
 {
   "app_name": "FLOX",
-  "version": "1.1.11",
-  "build_number": "22",
-  "buildNumber": 22,
+  "version": "1.1.12",
+  "build_number": "23",
+  "buildNumber": 23,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.1.11/flox-v1.1.11.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.1.11/flox-v1.1.11.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.1.11/flox-v1.1.11.apk",
-  "notes": "v1.1.11+22: Fixed internal EXO/MPV playback with VLC/3.0.20 headers, pre-open video surface mount, Debrid CDN DoH bypass, silent EXO->MPV hybrid fallback, clean HTTP 404 addon status, and collapsed Diagnostics banner."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.1.12/flox-v1.1.12.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.1.12/flox-v1.1.12.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.1.12/flox-v1.1.12.apk",
+  "notes": "v1.1.12+23: Live TV 3-level cascading Sports filters, strict single-decoder _switchLock lifecycle, inline EXO preview playback with silent MPV fallback, and glowing 2.5px TV D-pad focus highlights."
 }

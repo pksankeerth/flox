@@ -13,6 +13,16 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.1.12',
+      title: 'Live TV Multi-Level Sports Filters, EXO Preview & Crash-Free Lifecycle',
+      changes: [
+        'Added cascading 3-level Live TV Sports filters (Sports -> Region/Country: US/UK/India/CA/AU/Global -> Sport/League: NFL/NBA/Cricket/Tennis/Football/Motorsport) with smart group + channel name matching and live channel count badge',
+        'Added strict _switchLock single-decoder serialization and pre-dispose widget surface detachment across FloxMediaEngine, FloxIptvScreen, and FloxPlayerScreen to eliminate Fire TV channel-switching crashes',
+        'Wired channel row Play arrow directly to inline EXO (Media3) preview playback inside _PreviewFrame with silent EXO -> MPV fallback and an always-visible EXO | VLC | MPV | DEOVR preview bar',
+        'Upgraded Live TV D-pad cursor highlights (2.5px glowing cyan/white borders, 1.02x focus scale, bright fill) and smooth traversal across Category Drawer, filter rows, and channel rows',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.1.11',
       title: 'Internal EXO/MPV Playback Fix, Silent Fallback & Clean 404 Handling',
       changes: [

@@ -8,6 +8,7 @@ import 'package:flox/flox_media_engine.dart';
 import 'package:flox/flox_services_rail.dart';
 import 'package:flox/flox_version_service.dart';
 import 'package:flox/iptv_ingestion.dart';
+import 'package:flox/iptv_screen.dart';
 import 'package:flox/playback_provider_service.dart';
 import 'package:flox/settings_screen.dart';
 
@@ -442,29 +443,102 @@ void main() {
       expect(merged['Referer'], 'https://example.com');
     });
 
-    test('all 4 version locations are synced to 1.1.11+22', () {
-      expect(FloxVersionService.appVersion, '1.1.11');
-      expect(FloxVersionService.appBuildNumber, '22');
-      expect(FloxChangelogData.releases.first.version, 'v1.1.11');
+    test('FloxIptvSportsFilter matches multi-level Region + Sport across playlist', () {
+      const channels = [
+        IptvChannelEntry(
+          id: '1',
+          number: '101',
+          name: 'US: NFL RedZone HD',
+          group: 'USA Sports',
+          streamUrl: 'http://ex.test/1.ts',
+          currentProgram: 'NFL Sunday',
+          currentTimeRange: 'Now',
+          nextProgram: 'Postgame',
+          epgSynopsis: '',
+        ),
+        IptvChannelEntry(
+          id: '2',
+          number: '102',
+          name: 'IN | Star Sports 1 HD',
+          group: 'India Entertainment',
+          streamUrl: 'http://ex.test/2.ts',
+          currentProgram: 'Live Cricket',
+          currentTimeRange: 'Now',
+          nextProgram: 'Highlights',
+          epgSynopsis: '',
+        ),
+        IptvChannelEntry(
+          id: '3',
+          number: '103',
+          name: 'beIN Sports Tennis HD',
+          group: 'Global Sports',
+          streamUrl: 'http://ex.test/3.ts',
+          currentProgram: 'ATP Masters',
+          currentTimeRange: 'Now',
+          nextProgram: 'WTA Tour',
+          epgSynopsis: '',
+        ),
+        IptvChannelEntry(
+          id: '4',
+          number: '104',
+          name: 'UK: Sky Sports News',
+          group: 'UK General',
+          streamUrl: 'http://ex.test/4.ts',
+          currentProgram: 'News',
+          currentTimeRange: 'Now',
+          nextProgram: 'News',
+          epgSynopsis: '',
+        ),
+      ];
+
+      final usNfl = FloxIptvSportsFilter.filterSportsChannels(
+        channels,
+        region: 'US',
+        sport: 'NFL',
+      );
+      expect(usNfl.map((c) => c.id).toList(), ['1']);
+
+      final inCricket = FloxIptvSportsFilter.filterSportsChannels(
+        channels,
+        region: 'India',
+        sport: 'Cricket',
+      );
+      expect(inCricket.map((c) => c.id).toList(), ['2']);
+
+      final allTennis = FloxIptvSportsFilter.filterSportsChannels(
+        channels,
+        region: 'All Regions',
+        sport: 'Tennis',
+      );
+      expect(allTennis.map((c) => c.id).toList(), ['3']);
+
+      final allSports = FloxIptvSportsFilter.filterSportsChannels(channels);
+      expect(allSports.length, 4);
+    });
+
+    test('all 4 version locations are synced to 1.1.12+23', () {
+      expect(FloxVersionService.appVersion, '1.1.12');
+      expect(FloxVersionService.appBuildNumber, '23');
+      expect(FloxChangelogData.releases.first.version, 'v1.1.12');
       expect(
         FloxChangelogData.releases.map((r) => r.version).take(5).toList(),
-        ['v1.1.11', 'v1.1.10', 'v1.1.9', 'v1.1.8', 'v1.1.7'],
+        ['v1.1.12', 'v1.1.11', 'v1.1.10', 'v1.1.9', 'v1.1.8'],
       );
 
       final pubspecText = File('pubspec.yaml').readAsStringSync();
-      expect(pubspecText, contains('version: 1.1.11+22'));
+      expect(pubspecText, contains('version: 1.1.12+23'));
 
       final rootVer = jsonDecode(File('version.json').readAsStringSync())
           as Map<String, dynamic>;
-      expect(rootVer['version'], '1.1.11');
-      expect(rootVer['build_number'], '22');
-      expect(rootVer['buildNumber'], 22);
+      expect(rootVer['version'], '1.1.12');
+      expect(rootVer['build_number'], '23');
+      expect(rootVer['buildNumber'], 23);
 
       final webVer = jsonDecode(File('web/version.json').readAsStringSync())
           as Map<String, dynamic>;
-      expect(webVer['version'], '1.1.11');
-      expect(webVer['build_number'], '22');
-      expect(webVer['buildNumber'], 22);
+      expect(webVer['version'], '1.1.12');
+      expect(webVer['build_number'], '23');
+      expect(webVer['buildNumber'], 23);
     });
   });
 }
