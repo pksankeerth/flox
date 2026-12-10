@@ -1459,10 +1459,9 @@ class FloxIptvIngestionService {
     return kIsWeb ? proxiedUri(rewritten).toString() : rewritten;
   }
 
-  static const String defaultStreamUserAgent = 'IPTVSmartersPro';
+  static const String defaultStreamUserAgent = 'VLC/3.0.20 LibVLC/3.0.20';
   static const String vlcFallbackUserAgent = 'VLC/3.0.20 LibVLC/3.0.20';
-  static const String altStreamUserAgent =
-      'iMPlayer/4.1.1 (Linux;Android 9) AndroidXMedia3';
+  static const String altStreamUserAgent = 'VLC/3.0.20 LibVLC/3.0.20';
   static const String defaultBrowserUserAgent =
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 
@@ -2122,6 +2121,9 @@ class FloxIptvIngestionService {
     return FloxSettingsStore.iptvSources.any((s) => s.isEnabled) ||
         FloxSettingsStore.connectionById('iptv').serverUrl.trim().isNotEmpty;
   }
+
+  static List<dynamic> decodeJsonListStatic(List<int> bodyBytes) =>
+      _decodeJsonList(bodyBytes);
 
   static List<dynamic> _decodeJsonList(List<int> bodyBytes) {
     final text = utf8.decode(bodyBytes, allowMalformed: true).trim();

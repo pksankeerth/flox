@@ -7,7 +7,6 @@ import 'package:http/http.dart' as http;
 import 'addons_screen.dart';
 import 'changelog_data.dart';
 import 'flox_logo.dart';
-import 'flox_media_engine.dart';
 import 'flox_platform_io.dart' as flox_io;
 import 'flox_typography.dart';
 import 'flox_version_service.dart';
@@ -2377,10 +2376,11 @@ class FloxPlaybackPane extends StatefulWidget {
 }
 
 class _FloxPlaybackPaneState extends State<FloxPlaybackPane> {
-  String _subView = 'hub'; // 'hub' | 'player' | 'video' | 'audio' | 'subtitles'
+  String _subView = 'hub'; // 'hub' | 'player' | 'tv' | 'video' | 'audio' | 'subtitles'
   int? _movingSubtitleIndex;
   List<String>? _moveBackupOrder;
   final FocusNode _hubPlayerFocus = FocusNode(debugLabel: 'pb_hub_player');
+  final FocusNode _hubTvFocus = FocusNode(debugLabel: 'pb_hub_tv');
   final FocusNode _hubVideoFocus = FocusNode(debugLabel: 'pb_hub_video');
   final FocusNode _hubAudioFocus = FocusNode(debugLabel: 'pb_hub_audio');
   final FocusNode _hubSubtitlesFocus = FocusNode(debugLabel: 'pb_hub_subtitles');
@@ -2395,6 +2395,7 @@ class _FloxPlaybackPaneState extends State<FloxPlaybackPane> {
   void dispose() {
     FloxTvBackCoordinator.unregister(_handleBack);
     _hubPlayerFocus.dispose();
+    _hubTvFocus.dispose();
     _hubVideoFocus.dispose();
     _hubAudioFocus.dispose();
     _hubSubtitlesFocus.dispose();
@@ -2421,6 +2422,7 @@ class _FloxPlaybackPaneState extends State<FloxPlaybackPane> {
         if (!mounted) return;
         final target = switch (from) {
           'player' => _hubPlayerFocus,
+          'tv' => _hubTvFocus,
           'video' => _hubVideoFocus,
           'audio' => _hubAudioFocus,
           _ => _hubSubtitlesFocus,
@@ -2527,118 +2529,28 @@ class _FloxPlaybackPaneState extends State<FloxPlaybackPane> {
   }
 
   Widget _buildPlayerSubView() {
-    final playerLabel = switch (FloxSettingsStore.defaultPlayer) {
-      DefaultPlayerMode.floxBuiltIn => 'FLOX Player',
-      DefaultPlayerMode.askEveryTime => 'External Player',
-      DefaultPlayerMode.mpv => 'External Player',
-      DefaultPlayerMode.vlc => 'External Player',
-      DefaultPlayerMode.mxPlayer => 'External Player',
-      DefaultPlayerMode.justPlayer => 'DeoVR',
-    };
-
     return ListView(
       padding: const EdgeInsets.only(right: 6, bottom: 28),
       children: [
         _playbackBackHeader('Player', autofocus: true),
         _groupedCard(
-          heading: 'Default Player',
+          heading: 'Unified Playback Engine',
           children: [
-            _PanePickerRow<DefaultPlayerMode>(
+            _PaneActionRow(
               icon: Icons.smart_display_rounded,
-              title: 'Default Player',
-              subtitle: 'FLOX Player, External Player, or DeoVR',
-              currentValue: FloxSettingsStore.defaultPlayer,
-              displayValue: playerLabel,
-              options: const [
-                FloxTvOption(
-                  value: DefaultPlayerMode.floxBuiltIn,
-                  label: 'FLOX Player',
-                ),
-                FloxTvOption(
-                  value: DefaultPlayerMode.askEveryTime,
-                  label: 'External Player',
-                ),
-                FloxTvOption(
-                  value: DefaultPlayerMode.justPlayer,
-                  label: 'DeoVR',
-                ),
-              ],
-              onSelected: (v) {
-                setState(() => FloxSettingsStore.defaultPlayer = v);
-                FloxProfileStorage.savePlayerMode();
+              title: 'FLOX Player (Media3 ExoPlayer)',
+              subtitle:
+                  'Single hardware-accelerated engine with live reconnect, HDMI passthrough & seamless surface handoff',
+              trailingValue: 'Active',
+              onTap: () {
+                if (FloxSettingsStore.defaultPlayer !=
+                    DefaultPlayerMode.floxBuiltIn) {
+                  setState(() => FloxSettingsStore.defaultPlayer =
+                      DefaultPlayerMode.floxBuiltIn);
+                  FloxProfileStorage.savePlayerMode();
+                }
               },
             ),
-            if (playerLabel == 'External Player') ...[
-              const SizedBox(height: 6),
-              _PanePickerRow<String>(
-                icon: Icons.open_in_new_rounded,
-                title: 'External Player App',
-                subtitle:
-                    'Target Android app or Desktop Web protocol handler (vlc://, potplayer://, mpv://, iina://)',
-                currentValue: FloxExtendedSettingsStore.externalPlayerApp,
-                displayValue:
-                    switch (FloxExtendedSettingsStore.externalPlayerApp) {
-                  'vlc' => 'VLC (vlc://)',
-                  'potplayer' => 'PotPlayer (potplayer://)',
-                  'mpv' => 'MPV (mpv://)',
-                  'iina' => 'IINA (iina://)',
-                  'mx_player' => 'MX Player',
-                  'mx_player_pro' => 'MX Player Pro',
-                  'nova' => 'Nova Video Player',
-                  'kodi' => 'Kodi',
-                  _ => 'System Chooser / Ask Every Time',
-                },
-                options: const [
-                  FloxTvOption(
-                    value: 'ask',
-                    label: 'System Chooser / Ask Every Time',
-                  ),
-                  FloxTvOption(value: 'vlc', label: 'VLC (vlc://)'),
-                  FloxTvOption(
-                      value: 'potplayer', label: 'PotPlayer (potplayer://)'),
-                  FloxTvOption(value: 'mpv', label: 'MPV (mpv://)'),
-                  FloxTvOption(value: 'iina', label: 'IINA (iina://)'),
-                  FloxTvOption(value: 'mx_player', label: 'MX Player'),
-                  FloxTvOption(
-                      value: 'mx_player_pro', label: 'MX Player Pro'),
-                  FloxTvOption(value: 'nova', label: 'Nova Video Player'),
-                  FloxTvOption(value: 'kodi', label: 'Kodi'),
-                ],
-                onSelected: (v) {
-                  setState(
-                    () => FloxExtendedSettingsStore.externalPlayerApp = v,
-                  );
-                  _saveExtended();
-                },
-              ),
-              const SizedBox(height: 6),
-              _PaneActionRow(
-                icon: Icons.terminal_rounded,
-                title: 'Windows Desktop Protocol Handler (.reg Helper)',
-                subtitle:
-                    'Copy Windows .reg snippet if vlc:// is not yet registered for browser-to-desktop playback',
-                trailingValue: 'Copy .reg',
-                onTap: () {
-                  Clipboard.setData(
-                    const ClipboardData(
-                      text: FloxMediaEngine.windowsVlcProtocolRegSnippet,
-                    ),
-                  );
-                  if (!mounted) return;
-                  ScaffoldMessenger.of(context)
-                    ..hideCurrentSnackBar()
-                    ..showSnackBar(
-                      const SnackBar(
-                        backgroundColor: Color(0xFF162032),
-                        content: Text(
-                          'Copied Windows vlc:// .reg snippet — save as vlc_protocol.reg and import into Windows Registry.',
-                          style: TextStyle(color: Colors.white),
-                        ),
-                      ),
-                    );
-                },
-              ),
-            ],
             const SizedBox(height: 6),
             _PanePickerRow<String>(
               icon: Icons.cloud_done_outlined,
@@ -2833,6 +2745,240 @@ class _FloxPlaybackPaneState extends State<FloxPlaybackPane> {
                 options: const ['Bottom Dock', 'Side Overlay', 'Auto-Hide'],
                 onSelected: (v) =>
                     FloxExtendedSettingsStore.layoutPlayerGuide = v,
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildFloxTvSettingsSubView() {
+    final offset = FloxExtendedSettingsStore.iptvEpgTimeOffsetHours;
+    final offsetLabel = offset == 0
+        ? '0h (Auto)'
+        : '${offset > 0 ? '+' : ''}${offset.toStringAsFixed(offset % 1 == 0 ? 0 : 1)}h';
+
+    return ListView(
+      padding: const EdgeInsets.only(right: 6, bottom: 28),
+      children: [
+        _playbackBackHeader('Live TV & Guide (FLOX TV)', autofocus: true),
+        const SizedBox(height: 8),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Left Column: Channel Screen Layout + General / Startup
+            Expanded(
+              child: Column(
+                children: [
+                  _groupedCard(
+                    heading: 'Channel Screen Layout',
+                    children: [
+                      _PaneActionRow(
+                        icon: Icons.view_sidebar_rounded,
+                        title: 'Channel screen layout',
+                        subtitle:
+                            'Classic list, Schedule beside the list, or Guide grid',
+                        trailingValue: FloxExtendedSettingsStore.iptvScreenLayout,
+                        onTap: () => _pickString(
+                          title: 'Channel screen layout',
+                          current: FloxExtendedSettingsStore.iptvScreenLayout,
+                          options: const [
+                            'Schedule beside the list',
+                            'Classic',
+                            'Guide grid',
+                          ],
+                          onSelected: (v) =>
+                              FloxExtendedSettingsStore.iptvScreenLayout = v,
+                        ),
+                      ),
+                    ],
+                  ),
+                  _groupedCard(
+                    heading: 'General / Startup',
+                    children: [
+                      _PaneActionRow(
+                        icon: Icons.play_circle_outline,
+                        title: 'Start on',
+                        subtitle: 'Initial channel list section when opening Live TV',
+                        trailingValue: FloxExtendedSettingsStore.iptvStartOnMode,
+                        onTap: () => _pickString(
+                          title: 'Start on',
+                          current: FloxExtendedSettingsStore.iptvStartOnMode,
+                          options: const [
+                            'All channels',
+                            'Favorites',
+                            'Recently watched',
+                            'Sports',
+                          ],
+                          onSelected: (v) =>
+                              FloxExtendedSettingsStore.iptvStartOnMode = v,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      _PaneToggleRow(
+                        icon: Icons.home_outlined,
+                        title: 'Home screen',
+                        subtitle: 'Show Home rail in main navigation drawer',
+                        value: FloxExtendedSettingsStore.iptvHomeScreenEnabled,
+                        onChanged: (v) {
+                          setState(() => FloxExtendedSettingsStore.iptvHomeScreenEnabled = v);
+                          _saveExtended();
+                        },
+                      ),
+                      const SizedBox(height: 6),
+                      _PaneToggleRow(
+                        icon: Icons.movie_creation_outlined,
+                        title: 'Separate Movies and Series',
+                        subtitle:
+                            'Keep Movies and Series separated in Groups drawer & App rail',
+                        value: FloxExtendedSettingsStore.iptvSeparateMoviesSeries,
+                        onChanged: (v) {
+                          setState(() => FloxExtendedSettingsStore.iptvSeparateMoviesSeries = v);
+                          _saveExtended();
+                        },
+                      ),
+                      const SizedBox(height: 6),
+                      _PaneToggleRow(
+                        icon: Icons.restore_rounded,
+                        title: 'Resume last channel',
+                        subtitle:
+                            'Automatically start playing last watched channel on entry',
+                        value: FloxExtendedSettingsStore.iptvResumeLastChannel,
+                        onChanged: (v) {
+                          setState(() => FloxExtendedSettingsStore.iptvResumeLastChannel = v);
+                          _saveExtended();
+                        },
+                      ),
+                      const SizedBox(height: 6),
+                      _PaneToggleRow(
+                        icon: Icons.fullscreen_rounded,
+                        title: 'Resume it full screen',
+                        subtitle:
+                            'Expand resumed channel straight to full screen',
+                        value: FloxExtendedSettingsStore.iptvResumeFullscreen,
+                        onChanged: (v) {
+                          setState(() => FloxExtendedSettingsStore.iptvResumeFullscreen = v);
+                          _saveExtended();
+                        },
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 14),
+            // Right Column: EPG / Guide + Remote Control
+            Expanded(
+              child: Column(
+                children: [
+                  _groupedCard(
+                    heading: 'EPG / Guide',
+                    children: [
+                      _PanePickerRow<double>(
+                        icon: Icons.schedule_rounded,
+                        title: 'EPG time offset',
+                        subtitle:
+                            'Shift XMLTV program schedule times to match your local clock',
+                        currentValue:
+                            FloxExtendedSettingsStore.iptvEpgTimeOffsetHours,
+                        displayValue: offsetLabel,
+                        options: [
+                          for (double h = -12.0; h <= 12.0; h += 1.0)
+                            FloxTvOption(
+                              value: h,
+                              label: h == 0
+                                  ? '0h (Auto)'
+                                  : '${h > 0 ? '+' : ''}${h.toStringAsFixed(0)}h',
+                            ),
+                        ],
+                        onSelected: (v) {
+                          setState(() => FloxExtendedSettingsStore.iptvEpgTimeOffsetHours = v);
+                          _saveExtended();
+                        },
+                      ),
+                    ],
+                  ),
+                  _groupedCard(
+                    heading: 'Remote Control',
+                    children: [
+                      _PaneActionRow(
+                        icon: Icons.swap_vert_rounded,
+                        title: 'Channel zapping',
+                        subtitle: 'Quickly change live channels while watching full screen',
+                        trailingValue:
+                            FloxExtendedSettingsStore.iptvChannelZappingMode,
+                        onTap: () => _pickString(
+                          title: 'Channel zapping',
+                          current:
+                              FloxExtendedSettingsStore.iptvChannelZappingMode,
+                          options: const [
+                            'Up / Down in Full Screen',
+                            'Channel +/- Buttons Only',
+                            'Off',
+                          ],
+                          onSelected: (v) =>
+                              FloxExtendedSettingsStore.iptvChannelZappingMode =
+                                  v,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      _PaneActionRow(
+                        icon: Icons.arrow_upward_rounded,
+                        title: 'Up arrow direction',
+                        subtitle: 'Channel order when pressing Up in full-screen Live TV',
+                        trailingValue:
+                            FloxExtendedSettingsStore.iptvUpArrowDirection,
+                        onTap: () => _pickString(
+                          title: 'Up arrow direction',
+                          current:
+                              FloxExtendedSettingsStore.iptvUpArrowDirection,
+                          options: const ['Next channel', 'Previous channel'],
+                          onSelected: (v) =>
+                              FloxExtendedSettingsStore.iptvUpArrowDirection = v,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      _PaneActionRow(
+                        icon: Icons.replay_circle_filled_outlined,
+                        title: 'Hold OK',
+                        subtitle: 'Long-press OK action on channel & VOD items',
+                        trailingValue:
+                            FloxExtendedSettingsStore.iptvHoldOkAction,
+                        onTap: () => _pickString(
+                          title: 'Hold OK',
+                          current: FloxExtendedSettingsStore.iptvHoldOkAction,
+                          options: const [
+                            'Channel menu / Catch-up',
+                            'Toggle Favorite',
+                            'Show EPG Guide',
+                          ],
+                          onSelected: (v) =>
+                              FloxExtendedSettingsStore.iptvHoldOkAction = v,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      _PaneActionRow(
+                        icon: Icons.double_arrow_rounded,
+                        title: 'Double OK',
+                        subtitle: 'Quick double-click OK action during playback',
+                        trailingValue:
+                            FloxExtendedSettingsStore.iptvDoubleOkAction,
+                        onTap: () => _pickString(
+                          title: 'Double OK',
+                          current: FloxExtendedSettingsStore.iptvDoubleOkAction,
+                          options: const [
+                            'Show EPG & Quick Menu',
+                            'Toggle Full Screen',
+                            'Mute Audio',
+                          ],
+                          onSelected: (v) =>
+                              FloxExtendedSettingsStore.iptvDoubleOkAction = v,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
               ),
             ),
           ],
@@ -3458,6 +3604,7 @@ class _FloxPlaybackPaneState extends State<FloxPlaybackPane> {
         },
         child: switch (_subView) {
           'player' => _buildPlayerSubView(),
+          'tv' => _buildFloxTvSettingsSubView(),
           'video' => _buildVideoSubView(),
           'audio' => _buildAudioSubView(),
           _ => _buildSubtitlesSubView(),
@@ -3471,20 +3618,26 @@ class _FloxPlaybackPaneState extends State<FloxPlaybackPane> {
         const _PaneSectionHeader(
           eyebrow: 'PLAYBACK',
           title: 'Playback without surprises.',
-          subtitle: 'Configure Player, Video, Audio, and Subtitle priority.',
+          subtitle: 'Configure FLOX Player, Live TV layout, Video, Audio, and Subtitles.',
         ),
         const SizedBox(height: 16),
         _PaneActionRow(
           focusNode: _hubPlayerFocus,
           icon: Icons.smart_display_rounded,
           title: 'Player',
-          subtitle: 'Default player, watch history, skip segments & buffering',
-          trailingValue: switch (FloxSettingsStore.defaultPlayer) {
-            DefaultPlayerMode.floxBuiltIn => 'FLOX Player',
-            DefaultPlayerMode.justPlayer => 'DeoVR',
-            _ => 'External Player',
-          },
+          subtitle: 'FLOX Media3 ExoPlayer, watch history, skip segments & buffering',
+          trailingValue: 'FLOX Player',
           onTap: () => setState(() => _subView = 'player'),
+        ),
+        const SizedBox(height: 8),
+        _PaneActionRow(
+          focusNode: _hubTvFocus,
+          icon: Icons.live_tv_rounded,
+          title: 'Live TV & Guide (FLOX TV)',
+          subtitle:
+              'Channel screen layout, Startup options, EPG time offset & Remote control shortcuts',
+          trailingValue: FloxExtendedSettingsStore.iptvScreenLayout,
+          onTap: () => setState(() => _subView = 'tv'),
         ),
         const SizedBox(height: 8),
         _PaneActionRow(
@@ -4732,9 +4885,9 @@ class _FloxAboutPaneState extends State<FloxAboutPane> {
                   const SizedBox(height: 8),
                   const _AboutUspRow(
                     icon: Icons.dns_rounded,
-                    title: 'Multi-Source Debrid + media_kit & External Players',
+                    title: 'Multi-Source Debrid + Unified Media3 ExoPlayer',
                     desc:
-                        'Real-Debrid & TorBox aggregation paired with libmpv playback, VLC/MX/mpv launching, DoH DNS presets, and custom stream User-Agents.',
+                        'Real-Debrid & TorBox aggregation paired with FLOX singleton Media3 ExoPlayer, SQLite EPG indexing, DoH DNS presets, and custom stream User-Agents.',
                   ),
                   const SizedBox(height: 8),
                   const _AboutUspRow(

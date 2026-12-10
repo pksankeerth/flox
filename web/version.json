@@ -1,11 +1,11 @@
 {
   "app_name": "FLOX",
-  "version": "1.1.12",
-  "build_number": "23",
-  "buildNumber": 23,
+  "version": "1.1.14",
+  "build_number": "25",
+  "buildNumber": 25,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.1.12/flox-v1.1.12.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.1.12/flox-v1.1.12.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.1.12/flox-v1.1.12.apk",
-  "notes": "v1.1.12+23: Live TV 3-level cascading Sports filters, strict single-decoder _switchLock lifecycle, inline EXO preview playback with silent MPV fallback, and glowing 2.5px TV D-pad focus highlights."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.1.14/flox-v1.1.14.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.1.14/flox-v1.1.14.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.1.14/flox-v1.1.14.apk",
+  "notes": "v1.1.14+25: Unified singleton Media3 ExoPlayer (FloxPlayerService), SQLite-indexed IPTV & VOD/EPG storage (sqflite), TV-first Schedule-beside-list Live TV UI with 2-step Left-Arrow drawers & 3-tier Sports filtering, and Provider VOD browser with # A-Z jump rail & Series Episode screen."
 }

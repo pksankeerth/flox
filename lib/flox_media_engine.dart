@@ -1,52 +1,100 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart'
-    show
-        TargetPlatform,
-        ValueListenable,
-        ValueNotifier,
-        debugPrint,
-        defaultTargetPlatform,
-        kIsWeb;
-import 'package:media_kit/media_kit.dart';
-import 'package:media_kit_video/media_kit_video.dart';
-import 'package:url_launcher/url_launcher.dart';
+    show TargetPlatform, ValueListenable, ValueNotifier, debugPrint, defaultTargetPlatform, kIsWeb;
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:video_player/video_player.dart';
 import 'flox_platform_io.dart' as flox_io;
 import 'iptv_ingestion.dart';
-import 'settings_theme_store.dart';
 
-/// Playback buffering and latency profile for [FloxMediaEngine].
+/// Playback buffering and latency profile for [FloxPlayerService].
 enum FloxPlaybackProfile {
   liveIptv,
   vod,
 }
 
-/// Represents the active single-decoder playback session managed by [FloxMediaEngine].
-class FloxMediaSession {
-  final Player player;
-  final VideoController videoController;
-  final bool promotedFromPreview;
-  final String ownerId;
-  final String activeChannelId;
-  final String activeRawUrl;
-  final String activeResolvedUrl;
-
-  const FloxMediaSession({
-    required this.player,
-    required this.videoController,
-    required this.promotedFromPreview,
-    required this.ownerId,
-    required this.activeChannelId,
-    required this.activeRawUrl,
-    required this.activeResolvedUrl,
-  });
+/// Aspect ratio presets exposed in the full-screen FLOX OSD.
+enum FloxVideoAspectMode {
+  fit,
+  fill,
+  zoom,
 }
 
-/// Result returned by [FloxMediaEngine.openStream].
+class FloxAudioTrack {
+  final int groupIndex;
+  final int trackIndex;
+  final String id;
+  final String label;
+  final String language;
+  final String codecs;
+  final int channelCount;
+  final int bitrate;
+  final bool selected;
+
+  const FloxAudioTrack({
+    required this.groupIndex,
+    required this.trackIndex,
+    required this.id,
+    required this.label,
+    required this.language,
+    required this.codecs,
+    required this.channelCount,
+    required this.bitrate,
+    required this.selected,
+  });
+
+  String get displayLabel {
+    final parts = <String>[];
+    if (label.isNotEmpty) {
+      parts.add(label);
+    } else if (language.isNotEmpty) {
+      parts.add(language.toUpperCase());
+    } else {
+      parts.add('Track ${trackIndex + 1}');
+    }
+    if (codecs.isNotEmpty) {
+      parts.add(codecs.toUpperCase());
+    }
+    if (channelCount > 0) {
+      parts.add(channelCount >= 6 ? '5.1' : '${channelCount}ch');
+    }
+    return parts.join(' • ');
+  }
+}
+
+class FloxSubtitleTrack {
+  final int groupIndex;
+  final int trackIndex;
+  final String id;
+  final String label;
+  final String language;
+  final String mimeType;
+  final bool selected;
+
+  const FloxSubtitleTrack({
+    required this.groupIndex,
+    required this.trackIndex,
+    required this.id,
+    required this.label,
+    required this.language,
+    required this.mimeType,
+    required this.selected,
+  });
+
+  String get displayLabel {
+    if (label.isNotEmpty && language.isNotEmpty) {
+      return '$label (${language.toUpperCase()})';
+    }
+    if (label.isNotEmpty) return label;
+    if (language.isNotEmpty) return language.toUpperCase();
+    return 'Subtitle ${trackIndex + 1}';
+  }
+}
+
 class FloxMediaOpenResult {
   final bool opened;
   final bool cancelled;
-  final bool reusedBuffered;
+  final bool reusedSurface;
   final String resolvedUrl;
   final Map<String, String> headers;
   final String? errorMessage;
@@ -54,7 +102,7 @@ class FloxMediaOpenResult {
   const FloxMediaOpenResult({
     required this.opened,
     this.cancelled = false,
-    this.reusedBuffered = false,
+    this.reusedSurface = false,
     this.resolvedUrl = '',
     this.headers = const {},
     this.errorMessage,
@@ -64,1354 +112,701 @@ class FloxMediaOpenResult {
       const FloxMediaOpenResult(opened: false, cancelled: true);
 }
 
-/// App-wide singleton media engine enforcing a SINGLE hardware decoder (`Player`)
-/// across fullscreen `FloxPlayerScreen`, Live TV previews, and Sports Hub Match Center.
+/// App-wide unified FLOX player service backed by one singleton native Media3
+/// ExoPlayer instance on Android (`FloxExoPlayerBridge`), HLS.js / `<video>` on Web,
+/// and `VideoPlayerController` on Windows.
 ///
-/// Guarantees:
-/// - At most one active `media_kit` [Player] & [VideoController] at any instant.
-/// - Single-flight mutex (`_isOpeningStream` + serialized operation queue) around
-///   every `open()`, `dispose()`, and preview <-> fullscreen handoff transition.
-/// - `hwdec=auto-safe` and conservative Fire TV demuxer/cache limits applied safely.
-/// - Strict 6–8s stream connection timeout.
-class FloxMediaEngine {
-  FloxMediaEngine._();
+/// Guarantees a single active decoder and seamless `Texture` surface reparenting
+/// between the Live TV inline preview box and the full-screen `FloxPlayerScreen`.
+class FloxPlayerService {
+  FloxPlayerService._();
 
-  static final FloxMediaEngine instance = FloxMediaEngine._();
+  static final FloxPlayerService instance = FloxPlayerService._();
 
-  static const Duration minConnectionTimeout = Duration(seconds: 6);
-  static const Duration defaultConnectionTimeout = Duration(seconds: 10);
-  static const Duration maxConnectionTimeout = Duration(seconds: 12);
-  static const Duration vodConnectionTimeout = Duration(seconds: 30);
+  static const String defaultUserAgent = 'VLC/3.0.20 LibVLC/3.0.20';
 
-  /// Live IPTV buffer ceiling: 64 MiB forward buffer, 24 MiB back buffer.
-  static const int fireTvDemuxerMaxBytes = 64 * 1024 * 1024;
-  static const int fireTvDemuxerMaxBackBytes = 24 * 1024 * 1024;
+  static const MethodChannel _methodChannel =
+      MethodChannel('com.flox.app.flox/player');
+  static const EventChannel _eventChannel =
+      EventChannel('com.flox.app.flox/player_events');
 
-  /// Generous VOD read-ahead profile for Emby, Jellyfin, Silo, WebDAV, RD, TB+, Movies & Series:
-  /// 200 MiB forward buffer, 48 MiB back buffer, 25s readahead.
-  static const int vodDemuxerMaxBytes = 200 * 1024 * 1024;
-  static const int vodDemuxerMaxBackBytes = 48 * 1024 * 1024;
+  final ValueNotifier<int?> textureId = ValueNotifier<int?>(null);
+  final ValueNotifier<bool> isPlaying = ValueNotifier<bool>(false);
+  final ValueNotifier<bool> isBuffering = ValueNotifier<bool>(false);
+  final ValueNotifier<Duration> position = ValueNotifier<Duration>(Duration.zero);
+  final ValueNotifier<Duration> duration = ValueNotifier<Duration>(Duration.zero);
+  final ValueNotifier<Duration> bufferedPosition =
+      ValueNotifier<Duration>(Duration.zero);
+  final ValueNotifier<Size> videoSize = ValueNotifier<Size>(const Size(16, 9));
+  final ValueNotifier<double> playbackSpeed = ValueNotifier<double>(1.0);
+  final ValueNotifier<List<FloxAudioTrack>> audioTracks =
+      ValueNotifier<List<FloxAudioTrack>>(const []);
+  final ValueNotifier<List<FloxSubtitleTrack>> subtitleTracks =
+      ValueNotifier<List<FloxSubtitleTrack>>(const []);
+  final ValueNotifier<List<String>> activeCues = ValueNotifier<List<String>>(const []);
+  final ValueNotifier<String?> reconnectingStatus = ValueNotifier<String?>(null);
+  final ValueNotifier<String?> errorMessage = ValueNotifier<String?>(null);
+  final ValueNotifier<bool> isCompleted = ValueNotifier<bool>(false);
+  final ValueNotifier<String> activeUrl = ValueNotifier<String>('');
+  final ValueNotifier<String> activeOwnerId = ValueNotifier<String>('');
+  final ValueNotifier<String> activeChannelId = ValueNotifier<String>('');
 
-  Player? _player;
-  VideoController? _videoController;
-  VideoPlayerController? _media3Controller;
-  flox_io.FloxWebStreamHandle? _webHlsHandle;
-  String? _media3RelayUrl;
-  bool _nativePropertiesConfigured = false;
-  FloxPlaybackProfile _activeProfile = FloxPlaybackProfile.liveIptv;
-  String _activeVideoDecoder = 'hardware';
-  String _activeDolbyVisionMode = 'auto';
-  String _activeLearningKey = '';
-  String _activeProxyUrl = '';
-  String _activeTargetHost = '';
+  // Web & Desktop handles when not using Android native ExoPlayer bridge.
+  flox_io.FloxWebStreamHandle? _webHandle;
+  final ValueNotifier<int> webHandleRevision = ValueNotifier<int>(0);
+  VideoPlayerController? _desktopController;
+  VoidCallback? _desktopListener;
+  final ValueNotifier<VideoPlayerController?> desktopControllerNotifier =
+      ValueNotifier<VideoPlayerController?>(null);
 
-  Future<void> _switchLock = Future<void>.value();
-  bool _isOpeningStream = false;
-  int _streamToken = 0;
-
-  String? _activeOwnerId;
-  String _activeChannelId = '';
+  StreamSubscription<dynamic>? _eventSub;
+  Future<void> _opQueue = Future<void>.value();
+  int _openToken = 0;
+  bool _bridgeInitialized = false;
+  bool _isLiveStream = false;
   String _activeRawUrl = '';
-  String _activeResolvedUrl = '';
   Map<String, String> _activeHeaders = const {};
-  bool _isFullscreenActive = false;
-  bool _hasBufferedMedia = false;
 
-  final ValueNotifier<bool> _isOpeningStreamNotifier = ValueNotifier<bool>(false);
-  final ValueNotifier<bool> _hasVideoOutputNotifier = ValueNotifier<bool>(false);
+  bool get isAndroidNative =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
-  Player? get player => _player;
-  VideoController? get videoController => _videoController;
-  VideoPlayerController? get media3Controller => _media3Controller;
-  flox_io.FloxWebStreamHandle? get webHlsHandle => _webHlsHandle;
-  bool get isUsingMedia3 => _media3Controller != null;
-  bool get isUsingWebHls => _webHlsHandle != null;
-  bool get hasActivePlayer =>
-      _player != null || _media3Controller != null || _webHlsHandle != null;
-  bool get isOpeningStream => _isOpeningStream;
-  ValueListenable<bool> get isOpeningStreamNotifier => _isOpeningStreamNotifier;
-  ValueListenable<bool> get hasVideoOutputNotifier => _hasVideoOutputNotifier;
-  bool get isFullscreenActive => _isFullscreenActive;
-  FloxPlaybackProfile get activeProfile => _activeProfile;
-  String get activeVideoDecoder => _activeVideoDecoder;
-  String get activeDolbyVisionMode => _activeDolbyVisionMode;
-  String get activeLearningKey => _activeLearningKey;
-  String? get activeOwnerId => _activeOwnerId;
-  String get activeChannelId => _activeChannelId;
+  bool get isLiveStream => _isLiveStream;
   String get activeRawUrl => _activeRawUrl;
-  String get activeResolvedUrl => _activeResolvedUrl;
   Map<String, String> get activeHeaders => _activeHeaders;
-  bool get hasBufferedMedia => _hasBufferedMedia;
+  flox_io.FloxWebStreamHandle? get webHandle => _webHandle;
 
-  static String learningKeyFor({
-    String channelId = '',
-    required String rawUrl,
-  }) {
-    final cleanId = channelId.trim();
-    if (cleanId.isNotEmpty) return 'ch:$cleanId';
-    final uri = Uri.tryParse(rawUrl.trim());
-    if (uri != null && uri.host.isNotEmpty) {
-      final port = uri.hasPort ? ':${uri.port}' : '';
-      return 'url:${uri.scheme}://${uri.host}$port${uri.path}';
-    }
-    return rawUrl.trim();
+  bool get hasActiveMedia =>
+      _activeRawUrl.isNotEmpty &&
+      (isAndroidNative
+          ? textureId.value != null
+          : kIsWeb
+              ? _webHandle != null
+              : _desktopController != null);
+
+  ValueListenable<flox_io.FloxWebStreamHandle?> get webHandleListenable {
+    _webHandleMirror.value = _webHandle;
+    return _webHandleMirror;
   }
 
-  Duration _clampTimeout(
-    Duration requested, {
-    FloxPlaybackProfile profile = FloxPlaybackProfile.liveIptv,
-  }) {
-    final maxCap =
-        profile == FloxPlaybackProfile.vod ? vodConnectionTimeout : maxConnectionTimeout;
-    if (requested < minConnectionTimeout) return minConnectionTimeout;
-    if (requested > maxCap) return maxCap;
-    return requested;
-  }
+  final ValueNotifier<flox_io.FloxWebStreamHandle?> _webHandleMirror =
+      ValueNotifier<flox_io.FloxWebStreamHandle?>(null);
 
-  Future<T> _serialize<T>(Future<T> Function() action) {
+  Future<T> _serialize<T>(Future<T> Function() fn) {
     final completer = Completer<T>();
-    _switchLock = _switchLock.then((_) async {
+    _opQueue = _opQueue.then((_) async {
       try {
-        final result = await action();
-        if (!completer.isCompleted) completer.complete(result);
+        completer.complete(await fn());
       } catch (e, st) {
-        if (!completer.isCompleted) completer.completeError(e, st);
+        completer.completeError(e, st);
       }
     });
     return completer.future;
   }
 
-  /// Runs any player mutation (`seek`, `setRate`, `setSubtitleTrack`, etc.)
-  /// under the engine's single-flight mutex so it never races with `open()` or `dispose()`.
-  Future<T> runExclusive<T>(Future<T> Function(Player? player) action) {
-    return _serialize(() => action(_player));
-  }
-
-  /// Cancels any pending pre-flight stream resolution or queued open operation.
   void cancelPendingOpens() {
-    _streamToken++;
-    if (_isOpeningStream) {
-      _isOpeningStream = false;
-      _isOpeningStreamNotifier.value = false;
-    }
-  }
-
-  /// Returns `true` when the currently active single decoder already holds a
-  /// buffered stream matching [rawUrl] or [channelId] and can be promoted
-  /// directly into fullscreen without re-initializing.
-  bool canPromoteStream({
-    required String rawUrl,
-    String channelId = '',
-  }) {
-    if (_player == null || _videoController == null || !_hasBufferedMedia) {
-      return false;
-    }
-    if (_activeResolvedUrl.isEmpty) return false;
-    final cleanUrl = rawUrl.trim();
-    final preparedUrl = FloxIptvIngestionService.preparePlayableStreamUrl(cleanUrl);
-    final strippedUrl = kIsWeb
-        ? preparedUrl
-        : FloxIptvIngestionService.extractUrlAuthAndHeaders(
-            preparedUrl,
-            useStreamHeaders: true,
-          ).url;
-    if (channelId.isNotEmpty && _activeChannelId == channelId) {
-      return true;
-    }
-    return cleanUrl.isNotEmpty &&
-        (_activeRawUrl == cleanUrl ||
-            _activeRawUrl == preparedUrl ||
-            _activeRawUrl == strippedUrl);
-  }
-
-  Future<void> _disposeMedia3Locked() async {
-    final m3 = _media3Controller;
-    final relay = _media3RelayUrl;
-    _media3Controller = null;
-    _media3RelayUrl = null;
-    if (relay != null && relay.isNotEmpty) {
-      flox_io.unregisterLocalStreamRelay(relay);
-    }
-    if (m3 != null) {
-      try {
-        await m3.pause();
-      } catch (_) {}
-      try {
-        await m3.dispose();
-      } catch (_) {}
-      await Future<void>.delayed(const Duration(milliseconds: 60));
-    }
-  }
-
-  Future<void> _disposeWebHlsLocked() async {
-    final handle = _webHlsHandle;
-    _webHlsHandle = null;
-    if (handle != null) {
-      try {
-        handle.dispose();
-      } catch (_) {}
-    }
-  }
-
-  Future<void> _disposeLibMpvLocked() async {
-    final oldPlayer = _player;
-    _player = null;
-    _videoController = null;
-    _nativePropertiesConfigured = false;
-    _hasBufferedMedia = false;
-    _hasVideoOutputNotifier.value = false;
-    if (oldPlayer != null) {
-      try {
-        await oldPlayer.stop();
-      } catch (_) {}
-      try {
-        await oldPlayer.dispose();
-      } catch (_) {}
-      await Future<void>.delayed(const Duration(milliseconds: 60));
-    }
-  }
-
-  /// Builds desktop custom-protocol URI (`vlc://`, `potplayer://`, `mpv://`, `iina://`, `deovr://`)
-  /// so Web browsers launch native desktop media players instead of downloading streams.
-  static String buildDesktopExternalProtocolUri(
-    String playerApp,
-    String streamUrl,
-  ) {
-    final cleanUrl = streamUrl.trim();
-    final lowerApp = playerApp.trim().toLowerCase();
-    return switch (lowerApp) {
-      'potplayer' => 'potplayer://$cleanUrl',
-      'mpv' => 'mpv://$cleanUrl',
-      'iina' => 'iina://weblink?url=${Uri.encodeComponent(cleanUrl)}',
-      'deovr' => 'deovr://$cleanUrl',
-      _ => 'vlc://$cleanUrl',
-    };
-  }
-
-  static String desktopExternalPlayerLabel(String playerApp) {
-    return switch (playerApp.trim().toLowerCase()) {
-      'potplayer' => 'PotPlayer',
-      'mpv' => 'MPV',
-      'iina' => 'IINA',
-      'deovr' => 'DeoVR',
-      _ => 'VLC',
-    };
-  }
-
-  static const String windowsVlcProtocolRegSnippet =
-      'Windows Registry Editor Version 5.00\r\n\r\n'
-      '[HKEY_CLASSES_ROOT\\vlc]\r\n'
-      '@="URL:VLC Protocol"\r\n'
-      '"URL Protocol"=""\r\n\r\n'
-      '[HKEY_CLASSES_ROOT\\vlc\\shell\\open\\command]\r\n'
-      '@="\\"C:\\\\Program Files\\\\VideoLAN\\\\VLC\\\\vlc.exe\\" \\"%1\\""\r\n';
-
-  static Future<bool> launchDesktopExternalPlayer({
-    required String playerApp,
-    required String streamUrl,
-  }) async {
-    final proto = buildDesktopExternalProtocolUri(playerApp, streamUrl);
-    try {
-      return await launchUrl(
-        Uri.parse(proto),
-        mode: LaunchMode.externalApplication,
-      );
-    } catch (_) {
-      return false;
-    }
-  }
-
-  static bool shouldUseWebHls({
-    required String streamUrl,
-    required String mediaType,
-  }) {
-    if (!kIsWeb) return false;
-    final clean = streamUrl.trim();
-    return clean.isNotEmpty;
-  }
-
-  Future<flox_io.FloxWebStreamHandle?> acquireWebPreviewHandle({
-    required String ownerId,
-  }) {
-    return _serialize(() async {
-      if (!kIsWeb) return null;
-      await _disposeMedia3Locked();
-      await _disposeLibMpvLocked();
-      final handle = _webHlsHandle ?? flox_io.createWebHlsStreamHandle();
-      if (handle == null) return null;
-      _webHlsHandle = handle;
-      _activeOwnerId = ownerId;
-      return handle;
-    });
-  }
-
-  Future<flox_io.FloxWebStreamHandle> openWebHlsStream({
-    required String ownerId,
-    required String rawUrl,
-    String channelId = '',
-    FloxPlaybackProfile profile = FloxPlaybackProfile.liveIptv,
-    bool play = true,
-  }) async {
-    final trimmedUrl =
-        FloxIptvIngestionService.preparePlayableStreamUrl(rawUrl);
-    if (trimmedUrl.isEmpty) {
-      throw Exception('No stream URL provided.');
-    }
-    final int token = ++_streamToken;
-    _isOpeningStream = true;
-    _isOpeningStreamNotifier.value = true;
-
-    return _serialize(() async {
-      try {
-        if (token != _streamToken) {
-          throw Exception('Cancelled');
-        }
-        await _disposeMedia3Locked();
-        await _disposeLibMpvLocked();
-
-        final handle = _webHlsHandle ?? flox_io.createWebHlsStreamHandle();
-        if (handle == null) {
-          throw Exception('Web HLS controller unavailable on this platform.');
-        }
-        _webHlsHandle = handle;
-        await handle.open(
-          trimmedUrl,
-          isLiveIptv: profile == FloxPlaybackProfile.liveIptv,
-          play: play,
-        );
-        if (token != _streamToken) {
-          throw Exception('Cancelled');
-        }
-        _activeOwnerId = ownerId;
-        _activeChannelId = channelId;
-        _activeRawUrl = trimmedUrl;
-        _activeResolvedUrl = trimmedUrl;
-        _activeHeaders = const {};
-        _activeProfile = profile;
-        _isFullscreenActive = true;
-        _hasBufferedMedia = true;
-        return handle;
-      } finally {
-        if (token == _streamToken) {
-          _isOpeningStream = false;
-          _isOpeningStreamNotifier.value = false;
-        }
-      }
-    });
-  }
-
-  static bool _isDebridOrPublicCdnHost(String host) {
-    final h = host.trim().toLowerCase();
-    return h.contains('real-debrid.com') ||
-        h.contains('torbox.app') ||
-        h.contains('alldebrid.') ||
-        h.contains('premiumize.') ||
-        h.contains('easynews.com');
+    _openToken++;
   }
 
   static Map<String, String> buildPlaybackHeaders({
-    Map<String, String>? baseHeaders,
+    Map<String, String>? headers,
     String customHeader = '',
+    bool useStreamHeaders = true,
   }) {
-    final merged = <String, String>{};
-    if (baseHeaders != null) {
-      merged.addAll(baseHeaders);
+    final base = useStreamHeaders
+        ? FloxIptvIngestionService.buildRequestHeaders(customHeader: customHeader)
+        : FloxIptvIngestionService.buildApiHeaders(customHeader: customHeader);
+    final merged = <String, String>{
+      ...base,
+      ...?headers,
+    };
+    final hasUa = merged.keys
+        .any((k) => k.toLowerCase() == 'user-agent' && (merged[k] ?? '').trim().isNotEmpty);
+    if (!hasUa && !kIsWeb) {
+      merged['User-Agent'] = defaultUserAgent;
     }
-    if (customHeader.trim().isNotEmpty) {
-      for (final part in customHeader.split(RegExp(r'[\r\n;]+'))) {
-        final seg = part.trim();
-        if (seg.isEmpty) continue;
-        final colon = seg.indexOf(':');
-        final eq = seg.indexOf('=');
-        final splitIdx = (colon > 0 && (eq == -1 || colon < eq))
-            ? colon
-            : (eq > 0 ? eq : -1);
-        if (splitIdx > 0) {
-          final k = seg.substring(0, splitIdx).trim();
-          final v = seg.substring(splitIdx + 1).trim();
-          if (k.isNotEmpty && v.isNotEmpty) merged[k] = v;
-        }
-      }
-    }
-
-    String? existingUaKey;
-    String existingUaVal = '';
-    bool hasAccept = false;
-    for (final e in merged.entries) {
-      final lk = e.key.toLowerCase();
-      if (lk == 'user-agent') {
-        existingUaKey = e.key;
-        existingUaVal = e.value.trim();
-      } else if (lk == 'accept' && e.value.trim().isNotEmpty) {
-        hasAccept = true;
-      }
-    }
-    if (existingUaKey == null ||
-        existingUaVal.isEmpty ||
-        existingUaVal == FloxIptvIngestionService.defaultStreamUserAgent) {
-      if (existingUaKey != null) merged.remove(existingUaKey);
-      merged['User-Agent'] = FloxIptvIngestionService.vlcFallbackUserAgent;
-    }
-    if (!hasAccept) {
+    if (!merged.keys.any((k) => k.toLowerCase() == 'accept')) {
       merged['Accept'] = '*/*';
     }
     return merged;
   }
 
-  /// Determines whether Android native Media3 / ExoPlayer (`video_player`) should be
-  /// tried first. Defaults to `true` on Android so EXO runs first and falls back
-  /// seamlessly to MPV (`libmpv`) on any source, container, or Dolby Vision error.
-  static bool shouldUseMedia3({
+  static bool shouldUseWebHls({
     required String streamUrl,
-    required String mediaType,
-    required String videoDecoder,
-    bool promotedFromPreview = false,
-    bool forceLibMpv = false,
+    String mediaType = 'iptv',
   }) {
-    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
-      return false;
-    }
-    if (promotedFromPreview || forceLibMpv) {
-      return false;
-    }
-    final normDecoder = FloxExtendedSettingsStore.normalizeVideoDecoder(
-      videoDecoder,
-    );
-    if (normDecoder == 'software' && mediaType != 'iptv') {
-      return false;
-    }
-    return true;
+    if (!kIsWeb) return false;
+    final clean = streamUrl.trim().toLowerCase();
+    return clean.isNotEmpty;
   }
 
-  Future<void> _ensurePlayerLocked({
-    Duration? networkTimeout,
-    FloxPlaybackProfile profile = FloxPlaybackProfile.liveIptv,
-    String? videoDecoder,
-    String? dolbyVisionMode,
-    String? targetUrl,
-  }) async {
-    // Enforce strict single hardware decoder invariant before bringing up libmpv.
-    await _disposeWebHlsLocked();
-    await _disposeMedia3Locked();
-
-    final effectiveDecoder = FloxExtendedSettingsStore.normalizeVideoDecoder(
-      videoDecoder ?? FloxExtendedSettingsStore.videoDecoder,
-    );
-    final effectiveDv = FloxExtendedSettingsStore.normalizeDolbyVisionMode(
-      dolbyVisionMode ?? FloxExtendedSettingsStore.dolbyVisionMode,
-    );
-
-    final needsRecreate = _player != null &&
-        (_activeProfile != profile || _activeVideoDecoder != effectiveDecoder);
-
-    if (needsRecreate) {
-      await _disposeLibMpvLocked();
-    }
-
-    final targetHost = targetUrl != null ? (Uri.tryParse(targetUrl)?.host ?? '') : '';
-    final targetIsLan = flox_io.isPrivateOrLanHost(targetHost);
-    final bypassDohRelay = targetIsLan || _isDebridOrPublicCdnHost(targetHost);
-    final expectedProxy =
-        (!kIsWeb && FloxIptvIngestionService.isDohActive && !bypassDohRelay)
-            ? _activeProxyUrl
-            : '';
-    final dohNeedsRefresh = (!kIsWeb &&
-            FloxIptvIngestionService.isDohActive &&
-            !bypassDohRelay &&
-            _activeProxyUrl.isEmpty) ||
-        ((!FloxIptvIngestionService.isDohActive || bypassDohRelay) &&
-            _activeProxyUrl.isNotEmpty) ||
-        (targetHost.isNotEmpty && targetHost != _activeTargetHost);
-
-    if (_player != null && _videoController != null) {
-      if (!_nativePropertiesConfigured ||
-          _activeDolbyVisionMode != effectiveDv ||
-          dohNeedsRefresh ||
-          expectedProxy != _activeProxyUrl) {
-        await _configureFireTvNativeProperties(
-          _player!,
-          networkTimeout: networkTimeout ??
-              (profile == FloxPlaybackProfile.vod
-                  ? vodConnectionTimeout
-                  : defaultConnectionTimeout),
-          profile: profile,
-          videoDecoder: effectiveDecoder,
-          dolbyVisionMode: effectiveDv,
-          targetUrl: targetUrl,
-        );
-      }
-      return;
-    }
-
-    final isVod = profile == FloxPlaybackProfile.vod;
-    final isAndroidNative =
-        !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
-    final hwdecValue = effectiveDecoder == 'software'
-        ? 'no'
-        : (isAndroidNative ? 'mediacodec-copy,auto-safe,no' : 'auto-safe');
-    final useHw = effectiveDecoder != 'software';
-    final created = Player(
-      configuration: PlayerConfiguration(
-        bufferSize: isVod ? vodDemuxerMaxBytes : fireTvDemuxerMaxBytes,
-        libass: true,
-      ),
-    );
-    final controller = VideoController(
-      created,
-      configuration: VideoControllerConfiguration(
-        hwdec: hwdecValue,
-        enableHardwareAcceleration: useHw,
-        androidAttachSurfaceAfterVideoParameters: false,
-      ),
-    );
-    _player = created;
-    _videoController = controller;
-    _activeProfile = profile;
-    _activeVideoDecoder = effectiveDecoder;
-    _activeDolbyVisionMode = effectiveDv;
-    _nativePropertiesConfigured = false;
-    _hasVideoOutputNotifier.value = true;
-
-    await _configureFireTvNativeProperties(
-      created,
-      networkTimeout: networkTimeout ??
-          (isVod ? vodConnectionTimeout : defaultConnectionTimeout),
-      profile: profile,
-      videoDecoder: effectiveDecoder,
-      dolbyVisionMode: effectiveDv,
-      targetUrl: targetUrl,
-    );
-  }
-
-  Future<void> _configureFireTvNativeProperties(
-    Player player, {
-    required Duration networkTimeout,
-    String? userAgent,
-    FloxPlaybackProfile profile = FloxPlaybackProfile.liveIptv,
-    String? videoDecoder,
-    String? dolbyVisionMode,
-    String? targetUrl,
-  }) async {
-    final effectiveDecoder = FloxExtendedSettingsStore.normalizeVideoDecoder(
-      videoDecoder ?? _activeVideoDecoder,
-    );
-    final effectiveDv = FloxExtendedSettingsStore.normalizeDolbyVisionMode(
-      dolbyVisionMode ?? _activeDolbyVisionMode,
-    );
-    _activeProfile = profile;
-    _activeVideoDecoder = effectiveDecoder;
-    _activeDolbyVisionMode = effectiveDv;
-
-    if (kIsWeb) {
-      _nativePropertiesConfigured = true;
-      return;
-    }
-    final platform = player.platform;
-    if (platform is! NativePlayer) {
-      _nativePropertiesConfigured = true;
-      return;
-    }
-
-    final dynamic native = platform;
-    try {
-      await (native.waitForPlayerInitialization as Future<void>)
-          .timeout(const Duration(seconds: 3));
-    } catch (_) {}
-
-    final isVod = profile == FloxPlaybackProfile.vod;
-    final isAndroidNative =
-        !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
-    final timeoutSecs =
-        _clampTimeout(networkTimeout, profile: profile).inSeconds.toString();
-    final effectiveUa = (userAgent != null &&
-            userAgent.trim().isNotEmpty &&
-            userAgent.trim() != FloxIptvIngestionService.defaultStreamUserAgent)
-        ? userAgent.trim()
-        : FloxIptvIngestionService.vlcFallbackUserAgent;
-    final hwdecValue = effectiveDecoder == 'software'
-        ? 'no'
-        : (isAndroidNative ? 'mediacodec-copy,auto-safe,no' : 'auto-safe');
-    final targetHost =
-        targetUrl != null ? (Uri.tryParse(targetUrl)?.host ?? '') : _activeTargetHost;
-    _activeTargetHost = targetHost;
-    final targetIsLan = flox_io.isPrivateOrLanHost(targetHost);
-    final bypassDohRelay = targetIsLan || _isDebridOrPublicCdnHost(targetHost);
-    final dohProxyUrl =
-        (!kIsWeb && FloxIptvIngestionService.isDohActive && !bypassDohRelay)
-            ? (await FloxIptvIngestionService.ensureDohProxyUrl() ?? '')
-            : '';
-    _activeProxyUrl = dohProxyUrl;
-
-    final props = <String, String>{
-      if (!isAndroidNative) 'vo': 'gpu',
-      'hwdec': hwdecValue,
-      if (effectiveDecoder == 'software') 'vd-lavc-threads': '4',
-      'cache': 'yes',
-      'cache-on-disk': 'no',
-      'demuxer-max-bytes': isVod ? '200MiB' : '64MiB',
-      'demuxer-max-back-bytes': isVod ? '48MiB' : '24MiB',
-      'demuxer-readahead-secs': isVod ? '25' : '8',
-      'cache-pause': 'yes',
-      'cache-pause-initial': 'yes',
-      'cache-pause-wait': isVod ? '2' : '1.5',
-      'network-timeout': timeoutSecs,
-      'user-agent': effectiveUa,
-      'tls-verify': 'no',
-      'http-proxy': dohProxyUrl,
-      'hls-bitrate': 'max',
-      'video-sync': 'audio',
-      'framedrop': 'vo',
-      'audio-pitch-correction': 'yes',
-      'audio-channels':
-          FloxExtendedSettingsStore.audioPassthrough ? 'auto-safe' : 'stereo',
-      'stream-lavf-o': isVod
-          ? 'reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_on_http_error=4xx,5xx,reconnect_delay_max=4,rw_timeout=15000000'
-          : 'reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_on_http_error=4xx,5xx,reconnect_delay_max=3,rw_timeout=10000000',
-      if (effectiveDv == 'auto') ...{
-        'hdr-compute-peak': 'auto',
-        'tone-mapping': 'auto',
-      } else if (effectiveDv == 'hevc') ...{
-        'hdr-compute-peak': 'no',
-        'tone-mapping': 'bt.2390',
-        'gamut-mapping-mode': 'perceptual',
-      } else if (effectiveDv == 'hdr10') ...{
-        'hdr-compute-peak': 'no',
-        'tone-mapping': 'reinhard',
-        'target-trc': 'bt.1886',
-        'target-prim': 'bt.709',
-        'gamut-mapping-mode': 'clip',
-      },
-    };
-
-    for (final entry in props.entries) {
-      try {
-        await (native.setProperty(
-          entry.key,
-          entry.value,
-          waitForInitialization: false,
-        ) as Future<void>);
-      } catch (_) {}
-    }
-    _nativePropertiesConfigured = true;
-  }
-
-  /// Ensures the single [Player] + [VideoController] exists for preview usage.
-  Future<FloxMediaSession> acquirePreviewSession({
-    required String ownerId,
-  }) {
-    return _serialize(() async {
-      await _ensurePlayerLocked();
-      _activeOwnerId = ownerId;
-      return FloxMediaSession(
-        player: _player!,
-        videoController: _videoController!,
-        promotedFromPreview: false,
-        ownerId: ownerId,
-        activeChannelId: _activeChannelId,
-        activeRawUrl: _activeRawUrl,
-        activeResolvedUrl: _activeResolvedUrl,
+  Future<void> _ensureAndroidBridge() async {
+    if (!isAndroidNative) return;
+    if (_eventSub == null) {
+      _eventSub = _eventChannel.receiveBroadcastStream().listen(
+        (dynamic raw) {
+          if (raw is Map) {
+            _handleNativeEvent(Map<Object?, Object?>.from(raw));
+          }
+        },
+        onError: (Object err) {
+          debugPrint('[FloxPlayerService] EventChannel error: $err');
+        },
       );
-    });
+    }
+    if (!_bridgeInitialized || textureId.value == null) {
+      final res = await _methodChannel.invokeMapMethod<String, dynamic>('initialize');
+      final tid = (res?['textureId'] as num?)?.toInt();
+      if (tid != null && tid >= 0) {
+        textureId.value = tid;
+        _bridgeInitialized = true;
+      }
+    }
   }
 
-  /// Opens [rawUrl] on the single global [Player], guarded by [_isOpeningStream]
-  /// and serialized through the engine mutex with profile-aware buffering & timeouts.
+  void _handleNativeEvent(Map<Object?, Object?> event) {
+    final type = event['type']?.toString() ?? '';
+    switch (type) {
+      case 'position':
+      case 'state':
+        final posMs = (event['positionMs'] as num?)?.toInt() ?? 0;
+        final durMs = (event['durationMs'] as num?)?.toInt() ?? 0;
+        final bufMs = (event['bufferedMs'] as num?)?.toInt() ?? 0;
+        final playing = event['isPlaying'] == true;
+        final buffering = event['isBuffering'] == true;
+        final w = (event['videoWidth'] as num?)?.toDouble() ?? 0.0;
+        final h = (event['videoHeight'] as num?)?.toDouble() ?? 0.0;
+        final spd = (event['speed'] as num?)?.toDouble() ?? 1.0;
+
+        position.value = Duration(milliseconds: posMs < 0 ? 0 : posMs);
+        duration.value = Duration(milliseconds: durMs < 0 ? 0 : durMs);
+        bufferedPosition.value = Duration(milliseconds: bufMs < 0 ? 0 : bufMs);
+        isPlaying.value = playing;
+        isBuffering.value = buffering;
+        playbackSpeed.value = spd;
+        if (w > 0 && h > 0) {
+          videoSize.value = Size(w, h);
+        }
+        if (playing) {
+          reconnectingStatus.value = null;
+          errorMessage.value = null;
+        }
+        break;
+      case 'tracks':
+        final rawAudio = event['audio'];
+        final rawSubs = event['subtitles'];
+        if (rawAudio is List) {
+          audioTracks.value = rawAudio.whereType<Map>().map((m) {
+            return FloxAudioTrack(
+              groupIndex: (m['groupIndex'] as num?)?.toInt() ?? 0,
+              trackIndex: (m['trackIndex'] as num?)?.toInt() ?? 0,
+              id: (m['id'] ?? '').toString(),
+              label: (m['label'] ?? '').toString(),
+              language: (m['language'] ?? '').toString(),
+              codecs: (m['codecs'] ?? '').toString(),
+              channelCount: (m['channelCount'] as num?)?.toInt() ?? 0,
+              bitrate: (m['bitrate'] as num?)?.toInt() ?? -1,
+              selected: m['selected'] == true,
+            );
+          }).toList(growable: false);
+        }
+        if (rawSubs is List) {
+          subtitleTracks.value = rawSubs.whereType<Map>().map((m) {
+            return FloxSubtitleTrack(
+              groupIndex: (m['groupIndex'] as num?)?.toInt() ?? 0,
+              trackIndex: (m['trackIndex'] as num?)?.toInt() ?? 0,
+              id: (m['id'] ?? '').toString(),
+              label: (m['label'] ?? '').toString(),
+              language: (m['language'] ?? '').toString(),
+              mimeType: (m['mimeType'] ?? '').toString(),
+              selected: m['selected'] == true,
+            );
+          }).toList(growable: false);
+        }
+        break;
+      case 'cues':
+        final rawLines = event['lines'];
+        if (rawLines is List) {
+          activeCues.value = rawLines.map((e) => e.toString()).toList(growable: false);
+        }
+        break;
+      case 'reconnecting':
+        final attempt = (event['attempt'] as num?)?.toInt() ?? 1;
+        final maxAtt = (event['maxAttempts'] as num?)?.toInt() ?? 3;
+        reconnectingStatus.value = 'Reconnecting stream ($attempt/$maxAtt)...';
+        isBuffering.value = true;
+        break;
+      case 'completed':
+        isPlaying.value = false;
+        isBuffering.value = false;
+        isCompleted.value = true;
+        break;
+      case 'error':
+        reconnectingStatus.value = null;
+        isBuffering.value = false;
+        isPlaying.value = false;
+        errorMessage.value =
+            (event['message'] ?? 'Stream playback error').toString();
+        break;
+    }
+  }
+
+  /// Opens [rawUrl] in the unified FLOX singleton player.
+  /// Handles URL auth normalization (`user:pass@`), VLC User-Agent injection,
+  /// DoH / local stream relay when enabled, and adaptive Live/VOD load profiles.
   Future<FloxMediaOpenResult> openStream({
-    required String ownerId,
     required String rawUrl,
+    required String ownerId,
     String channelId = '',
+    bool isLive = false,
+    FloxPlaybackProfile? profile,
+    Map<String, String>? headers,
     String customHeader = '',
-    Map<String, String>? extraHeaders,
-    Duration? timeout,
-    FloxPlaybackProfile profile = FloxPlaybackProfile.liveIptv,
-    String? videoDecoderOverride,
-    String? dolbyVisionOverride,
-    String? learningKey,
-    bool play = true,
-    bool resolveRedirects = true,
-    bool forceReopen = false,
-    Future<void> Function(Player player, VideoController controller)?
-        onControllerReady,
+    Duration? startPosition,
+    String? subtitleUrl,
+    String? subtitleMimeType,
+    String? subtitleLabel,
+    bool autoPlay = true,
   }) async {
-    final trimmedUrl =
-        FloxIptvIngestionService.preparePlayableStreamUrl(rawUrl);
-    if (trimmedUrl.isEmpty) {
+    final trimmed = rawUrl.trim();
+    if (trimmed.isEmpty) {
       return const FloxMediaOpenResult(
         opened: false,
-        errorMessage: 'No stream URL provided.',
+        errorMessage: 'Empty stream URL',
       );
     }
 
-    final parsedUri = Uri.tryParse(trimmedUrl);
-    if (parsedUri == null || !parsedUri.hasScheme) {
-      return FloxMediaOpenResult(
-        opened: false,
-        errorMessage: 'Invalid stream URL: $trimmedUrl',
+    final token = ++_openToken;
+    final effectiveLive = profile != null
+        ? profile == FloxPlaybackProfile.liveIptv
+        : isLive;
+
+    return _serialize<FloxMediaOpenResult>(() async {
+      if (token != _openToken) return FloxMediaOpenResult.cancelled();
+
+      _isLiveStream = effectiveLive;
+      isCompleted.value = false;
+      errorMessage.value = null;
+      reconnectingStatus.value = null;
+      activeCues.value = const [];
+      audioTracks.value = const [];
+      subtitleTracks.value = const [];
+      isBuffering.value = true;
+      position.value = startPosition ?? Duration.zero;
+      duration.value = Duration.zero;
+
+      final auth = FloxIptvIngestionService.extractUrlAuthAndHeaders(
+        trimmed,
+        baseHeaders: headers,
+        customHeader: customHeader,
+        useStreamHeaders: true,
       );
-    }
+      String resolvedUrl = auth.url;
+      final resolvedHeaders = buildPlaybackHeaders(
+        headers: auth.headers,
+        customHeader: customHeader,
+        useStreamHeaders: true,
+      );
 
-    final effectiveLearningKey = (learningKey != null && learningKey.trim().isNotEmpty)
-        ? learningKey.trim()
-        : learningKeyFor(channelId: channelId, rawUrl: trimmedUrl);
-    final learned = FloxExtendedSettingsStore.getLearnedWorkaround(
-      effectiveLearningKey,
-    );
-    final effectiveDecoder = FloxExtendedSettingsStore.normalizeVideoDecoder(
-      videoDecoderOverride ??
-          learned?['videoDecoder']?.toString() ??
-          FloxExtendedSettingsStore.videoDecoder,
-    );
-    final effectiveDv = FloxExtendedSettingsStore.normalizeDolbyVisionMode(
-      dolbyVisionOverride ??
-          learned?['dolbyVisionMode']?.toString() ??
-          FloxExtendedSettingsStore.dolbyVisionMode,
-    );
-
-    final defaultT = profile == FloxPlaybackProfile.vod
-        ? vodConnectionTimeout
-        : defaultConnectionTimeout;
-    final effectiveTimeout = _clampTimeout(timeout ?? defaultT, profile: profile);
-    final int token = ++_streamToken;
-
-    if (!forceReopen &&
-        _player != null &&
-        _videoController != null &&
-        _hasBufferedMedia &&
-        _activeProfile == profile &&
-        _activeVideoDecoder == effectiveDecoder &&
-        (_activeRawUrl == trimmedUrl || _activeRawUrl == rawUrl.trim()) &&
-        (channelId.isEmpty || _activeChannelId == channelId) &&
-        _activeResolvedUrl.isNotEmpty) {
-      return _serialize(() async {
-        if (token != _streamToken) {
-          return FloxMediaOpenResult.cancelled();
+      if (!kIsWeb) {
+        try {
+          if (FloxIptvIngestionService.isDohActive) {
+            final relay = await flox_io.registerLocalStreamRelay(
+              resolvedUrl,
+              resolvedHeaders,
+              dohHostResolver: (host) =>
+                  FloxIptvIngestionService.resolveHostViaDoh(host),
+            );
+            if (relay != null && relay.isNotEmpty) {
+              resolvedUrl = relay;
+            }
+          }
+        } catch (e) {
+          debugPrint('[FloxPlayerService] Local DoH relay skipped: $e');
         }
-        _activeOwnerId = ownerId;
-        _activeLearningKey = effectiveLearningKey;
-        if (_activeDolbyVisionMode != effectiveDv) {
-          await _configureFireTvNativeProperties(
-            _player!,
-            networkTimeout: effectiveTimeout,
-            profile: profile,
-            videoDecoder: effectiveDecoder,
-            dolbyVisionMode: effectiveDv,
-          );
-        }
-        if (play && !_player!.state.playing) {
-          try {
-            await _player!.play();
-          } catch (_) {}
+      }
+
+      if (token != _openToken) return FloxMediaOpenResult.cancelled();
+
+      _activeRawUrl = trimmed;
+      _activeHeaders = resolvedHeaders;
+      activeUrl.value = resolvedUrl;
+      activeOwnerId.value = ownerId;
+      activeChannelId.value = channelId;
+
+      if (isAndroidNative) {
+        await _ensureAndroidBridge();
+        if (token != _openToken) return FloxMediaOpenResult.cancelled();
+        final res = await _methodChannel.invokeMapMethod<String, dynamic>('open', {
+          'url': resolvedUrl,
+          'headers': resolvedHeaders,
+          'isLive': effectiveLive,
+          'autoPlay': autoPlay,
+          'positionMs':
+              (!effectiveLive && startPosition != null) ? startPosition.inMilliseconds : 0,
+          if (subtitleUrl != null && subtitleUrl.trim().isNotEmpty)
+            'subtitleUrl': subtitleUrl.trim(),
+          if (subtitleMimeType != null && subtitleMimeType.trim().isNotEmpty)
+            'subtitleMimeType': subtitleMimeType.trim(),
+          if (subtitleLabel != null && subtitleLabel.trim().isNotEmpty)
+            'subtitleLabel': subtitleLabel.trim(),
+        });
+        final tid = (res?['textureId'] as num?)?.toInt();
+        if (tid != null && tid >= 0) {
+          textureId.value = tid;
+          _bridgeInitialized = true;
         }
         return FloxMediaOpenResult(
           opened: true,
-          reusedBuffered: true,
-          resolvedUrl: _activeResolvedUrl,
-          headers: _activeHeaders,
-        );
-      });
-    }
-
-    _isOpeningStream = true;
-    _isOpeningStreamNotifier.value = true;
-
-    final initialAuth = kIsWeb
-        ? (
-            url: trimmedUrl,
-            headers: buildPlaybackHeaders(
-              baseHeaders: extraHeaders,
-              customHeader: customHeader,
-            ),
-          )
-        : FloxIptvIngestionService.extractUrlAuthAndHeaders(
-            trimmedUrl,
-            baseHeaders: extraHeaders,
-            customHeader: customHeader,
-            useStreamHeaders: true,
-          );
-    String resolvedUrl = initialAuth.url;
-    Map<String, String> mergedHeaders = buildPlaybackHeaders(
-      baseHeaders: initialAuth.headers,
-      customHeader: customHeader,
-    );
-
-    try {
-      if (!kIsWeb &&
-          resolveRedirects &&
-          profile != FloxPlaybackProfile.liveIptv &&
-          (parsedUri.scheme == 'http' || parsedUri.scheme == 'https')) {
-        final resolved = await FloxIptvIngestionService.resolvePlayableStream(
-          trimmedUrl,
-          customHeader: customHeader,
-          extraHeaders: buildPlaybackHeaders(
-            baseHeaders: extraHeaders,
-            customHeader: customHeader,
-          ),
-          timeout: effectiveTimeout,
-        ).timeout(effectiveTimeout);
-        resolvedUrl = resolved.url;
-        mergedHeaders = buildPlaybackHeaders(
-          baseHeaders: resolved.headers,
-          customHeader: customHeader,
+          resolvedUrl: resolvedUrl,
+          headers: resolvedHeaders,
         );
       }
 
-      if (token != _streamToken) {
+      if (kIsWeb) {
+        await _disposeWebLocked();
+        final handle = flox_io.createWebHlsStreamHandle();
+        if (handle == null) {
+          return const FloxMediaOpenResult(
+            opened: false,
+            errorMessage: 'Web player handle unavailable',
+          );
+        }
+        handle.onPlayingChanged = (playing) {
+          isPlaying.value = playing;
+          if (playing) {
+            isBuffering.value = false;
+            errorMessage.value = null;
+          }
+        };
+        handle.onBufferingChanged = (buf) => isBuffering.value = buf;
+        handle.onProgressChanged = (pos, dur) {
+          position.value = pos;
+          duration.value = dur;
+        };
+        handle.onError = (err) {
+          isBuffering.value = false;
+          isPlaying.value = false;
+          errorMessage.value = err;
+        };
+        _webHandle = handle;
+        _webHandleMirror.value = handle;
+        webHandleRevision.value++;
+        final webSrc = FloxIptvIngestionService.proxiedUri(resolvedUrl).toString();
+        await handle.open(
+          webSrc,
+          isLiveIptv: effectiveLive,
+          play: autoPlay,
+        );
+        if (!effectiveLive && startPosition != null && startPosition > Duration.zero) {
+          handle.seek(startPosition);
+        }
+        return FloxMediaOpenResult(
+          opened: true,
+          resolvedUrl: webSrc,
+          headers: resolvedHeaders,
+        );
+      }
+
+      // Desktop (Windows / macOS / Linux) fallback via video_player
+      await _disposeDesktopLocked();
+      final ctrl = VideoPlayerController.networkUrl(
+        Uri.parse(resolvedUrl),
+        httpHeaders: resolvedHeaders,
+      );
+      _desktopController = ctrl;
+      desktopControllerNotifier.value = ctrl;
+      await ctrl.initialize();
+      if (token != _openToken) {
+        await _disposeDesktopLocked();
         return FloxMediaOpenResult.cancelled();
       }
-
-      return await _serialize(() async {
-        if (token != _streamToken) {
-          return FloxMediaOpenResult.cancelled();
+      _desktopListener = () {
+        final v = ctrl.value;
+        isPlaying.value = v.isPlaying;
+        isBuffering.value = v.isBuffering;
+        position.value = v.position;
+        duration.value = v.duration;
+        if (v.size.width > 0 && v.size.height > 0) {
+          videoSize.value = v.size;
         }
+        if (v.hasError) {
+          errorMessage.value = v.errorDescription ?? 'Playback error';
+        } else if (!effectiveLive &&
+            v.duration > Duration.zero &&
+            v.position >= v.duration - const Duration(milliseconds: 400) &&
+            !v.isPlaying) {
+          isCompleted.value = true;
+        }
+      };
+      ctrl.addListener(_desktopListener!);
+      if (!effectiveLive && startPosition != null && startPosition > Duration.zero) {
+        await ctrl.seekTo(startPosition);
+      }
+      if (autoPlay) {
+        await ctrl.play();
+      }
+      return FloxMediaOpenResult(
+        opened: true,
+        resolvedUrl: resolvedUrl,
+        headers: resolvedHeaders,
+      );
+    });
+  }
 
-        _isOpeningStream = true;
-        _isOpeningStreamNotifier.value = true;
+  /// Checks if the current singleton surface is already streaming [url] for [ownerId]
+  /// (or a preview channel) so fullscreen transition reparents seamlessly without reopening.
+  bool canPromoteActiveStream({
+    required String url,
+    String? channelId,
+  }) {
+    if (!hasActiveMedia || errorMessage.value != null) return false;
+    if (channelId != null &&
+        channelId.isNotEmpty &&
+        activeChannelId.value == channelId) {
+      return true;
+    }
+    return _activeRawUrl == url.trim() || activeUrl.value == url.trim();
+  }
 
-        try {
-          await _ensurePlayerLocked(
-            networkTimeout: effectiveTimeout,
-            profile: profile,
-            videoDecoder: effectiveDecoder,
-            dolbyVisionMode: effectiveDv,
-            targetUrl: resolvedUrl,
-          );
-          if (token != _streamToken || _player == null) {
-            return FloxMediaOpenResult.cancelled();
+  void transferOwnership(String newOwnerId) {
+    activeOwnerId.value = newOwnerId;
+  }
+
+  Future<void> play() => _serialize(() async {
+        if (isAndroidNative) {
+          await _methodChannel.invokeMethod('play');
+        } else if (kIsWeb) {
+          _webHandle?.play();
+        } else {
+          await _desktopController?.play();
+        }
+      });
+
+  Future<void> pause({String? ifOwnerId}) => _serialize(() async {
+        if (ifOwnerId != null && activeOwnerId.value != ifOwnerId) return;
+        if (isAndroidNative) {
+          await _methodChannel.invokeMethod('pause');
+        } else if (kIsWeb) {
+          _webHandle?.pause();
+        } else {
+          await _desktopController?.pause();
+        }
+      });
+
+  Future<void> stop({String? ifOwnerId}) => _serialize(() async {
+        if (ifOwnerId != null && activeOwnerId.value != ifOwnerId) return;
+        _openToken++;
+        _activeRawUrl = '';
+        activeUrl.value = '';
+        activeChannelId.value = '';
+        activeOwnerId.value = '';
+        isPlaying.value = false;
+        isBuffering.value = false;
+        reconnectingStatus.value = null;
+        activeCues.value = const [];
+        if (isAndroidNative) {
+          await _methodChannel.invokeMethod('stop');
+        } else if (kIsWeb) {
+          await _disposeWebLocked();
+        } else {
+          await _disposeDesktopLocked();
+        }
+      });
+
+  Future<void> seekTo(Duration target) => _serialize(() async {
+        final clamped = target < Duration.zero ? Duration.zero : target;
+        if (isAndroidNative) {
+          await _methodChannel.invokeMethod('seekTo', {
+            'positionMs': clamped.inMilliseconds,
+          });
+        } else if (kIsWeb) {
+          _webHandle?.seek(clamped);
+        } else {
+          await _desktopController?.seekTo(clamped);
+        }
+      });
+
+  Future<void> setVolume(double volume) => _serialize(() async {
+        final v = volume.clamp(0.0, 1.0);
+        if (isAndroidNative) {
+          await _methodChannel.invokeMethod('setVolume', {'volume': v});
+        } else if (kIsWeb) {
+          _webHandle?.setVolume(v * 100.0);
+        } else {
+          await _desktopController?.setVolume(v);
+        }
+      });
+
+  Future<void> setPlaybackSpeed(double speed) => _serialize(() async {
+        final s = speed.clamp(0.25, 4.0);
+        if (isAndroidNative) {
+          await _methodChannel.invokeMethod('setPlaybackSpeed', {'speed': s});
+        } else if (kIsWeb) {
+          _webHandle?.setPlaybackSpeed(s);
+        } else {
+          await _desktopController?.setPlaybackSpeed(s);
+        }
+      });
+
+  Future<void> selectAudioTrack(int groupIndex, int trackIndex) =>
+      _serialize(() async {
+        if (!isAndroidNative) return;
+        await _methodChannel.invokeMethod('selectAudioTrack', {
+          'groupIndex': groupIndex,
+          'trackIndex': trackIndex,
+        });
+      });
+
+  Future<void> selectSubtitleTrack(int groupIndex, int trackIndex) =>
+      _serialize(() async {
+        if (!isAndroidNative) return;
+        await _methodChannel.invokeMethod('selectSubtitleTrack', {
+          'groupIndex': groupIndex,
+          'trackIndex': trackIndex,
+        });
+      });
+
+  Future<void> setExternalSubtitle({
+    String? url,
+    String? mimeType,
+    String? label,
+  }) =>
+      _serialize(() async {
+        if (!isAndroidNative) return;
+        await _methodChannel.invokeMethod('setExternalSubtitle', {
+          'subtitleUrl': url,
+          'subtitleMimeType': mimeType,
+          'subtitleLabel': label,
+        });
+      });
+
+  Future<void> refreshTracks() => _serialize(() async {
+        if (!isAndroidNative) return;
+        final res =
+            await _methodChannel.invokeMapMethod<String, dynamic>('getTracks');
+        if (res != null) {
+          _handleNativeEvent({'type': 'tracks', ...res});
+        }
+      });
+
+  /// Builds the live hardware-accelerated video surface widget cleanly for both
+  /// the inline Live TV preview pane and full-screen playback.
+  Widget buildVideoSurface({
+    FloxVideoAspectMode aspectMode = FloxVideoAspectMode.fit,
+    Key? surfaceKey,
+  }) {
+    final fit = switch (aspectMode) {
+      FloxVideoAspectMode.fit => BoxFit.contain,
+      FloxVideoAspectMode.fill => BoxFit.fill,
+      FloxVideoAspectMode.zoom => BoxFit.cover,
+    };
+
+    if (isAndroidNative) {
+      return ValueListenableBuilder<int?>(
+        key: surfaceKey,
+        valueListenable: textureId,
+        builder: (context, tid, _) {
+          if (tid == null || tid < 0) {
+            return const SizedBox.shrink();
           }
-
-          if (onControllerReady != null && _videoController != null) {
-            await onControllerReady(_player!, _videoController!);
-            if (token != _streamToken || _player == null) {
-              return FloxMediaOpenResult.cancelled();
-            }
-          }
-
-          final effectiveUa = mergedHeaders['User-Agent'] ??
-              mergedHeaders['user-agent'] ??
-              FloxIptvIngestionService.vlcFallbackUserAgent;
-          if (!mergedHeaders.keys.any((k) => k.toLowerCase() == 'user-agent')) {
-            mergedHeaders['User-Agent'] = effectiveUa;
-          }
-          if (!mergedHeaders.keys.any((k) => k.toLowerCase() == 'accept')) {
-            mergedHeaders['Accept'] = '*/*';
-          }
-
-          await _configureFireTvNativeProperties(
-            _player!,
-            networkTimeout: effectiveTimeout,
-            userAgent: effectiveUa,
-            profile: profile,
-            videoDecoder: effectiveDecoder,
-            dolbyVisionMode: effectiveDv,
-            targetUrl: resolvedUrl,
-          );
-
-          if (token != _streamToken || _player == null) {
-            return FloxMediaOpenResult.cancelled();
-          }
-
-          try {
-            debugPrint(
-              '[FloxMediaEngine] MPV open (hwdec=$effectiveDecoder) -> $resolvedUrl',
-            );
-            await _player!
-                .open(
-                  Media(
-                    resolvedUrl,
-                    httpHeaders: kIsWeb ? const <String, String>{} : mergedHeaders,
+          return ValueListenableBuilder<Size>(
+            valueListenable: videoSize,
+            builder: (context, sz, __) {
+              final w = sz.width > 0 ? sz.width : 16.0;
+              final h = sz.height > 0 ? sz.height : 9.0;
+              return ClipRect(
+                child: SizedBox.expand(
+                  child: FittedBox(
+                    fit: fit,
+                    alignment: Alignment.center,
+                    child: SizedBox(
+                      width: w,
+                      height: h,
+                      child: Texture(textureId: tid),
+                    ),
                   ),
-                  play: play,
-                )
-                .timeout(effectiveTimeout);
-          } catch (firstErr) {
-            if (!kIsWeb &&
-                token == _streamToken &&
-                _player != null &&
-                effectiveUa != FloxIptvIngestionService.vlcFallbackUserAgent &&
-                resolvedUrl.startsWith('http')) {
-              final vlcHeaders = Map<String, String>.from(mergedHeaders)
-                ..['User-Agent'] = FloxIptvIngestionService.vlcFallbackUserAgent;
-              await _configureFireTvNativeProperties(
-                _player!,
-                networkTimeout: effectiveTimeout,
-                userAgent: FloxIptvIngestionService.vlcFallbackUserAgent,
-                profile: profile,
-                videoDecoder: effectiveDecoder,
-                dolbyVisionMode: effectiveDv,
-                targetUrl: resolvedUrl,
+                ),
               );
-              await _player!
-                  .open(
-                    Media(resolvedUrl, httpHeaders: vlcHeaders),
-                    play: play,
-                  )
-                  .timeout(effectiveTimeout);
-              mergedHeaders
-                ..clear()
-                ..addAll(vlcHeaders);
-            } else {
-              rethrow;
-            }
-          }
-
-          if (token != _streamToken) {
-            return FloxMediaOpenResult.cancelled();
-          }
-
-          _activeOwnerId = ownerId;
-          _activeChannelId = channelId;
-          _activeLearningKey = effectiveLearningKey;
-          _activeRawUrl = trimmedUrl;
-          _activeResolvedUrl = resolvedUrl;
-          _activeHeaders = Map<String, String>.unmodifiable(mergedHeaders);
-          _hasBufferedMedia = true;
-
-          return FloxMediaOpenResult(
-            opened: true,
-            resolvedUrl: resolvedUrl,
-            headers: _activeHeaders,
+            },
           );
-        } finally {
-          if (token == _streamToken) {
-            _isOpeningStream = false;
-            _isOpeningStreamNotifier.value = false;
-          }
-        }
-      });
-    } on TimeoutException {
-      if (token == _streamToken) {
-        _isOpeningStream = false;
-        _isOpeningStreamNotifier.value = false;
-      }
-      return FloxMediaOpenResult(
-        opened: false,
-        errorMessage:
-            'Stream connection timed out after ${effectiveTimeout.inSeconds}s.',
-      );
-    } catch (e) {
-      if (token == _streamToken) {
-        _isOpeningStream = false;
-        _isOpeningStreamNotifier.value = false;
-      }
-      return FloxMediaOpenResult(
-        opened: false,
-        errorMessage: e.toString(),
-      );
-    }
-  }
-
-  /// Applies decoder or Dolby Vision fixes to the active player and persists
-  /// them under [learningKey] when [FloxExtendedSettingsStore.playbackLearningEnabled] is true.
-  Future<void> applyPictureWorkaround({
-    String? videoDecoder,
-    String? dolbyVisionMode,
-    String? learningKey,
-    String? reason,
-  }) async {
-    final nextDecoder = videoDecoder != null
-        ? FloxExtendedSettingsStore.normalizeVideoDecoder(videoDecoder)
-        : _activeVideoDecoder;
-    final nextDv = dolbyVisionMode != null
-        ? FloxExtendedSettingsStore.normalizeDolbyVisionMode(dolbyVisionMode)
-        : _activeDolbyVisionMode;
-
-    final key = (learningKey != null && learningKey.trim().isNotEmpty)
-        ? learningKey.trim()
-        : _activeLearningKey;
-    if (key.isNotEmpty) {
-      FloxExtendedSettingsStore.recordLearnedWorkaround(
-        key,
-        videoDecoderOverride: nextDecoder,
-        dolbyVisionOverride: nextDv,
-        reason: reason,
+        },
       );
     }
 
-    await _serialize(() async {
-      final p = _player;
-      if (p == null) return;
-      await _configureFireTvNativeProperties(
-        p,
-        networkTimeout: _activeProfile == FloxPlaybackProfile.vod
-            ? vodConnectionTimeout
-            : defaultConnectionTimeout,
-        profile: _activeProfile,
-        videoDecoder: nextDecoder,
-        dolbyVisionMode: nextDv,
-      );
-    });
-  }
-
-  /// Prepares the singleton decoder for a fullscreen transition when preview
-  /// cannot be promoted seamlessly, ensuring two decoders never run together.
-  Future<void> prepareForFullscreenPlayer({
-    required bool canPromote,
-    String? previewOwnerId,
-  }) async {
-    cancelPendingOpens();
-    if (canPromote) return;
-    if (previewOwnerId != null && previewOwnerId.isNotEmpty) {
-      await stopAndDispose(ifOwnerId: previewOwnerId);
-    } else {
-      await pauseActive();
-    }
-  }
-
-  /// Promotes an already-open preview [Player] + [VideoController] into fullscreen
-  /// without re-initializing from scratch, or opens [rawUrl] on the single
-  /// decoder if not already buffered.
-  Future<FloxMediaSession> promoteToFullscreen({
-    required String ownerId,
-    required String rawUrl,
-    String channelId = '',
-    String customHeader = '',
-    Map<String, String>? extraHeaders,
-    FloxPlaybackProfile profile = FloxPlaybackProfile.liveIptv,
-    Duration? timeout,
-    bool playIfPaused = true,
-  }) async {
-    final canPromote = canPromoteStream(rawUrl: rawUrl, channelId: channelId);
-    final effectiveTimeout = timeout ??
-        (profile == FloxPlaybackProfile.vod
-            ? vodConnectionTimeout
-            : defaultConnectionTimeout);
-    if (canPromote) {
-      return _serialize(() async {
-        _isFullscreenActive = true;
-        _activeOwnerId = ownerId;
-        await _ensurePlayerLocked(
-          networkTimeout: effectiveTimeout,
-          profile: profile,
-        );
-        if (playIfPaused && _player != null && !_player!.state.playing) {
-          try {
-            await _player!.play();
-          } catch (_) {}
-        }
-        return FloxMediaSession(
-          player: _player!,
-          videoController: _videoController!,
-          promotedFromPreview: true,
-          ownerId: ownerId,
-          activeChannelId: _activeChannelId,
-          activeRawUrl: _activeRawUrl,
-          activeResolvedUrl: _activeResolvedUrl,
-        );
-      });
-    }
-
-    _isFullscreenActive = true;
-    await openStream(
-      ownerId: ownerId,
-      rawUrl: rawUrl,
-      channelId: channelId,
-      customHeader: customHeader,
-      extraHeaders: extraHeaders,
-      profile: profile,
-      timeout: effectiveTimeout,
-      play: playIfPaused,
-    );
-
-    return _serialize(() async {
-      await _ensurePlayerLocked(
-        networkTimeout: effectiveTimeout,
-        profile: profile,
-      );
-      _activeOwnerId = ownerId;
-      return FloxMediaSession(
-        player: _player!,
-        videoController: _videoController!,
-        promotedFromPreview: false,
-        ownerId: ownerId,
-        activeChannelId: _activeChannelId,
-        activeRawUrl: _activeRawUrl,
-        activeResolvedUrl: _activeResolvedUrl,
-      );
-    });
-  }
-
-  /// Opens [rawUrl] using Android's native `Media3` (`VideoPlayerController`)
-  /// after releasing any active `libmpv` decoder so only one hardware decoder
-  /// exists in memory at once. Automatically bridges DoH, `Authorization`,
-  /// `X-Emby-Token`, `Host`, and self-signed HTTPS LAN streams via loopback relay.
-  Future<({VideoPlayerController controller, String resolvedUrl, Map<String, String> headers})>
-      openMedia3Stream({
-    required String ownerId,
-    required String rawUrl,
-    String channelId = '',
-    String customHeader = '',
-    Map<String, String>? extraHeaders,
-    Duration? timeout,
-    FloxPlaybackProfile profile = FloxPlaybackProfile.vod,
-    String? learningKey,
-    bool play = true,
-    bool isFullscreen = true,
-    Future<void> Function(VideoPlayerController controller)? onControllerCreated,
-    Future<void> Function(VideoPlayerController controller)? onControllerDisposing,
-  }) async {
-    final trimmedUrl =
-        FloxIptvIngestionService.preparePlayableStreamUrl(rawUrl);
-    if (trimmedUrl.isEmpty) {
-      throw Exception('No stream URL provided.');
-    }
-    final parsedUri = Uri.tryParse(trimmedUrl);
-    if (parsedUri == null || !parsedUri.hasScheme) {
-      throw Exception('Invalid stream URL: $trimmedUrl');
-    }
-
-    final defaultT = profile == FloxPlaybackProfile.vod
-        ? vodConnectionTimeout
-        : defaultConnectionTimeout;
-    final effectiveTimeout = _clampTimeout(timeout ?? defaultT, profile: profile);
-    final effectiveLearningKey = (learningKey != null && learningKey.trim().isNotEmpty)
-        ? learningKey.trim()
-        : learningKeyFor(channelId: channelId, rawUrl: trimmedUrl);
-    final int token = ++_streamToken;
-
-    _isOpeningStream = true;
-    _isOpeningStreamNotifier.value = true;
-
-    final playbackRequestHeaders = buildPlaybackHeaders(
-      baseHeaders: extraHeaders,
-      customHeader: customHeader,
-    );
-    final initialAuth = (!kIsWeb &&
-            (parsedUri.scheme == 'http' || parsedUri.scheme == 'https'))
-        ? FloxIptvIngestionService.extractUrlAuthAndHeaders(
-            trimmedUrl,
-            baseHeaders: playbackRequestHeaders,
-            customHeader: customHeader,
-            useStreamHeaders: true,
-          )
-        : (
-            url: trimmedUrl,
-            headers: playbackRequestHeaders,
-          );
-    final resolved = (!kIsWeb &&
-            profile != FloxPlaybackProfile.liveIptv &&
-            (parsedUri.scheme == 'http' || parsedUri.scheme == 'https'))
-        ? await FloxIptvIngestionService.resolvePlayableStream(
-            trimmedUrl,
-            customHeader: customHeader,
-            extraHeaders: playbackRequestHeaders,
-            timeout: effectiveTimeout,
-          ).timeout(effectiveTimeout)
-        : (
-            url: initialAuth.url,
-            headers: buildPlaybackHeaders(
-              baseHeaders: initialAuth.headers,
-              customHeader: customHeader,
+    if (kIsWeb) {
+      return ValueListenableBuilder<int>(
+        key: surfaceKey,
+        valueListenable: webHandleRevision,
+        builder: (context, _, __) {
+          final handle = _webHandle;
+          if (handle == null) return const SizedBox.shrink();
+          return ClipRect(
+            child: SizedBox.expand(
+              child: flox_io.buildWebHlsVideoWidget(handle, fit: fit),
             ),
           );
-
-    if (token != _streamToken) {
-      _isOpeningStream = false;
-      _isOpeningStreamNotifier.value = false;
-      throw Exception('Cancelled');
+        },
+      );
     }
 
-    return _serialize(() async {
-      if (token != _streamToken) {
-        throw Exception('Cancelled');
-      }
-      VideoPlayerController? created;
-      String? relayUrl;
-      try {
-        // Strict single hardware decoder: tear down web HLS, libmpv & any prior Media3 instance first.
-        await _disposeWebHlsLocked();
-        await _disposeLibMpvLocked();
-        await _disposeMedia3Locked();
-
-        final resolvedUri = Uri.parse(resolved.url);
-        final effectiveHeaders = buildPlaybackHeaders(
-          baseHeaders: resolved.headers,
-          customHeader: customHeader,
+    return ValueListenableBuilder<VideoPlayerController?>(
+      key: surfaceKey,
+      valueListenable: desktopControllerNotifier,
+      builder: (context, ctrl, _) {
+        if (ctrl == null || !ctrl.value.isInitialized) {
+          return const SizedBox.shrink();
+        }
+        final ar = ctrl.value.aspectRatio > 0 ? ctrl.value.aspectRatio : (16 / 9);
+        return ClipRect(
+          child: SizedBox.expand(
+            child: FittedBox(
+              fit: fit,
+              alignment: Alignment.center,
+              child: SizedBox(
+                width: 1000 * ar,
+                height: 1000,
+                child: VideoPlayer(ctrl),
+              ),
+            ),
+          ),
         );
-        if (!effectiveHeaders.keys.any((k) => k.toLowerCase() == 'connection')) {
-          effectiveHeaders['Connection'] = 'keep-alive';
-        }
-        final isLan = flox_io.isPrivateOrLanHost(resolvedUri.host);
-        final isPublicDebridCdn = _isDebridOrPublicCdnHost(resolvedUri.host);
-        final isHlsPlaylist = resolvedUri.path.toLowerCase().contains('.m3u8') ||
-            resolvedUri.path.toLowerCase().contains('.m3u');
-        final needsDoH = FloxIptvIngestionService.isDohActive &&
-            !isLan &&
-            !isPublicDebridCdn &&
-            !isHlsPlaylist &&
-            profile != FloxPlaybackProfile.liveIptv;
-        final needsSelfSignedHttps = resolvedUri.scheme == 'https' &&
-            (isLan ||
-                resolvedUri.host.contains('sslip.io') ||
-                flox_io.isIpLiteral(resolvedUri.host));
-        final needsAuthOrHostRelay = effectiveHeaders.keys.any((k) {
-          final lower = k.toLowerCase();
-          return lower == 'host' ||
-              lower == 'authorization' ||
-              lower == 'x-emby-token' ||
-              lower == 'x-mediabrowser-token' ||
-              lower == 'x-emby-authorization';
-        });
-
-        Uri playbackUri = resolvedUri;
-        Map<String, String> directHeaders = effectiveHeaders;
-        if (!kIsWeb && (needsDoH || needsSelfSignedHttps || needsAuthOrHostRelay)) {
-          final bridged = await flox_io.registerLocalStreamRelay(
-            resolved.url,
-            effectiveHeaders,
-            dohHostResolver: (!kIsWeb && FloxIptvIngestionService.isDohActive)
-                ? FloxIptvIngestionService.resolveHostViaDoh
-                : null,
-          );
-          if (bridged != null && bridged.isNotEmpty) {
-            relayUrl = bridged;
-            playbackUri = Uri.parse(bridged);
-            directHeaders = const <String, String>{};
-          }
-        }
-
-        created = VideoPlayerController.networkUrl(
-          playbackUri,
-          httpHeaders: directHeaders,
-          videoPlayerOptions: VideoPlayerOptions(mixWithOthers: false),
-        );
-        if (onControllerCreated != null) {
-          await onControllerCreated(created);
-          if (token != _streamToken) {
-            throw Exception('Cancelled');
-          }
-        }
-        debugPrint(
-          '[FloxMediaEngine] EXO Media3 initialize -> $playbackUri (relay=${relayUrl != null})',
-        );
-        await created.initialize().timeout(effectiveTimeout);
-        if (token != _streamToken) {
-          throw Exception('Cancelled');
-        }
-        if (play) {
-          await created.play();
-        }
-        _media3Controller = created;
-        _media3RelayUrl = relayUrl;
-        _activeOwnerId = ownerId;
-        _activeChannelId = channelId;
-        _activeLearningKey = effectiveLearningKey;
-        _activeRawUrl = trimmedUrl;
-        _activeResolvedUrl = resolved.url;
-        _activeHeaders = Map<String, String>.unmodifiable(resolved.headers);
-        _activeProfile = profile;
-        _isFullscreenActive = isFullscreen;
-        _hasBufferedMedia = true;
-        return (
-          controller: created,
-          resolvedUrl: resolved.url,
-          headers: _activeHeaders,
-        );
-      } catch (e) {
-        if (relayUrl != null) {
-          flox_io.unregisterLocalStreamRelay(relayUrl);
-        }
-        if (created != null && !identical(created, _media3Controller)) {
-          if (onControllerDisposing != null) {
-            try {
-              await onControllerDisposing(created);
-            } catch (_) {}
-          }
-          try {
-            await created.pause();
-          } catch (_) {}
-          try {
-            await created.dispose();
-          } catch (_) {}
-          await Future<void>.delayed(const Duration(milliseconds: 60));
-        }
-        rethrow;
-      } finally {
-        if (token == _streamToken) {
-          _isOpeningStream = false;
-          _isOpeningStreamNotifier.value = false;
-        }
-      }
-    });
+      },
+    );
   }
 
-  /// Exits fullscreen cleanly:
-  /// - If [returnToPreviewOwnerId] is non-null and we hold a `libmpv` preview,
-  ///   hands the active [Player] + [VideoController] back without disposing it.
-  /// - Otherwise stops and disposes the active decoder under the mutex.
-  Future<void> exitFullscreen({
-    required String ownerId,
-    String? returnToPreviewOwnerId,
-    bool pauseIfKeepingPreview = false,
-  }) async {
-    if (returnToPreviewOwnerId != null &&
-        returnToPreviewOwnerId.trim().isNotEmpty &&
-        _player != null &&
-        _media3Controller == null) {
-      await _serialize(() async {
-        _isFullscreenActive = false;
-        if (_activeOwnerId == ownerId || _activeOwnerId == null) {
-          _activeOwnerId = returnToPreviewOwnerId;
-        }
-        if (pauseIfKeepingPreview && _player != null) {
-          try {
-            await _player!.pause();
-          } catch (_) {}
+  Future<void> _disposeWebLocked() async {
+    final old = _webHandle;
+    _webHandle = null;
+    _webHandleMirror.value = null;
+    webHandleRevision.value++;
+    old?.dispose();
+  }
+
+  Future<void> _disposeDesktopLocked() async {
+    final old = _desktopController;
+    final listener = _desktopListener;
+    _desktopController = null;
+    _desktopListener = null;
+    desktopControllerNotifier.value = null;
+    if (old != null) {
+      if (listener != null) old.removeListener(listener);
+      await old.pause();
+      await old.dispose();
+    }
+  }
+
+  Future<void> dispose() => _serialize(() async {
+        _openToken++;
+        await _eventSub?.cancel();
+        _eventSub = null;
+        if (isAndroidNative) {
+          await _methodChannel.invokeMethod('dispose');
+          textureId.value = null;
+          _bridgeInitialized = false;
+        } else if (kIsWeb) {
+          await _disposeWebLocked();
+        } else {
+          await _disposeDesktopLocked();
         }
       });
-      return;
-    }
-
-    _isFullscreenActive = false;
-    await stopAndDispose(ifOwnerId: ownerId);
-  }
-
-  /// Pauses active playback under the single-flight mutex.
-  Future<void> pauseActive({String? ifOwnerId}) {
-    return _serialize(() async {
-      if (ifOwnerId != null && _activeOwnerId != ifOwnerId) return;
-      final webHls = _webHlsHandle;
-      if (webHls != null) {
-        try {
-          webHls.pause();
-        } catch (_) {}
-      }
-      final m3 = _media3Controller;
-      if (m3 != null) {
-        try {
-          await m3.pause();
-        } catch (_) {}
-      }
-      final current = _player;
-      if (current != null) {
-        try {
-          await current.pause();
-        } catch (_) {}
-      }
-    });
-  }
-
-  /// Stops and disposes the active decoder (`Media3` or `libmpv`) under the mutex.
-  Future<void> stopAndDispose({String? ifOwnerId}) {
-    if (ifOwnerId != null && _activeOwnerId != ifOwnerId) {
-      return Future<void>.value();
-    }
-    _streamToken++;
-    return _serialize(() async {
-      if (ifOwnerId != null && _activeOwnerId != ifOwnerId) {
-        return;
-      }
-      _activeOwnerId = null;
-      _activeChannelId = '';
-      _activeLearningKey = '';
-      _activeRawUrl = '';
-      _activeResolvedUrl = '';
-      _activeHeaders = const {};
-      _isFullscreenActive = false;
-      _isOpeningStream = false;
-      _isOpeningStreamNotifier.value = false;
-      await _disposeWebHlsLocked();
-      await _disposeMedia3Locked();
-      await _disposeLibMpvLocked();
-    });
-  }
 }

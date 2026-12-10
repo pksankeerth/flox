@@ -4,9 +4,7 @@
 
 list(APPEND FLUTTER_PLUGIN_LIST
   fullscreen_window
-  media_kit_libs_windows_video
   url_launcher_windows
-  media_kit_video
 )
 
 list(APPEND FLUTTER_FFI_PLUGIN_LIST

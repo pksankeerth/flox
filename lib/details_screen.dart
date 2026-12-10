@@ -1896,7 +1896,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
           pinnedStream: pinnedStream,
           externalSubtitles: fetchedExternalSubtitles,
           onSelectStream: (stream) => playInFloxPlayer(stream),
-          onChoosePlayer: (stream) => showPlayerChoiceSheet(stream),
+          onChoosePlayer: (stream) => playInFloxPlayer(stream),
           onPinStream: (stream) {
             setState(() => pinnedStream = stream);
           },
@@ -2222,159 +2222,8 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
     );
   }
 
-  Future<void> launchInExternalPlayer({
-    required ResolvedStreamOption stream,
-    required String playerName,
-    String? androidPackage,
-  }) async {
-    final resolved = await _resolveDebridStreamIfNeeded(stream);
-    if (resolved == null || !mounted) return;
-    try {
-      if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
-        final encodedUrl = Uri.encodeComponent(resolved.url);
-        final encodedTitle = Uri.encodeComponent(title);
-        final packagePart =
-            androidPackage != null ? 'package=$androidPackage;' : '';
-        final intentUri = Uri.parse(
-          'intent:$encodedUrl#Intent;action=android.intent.action.VIEW;type=video/*;${packagePart}S.title=$encodedTitle;end',
-        );
-
-        final launched = await launchUrl(
-          intentUri,
-          mode: LaunchMode.externalApplication,
-        );
-        if (!launched) {
-          await launchUrl(
-            Uri.parse(resolved.url),
-            mode: LaunchMode.externalApplication,
-          );
-        }
-      } else {
-        await Clipboard.setData(ClipboardData(text: resolved.url));
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              backgroundColor: const Color(0xFF1E293B),
-              content: Text(
-                'Copied direct stream URL to clipboard! Paste into $playerName -> Open Network Stream.',
-              ),
-            ),
-          );
-        }
-      }
-    } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            backgroundColor: const Color(0xFF7F1D1D),
-            content: Text(
-              '$playerName is not installed on this device. Install it or use Built-in FLOX Player.',
-            ),
-          ),
-        );
-      }
-    }
-  }
-
   void showPlayerChoiceSheet(ResolvedStreamOption stream) {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: const Color(0xFF111622),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) {
-        return SafeArea(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(24, 18, 24, 20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Choose Player for "${stream.title}"',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: FloxTypography.sectionHeaderSize,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                _PlayerOptionTile(
-                  icon: Icons.smart_display_rounded,
-                  iconColor: const Color(0xFFF43F5E),
-                  title: 'Built-in FLOX Player (ExoPlayer)',
-                  subtitle: 'Recommended • OSD, subtitles, speed & aspect ratio',
-                  autofocus: true,
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    playInFloxPlayer(stream);
-                  },
-                ),
-                _PlayerOptionTile(
-                  icon: Icons.terminal_rounded,
-                  iconColor: const Color(0xFFA855F7),
-                  title: 'mpv Player',
-                  subtitle: 'External • Best for 4K HDR, Dolby Vision & ASS subs',
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    launchInExternalPlayer(
-                      stream: stream,
-                      playerName: 'mpv Player',
-                      androidPackage: 'is.xyz.mpv',
-                    );
-                  },
-                ),
-                _PlayerOptionTile(
-                  icon: Icons.traffic_rounded,
-                  iconColor: const Color(0xFFF97316),
-                  title: 'VLC Media Player',
-                  subtitle: 'External • Hardware decoding & network streams',
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    launchInExternalPlayer(
-                      stream: stream,
-                      playerName: 'VLC Media Player',
-                      androidPackage: 'org.videolan.vlc',
-                    );
-                  },
-                ),
-                _PlayerOptionTile(
-                  icon: Icons.video_library_rounded,
-                  iconColor: const Color(0xFF38BDF8),
-                  title: 'MX Player Pro',
-                  subtitle: 'External • HW+ multi-core Android TV decoder',
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    launchInExternalPlayer(
-                      stream: stream,
-                      playerName: 'MX Player Pro',
-                      androidPackage: 'com.mxtech.videoplayer.pro',
-                    );
-                  },
-                ),
-                _PlayerOptionTile(
-                  icon: Icons.open_in_new_rounded,
-                  iconColor: Colors.white70,
-                  title: 'System Chooser (Open with...)',
-                  subtitle: 'Let Fire TV / Android pick any installed player',
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    launchInExternalPlayer(
-                      stream: stream,
-                      playerName: 'External Player',
-                    );
-                  },
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
+    playInFloxPlayer(stream);
   }
 
   Future<void> _openSettingsScreen() async {
@@ -5618,23 +5467,13 @@ class _FloxChooseSourceScreenState extends State<FloxChooseSourceScreen> {
                 const SizedBox(height: 16),
                 _PlayerOptionTile(
                   icon: Icons.smart_display_rounded,
-                  iconColor: const Color(0xFFF43F5E),
-                  title: 'Play in FLOX Built-in Player',
-                  subtitle: 'Recommended • Live subtitles & Seekr preview',
+                  iconColor: const Color(0xFF00E5FF),
+                  title: 'Play in FLOX Player',
+                  subtitle: 'Unified Media3 ExoPlayer • Audio & Subtitles',
                   autofocus: true,
                   onTap: () {
                     Navigator.pop(ctx);
                     widget.onSelectStream(stream);
-                  },
-                ),
-                _PlayerOptionTile(
-                  icon: Icons.open_in_new_rounded,
-                  iconColor: const Color(0xFFA855F7),
-                  title: 'Play with External Player...',
-                  subtitle: 'mpv, VLC, MX Player Pro or System Chooser',
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    widget.onChoosePlayer(stream);
                   },
                 ),
                 _PlayerOptionTile(

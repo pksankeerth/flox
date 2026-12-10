@@ -524,7 +524,18 @@ class FloxExtendedSettingsStore {
   static bool iptvParentalUnlocked = false;
 
   // Player, Network & Remote Shortcuts
-  static String externalPlayerApp = 'ask';
+  static String iptvScreenLayout = 'Schedule beside the list'; // 'Classic' | 'Schedule beside the list' | 'Guide grid'
+  static String iptvStartOnMode = 'All channels';
+  static bool iptvHomeScreenEnabled = true;
+  static bool iptvSeparateMoviesSeries = true;
+  static bool iptvResumeLastChannel = false;
+  static bool iptvResumeFullscreen = false;
+  static double iptvEpgTimeOffsetHours = 0.0;
+  static String iptvChannelZappingMode = 'Up / Down in Full Screen';
+  static String iptvUpArrowDirection = 'Next channel';
+  static String iptvHoldOkAction = 'Channel menu / Catch-up';
+  static String iptvDoubleOkAction = 'Show EPG & Quick Menu';
+  static String externalPlayerApp = 'flox';
   static String playbackFormat = 'hls'; // 'auto' | 'hls' | 'mpegts'
   static final ValueNotifier<String> playbackFormatNotifier =
       ValueNotifier<String>('hls');
@@ -543,7 +554,7 @@ class FloxExtendedSettingsStore {
   static bool iptvAutoFramerateVod = true;
   static bool autoAttachIptvSubtitles = true;
   static bool aiLiveCaptionsBeta = false;
-  static String iptvUserAgent = 'IPTVSmartersPro';
+  static String iptvUserAgent = 'VLC/3.0.20 LibVLC/3.0.20';
   static String iptvDnsProvider = 'System DNS';
   static bool iptvDohEnabled = false;
   static String iptvDohUrl = 'https://cloudflare-dns.com/dns-query';
@@ -914,6 +925,17 @@ class FloxExtendedSettingsStore {
         'iptvAutoFramerateVod': iptvAutoFramerateVod,
         'autoAttachIptvSubtitles': autoAttachIptvSubtitles,
         'aiLiveCaptionsBeta': aiLiveCaptionsBeta,
+        'iptvScreenLayout': iptvScreenLayout,
+        'iptvStartOnMode': iptvStartOnMode,
+        'iptvHomeScreenEnabled': iptvHomeScreenEnabled,
+        'iptvSeparateMoviesSeries': iptvSeparateMoviesSeries,
+        'iptvResumeLastChannel': iptvResumeLastChannel,
+        'iptvResumeFullscreen': iptvResumeFullscreen,
+        'iptvEpgTimeOffsetHours': iptvEpgTimeOffsetHours,
+        'iptvChannelZappingMode': iptvChannelZappingMode,
+        'iptvUpArrowDirection': iptvUpArrowDirection,
+        'iptvHoldOkAction': iptvHoldOkAction,
+        'iptvDoubleOkAction': iptvDoubleOkAction,
         'externalPlayerApp': externalPlayerApp,
         'iptvUserAgent': iptvUserAgent,
         'iptvDnsProvider': iptvDnsProvider,
@@ -1215,16 +1237,33 @@ class FloxExtendedSettingsStore {
     iptvAutoFramerateVod = m['iptvAutoFramerateVod'] != false;
     autoAttachIptvSubtitles = m['autoAttachIptvSubtitles'] != false;
     aiLiveCaptionsBeta = m['aiLiveCaptionsBeta'] == true;
-    externalPlayerApp = (m['externalPlayerApp'] ?? 'ask').toString();
+    iptvScreenLayout =
+        (m['iptvScreenLayout'] ?? 'Schedule beside the list').toString();
+    iptvStartOnMode = (m['iptvStartOnMode'] ?? 'All channels').toString();
+    iptvHomeScreenEnabled = m['iptvHomeScreenEnabled'] != false;
+    iptvSeparateMoviesSeries = m['iptvSeparateMoviesSeries'] != false;
+    iptvResumeLastChannel = m['iptvResumeLastChannel'] == true;
+    iptvResumeFullscreen = m['iptvResumeFullscreen'] == true;
+    iptvEpgTimeOffsetHours =
+        (m['iptvEpgTimeOffsetHours'] as num?)?.toDouble() ?? 0.0;
+    iptvChannelZappingMode =
+        (m['iptvChannelZappingMode'] ?? 'Up / Down in Full Screen').toString();
+    iptvUpArrowDirection =
+        (m['iptvUpArrowDirection'] ?? 'Next channel').toString();
+    iptvHoldOkAction =
+        (m['iptvHoldOkAction'] ?? 'Channel menu / Catch-up').toString();
+    iptvDoubleOkAction =
+        (m['iptvDoubleOkAction'] ?? 'Show EPG & Quick Menu').toString();
+    externalPlayerApp = 'flox';
     final loadedUa =
-        (m['iptvUserAgent'] ?? 'IPTVSmartersPro').toString().trim();
+        (m['iptvUserAgent'] ?? 'VLC/3.0.20 LibVLC/3.0.20').toString().trim();
     iptvUserAgent = (loadedUa.isEmpty ||
             loadedUa == 'FLOX TV Player/1.0' ||
             loadedUa.startsWith('Dalvik') ||
             loadedUa.startsWith('Dart/') ||
             loadedUa.startsWith('AndroidXMedia3') ||
             loadedUa.startsWith('ExoPlayerLib'))
-        ? 'IPTVSmartersPro'
+        ? 'VLC/3.0.20 LibVLC/3.0.20'
         : loadedUa;
     iptvDnsProvider = (m['iptvDnsProvider'] ?? 'System DNS').toString();
     iptvDohEnabled = m['iptvDohEnabled'] == true;

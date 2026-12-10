@@ -54,7 +54,7 @@ http.Client createFloxHttpClient({
   final ioClient = HttpClient()
     ..connectionTimeout = connectionTimeout
     ..idleTimeout = const Duration(seconds: 30)
-    ..userAgent = 'IPTVSmartersPro'
+    ..userAgent = 'VLC/3.0.20 LibVLC/3.0.20'
     ..badCertificateCallback = (X509Certificate cert, String host, int port) {
       return true;
     };
@@ -177,7 +177,7 @@ Future<void> _serveLocalDohProxy(HttpServer server) async {
     ..connectionTimeout = const Duration(seconds: 15)
     ..idleTimeout = const Duration(seconds: 30)
     ..autoUncompress = false
-    ..userAgent = 'IPTVSmartersPro'
+    ..userAgent = 'VLC/3.0.20 LibVLC/3.0.20'
     ..badCertificateCallback = (_, __, ___) => true;
   ioClient.connectionFactory =
       (Uri uri, String? proxyHost, int? proxyPort) => _startDohAwareConnection(
@@ -614,7 +614,7 @@ Future<String?> downloadStreamToApkFile({
         ? parsed.replace(userInfo: '')
         : parsed;
     final req = http.Request('GET', cleanUri);
-    req.headers['User-Agent'] = 'IPTVSmartersPro';
+    req.headers['User-Agent'] = 'VLC/3.0.20 LibVLC/3.0.20';
     req.headers['Accept'] = '*/*';
     if (parsed.userInfo.isNotEmpty) {
       req.headers['Authorization'] =

@@ -9,6 +9,7 @@ import 'package:flox/flox_services_rail.dart';
 import 'package:flox/flox_version_service.dart';
 import 'package:flox/iptv_ingestion.dart';
 import 'package:flox/iptv_screen.dart';
+import 'package:flox/iptv_service.dart';
 import 'package:flox/playback_provider_service.dart';
 import 'package:flox/settings_screen.dart';
 
@@ -151,28 +152,16 @@ void main() {
       expect(FloxWatchProviderCatalog.tvGenreIdForMovieGenre(10752), 10768);
     });
 
-    test('builds desktop protocol URIs for VLC, PotPlayer, MPV, IINA, and DeoVR', () {
-      const sample = 'https://example.com/live/channel.m3u8';
-      expect(
-        FloxMediaEngine.buildDesktopExternalProtocolUri('vlc', sample),
-        'vlc://$sample',
-      );
-      expect(
-        FloxMediaEngine.buildDesktopExternalProtocolUri('potplayer', sample),
-        'potplayer://$sample',
-      );
-      expect(
-        FloxMediaEngine.buildDesktopExternalProtocolUri('mpv', sample),
-        'mpv://$sample',
-      );
-      expect(
-        FloxMediaEngine.buildDesktopExternalProtocolUri('iina', sample),
-        'iina://weblink?url=${Uri.encodeComponent(sample)}',
-      );
-      expect(
-        FloxMediaEngine.buildDesktopExternalProtocolUri('deovr', sample),
-        'deovr://$sample',
-      );
+    test('computeSportsClassification tags regions and leagues consistently', () {
+      final nfl = computeSportsClassification('US: NFL RedZone HD', 'USA Sports');
+      expect(nfl.regionTag, 'US');
+      expect(nfl.sportsTags.contains('SPORTS'), isTrue);
+      expect(nfl.sportsTags.contains('NFL'), isTrue);
+
+      final cricket =
+          computeSportsClassification('IN | Star Sports 1 HD', 'India Sports');
+      expect(cricket.regionTag, 'IN');
+      expect(cricket.sportsTags.contains('CRICKET'), isTrue);
     });
 
     test('enforces strict tt\\d+ IMDb IDs and blocks tmdb: fallback on non-tmdb addons', () {
@@ -428,12 +417,12 @@ void main() {
     });
 
     test('buildPlaybackHeaders injects VLC defaults and preserves overrides', () {
-      final defaults = FloxMediaEngine.buildPlaybackHeaders();
+      final defaults = FloxPlayerService.buildPlaybackHeaders();
       expect(defaults['User-Agent'], 'VLC/3.0.20 LibVLC/3.0.20');
       expect(defaults['Accept'], '*/*');
 
-      final merged = FloxMediaEngine.buildPlaybackHeaders(
-        baseHeaders: {
+      final merged = FloxPlayerService.buildPlaybackHeaders(
+        headers: {
           'User-Agent': 'CustomPlayer/1.0',
           'Referer': 'https://example.com',
         },
@@ -516,29 +505,29 @@ void main() {
       expect(allSports.length, 4);
     });
 
-    test('all 4 version locations are synced to 1.1.12+23', () {
-      expect(FloxVersionService.appVersion, '1.1.12');
-      expect(FloxVersionService.appBuildNumber, '23');
-      expect(FloxChangelogData.releases.first.version, 'v1.1.12');
+    test('all 4 version locations are synced to 1.1.14+25', () {
+      expect(FloxVersionService.appVersion, '1.1.14');
+      expect(FloxVersionService.appBuildNumber, '25');
+      expect(FloxChangelogData.releases.first.version, 'v1.1.14');
       expect(
         FloxChangelogData.releases.map((r) => r.version).take(5).toList(),
-        ['v1.1.12', 'v1.1.11', 'v1.1.10', 'v1.1.9', 'v1.1.8'],
+        ['v1.1.14', 'v1.1.12', 'v1.1.11', 'v1.1.10', 'v1.1.9'],
       );
 
       final pubspecText = File('pubspec.yaml').readAsStringSync();
-      expect(pubspecText, contains('version: 1.1.12+23'));
+      expect(pubspecText, contains('version: 1.1.14+25'));
 
       final rootVer = jsonDecode(File('version.json').readAsStringSync())
           as Map<String, dynamic>;
-      expect(rootVer['version'], '1.1.12');
-      expect(rootVer['build_number'], '23');
-      expect(rootVer['buildNumber'], 23);
+      expect(rootVer['version'], '1.1.14');
+      expect(rootVer['build_number'], '25');
+      expect(rootVer['buildNumber'], 25);
 
       final webVer = jsonDecode(File('web/version.json').readAsStringSync())
           as Map<String, dynamic>;
-      expect(webVer['version'], '1.1.12');
-      expect(webVer['build_number'], '23');
-      expect(webVer['buildNumber'], 23);
+      expect(webVer['version'], '1.1.14');
+      expect(webVer['build_number'], '25');
+      expect(webVer['buildNumber'], 25);
     });
   });
 }

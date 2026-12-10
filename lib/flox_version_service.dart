@@ -60,10 +60,10 @@ class FloxVersionService {
   FloxVersionService._();
   static final FloxVersionService instance = FloxVersionService._();
 
-  static const String appVersion = '1.1.12';
-  static const String appBuildNumber = '23';
+  static const String appVersion = '1.1.14';
+  static const String appBuildNumber = '25';
   static const String defaultReleaseApkUrl =
-      'https://github.com/pksankeerth/flox/releases/download/v1.1.12/flox-v1.1.12.apk';
+      'https://github.com/pksankeerth/flox/releases/download/v1.1.14/flox-v1.1.14.apk';
 
   static String get _fallbackSemver {
     final latest = FloxChangelogData.releases.isNotEmpty
@@ -81,7 +81,7 @@ class FloxVersionService {
   );
 
   static const MethodChannel _nativeChannel =
-      MethodChannel('com.flox.app.flox/external_player');
+      MethodChannel('com.flox.app.flox/system');
   static bool _startupPromptChecked = false;
 
   bool _loadedOnce = false;

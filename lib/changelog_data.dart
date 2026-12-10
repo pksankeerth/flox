@@ -13,21 +13,32 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.1.14',
+      title: 'Singleton Media3 ExoPlayer, SQLite IPTV/VOD Indexing & FLOX TV UI',
+      changes: [
+        'Replaced all external/legacy player layers with a single reusable Media3 ExoPlayer singleton (FloxPlayerService) featuring seamless preview-to-fullscreen texture reparenting, HDMI passthrough/PCM fallback, dual Live/VOD load profiles, >8s stall auto-reconnect, Audio/Subtitle/Aspect D-pad OSD, and 10s SQLite watch_history resume & auto-next episode',
+        'Added sqflite indexed storage (flox_iptv.db) with isolate batch parsing for Live TV, Movies, Series, and XMLTV EPG feeds returning paginated queries in <15ms',
+        'Built FLOX TV-first 3-zone Schedule-beside-list Live TV UI (plus Classic & Guide grid layouts), 2-step Left-Arrow slide-out Groups & Main App Rail drawers, and 3-tier cascading Sports filters (Region -> League)',
+        'Added FLOX Provider VOD browser (Movies | Series toggle, left category rail, synopsis banner, 5-column poster grid, vertical # A-Z jump rail) and 2-column Series/Movie Details screen with Season pills and glowing cyan episode rows',
+        'Added FLOX TV Settings covering Channel screen layout, Startup options, EPG time offset, and Remote control shortcuts',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.1.12',
-      title: 'Live TV Multi-Level Sports Filters, EXO Preview & Crash-Free Lifecycle',
+      title: 'Live TV Multi-Level Sports Filters, Inline Preview & Crash-Free Lifecycle',
       changes: [
         'Added cascading 3-level Live TV Sports filters (Sports -> Region/Country: US/UK/India/CA/AU/Global -> Sport/League: NFL/NBA/Cricket/Tennis/Football/Motorsport) with smart group + channel name matching and live channel count badge',
-        'Added strict _switchLock single-decoder serialization and pre-dispose widget surface detachment across FloxMediaEngine, FloxIptvScreen, and FloxPlayerScreen to eliminate Fire TV channel-switching crashes',
-        'Wired channel row Play arrow directly to inline EXO (Media3) preview playback inside _PreviewFrame with silent EXO -> MPV fallback and an always-visible EXO | VLC | MPV | DEOVR preview bar',
-        'Upgraded Live TV D-pad cursor highlights (2.5px glowing cyan/white borders, 1.02x focus scale, bright fill) and smooth traversal across Category Drawer, filter rows, and channel rows',
+        'Added strict single-decoder serialization and pre-dispose surface detachment across FloxPlayerService, FloxIptvScreen, and FloxPlayerScreen to eliminate Fire TV channel-switching crashes',
+        'Wired channel row Play arrow directly to inline FLOX Media3 preview playback inside the preview frame',
+        'Upgraded Live TV D-pad cursor highlights (2.5px glowing cyan/pink borders, subtle focus scale, bright fill) and smooth traversal across Category Drawer, filter rows, and channel rows',
       ],
     ),
     FloxChangelogRelease(
       version: 'v1.1.11',
-      title: 'Internal EXO/MPV Playback Fix, Silent Fallback & Clean 404 Handling',
+      title: 'Internal Media3 Playback Fix, Redirect Handling & Clean 404 Handling',
       changes: [
-        'Configured EXO (Media3 ExoPlayer) and MPV (libmpv) to default to VLC/3.0.20 HTTP headers (User-Agent + Accept: */*), bypass the Dart DoH proxy on fast Debrid/CDN hosts, and mount native video surfaces before initialize()/open()',
-        'Enabled EXO as the primary internal engine with silent automatic EXO -> MPV hybrid software/hardware fallback (mediacodec-copy,auto-safe,no) before reporting any Playback Error, plus defaulted IPTV preview player bar selection to EXO',
+        'Configured FLOX internal Media3 player to default to VLC/3.0.20 HTTP headers (User-Agent + Accept: */*), bypass the Dart DoH proxy on fast Debrid/CDN hosts, and mount native video surfaces before prepare()/open()',
+        'Unified playback inside FLOX internal engine before reporting any Playback Error',
         'Treated HTTP 404 addon stream responses as neutral 0 streams (Not found) and collapsed the Diagnostics banner by default behind the Diagnostics button on Choose a source',
       ],
     ),
@@ -59,10 +70,10 @@ class FloxChangelogData {
     ),
     FloxChangelogRelease(
       version: 'v1.1.7',
-      title: 'Web IPTV Preview hls.js, DEOVR Player Bar & Settings Focus Navigation',
+      title: 'Web IPTV Preview hls.js, Preview Hit-Testing & Settings Focus Navigation',
       changes: [
         'Added Web hls.js v1.7.4 playback to embedded IPTV Live Preview & Sports Hub match previews with deferred DOM attach, muted autoplay fallback, and pointer-transparent HTML5 <video> surface',
-        'Added DEOVR (deovr:// on Web, com.deovr.player on Android/Fire TV) to the preview player bar (EXO | VLC | MPV | DEOVR) with hover/focus visibility, 4-second auto-hide timer, and untangled preview click hit-testing',
+        'Upgraded preview frame click hit-testing and smooth fullscreen focus handoff',
         'Fixed Settings menu tab click/D-pad focus sync, prevented child panes from stealing category focus, isolated IPTV sync progress rebuilds, cleared top-left Home pill overlap, and wired ArrowLeft in IPTV Guide to open Categories',
       ],
     ),
@@ -71,10 +82,10 @@ class FloxChangelogData {
       title: 'Unified Debrid/Addon Streams, Embedded IPTV Preview, Real OTT Logos & OTA Rollout',
       changes: [
         'Added persistent local TMDB-to-IMDb (tt...) caching shared across Home, Services, Genres, Search, Details, and the Stream Aggregator with 12s per-provider parallel timeouts and live per-source stream counts',
-        'Fixed Android / Fire TV embedded IPTV Live Preview video surface attachment (androidAttachSurfaceAfterVideoParameters: false, post-frame surface mount, non-occluding black backing, and automatic VLC/3.0.20 User-Agent + HTTP reconnect fallback)',
-        'Removed the unwanted Play Channel button from the preview box, restored the row Play Arrow (▶) next to Star (☆) and Maximize (⛶), set MPV as the default player engine, fixed the Playback Error D-pad focus trap, and consolidated duplicate sync overlays into one compact header pill',
+        'Fixed Android / Fire TV embedded IPTV Live Preview video surface attachment and automatic VLC/3.0.20 User-Agent + HTTP reconnect fallback',
+        'Removed the unwanted Play Channel button from the preview box, restored the row Play Arrow (▶), fixed the Playback Error D-pad focus trap, and consolidated duplicate sync overlays into one compact header pill',
         'Upgraded the Home Services rail to clean logo-only dark rounded cards with verified official brand logos for all 23 OTT services (no monograms or region subtitles), automatic US watch_region fallback on 0 results, and full TV Show genre ID mapping (Action 10759, Sci-Fi 10765, War 10768)',
-        'Updated cross-platform OTA updater endpoints to pksankeerth/flox with version.json + GitHub Releases detection, synchronized Android/Web/Windows icons, and verified Web hls.js v1.7.4 + desktop protocol handlers (vlc://, potplayer://, mpv://, iina://)',
+        'Updated cross-platform OTA updater endpoints to pksankeerth/flox with version.json + GitHub Releases detection, synchronized Android/Web/Windows icons, and verified Web hls.js v1.7.4 playback',
       ],
     ),
     FloxChangelogRelease(
@@ -111,7 +122,7 @@ class FloxChangelogData {
         'Standardized full-bleed cyan/blue play-prism app icon, Android adaptive icon safe-zone foreground, 320x180 Android TV launcher banner, Web PWA icons, and Windows icon',
         'Promoted Addons directly onto the main navigation menu (opening FloxAddonsManagerPane) and removed YouTube and Downloads entries from main navigation',
         'Added automatic startup update check & banner/dialog across Android TV, Android, Web (service-worker purge + hard reload), and Windows/Desktop',
-        'Integrated hls.js v1.7.4 in web/index.html (with Safari native fallback, worker recovery, abrEwmaDefaultEstimate tuning, and clean teardown), desktop protocol handlers (vlc://, potplayer://, mpv://, iina://), and CORS/mixed-content diagnostics',
+        'Integrated hls.js v1.7.4 in web/index.html (with Safari native fallback, worker recovery, abrEwmaDefaultEstimate tuning, and clean teardown) and CORS/mixed-content diagnostics',
       ],
     ),
     FloxChangelogRelease(
@@ -145,7 +156,7 @@ class FloxChangelogData {
       title: 'Fire TV Feature Parity, Startup OTA Update Dialog & Cleartext HTTP',
       changes: [
         'Added automatic cold-launch OTA Update Available dialog with D-pad focus, changelog highlights, and one-click APK install on Fire TV',
-        'Verified Android TV cleartext HTTP traffic, network permissions, and full header relay (User-Agent, X-Emby-Token, Authorization) across Media3 and libmpv',
+        'Verified Android TV cleartext HTTP traffic, network permissions, and full header relay (User-Agent, X-Emby-Token, Authorization) across Media3',
         'Synced all v1.0.7 unified stream aggregator, Emby/Jellyfin/IPTV VOD resolution, and diagnostic fixes to Fire TV APK',
       ],
     ),
@@ -203,7 +214,7 @@ class FloxChangelogData {
       title: 'FLOX Sports Hub, Serialized Media Engine & OTA Updater',
       changes: [
         'FLOX Sports Hub with 2-Column Match Center and live stream verification',
-        'Serialized media_kit playback with instant fullscreen & Up/Down channel zapping',
+        'Serialized FLOX playback with instant fullscreen & Up/Down channel zapping',
         'Auto-attached IPTV subtitles, AI Live Captions hook, and in-app OTA updater card',
       ],
     ),

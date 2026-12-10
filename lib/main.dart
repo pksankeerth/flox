@@ -4,7 +4,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:media_kit/media_kit.dart';
 import 'flox_logo.dart';
 import 'flox_typography.dart';
 import 'flox_version_service.dart';
@@ -17,12 +16,6 @@ final GlobalKey<NavigatorState> floxRootNavigatorKey =
     GlobalKey<NavigatorState>();
 
 Future<void> _startupBootstrap() async {
-  try {
-    MediaKit.ensureInitialized();
-  } catch (e, st) {
-    debugPrint('MediaKit init error: $e\n$st');
-  }
-
   try {
     await FloxProfileStorage.loadProfiles().timeout(const Duration(seconds: 3));
     final active = await FloxProfileStorage.getActiveProfile()

@@ -12,6 +12,7 @@ import 'flox_typography.dart';
 import 'flox_version_service.dart';
 import 'iptv_ingestion.dart';
 import 'iptv_screen.dart';
+import 'iptv_service.dart';
 import 'iptv_settings_panel.dart';
 import 'profile_screen.dart';
 import 'profile_storage.dart';
@@ -1398,9 +1399,7 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
                       await FloxProfileStorage.saveConnections();
                       FloxSettingsStore.notifySyncChanged();
                       unawaited(
-                        FloxIptvIngestionService.syncAllConfiguredProviders(
-                          force: true,
-                        ),
+                        FloxIptvDatabase.instance.syncConfiguredSources(),
                       );
                       if (!ctx.mounted) return;
                       Navigator.pop(ctx);
@@ -4698,88 +4697,30 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
                       ),
                     ),
                     Text(
-                      'FLOX Player, mpv, VLC, MX Player, or ask every time',
+                      'Unified FLOX Media3 ExoPlayer (single-decoder live & VOD engine)',
                       style: TextStyle(color: Colors.white54, fontSize: FloxTypography.subtitleSize),
                     ),
                   ],
                 ),
               ),
-              FloxTvFocusable(
+              Focus(
                 focusNode: _defaultPlayerFocusNode,
-                borderRadius: BorderRadius.circular(8),
-                onTap: () async {
-                  final val = await showFloxTvPickerModal<DefaultPlayerMode>(
-                    context: context,
-                    title: 'Default Video Player',
-                    currentValue: FloxSettingsStore.defaultPlayer,
-                    returnFocusNode: _defaultPlayerFocusNode,
-                    options: const [
-                      FloxTvOption(
-                        value: DefaultPlayerMode.floxBuiltIn,
-                        label: 'Built-in FLOX Player',
-                      ),
-                      FloxTvOption(
-                        value: DefaultPlayerMode.askEveryTime,
-                        label: 'Ask Every Time',
-                      ),
-                      FloxTvOption(
-                        value: DefaultPlayerMode.mpv,
-                        label: 'mpv Player (External)',
-                      ),
-                      FloxTvOption(
-                        value: DefaultPlayerMode.vlc,
-                        label: 'VLC Media Player',
-                      ),
-                      FloxTvOption(
-                        value: DefaultPlayerMode.mxPlayer,
-                        label: 'MX Player',
-                      ),
-                    ],
-                  );
-                  if (val != null && mounted) {
-                    setState(() => FloxSettingsStore.defaultPlayer = val);
-                    FloxProfileStorage.savePlayerMode();
-                  }
-                },
-                builder: (context, focused) => Container(
+                child: Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 12,
                     vertical: 8,
                   ),
                   decoration: BoxDecoration(
-                    color: focused ? _tvFocusFill : const Color(0xFF181E2E),
+                    color: const Color(0xFF181E2E),
                     borderRadius: BorderRadius.circular(8),
                     border: Border.all(
-                      color: focused ? _tvAccent : Colors.white12,
-                      width: focused ? 2.0 : 1.0,
+                      color: Colors.white12,
+                      width: 1.0,
                     ),
                   ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        FloxSettingsStore.defaultPlayer ==
-                                DefaultPlayerMode.askEveryTime
-                            ? 'Ask Every Time'
-                            : FloxSettingsStore.defaultPlayer ==
-                                    DefaultPlayerMode.mpv
-                                ? 'mpv Player (External)'
-                                : FloxSettingsStore.defaultPlayer ==
-                                        DefaultPlayerMode.vlc
-                                    ? 'VLC Media Player'
-                                    : FloxSettingsStore.defaultPlayer ==
-                                            DefaultPlayerMode.mxPlayer
-                                        ? 'MX Player'
-                                        : 'Built-in FLOX Player',
-                        style: const TextStyle(color: Colors.white, fontSize: FloxTypography.bodyTitleSize),
-                      ),
-                      const SizedBox(width: 6),
-                      Icon(
-                        Icons.keyboard_arrow_down_rounded,
-                        size: 16,
-                        color: focused ? _tvAccent : Colors.white70,
-                      ),
-                    ],
+                  child: const Text(
+                    'FLOX Player',
+                    style: TextStyle(color: Colors.white, fontSize: FloxTypography.bodyTitleSize),
                   ),
                 ),
               ),

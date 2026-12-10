@@ -258,9 +258,9 @@ class FloxWebStreamHandle {
     final lower = streamUrl.trim().toLowerCase();
     final pageIsHttps = html.window.location.protocol.toLowerCase() == 'https:';
     if (pageIsHttps && lower.startsWith('http://')) {
-      return 'Browser blocked HTTP stream on HTTPS page (mixed content). Click "Open in Desktop VLC" or copy URL.';
+      return 'Browser blocked insecure HTTP stream on HTTPS page. Copy stream URL to play externally.';
     }
-    return 'Browser playback blocked (CORS policy or unsupported TS/codec stream: $detail). Click "Open in Desktop VLC".';
+    return 'Browser playback blocked (CORS policy or unsupported TS/codec stream: $detail).';
   }
 
   void _dispatchCmd(Map<String, dynamic> payload) {

@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'flox_typography.dart';
 import 'iptv_ingestion.dart';
+import 'iptv_service.dart';
 import 'profile_storage.dart';
 import 'settings_screen.dart';
 import 'settings_theme_store.dart';
@@ -1621,13 +1622,10 @@ class _FloxIptvSettingsPanelState extends State<FloxIptvSettingsPanel> {
                   : 'Sync all active playlists, Live TV, VOD Movies, Series & EPG now'),
           trailing: progress.isUpdating ? 'Running...' : 'Update now',
           onTap: () async {
-            final res =
-                await FloxIptvIngestionService.syncAllConfiguredProviders(
-              force: true,
-            );
+            final res = await FloxIptvDatabase.instance.syncConfiguredSources();
             if (!mounted) return;
             setState(() {});
-            if (res.entries.isNotEmpty) {
+            if (res.liveCount > 0 || res.vodCount > 0 || res.seriesCount > 0) {
               _showSnack(
                 'Synced ${res.liveCount} Live • ${res.vodCount} Movies • ${res.seriesCount} Series',
               );
@@ -2195,18 +2193,17 @@ class _FloxIptvSettingsPanelState extends State<FloxIptvSettingsPanel> {
                 runSpacing: 8,
                 children: [
                   for (final uaPreset in const [
-                    (label: 'IPTVSmartersPro', ua: 'IPTVSmartersPro'),
                     (
-                      label: 'iMPlayer (Android TV)',
-                      ua: 'iMPlayer/4.1.1 (Linux;Android 9) AndroidXMedia3',
+                      label: 'VLC/3.0.20 LibVLC/3.0.20',
+                      ua: 'VLC/3.0.20 LibVLC/3.0.20',
                     ),
                     (
                       label: 'VLC/3.0.18 LibVLC/3.0.18',
                       ua: 'VLC/3.0.18 LibVLC/3.0.18',
                     ),
                     (
-                      label: 'VLC/3.0.20 LibVLC/3.0.20',
-                      ua: 'VLC/3.0.20 LibVLC/3.0.20',
+                      label: 'FLOX Player (Android TV)',
+                      ua: 'FLOX/1.1.14 (Linux; Android TV) Media3',
                     ),
                     (
                       label: 'Google / Chrome Android TV',
@@ -2216,7 +2213,7 @@ class _FloxIptvSettingsPanelState extends State<FloxIptvSettingsPanel> {
                     (label: 'Lavf/60.3.100', ua: 'Lavf/60.3.100'),
                   ])
                     FloxTvFocusable(
-                      focusNode: uaPreset.label == 'IPTVSmartersPro'
+                      focusNode: uaPreset.label == 'VLC/3.0.20 LibVLC/3.0.20'
                           ? _userAgentPresetFocus
                           : null,
                       borderRadius: BorderRadius.circular(18),
@@ -2277,7 +2274,7 @@ class _FloxIptvSettingsPanelState extends State<FloxIptvSettingsPanel> {
                 nextFocusNode: _saveNetworkFocus,
                 textInputAction: TextInputAction.done,
                 labelText: 'User-Agent',
-                hintText: 'IPTVSmartersPro',
+                hintText: 'VLC/3.0.20 LibVLC/3.0.20',
                 style: const TextStyle(
                   color: Colors.white,
                   fontSize: FloxTypography.bodyTitleSize,
@@ -2292,7 +2289,7 @@ class _FloxIptvSettingsPanelState extends State<FloxIptvSettingsPanel> {
                       _dohUrlCtrl.text.trim();
                   final ua = _userAgentCtrl.text.trim();
                   FloxExtendedSettingsStore.iptvUserAgent =
-                      ua.isNotEmpty ? ua : 'IPTVSmartersPro';
+                      ua.isNotEmpty ? ua : 'VLC/3.0.20 LibVLC/3.0.20';
                   await _saveSettings();
                   unawaited(FloxIptvIngestionService.ensureDohProxyUrl());
                   _showSnack('Network, DNS & User-Agent settings saved');
