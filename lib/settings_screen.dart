@@ -5152,7 +5152,7 @@ class _FloxIptvPlaylistsScreenState extends State<FloxIptvPlaylistsScreen> {
           ),
         );
     }
-    unawaited(FloxIptvIngestionService.syncAllConfiguredProviders(force: true));
+    unawaited(FloxIptvDatabase.instance.syncConfiguredSources());
   }
 
   Future<void> _removePlaylistSource(IptvPlaylistSource src) async {

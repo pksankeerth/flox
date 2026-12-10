@@ -730,6 +730,46 @@ class FloxIptvDatabase {
   final Set<String> _memPinnedGroups = {};
   final Map<String, Map<String, Object?>> _memHistory = {};
   final Map<String, FloxVodSeriesDetails> _seriesInfoCache = {};
+  Future<({int liveCount, int vodCount, int seriesCount, int epgCount, String? error})>?
+      _inFlightSync;
+
+  /// Resolves active IPTV playlists from [FloxSettingsStore.iptvSources] OR the
+  /// legacy single `'iptv'` service connection so Live TV always stays synced
+  /// with Settings.
+  List<IptvPlaylistSource> resolveActivePlaylists() {
+    var sources = FloxSettingsStore.iptvSources
+        .where((p) => p.isEnabled && p.serverOrUrl.trim().isNotEmpty)
+        .toList();
+    final activeId = FloxExtendedSettingsStore.iptvActivePlaylistId;
+    if (FloxExtendedSettingsStore.iptvAutoUpdateMode == 'active_only' &&
+        activeId != 'all' &&
+        sources.any((s) => s.id == activeId)) {
+      sources = sources.where((s) => s.id == activeId).toList();
+    }
+    if (sources.isEmpty) {
+      final iptvConn = FloxSettingsStore.connectionById('iptv');
+      if (iptvConn.serverUrl.trim().isNotEmpty) {
+        final hasCreds = iptvConn.username.trim().isNotEmpty &&
+            iptvConn.password.trim().isNotEmpty;
+        sources = [
+          IptvPlaylistSource(
+            id: 'iptv_default',
+            loginType: hasCreds
+                ? IptvSourceLoginType.xtreamLogin
+                : IptvSourceLoginType.fromUrl,
+            name: 'IPTV Portal',
+            serverOrUrl: iptvConn.serverUrl.trim(),
+            username: iptvConn.username.trim(),
+            password: iptvConn.password.trim(),
+            isEnabled: true,
+          ),
+        ];
+      }
+    }
+    return sources;
+  }
+
+  bool hasActiveConfiguredPlaylist() => resolveActivePlaylists().isNotEmpty;
 
   bool get _supportsSqflite =>
       !kIsWeb &&
@@ -941,40 +981,59 @@ class FloxIptvDatabase {
       return;
     }
 
-    if (clearExisting) {
-      await db.delete(table);
-    }
-    for (int i = 0; i < rows.length; i += _batchChunkSize) {
-      final end = (i + _batchChunkSize < rows.length) ? i + _batchChunkSize : rows.length;
-      final batch = db.batch();
-      for (int j = i; j < end; j++) {
-        batch.insert(
-          table,
-          rows[j],
-          conflictAlgorithm: ConflictAlgorithm.replace,
-        );
+    await db.transaction((txn) async {
+      if (clearExisting) {
+        await txn.delete(table);
       }
-      await batch.commit(noResult: true);
-    }
+      for (int i = 0; i < rows.length; i += _batchChunkSize) {
+        final end =
+            (i + _batchChunkSize < rows.length) ? i + _batchChunkSize : rows.length;
+        final batch = txn.batch();
+        for (int j = i; j < end; j++) {
+          batch.insert(
+            table,
+            rows[j],
+            conflictAlgorithm: ConflictAlgorithm.replace,
+          );
+        }
+        await batch.commit(noResult: true);
+      }
+    });
   }
+
+  /// Alias matching [syncConfiguredSources] for auto-hydrating active playlists
+  /// into `flox_iptv.db`.
+  Future<({int liveCount, int vodCount, int seriesCount, int epgCount, String? error})>
+      syncActivePlaylistToSqlite({
+    bool includeEpg = true,
+  }) =>
+      syncConfiguredSources(includeEpg: includeEpg);
 
   /// Syncs configured Xtream / M3U playlists & XMLTV EPG feeds directly into
   /// SQLite (`flox_iptv.db`) in background isolates without storing 100k+ entries
   /// in Dart heap.
+  ///
+  /// Commits `live_channels` immediately before VOD/Series/EPG so Live TV shows
+  /// all channels within seconds even for large catalogs, and guarantees
+  /// `isSyncing` is reset inside `finally`.
   Future<({int liveCount, int vodCount, int seriesCount, int epgCount, String? error})>
       syncConfiguredSources({
     bool includeEpg = true,
-  }) async {
-    if (isSyncing.value) {
-      final counts = await getCounts();
-      return (
-        liveCount: counts.live,
-        vodCount: counts.movies,
-        seriesCount: counts.series,
-        epgCount: counts.epg,
-        error: null,
-      );
+  }) {
+    if (_inFlightSync != null) {
+      return _inFlightSync!;
     }
+    final fut = _executeSyncConfiguredSources(includeEpg: includeEpg);
+    _inFlightSync = fut.whenComplete(() {
+      _inFlightSync = null;
+    });
+    return _inFlightSync!;
+  }
+
+  Future<({int liveCount, int vodCount, int seriesCount, int epgCount, String? error})>
+      _executeSyncConfiguredSources({
+    required bool includeEpg,
+  }) async {
     isSyncing.value = true;
     syncStatus.value = 'Connecting to configured IPTV playlists...';
 
@@ -985,9 +1044,10 @@ class FloxIptvDatabase {
     final errors = <String>[];
 
     try {
-      final sources = FloxSettingsStore.iptvSources
-          .where((p) => p.isEnabled)
-          .toList();
+      final sources = resolveActivePlaylists();
+      debugPrint(
+        '[FloxIptvDatabase] syncConfiguredSources: activeSources=${sources.length}',
+      );
 
       if (sources.isEmpty) {
         syncStatus.value = 'No active IPTV playlists configured';
@@ -998,187 +1058,227 @@ class FloxIptvDatabase {
       final allMovieRows = <Map<String, Object?>>[];
       final allSeriesRows = <Map<String, Object?>>[];
       final xmltvUrls = <({String url, String customHeader})>[];
+      final resolvedXtream = <({
+        IptvPlaylistSource src,
+        String base,
+        String user,
+        String pass,
+        String encUser,
+        String encPass,
+      })>[];
+      final m3uSources = <IptvPlaylistSource>[];
 
       for (final src in sources) {
         if (src.epgUrl.trim().isNotEmpty) {
           xmltvUrls.add((url: src.epgUrl.trim(), customHeader: src.customHeader));
         }
+        final extracted = FloxIptvIngestionService.extractXtreamCredentials(
+          src.serverOrUrl,
+        );
+        final hasExplicitCreds =
+            src.username.trim().isNotEmpty && src.password.trim().isNotEmpty;
         final isXtream = src.loginType == IptvSourceLoginType.xtreamLogin ||
-            (src.username.trim().isNotEmpty && src.password.trim().isNotEmpty);
+            hasExplicitCreds ||
+            extracted != null;
+
         if (isXtream) {
           final san = FloxIptvIngestionService.sanitizeXtreamInputs(
-            serverUrl: src.serverOrUrl,
-            username: src.username,
-            password: src.password,
+            serverUrl: extracted != null ? extracted.baseUrl : src.serverOrUrl,
+            username: hasExplicitCreds
+                ? src.username
+                : (extracted?.username ?? ''),
+            password: hasExplicitCreds
+                ? src.password
+                : (extracted?.password ?? ''),
           );
           if (san.serverUrl.isEmpty || san.username.isEmpty) continue;
           final encUser = Uri.encodeComponent(san.username);
           final encPass = Uri.encodeComponent(san.password);
           final base = san.serverUrl;
-          final liveExt = FloxIptvIngestionService.effectiveXtreamLiveExtension;
           xmltvUrls.add((
             url: '$base/xmltv.php?username=$encUser&password=$encPass',
             customHeader: src.customHeader,
           ));
-
-          syncStatus.value = 'Fetching categories for ${src.name}...';
-          final liveCatsF = _fetchXtreamCatMap(
-            '$base/player_api.php?username=$encUser&password=$encPass&action=get_live_categories',
-            customHeader: src.customHeader,
-          );
-          final vodCatsF = _fetchXtreamCatMap(
-            '$base/player_api.php?username=$encUser&password=$encPass&action=get_vod_categories',
-            customHeader: src.customHeader,
-          );
-          final seriesCatsF = _fetchXtreamCatMap(
-            '$base/player_api.php?username=$encUser&password=$encPass&action=get_series_categories',
-            customHeader: src.customHeader,
-          );
-
-          final cats = await Future.wait([liveCatsF, vodCatsF, seriesCatsF]);
-          final liveCatMap = cats[0];
-          final vodCatMap = cats[1];
-          final seriesCatMap = cats[2];
-
-          // Fetch Live Streams -> SQLite
-          try {
-            syncStatus.value = 'Indexing Live TV (${src.name})...';
-            final res = await FloxIptvIngestionService.resilientGet(
-              '$base/player_api.php?username=$encUser&password=$encPass&action=get_live_streams',
-              customHeader: src.customHeader,
-              useStreamHeaders: true,
-              timeout: const Duration(seconds: 60),
-            );
-            if (res.statusCode == 200) {
-              final rows = await compute(_parseXtreamLiveSqlRowsIsolate, <String, Object>{
-                'bytes': res.bodyBytes,
-                'catMap': liveCatMap,
-                'sourceLabel': src.name,
-                'base': base,
-                'pathUser': encUser,
-                'pathPass': encPass,
-                'username': san.username,
-                'password': san.password,
-                'liveExt': liveExt,
-                'customHeader': src.customHeader,
-                'startOrder': allLiveRows.length,
-              });
-              allLiveRows.addAll(rows);
-              src.tvCount = rows.length;
-              src.serverStatus = 'Online';
-            } else {
-              errors.add('${src.name} Live HTTP ${res.statusCode}');
-            }
-          } catch (e) {
-            errors.add('${src.name} Live: $e');
-          }
-
-          // Fetch VOD Movies -> SQLite
-          try {
-            syncStatus.value = 'Indexing Movies (${src.name})...';
-            final res = await FloxIptvIngestionService.resilientGet(
-              '$base/player_api.php?username=$encUser&password=$encPass&action=get_vod_streams',
-              customHeader: src.customHeader,
-              useStreamHeaders: true,
-              timeout: const Duration(seconds: 60),
-            );
-            if (res.statusCode == 200) {
-              final rows = await compute(_parseXtreamVodSqlRowsIsolate, <String, Object>{
-                'bytes': res.bodyBytes,
-                'catMap': vodCatMap,
-                'sourceLabel': src.name,
-                'base': base,
-                'pathUser': encUser,
-                'pathPass': encPass,
-                'username': san.username,
-                'password': san.password,
-                'customHeader': src.customHeader,
-                'startOrder': allMovieRows.length,
-              });
-              allMovieRows.addAll(rows);
-              src.movieCount = rows.length;
-            }
-          } catch (e) {
-            errors.add('${src.name} Movies: $e');
-          }
-
-          // Fetch Series -> SQLite
-          try {
-            syncStatus.value = 'Indexing Series (${src.name})...';
-            final res = await FloxIptvIngestionService.resilientGet(
-              '$base/player_api.php?username=$encUser&password=$encPass&action=get_series',
-              customHeader: src.customHeader,
-              useStreamHeaders: true,
-              timeout: const Duration(seconds: 60),
-            );
-            if (res.statusCode == 200) {
-              final rows = await compute(_parseXtreamSeriesSqlRowsIsolate, <String, Object>{
-                'bytes': res.bodyBytes,
-                'catMap': seriesCatMap,
-                'sourceLabel': src.name,
-                'base': base,
-                'username': san.username,
-                'password': san.password,
-                'customHeader': src.customHeader,
-                'startOrder': allSeriesRows.length,
-              });
-              allSeriesRows.addAll(rows);
-              src.seriesCount = rows.length;
-            }
-          } catch (e) {
-            errors.add('${src.name} Series: $e');
-          }
+          resolvedXtream.add((
+            src: src,
+            base: base,
+            user: san.username,
+            pass: san.password,
+            encUser: encUser,
+            encPass: encPass,
+          ));
         } else if (src.serverOrUrl.trim().isNotEmpty) {
-          // M3U playlist URL
-          try {
-            syncStatus.value = 'Indexing M3U (${src.name})...';
-            final res = await FloxIptvIngestionService.resilientGet(
-              src.serverOrUrl.trim(),
-              customHeader: src.customHeader,
-              useStreamHeaders: true,
-              timeout: const Duration(seconds: 60),
-            );
-            if (res.statusCode == 200) {
-              final text = utf8.decode(res.bodyBytes, allowMalformed: true);
-              final rows = await compute(_parseM3uLiveSqlRowsIsolate, <String, Object>{
-                'content': text,
-                'sourceLabel': src.name,
-                'customHeader': src.customHeader,
-                'startOrder': allLiveRows.length,
-              });
-              allLiveRows.addAll(rows);
-              src.tvCount = rows.length;
-              src.serverStatus = 'Online';
-            }
-          } catch (e) {
-            errors.add('${src.name} M3U: $e');
+          m3uSources.add(src);
+        }
+      }
+
+      // Phase 1: Download & insert Live TV channels FIRST so UI shows all channels fast!
+      final liveExt = FloxIptvIngestionService.effectiveXtreamLiveExtension;
+      for (final xt in resolvedXtream) {
+        try {
+          syncStatus.value = 'Indexing Live TV (${xt.src.name})...';
+          final liveCatMap = await _fetchXtreamCatMap(
+            '${xt.base}/player_api.php?username=${xt.encUser}&password=${xt.encPass}&action=get_live_categories',
+            customHeader: xt.src.customHeader,
+          );
+          final res = await FloxIptvIngestionService.resilientGet(
+            '${xt.base}/player_api.php?username=${xt.encUser}&password=${xt.encPass}&action=get_live_streams',
+            customHeader: xt.src.customHeader,
+            useStreamHeaders: true,
+            timeout: const Duration(seconds: 60),
+          );
+          if (res.statusCode == 200) {
+            final rows =
+                await compute(_parseXtreamLiveSqlRowsIsolate, <String, Object>{
+              'bytes': res.bodyBytes,
+              'catMap': liveCatMap,
+              'sourceLabel': xt.src.name,
+              'base': xt.base,
+              'pathUser': xt.encUser,
+              'pathPass': xt.encPass,
+              'username': xt.user,
+              'password': xt.pass,
+              'liveExt': liveExt,
+              'customHeader': xt.src.customHeader,
+              'startOrder': allLiveRows.length,
+            });
+            allLiveRows.addAll(rows);
+            xt.src.tvCount = rows.length;
+            xt.src.serverStatus = 'Online';
+          } else {
+            errors.add('${xt.src.name} Live HTTP ${res.statusCode}');
           }
+        } catch (e) {
+          errors.add('${xt.src.name} Live: $e');
+        }
+      }
+
+      for (final src in m3uSources) {
+        try {
+          syncStatus.value = 'Indexing M3U (${src.name})...';
+          final res = await FloxIptvIngestionService.resilientGet(
+            src.serverOrUrl.trim(),
+            customHeader: src.customHeader,
+            useStreamHeaders: true,
+            timeout: const Duration(seconds: 60),
+          );
+          if (res.statusCode == 200) {
+            final text = utf8.decode(res.bodyBytes, allowMalformed: true);
+            final rows =
+                await compute(_parseM3uLiveSqlRowsIsolate, <String, Object>{
+              'content': text,
+              'sourceLabel': src.name,
+              'customHeader': src.customHeader,
+              'startOrder': allLiveRows.length,
+            });
+            allLiveRows.addAll(rows);
+            src.tvCount = rows.length;
+            src.serverStatus = 'Online';
+          } else {
+            errors.add('${src.name} M3U HTTP ${res.statusCode}');
+          }
+        } catch (e) {
+          errors.add('${src.name} M3U: $e');
         }
       }
 
       if (allLiveRows.isNotEmpty) {
-        syncStatus.value = 'Writing ${allLiveRows.length} live channels to SQLite...';
+        syncStatus.value =
+            'Writing ${allLiveRows.length} live channels to SQLite...';
         await _batchInsertTable('live_channels', allLiveRows, clearExisting: true);
+        liveTotal = allLiveRows.length;
+        FloxIptvIngestionStore.liveCount = liveTotal;
+        FloxIptvIngestionStore.serverStatus = 'Online';
+        FloxIptvIngestionStore.summaryText =
+            'Live Channels: $liveTotal | Movies: $vodTotal | Series: $seriesTotal';
+        revision.value++;
       }
+
+      // Phase 2: Index Provider VOD Movies & Series in background
+      for (final xt in resolvedXtream) {
+        try {
+          syncStatus.value = 'Indexing Movies (${xt.src.name})...';
+          final vodCatMap = await _fetchXtreamCatMap(
+            '${xt.base}/player_api.php?username=${xt.encUser}&password=${xt.encPass}&action=get_vod_categories',
+            customHeader: xt.src.customHeader,
+          );
+          final res = await FloxIptvIngestionService.resilientGet(
+            '${xt.base}/player_api.php?username=${xt.encUser}&password=${xt.encPass}&action=get_vod_streams',
+            customHeader: xt.src.customHeader,
+            useStreamHeaders: true,
+            timeout: const Duration(seconds: 60),
+          );
+          if (res.statusCode == 200) {
+            final rows =
+                await compute(_parseXtreamVodSqlRowsIsolate, <String, Object>{
+              'bytes': res.bodyBytes,
+              'catMap': vodCatMap,
+              'sourceLabel': xt.src.name,
+              'base': xt.base,
+              'pathUser': xt.encUser,
+              'pathPass': xt.encPass,
+              'username': xt.user,
+              'password': xt.pass,
+              'customHeader': xt.src.customHeader,
+              'startOrder': allMovieRows.length,
+            });
+            allMovieRows.addAll(rows);
+            xt.src.movieCount = rows.length;
+          }
+        } catch (e) {
+          errors.add('${xt.src.name} Movies: $e');
+        }
+
+        try {
+          syncStatus.value = 'Indexing Series (${xt.src.name})...';
+          final seriesCatMap = await _fetchXtreamCatMap(
+            '${xt.base}/player_api.php?username=${xt.encUser}&password=${xt.encPass}&action=get_series_categories',
+            customHeader: xt.src.customHeader,
+          );
+          final res = await FloxIptvIngestionService.resilientGet(
+            '${xt.base}/player_api.php?username=${xt.encUser}&password=${xt.encPass}&action=get_series',
+            customHeader: xt.src.customHeader,
+            useStreamHeaders: true,
+            timeout: const Duration(seconds: 60),
+          );
+          if (res.statusCode == 200) {
+            final rows =
+                await compute(_parseXtreamSeriesSqlRowsIsolate, <String, Object>{
+              'bytes': res.bodyBytes,
+              'catMap': seriesCatMap,
+              'sourceLabel': xt.src.name,
+              'base': xt.base,
+              'username': xt.user,
+              'password': xt.pass,
+              'customHeader': xt.src.customHeader,
+              'startOrder': allSeriesRows.length,
+            });
+            allSeriesRows.addAll(rows);
+            xt.src.seriesCount = rows.length;
+          }
+        } catch (e) {
+          errors.add('${xt.src.name} Series: $e');
+        }
+      }
+
       if (allMovieRows.isNotEmpty) {
-        syncStatus.value = 'Writing ${allMovieRows.length} movies to SQLite...';
         await _batchInsertTable('vod_movies', allMovieRows, clearExisting: true);
+        vodTotal = allMovieRows.length;
       }
       if (allSeriesRows.isNotEmpty) {
-        syncStatus.value = 'Writing ${allSeriesRows.length} series to SQLite...';
         await _batchInsertTable('vod_series', allSeriesRows, clearExisting: true);
+        seriesTotal = allSeriesRows.length;
       }
 
-      liveTotal = allLiveRows.length;
-      vodTotal = allMovieRows.length;
-      seriesTotal = allSeriesRows.length;
-
+      // Phase 3: Index XMLTV EPG feed
       if (includeEpg && xmltvUrls.isNotEmpty) {
         final seenEpg = <String>{};
         final allEpgRows = <Map<String, Object?>>[];
         final nowUtc = DateTime.now().toUtc();
-        final minWin = nowUtc.subtract(const Duration(hours: 4)).millisecondsSinceEpoch;
-        final maxWin = nowUtc.add(const Duration(hours: 36)).millisecondsSinceEpoch;
+        final minWin =
+            nowUtc.subtract(const Duration(hours: 4)).millisecondsSinceEpoch;
+        final maxWin =
+            nowUtc.add(const Duration(hours: 36)).millisecondsSinceEpoch;
 
         for (final feed in xmltvUrls) {
           if (!seenEpg.add(feed.url)) continue;
@@ -1192,7 +1292,8 @@ class FloxIptvDatabase {
             );
             if (res.statusCode == 200 && res.bodyBytes.isNotEmpty) {
               final xml = utf8.decode(res.bodyBytes, allowMalformed: true);
-              final rows = await compute(_parseXmltvProgramsIsolate, <String, Object>{
+              final rows =
+                  await compute(_parseXmltvProgramsIsolate, <String, Object>{
                 'xml': xml,
                 'minWindowMs': minWin,
                 'maxWindowMs': maxWin,
@@ -1205,17 +1306,16 @@ class FloxIptvDatabase {
           }
         }
         if (allEpgRows.isNotEmpty) {
-          syncStatus.value = 'Indexing ${allEpgRows.length} TV Guide programs...';
           await _batchInsertTable('epg_programs', allEpgRows, clearExisting: true);
           epgTotal = allEpgRows.length;
         }
       }
 
-      // Sync lightweight summary counts only (do not mirror 100k items in RAM!)
       FloxIptvIngestionStore.liveCount = liveTotal;
       FloxIptvIngestionStore.vodCount = vodTotal;
       FloxIptvIngestionStore.seriesCount = seriesTotal;
-      FloxIptvIngestionStore.epgProgramCount = epgTotal > 0 ? epgTotal : liveTotal * 2;
+      FloxIptvIngestionStore.epgProgramCount =
+          epgTotal > 0 ? epgTotal : liveTotal * 2;
       FloxIptvIngestionStore.lastUpdatedAt = DateTime.now();
       FloxIptvIngestionStore.summaryText =
           'Live Channels: $liveTotal | Movies: $vodTotal | Series: $seriesTotal';
@@ -1229,8 +1329,8 @@ class FloxIptvDatabase {
         serverStatus: FloxIptvIngestionStore.serverStatus,
       );
       FloxSettingsStore.notifySyncChanged();
-      revision.value++;
-      syncStatus.value = 'Synced $liveTotal Live • $vodTotal Movies • $seriesTotal Series';
+      syncStatus.value =
+          'Synced $liveTotal Live • $vodTotal Movies • $seriesTotal Series';
 
       return (
         liveCount: liveTotal,
@@ -1239,8 +1339,19 @@ class FloxIptvDatabase {
         epgCount: epgTotal,
         error: errors.isEmpty ? null : errors.join('; '),
       );
+    } catch (e) {
+      errors.add('$e');
+      syncStatus.value = 'Sync error: $e';
+      return (
+        liveCount: liveTotal,
+        vodCount: vodTotal,
+        seriesCount: seriesTotal,
+        epgCount: epgTotal,
+        error: errors.join('; '),
+      );
     } finally {
       isSyncing.value = false;
+      revision.value++;
     }
   }
 

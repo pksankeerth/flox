@@ -929,7 +929,10 @@ class _FloxHomeScreenState extends State<FloxHomeScreen> {
                   ),
                 ),
               ),
-            if (!isMenuOpen && selectedMenuIndex != 1)
+            if (!isMenuOpen &&
+                selectedMenuIndex != 1 &&
+                selectedMenuIndex != 3 &&
+                selectedMenuIndex != 4)
               Positioned(
                 top: 24,
                 right: 32,

@@ -6,6 +6,7 @@ import 'flox_media_engine.dart';
 import 'iptv_ingestion.dart';
 import 'iptv_service.dart';
 import 'player_screen.dart';
+import 'profile_storage.dart';
 import 'settings_screen.dart';
 import 'settings_theme_store.dart';
 import 'tv_focus.dart';
@@ -156,6 +157,7 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
     _clockTimer = Timer.periodic(const Duration(seconds: 20), (_) => _updateClock());
     _channelScroll.addListener(_onChannelListScroll);
     _db.revision.addListener(_onDbUpdated);
+    _db.isSyncing.addListener(_onSyncStateChanged);
     FloxExtendedSettingsStore.revision.addListener(_onSettingsChanged);
     _bootstrapData();
   }
@@ -169,6 +171,7 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
     _firstGroupDrawerFocus.dispose();
     _firstAppRailFocus.dispose();
     _db.revision.removeListener(_onDbUpdated);
+    _db.isSyncing.removeListener(_onSyncStateChanged);
     FloxExtendedSettingsStore.revision.removeListener(_onSettingsChanged);
     _player.cancelPendingOpens();
     if (!_isFullscreenPushed) {
@@ -209,7 +212,16 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
 
   void _onDbUpdated() {
     if (!mounted) return;
-    _reloadGroupsAndChannels(resetScroll: false);
+    _reloadGroupsAndChannels(resetScroll: _channels.isEmpty);
+  }
+
+  void _onSyncStateChanged() {
+    if (!mounted) return;
+    if (!_db.isSyncing.value) {
+      _reloadGroupsAndChannels(resetScroll: _channels.isEmpty);
+    } else {
+      setState(() {});
+    }
   }
 
   void _onChannelListScroll() {
@@ -222,15 +234,27 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
 
   Future<void> _bootstrapData() async {
     var counts = await _db.getCounts();
-    if (counts.live == 0 && FloxIptvIngestionStore.entries.isNotEmpty) {
-      await _db.seedFromLegacyEntriesIfEmpty(FloxIptvIngestionStore.entries);
-      counts = await _db.getCounts();
-    }
-    if (counts.live == 0 && FloxSettingsStore.iptvSources.any((s) => s.isEnabled)) {
-      unawaited(_db.syncConfiguredSources());
+    if (counts.live == 0) {
+      if (FloxIptvIngestionStore.entries.isEmpty) {
+        await FloxIptvIngestionStore.loadCachedIntoStoreIfNeeded(
+          FloxProfileStorage.activeProfileId,
+        );
+      }
+      if (FloxIptvIngestionStore.entries.isNotEmpty) {
+        await _db.seedFromLegacyEntriesIfEmpty(FloxIptvIngestionStore.entries);
+        counts = await _db.getCounts();
+      }
     }
 
-    await _reloadGroupsAndChannels(resetScroll: true);
+    if (counts.live == 0 && _db.hasActiveConfiguredPlaylist()) {
+      await _reloadGroupsAndChannels(resetScroll: true);
+      final syncRes = await _db.syncActivePlaylistToSqlite();
+      if (mounted && syncRes.liveCount > 0) {
+        await _reloadGroupsAndChannels(resetScroll: true);
+      }
+    } else {
+      await _reloadGroupsAndChannels(resetScroll: true);
+    }
 
     // Optional resume last channel ONLY when user enabled it in Settings (default OFF)
     if (FloxExtendedSettingsStore.iptvResumeLastChannel && _channels.isNotEmpty) {
@@ -699,14 +723,17 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
                   icon: syncing ? Icons.sync : Icons.refresh,
                   label: syncing ? 'Syncing...' : 'Sync',
                   selected: syncing,
-                  onPressed: syncing ? () {} : () => _db.syncConfiguredSources(),
+                  onPressed:
+                      syncing ? () {} : () => _db.syncActivePlaylistToSqlite(),
                 ),
               ),
               const SizedBox(width: 12),
               Text(
                 _clockLabel,
+                softWrap: false,
+                overflow: TextOverflow.fade,
                 style: TextStyle(
-                  color: Colors.white.withValues(alpha: 0.8),
+                  color: Colors.white.withValues(alpha: 0.85),
                   fontSize: 12.5,
                   fontWeight: FontWeight.w700,
                 ),
@@ -841,8 +868,8 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
 
   /// Default 3-Zone FLOX TV Layout (`Schedule beside the list`):
   /// Left (~46%): Compact 2-line channel rows
-  /// Top-Right (~54%, 48% height): Clean borderless preview surface
-  /// Bottom-Right (~54%, 52% height): Live EPG Schedule list
+  /// Top-Right (~54%, 66% height): Clean borderless preview surface
+  /// Bottom-Right (~54%, 34% height): Live EPG Schedule list
   Widget _buildScheduleBesideListLayout() {
     return Row(
       children: [
@@ -856,12 +883,12 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
           child: Column(
             children: [
               Expanded(
-                flex: 48,
+                flex: 66,
                 child: _buildPreviewPane(),
               ),
               Container(height: 1, color: Colors.white.withValues(alpha: 0.08)),
               Expanded(
-                flex: 52,
+                flex: 34,
                 child: _buildEpgSchedulePane(),
               ),
             ],
@@ -914,75 +941,96 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
   }
 
   Widget _buildChannelListPane() {
-    if (_loadingChannels) {
-      return const Center(child: CircularProgressIndicator(color: _accentCyan));
-    }
-    if (_channels.isEmpty) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(Icons.live_tv_outlined, size: 46, color: Colors.white24),
-              const SizedBox(height: 12),
-              Text(
-                'No channels found in $_activeCategoryHeading',
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: Colors.white70,
-                  fontSize: 15,
-                  fontWeight: FontWeight.w700,
+    return ValueListenableBuilder<bool>(
+      valueListenable: _db.isSyncing,
+      builder: (context, syncing, _) {
+        if (_loadingChannels || (_channels.isEmpty && syncing)) {
+          return Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const CircularProgressIndicator(color: _accentCyan),
+                const SizedBox(height: 12),
+                ValueListenableBuilder<String>(
+                  valueListenable: _db.syncStatus,
+                  builder: (_, msg, __) => Text(
+                    msg.isNotEmpty ? msg : 'Syncing channels...',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: Colors.white70, fontSize: 13),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 12),
-              _LiveChipPill(
-                icon: Icons.refresh,
-                label: 'Sync IPTV Playlist',
-                selected: true,
-                onPressed: () => _db.syncConfiguredSources(),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
-    return ListView.separated(
-      controller: _channelScroll,
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      itemCount: _channels.length + (_loadingMore ? 1 : 0),
-      separatorBuilder: (_, __) => const SizedBox(height: 5),
-      itemBuilder: (context, idx) {
-        if (idx >= _channels.length) {
-          return const Padding(
-            padding: EdgeInsets.all(14),
-            child: Center(
-              child: SizedBox(
-                width: 22,
-                height: 22,
-                child: CircularProgressIndicator(
-                    strokeWidth: 2.2, color: _accentCyan),
+              ],
+            ),
+          );
+        }
+        if (_channels.isEmpty) {
+          return Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.live_tv_outlined, size: 46, color: Colors.white24),
+                  const SizedBox(height: 12),
+                  Text(
+                    'No channels found in $_activeCategoryHeading',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: Colors.white70,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  _LiveChipPill(
+                    icon: Icons.refresh,
+                    label: 'Sync IPTV Playlist',
+                    selected: true,
+                    onPressed: () => _db.syncActivePlaylistToSqlite(),
+                  ),
+                ],
               ),
             ),
           );
         }
-        final ch = _channels[idx];
-        return _LiveChannelRow(
-          channel: ch,
-          focusNode: idx == 0 ? _firstChannelFocus : null,
-          isPreviewing: _previewChannel?.id == ch.id,
-          isFavorite: _favoriteIds.contains(ch.id),
-          onLeftArrow: _stepDrawerOut,
-          onFocusGained: () {
-            if (_focusedChannel?.id != ch.id) {
-              setState(() => _focusedChannel = ch);
-              unawaited(_loadEpgForChannel(ch));
+
+        return ListView.separated(
+          controller: _channelScroll,
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          itemCount: _channels.length + (_loadingMore ? 1 : 0),
+          separatorBuilder: (_, __) => const SizedBox(height: 5),
+          itemBuilder: (context, idx) {
+            if (idx >= _channels.length) {
+              return const Padding(
+                padding: EdgeInsets.all(14),
+                child: Center(
+                  child: SizedBox(
+                    width: 22,
+                    height: 22,
+                    child: CircularProgressIndicator(
+                        strokeWidth: 2.2, color: _accentCyan),
+                  ),
+                ),
+              );
             }
+            final ch = _channels[idx];
+            return _LiveChannelRow(
+              channel: ch,
+              focusNode: idx == 0 ? _firstChannelFocus : null,
+              isPreviewing: _previewChannel?.id == ch.id,
+              isFavorite: _favoriteIds.contains(ch.id),
+              onLeftArrow: _stepDrawerOut,
+              onFocusGained: () {
+                if (_focusedChannel?.id != ch.id) {
+                  setState(() => _focusedChannel = ch);
+                  unawaited(_loadEpgForChannel(ch));
+                }
+              },
+              onPlayArrowTap: () => _playChannelInPreview(ch),
+              onActivate: () => _onChannelActivated(ch),
+              onLongPress: () => _showChannelContextMenu(ch),
+            );
           },
-          onPlayArrowTap: () => _playChannelInPreview(ch),
-          onActivate: () => _onChannelActivated(ch),
-          onLongPress: () => _showChannelContextMenu(ch),
         );
       },
     );
@@ -1112,7 +1160,7 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
     final nowUtc = DateTime.now().toUtc();
     return Container(
       color: _paneDark,
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+      padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1126,7 +1174,7 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       color: Colors.white,
-                      fontSize: 16,
+                      fontSize: 14.5,
                       fontWeight: FontWeight.w900,
                     ),
                   ),
@@ -1135,13 +1183,13 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
                   target.group,
                   style: TextStyle(
                     color: _accentCyan.withValues(alpha: 0.85),
-                    fontSize: 12,
+                    fontSize: 11.5,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
               ],
             ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
           if (_loadingEpg)
             const Expanded(
               child: Center(
@@ -1168,14 +1216,14 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
             Expanded(
               child: ListView.separated(
                 itemCount: _epgSchedule.length,
-                separatorBuilder: (_, __) => const SizedBox(height: 6),
+                separatorBuilder: (_, __) => const SizedBox(height: 4),
                 itemBuilder: (context, idx) {
                   final prog = _epgSchedule[idx];
                   final isCurrent = idx == 0;
                   final frac = isCurrent ? prog.progressAt(nowUtc) : 0.0;
                   return Container(
                     padding: const EdgeInsets.symmetric(
-                        horizontal: 10, vertical: 8),
+                        horizontal: 10, vertical: 6),
                     decoration: BoxDecoration(
                       color: isCurrent
                           ? _accentCyan.withValues(alpha: 0.1)
@@ -1196,11 +1244,11 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
                               prog.formattedStart(),
                               style: TextStyle(
                                 color: isCurrent ? _accentCyan : Colors.white54,
-                                fontSize: 12.5,
+                                fontSize: 12,
                                 fontWeight: FontWeight.w800,
                               ),
                             ),
-                            const SizedBox(width: 10),
+                            const SizedBox(width: 8),
                             Expanded(
                               child: Text(
                                 prog.title,
@@ -1210,7 +1258,7 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
                                   color: isCurrent
                                       ? Colors.white
                                       : Colors.white70,
-                                  fontSize: 13.5,
+                                  fontSize: 12.5,
                                   fontWeight: isCurrent
                                       ? FontWeight.w800
                                       : FontWeight.w600,
@@ -1221,23 +1269,23 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
                         ),
                         if (isCurrent) ...[
                           if (prog.description.isNotEmpty) ...[
-                            const SizedBox(height: 4),
+                            const SizedBox(height: 2),
                             Text(
                               prog.description,
-                              maxLines: 2,
+                              maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 color: Colors.white.withValues(alpha: 0.65),
-                                fontSize: 11.5,
+                                fontSize: 11,
                               ),
                             ),
                           ],
-                          const SizedBox(height: 6),
+                          const SizedBox(height: 4),
                           ClipRRect(
                             borderRadius: BorderRadius.circular(2),
                             child: LinearProgressIndicator(
                               value: frac,
-                              minHeight: 3,
+                              minHeight: 2.5,
                               backgroundColor: Colors.white12,
                               valueColor: const AlwaysStoppedAnimation<Color>(
                                   _accentCyan),

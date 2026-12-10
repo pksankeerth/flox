@@ -1,11 +1,11 @@
 {
   "app_name": "FLOX",
-  "version": "1.1.14",
-  "build_number": "25",
-  "buildNumber": 25,
+  "version": "1.1.15",
+  "build_number": "26",
+  "buildNumber": 26,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.1.14/flox-v1.1.14.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.1.14/flox-v1.1.14.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.1.14/flox-v1.1.14.apk",
-  "notes": "v1.1.14+25: Unified singleton Media3 ExoPlayer (FloxPlayerService), SQLite-indexed IPTV & VOD/EPG storage (sqflite), TV-first Schedule-beside-list Live TV UI with 2-step Left-Arrow drawers & 3-tier Sports filtering, and Provider VOD browser with # A-Z jump rail & Series Episode screen."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.1.15/flox-v1.1.15.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.1.15/flox-v1.1.15.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.1.15/flox-v1.1.15.apk",
+  "notes": "v1.1.15+26: Auto-hydrate Live TV SQLite catalog immediately on open & Settings save, enlarge top-right live preview box to 66% height (34% EPG schedule), and clear top-right header overlap."
 }

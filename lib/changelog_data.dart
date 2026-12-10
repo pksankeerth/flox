@@ -13,6 +13,16 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.1.15',
+      title: 'Instant Live TV SQLite Auto-Sync, 66% Preview Stage & Clean Header Layout',
+      changes: [
+        'Fixed Live TV showing 0 channels / stuck Syncing by unifying Settings & Live TV playlist resolution (including Xtream URL credential extraction & default IPTV connection fallback), committing live_channels immediately before VOD/Series/EPG, and wrapping sync state in try/finally',
+        'Auto-triggered SQLite playlist sync whenever Live TV opens with 0 channels or when saving/updating playlists in Settings',
+        'Enlarged the top-right Live TV Preview box to 66% height with a crisp 34% EPG Schedule panel beneath it',
+        'Removed the floating Welcome overlay on IPTV screens and aligned Search, Sync, and Clock/Date cleanly in the top header without overlap',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.1.14',
       title: 'Singleton Media3 ExoPlayer, SQLite IPTV/VOD Indexing & FLOX TV UI',
       changes: [

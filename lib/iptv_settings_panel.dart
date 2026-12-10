@@ -294,6 +294,7 @@ class _FloxIptvSettingsPanelState extends State<FloxIptvSettingsPanel> {
                     );
                     FloxSettingsStore.syncIptvConnectionSummary();
                     await _saveSettings();
+                    unawaited(FloxIptvDatabase.instance.syncConfiguredSources());
                     if (sanitized.warning != null) {
                       _showSnack(sanitized.warning!);
                     }
@@ -894,6 +895,7 @@ class _FloxIptvSettingsPanelState extends State<FloxIptvSettingsPanel> {
         );
       }
       await _saveSettings();
+      unawaited(FloxIptvDatabase.instance.syncConfiguredSources());
       _showSnack('Restored backup (${FloxSettingsStore.iptvSources.length} playlists)!');
     } catch (e) {
       _showSnack('Restore failed: $e', isError: true);
