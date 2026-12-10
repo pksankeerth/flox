@@ -20,6 +20,7 @@ import 'flox_services_rail.dart';
 import 'flox_version_service.dart';
 import 'my_media_screen.dart';
 import 'player_screen.dart';
+import 'sports_hub_screen.dart';
 import 'tv_focus.dart';
 
 class _CinemetaItem {
@@ -776,8 +777,7 @@ class _FloxHomeScreenState extends State<FloxHomeScreen> {
                                 },
                               )
                             : selectedMenuIndex == 4
-                                ? FloxIptvScreen(
-                                    initialTabIndex: 1,
+                                ? FloxSportsHubScreen(
                                     onBackToChannels:
                                         _openedSportsHubFromSettings
                                             ? () => setState(() {

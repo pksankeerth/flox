@@ -1,11 +1,11 @@
 {
   "app_name": "FLOX",
-  "version": "1.1.15",
-  "build_number": "26",
-  "buildNumber": 26,
+  "version": "1.1.16",
+  "build_number": "27",
+  "buildNumber": 27,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.1.15/flox-v1.1.15.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.1.15/flox-v1.1.15.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.1.15/flox-v1.1.15.apk",
-  "notes": "v1.1.15+26: Auto-hydrate Live TV SQLite catalog immediately on open & Settings save, enlarge top-right live preview box to 66% height (34% EPG schedule), and clear top-right header overlap."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.1.16/flox-v1.1.16.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.1.16/flox-v1.1.16.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.1.16/flox-v1.1.16.apk",
+  "notes": "v1.1.16+27: Fix D-pad traversal into Player Deck & IPTV Live|Movies|Series switcher, high-contrast TV pill styling, paginated full Emby/Jellyfin/Silo/WebDAV library sync, and live SportsHub Match Center."
 }

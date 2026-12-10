@@ -4,6 +4,8 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'flox_typography.dart';
 import 'iptv_ingestion.dart';
+import 'iptv_service.dart';
+import 'media_server_service.dart';
 import 'playback_provider_service.dart';
 import 'player_screen.dart';
 import 'profile_storage.dart';
@@ -235,7 +237,12 @@ class _FloxMyMediaScreenState extends State<FloxMyMediaScreen> {
             setState(() => _items = []);
             break;
           }
-          await _fetchJellyfinOrEmbyItems(srv, base, parentId: subPath);
+          await _fetchJellyfinOrEmbyItems(
+            srv,
+            base,
+            parentId: subPath,
+            forceRefresh: forceRefresh,
+          );
           break;
         case _MyMediaSource.sillo:
         case _MyMediaSource.webdav:
@@ -245,7 +252,12 @@ class _FloxMyMediaScreenState extends State<FloxMyMediaScreen> {
             setState(() => _items = []);
             break;
           }
-          await _fetchWebDavOrSilloItems(srv, base, subPath: subPath);
+          await _fetchWebDavOrSilloItems(
+            srv,
+            base,
+            subPath: subPath,
+            forceRefresh: forceRefresh,
+          );
           break;
       }
     } catch (e) {
@@ -302,253 +314,148 @@ class _FloxMyMediaScreenState extends State<FloxMyMediaScreen> {
     });
   }
 
+  MyMediaItem _recordToMyMediaItem(FloxMediaServerItemRecord r) {
+    return MyMediaItem(
+      id: r.folderPath.isNotEmpty ? r.folderPath : r.id,
+      title: r.name,
+      subtitle: r.subtitle,
+      streamUrl: r.streamUrl,
+      posterUrl: r.posterUrl,
+      mediaKind: r.mediaKind,
+      isFolder: r.isFolder,
+      folderPath: r.folderPath,
+      mediaSourceId: r.mediaSourceId,
+      container: r.container,
+      imdbId: r.imdbId,
+      serverBaseUrl: r.serverUrl,
+      serverUserId: r.serverUserId,
+      accessToken: r.accessToken,
+    );
+  }
+
   Future<void> _fetchJellyfinOrEmbyItems(
     ServiceConnectionItem server,
     String baseUrl, {
     String parentId = '',
+    bool forceRefresh = false,
   }) async {
-    String effectiveBase = baseUrl;
-    String token = server.apiKey.trim();
-    String userId = '';
+    final sourceKind =
+        _selectedSource == _MyMediaSource.jellyfin ? 'jellyfin' : 'emby';
+    final sourceLabel = _sourceLabel(_selectedSource);
+    final svc = FloxMediaServerService.instance;
 
-    final streamUa =
-        FloxIptvIngestionService.buildRequestHeaders()['User-Agent'] ??
-            FloxIptvIngestionService.defaultStreamUserAgent;
-    Map<String, String> buildHeaders(String activeToken) => <String, String>{
-          'User-Agent': streamUa,
-          'Accept': 'application/json',
-          'Content-Type': 'application/json',
-          'X-Emby-Authorization':
-              'MediaBrowser Client="FLOX", Device="FireTV", DeviceId="flox-tv", Version="1.0.0"${activeToken.isNotEmpty ? ', Token="$activeToken"' : ''}',
-          if (activeToken.isNotEmpty) 'X-Emby-Token': activeToken,
-          if (activeToken.isNotEmpty) 'X-MediaBrowser-Token': activeToken,
-        };
-
-    var headers = buildHeaders(token);
-
-    if (token.isEmpty && server.username.trim().isNotEmpty) {
-      Future<http.Response> attemptAuth(String root) =>
-          FloxIptvIngestionService.resilientPost(
-            '$root/Users/AuthenticateByName',
-            headers: headers,
-            body: jsonEncode({
-              'Username': server.username.trim(),
-              'Pw': server.password.trim(),
-            }),
-            timeout: const Duration(seconds: 10),
-          );
-
-      var authRes = await attemptAuth(effectiveBase);
-      if (authRes.statusCode == 404 && !effectiveBase.endsWith('/emby')) {
-        final embySub = '$effectiveBase/emby';
-        final retry = await attemptAuth(embySub);
-        if (retry.statusCode != 404) {
-          authRes = retry;
-          effectiveBase = embySub;
-        }
-      }
-
-      if (authRes.statusCode == 200) {
-        final authData =
-            jsonDecode(utf8.decode(authRes.bodyBytes, allowMalformed: true))
-                as Map<String, dynamic>;
-        token = (authData['AccessToken'] ?? '').toString();
-        final userMap = authData['User'];
-        if (userMap is Map) {
-          userId = (userMap['Id'] ?? '').toString();
-        }
-        if (token.isNotEmpty) {
-          server.apiKey = token;
-          server.isConnected = true;
-          headers = buildHeaders(token);
-          await FloxProfileStorage.saveConnections();
-        }
-      } else {
-        throw Exception(
-          'Authentication failed (HTTP ${authRes.statusCode})',
-        );
-      }
-    }
-
-    if (userId.isEmpty && token.isNotEmpty) {
-      Future<http.Response> attemptUsers(String root) =>
-          FloxIptvIngestionService.resilientGet(
-            '$root/Users?api_key=${Uri.encodeQueryComponent(token)}',
-            extraHeaders: headers,
-            timeout: const Duration(seconds: 9),
-          );
-
-      try {
-        var usersRes = await attemptUsers(effectiveBase);
-        if (usersRes.statusCode == 404 && !effectiveBase.endsWith('/emby')) {
-          final embySub = '$effectiveBase/emby';
-          final retry = await attemptUsers(embySub);
-          if (retry.statusCode != 404) {
-            usersRes = retry;
-            effectiveBase = embySub;
-          }
-        }
-        if (usersRes.statusCode == 200) {
-          final users =
-              jsonDecode(utf8.decode(usersRes.bodyBytes, allowMalformed: true));
-          if (users is List && users.isNotEmpty) {
-            Map? chosen;
-            for (final u in users) {
-              if (u is Map && u['Policy']?['IsDisabled'] != true) {
-                chosen = u;
-                break;
-              }
-            }
-            chosen ??= users.first is Map ? users.first as Map : null;
-            if (chosen != null) {
-              userId = (chosen['Id'] ?? '').toString();
-            }
-          }
-        }
-      } catch (_) {}
-    }
-
-    final includeTypes = switch (_selectedKind) {
-      _MyMediaKindFilter.movies => 'Movie',
-      _MyMediaKindFilter.series => 'Series',
-      _MyMediaKindFilter.all => 'Movie,Series',
-    };
-
-    final queryParams = <String, String>{
-      if (token.isNotEmpty) 'api_key': token,
-      'Recursive': parentId.isEmpty ? 'true' : 'false',
-      if (parentId.isEmpty) 'IncludeItemTypes': includeTypes,
-      'Fields':
-          'Overview,PrimaryImageAspectRatio,MediaSources,ProductionYear,ProviderIds',
-      'SortBy': 'SortName',
-      'SortOrder': 'Ascending',
-      'Limit': '250',
-      if (parentId.isNotEmpty) 'ParentId': parentId,
-    };
-
-    final endpoint = userId.isNotEmpty
-        ? '$effectiveBase/Users/$userId/Items'
-        : '$effectiveBase/Items';
-
-    final uri = Uri.parse(endpoint).replace(queryParameters: queryParams);
-    final res = await FloxIptvIngestionService.resilientGet(
-      uri.toString(),
-      extraHeaders: headers,
-      timeout: const Duration(seconds: 14),
-    );
-
-    if (res.statusCode != 200) {
-      throw Exception('HTTP ${res.statusCode}');
-    }
-
-    final decoded =
-        jsonDecode(utf8.decode(res.bodyBytes, allowMalformed: true))
-            as Map<String, dynamic>;
-    final rawItems = (decoded['Items'] as List?) ?? [];
-    final parsed = <MyMediaItem>[];
-
-    for (final raw in rawItems) {
-      if (raw is! Map) continue;
-      final id = (raw['Id'] ?? '').toString();
-      final name = (raw['Name'] ?? 'Untitled').toString();
-      final type = (raw['Type'] ?? '').toString();
-      final lowerType = type.toLowerCase();
-      final isSeries = lowerType == 'series';
-      final isFolder = raw['IsFolder'] == true ||
-          isSeries ||
-          lowerType == 'collectionfolder' ||
-          lowerType == 'folder' ||
-          lowerType == 'season';
-      final mediaKind =
-          (isSeries || lowerType == 'season' || lowerType == 'episode')
-              ? 'series'
-              : 'movie';
-
-      final mediaSources = raw['MediaSources'];
-      String mediaSourceId = '';
-      String container = '';
-      if (mediaSources is List &&
-          mediaSources.isNotEmpty &&
-          mediaSources.first is Map) {
-        final ms0 = mediaSources.first as Map;
-        mediaSourceId = (ms0['Id'] ?? '').toString();
-        container = (ms0['Container'] ?? '')
-            .toString()
-            .split(',')
-            .first
-            .trim()
-            .toLowerCase();
-      }
-      final imdbId = (raw['ProviderIds'] is Map
-              ? (raw['ProviderIds']['Imdb'] ?? '')
-              : '')
-          .toString()
-          .trim();
-
-      final posterUrl = id.isNotEmpty
-          ? '$effectiveBase/Items/$id/Images/Primary?maxWidth=420${token.isNotEmpty ? '&api_key=${Uri.encodeQueryComponent(token)}' : ''}'
-          : '';
-      final extPart = container.isNotEmpty ? '.$container' : '';
-      final streamUrl = id.isNotEmpty
-          ? '$effectiveBase/Videos/$id/stream$extPart?Static=true${mediaSourceId.isNotEmpty ? '&mediaSourceId=${Uri.encodeQueryComponent(mediaSourceId)}' : ''}&deviceId=flox-tv${token.isNotEmpty ? '&api_key=${Uri.encodeQueryComponent(token)}' : ''}'
-          : '';
-
-      final subtitlePrefix = isSeries
-          ? 'Series'
-          : (lowerType == 'season'
-              ? 'Season'
-              : (lowerType == 'episode'
-                  ? 'S${raw['ParentIndexNumber'] ?? '?'}E${raw['IndexNumber'] ?? '?'}'
-                  : (type.isEmpty ? 'Movie' : type)));
-      final yearOrSource =
-          (raw['ProductionYear'] ?? _sourceLabel(_selectedSource)).toString();
-
-      parsed.add(
-        MyMediaItem(
-          id: id,
-          title: name,
-          subtitle: '$subtitlePrefix • $yearOrSource',
-          streamUrl: streamUrl,
-          posterUrl: posterUrl,
-          mediaKind: mediaKind,
-          isFolder: isFolder,
-          folderPath: id,
-          mediaSourceId: mediaSourceId,
-          container: container,
-          imdbId: imdbId,
-          serverBaseUrl: effectiveBase,
-          serverUserId: userId,
-          accessToken: token,
-        ),
+    // On-demand drill-down for Seasons / Episodes inside a Series
+    if (parentId.isNotEmpty) {
+      final children = await svc.fetchEmbyOrJellyfinChildren(
+        sourceKind: sourceKind,
+        server: server,
+        baseUrl: baseUrl,
+        parentId: parentId,
+        sourceLabel: sourceLabel,
       );
+      if (!mounted) return;
+      setState(() {
+        _items = children.map(_recordToMyMediaItem).toList();
+        if (_items.isEmpty) {
+          _statusMessage = 'No episodes or folders found inside this item.';
+        }
+      });
+      return;
     }
 
-    if (!mounted) return;
-    setState(() {
-      _items = parsed;
-      if (parsed.isEmpty) {
-        _statusMessage =
-            'No Movies or Series found on ${_sourceLabel(_selectedSource)}.';
-      }
-    });
+    // 1. Show cached full-library SQLite items immediately if present
+    final cachedRows = await FloxIptvDatabase.instance.queryMyMediaItems(
+      sourceKind: sourceKind,
+      limit: 25000,
+    );
+    if (cachedRows.isNotEmpty && mounted) {
+      final cachedParsed = cachedRows
+          .map((r) => _recordToMyMediaItem(FloxMediaServerItemRecord.fromSqlRow(r)))
+          .toList();
+      setState(() {
+        _items = cachedParsed;
+      });
+    }
+
+    // 2. If SQLite cache is empty or user clicked Refresh, paginate all /Views
+    if (cachedRows.isEmpty || forceRefresh) {
+      await svc.syncEmbyOrJellyfinFullLibrary(
+        sourceKind: sourceKind,
+        server: server,
+        sourceLabel: sourceLabel,
+      );
+      final freshRows = await FloxIptvDatabase.instance.queryMyMediaItems(
+        sourceKind: sourceKind,
+        limit: 25000,
+      );
+      if (!mounted) return;
+      setState(() {
+        _items = freshRows
+            .map((r) =>
+                _recordToMyMediaItem(FloxMediaServerItemRecord.fromSqlRow(r)))
+            .toList();
+        if (_items.isEmpty) {
+          _statusMessage = 'No Movies or Series found on $sourceLabel.';
+        }
+      });
+    }
   }
 
   Future<void> _fetchWebDavOrSilloItems(
     ServiceConnectionItem server,
     String baseUrl, {
     String subPath = '',
+    bool forceRefresh = false,
   }) async {
-    final targetUrl = subPath.isEmpty
-        ? '$baseUrl/'
-        : (subPath.startsWith('http') ? subPath : '$baseUrl/$subPath');
+    final sourceKind = _selectedSource == _MyMediaSource.sillo ? 'silo' : 'webdav';
+    final sourceLabel = _sourceLabel(_selectedSource);
+    final svc = FloxMediaServerService.instance;
 
+    if (subPath.isEmpty) {
+      final cachedRows = await FloxIptvDatabase.instance.queryMyMediaItems(
+        sourceKind: sourceKind,
+        limit: 25000,
+      );
+      if (cachedRows.isNotEmpty && mounted) {
+        setState(() {
+          _items = cachedRows
+              .map((r) =>
+                  _recordToMyMediaItem(FloxMediaServerItemRecord.fromSqlRow(r)))
+              .toList();
+        });
+      }
+
+      if (cachedRows.isEmpty || forceRefresh) {
+        await svc.syncWebDavOrSiloFullLibrary(
+          sourceKind: sourceKind,
+          server: server,
+          sourceLabel: sourceLabel,
+        );
+        final freshRows = await FloxIptvDatabase.instance.queryMyMediaItems(
+          sourceKind: sourceKind,
+          limit: 25000,
+        );
+        if (!mounted) return;
+        setState(() {
+          _items = freshRows
+              .map((r) =>
+                  _recordToMyMediaItem(FloxMediaServerItemRecord.fromSqlRow(r)))
+              .toList();
+          if (_items.isEmpty) {
+            _statusMessage = 'No media files found on $sourceLabel.';
+          }
+        });
+      }
+      return;
+    }
+
+    final targetUrl = subPath.startsWith('http') ? subPath : '$baseUrl/$subPath';
     final headers = <String, String>{
       'Depth': '1',
       'Accept': '*/*',
       'User-Agent': FloxIptvIngestionService.buildRequestHeaders()['User-Agent'] ??
           FloxIptvIngestionService.defaultStreamUserAgent,
     };
-
     if (server.username.trim().isNotEmpty) {
       final creds = base64Encode(
         utf8.encode('${server.username.trim()}:${server.password.trim()}'),
@@ -567,25 +474,21 @@ class _FloxMyMediaScreenState extends State<FloxMyMediaScreen> {
     final http.StreamedResponse streamed;
     final String body;
     try {
-      streamed = await client.send(req).timeout(const Duration(seconds: 10));
+      streamed = await client.send(req).timeout(const Duration(seconds: 12));
       body = await streamed.stream.bytesToString();
     } finally {
       client.close();
     }
-
     if (streamed.statusCode != 207 && streamed.statusCode != 200) {
       throw Exception('HTTP ${streamed.statusCode}');
     }
-
     final hrefMatches = RegExp(
       r'<[^:>]*:?href[^>]*>([^<]+)</[^:>]*:?href>',
       caseSensitive: false,
     ).allMatches(body);
-
     final parsedUri = Uri.parse(targetUrl);
     final parsed = <MyMediaItem>[];
     final seen = <String>{};
-
     for (final m in hrefMatches) {
       final rawHref = Uri.decodeFull((m.group(1) ?? '').trim());
       if (rawHref.isEmpty ||
@@ -593,17 +496,14 @@ class _FloxMyMediaScreenState extends State<FloxMyMediaScreen> {
           '$rawHref/' == parsedUri.path) {
         continue;
       }
-
       final resolved = parsedUri.resolve(rawHref).toString();
       if (!seen.add(resolved)) continue;
-
       final isDir = rawHref.endsWith('/');
       final segments = Uri.parse(resolved)
           .pathSegments
           .where((s) => s.isNotEmpty)
           .toList();
       final displayName = segments.isNotEmpty ? segments.last : rawHref;
-
       final lower = displayName.toLowerCase();
       final isVideo = lower.endsWith('.mp4') ||
           lower.endsWith('.mkv') ||
@@ -612,9 +512,7 @@ class _FloxMyMediaScreenState extends State<FloxMyMediaScreen> {
           lower.endsWith('.m3u8') ||
           lower.endsWith('.ts') ||
           lower.endsWith('.webm');
-
       if (!isDir && !isVideo) continue;
-
       final lowerPath = resolved.toLowerCase();
       final looksSeries = lowerPath.contains('/tv') ||
           lowerPath.contains('/series') ||
@@ -622,14 +520,13 @@ class _FloxMyMediaScreenState extends State<FloxMyMediaScreen> {
           RegExp(r's\d{1,2}e\d{1,2}', caseSensitive: false).hasMatch(lower) ||
           (isDir && (lower.contains('season') || lower.contains('series')));
       final kind = looksSeries ? 'series' : 'movie';
-
       parsed.add(
         MyMediaItem(
           id: resolved.hashCode.toString(),
           title: displayName,
           subtitle: isDir
-              ? 'Folder (${kind == 'series' ? 'Series' : 'Movies'}) • ${_sourceLabel(_selectedSource)}'
-              : '${kind == 'series' ? 'Series Episode' : 'Movie File'} • ${_sourceLabel(_selectedSource)}',
+              ? 'Folder (${kind == 'series' ? 'Series' : 'Movies'}) • $sourceLabel'
+              : '${kind == 'series' ? 'Series Episode' : 'Movie File'} • $sourceLabel',
           streamUrl: resolved,
           mediaKind: kind,
           isFolder: isDir,
@@ -637,7 +534,6 @@ class _FloxMyMediaScreenState extends State<FloxMyMediaScreen> {
         ),
       );
     }
-
     if (!mounted) return;
     setState(() {
       _items = parsed;
@@ -1604,45 +1500,56 @@ class _FloxMyMediaScreenState extends State<FloxMyMediaScreen> {
                       icon: Icons.apps_rounded,
                       label: 'All (${_items.length})',
                       selected: _selectedKind == _MyMediaKindFilter.all,
-                      onTap: () {
-                        setState(() => _selectedKind = _MyMediaKindFilter.all);
-                        if ((_selectedSource == _MyMediaSource.emby ||
-                                _selectedSource == _MyMediaSource.jellyfin) &&
-                            _currentSubPath.isEmpty) {
-                          _loadContent();
-                        }
-                      },
+                      onTap: () =>
+                          setState(() => _selectedKind = _MyMediaKindFilter.all),
                     ),
                     const SizedBox(width: 10),
                     _TvFocusButton(
                       icon: Icons.movie_outlined,
                       label: 'Movies ($moviesCount)',
                       selected: _selectedKind == _MyMediaKindFilter.movies,
-                      onTap: () {
-                        setState(
-                          () => _selectedKind = _MyMediaKindFilter.movies,
-                        );
-                        if ((_selectedSource == _MyMediaSource.emby ||
-                                _selectedSource == _MyMediaSource.jellyfin) &&
-                            _currentSubPath.isEmpty) {
-                          _loadContent();
-                        }
-                      },
+                      onTap: () => setState(
+                          () => _selectedKind = _MyMediaKindFilter.movies),
                     ),
                     const SizedBox(width: 10),
                     _TvFocusButton(
                       icon: Icons.live_tv_rounded,
                       label: 'Series ($seriesCount)',
                       selected: _selectedKind == _MyMediaKindFilter.series,
-                      onTap: () {
-                        setState(
-                          () => _selectedKind = _MyMediaKindFilter.series,
-                        );
-                        if ((_selectedSource == _MyMediaSource.emby ||
-                                _selectedSource == _MyMediaSource.jellyfin) &&
-                            _currentSubPath.isEmpty) {
-                          _loadContent();
+                      onTap: () => setState(
+                          () => _selectedKind = _MyMediaKindFilter.series),
+                    ),
+                    const Spacer(),
+                    ValueListenableBuilder<String>(
+                      valueListenable:
+                          FloxMediaServerService.instance.syncProgressText,
+                      builder: (context, progText, _) {
+                        if (progText.isEmpty ||
+                            _selectedSource == _MyMediaSource.iptvVod) {
+                          return const SizedBox.shrink();
                         }
+                        return Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xEB141923),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: const Color(0xFF00E5FF)
+                                  .withValues(alpha: 0.45),
+                            ),
+                          ),
+                          child: Text(
+                            progText,
+                            style: const TextStyle(
+                              color: Color(0xFF00E5FF),
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        );
                       },
                     ),
                   ],
@@ -1892,31 +1799,44 @@ class _TvFocusButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const accent = Color(0xFF38BDF8);
-    const focusFill = Color(0xFF162032);
+    const accent = Color(0xFF00E5FF);
+    const focusFill = Color(0xFF1A2639);
     const bg = Color(0xFF090B10);
 
     return FloxTvFocusable(
       focusNode: focusNode,
       autofocus: autofocus,
-      scaleOnFocus: 1.06,
+      scaleOnFocus: 1.05,
       borderRadius: BorderRadius.circular(10),
       onTap: onTap,
       builder: (context, focused) {
-        final isHighlighted = focused || primary || selected;
         return Container(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
           decoration: BoxDecoration(
             color: primary
                 ? accent
-                : (focused || selected
+                : (focused
                     ? focusFill
-                    : const Color(0xFF111520)),
+                    : selected
+                        ? const Color(0xFF192434)
+                        : const Color(0xEB141923)),
             borderRadius: BorderRadius.circular(10),
             border: Border.all(
-              color: isHighlighted ? accent : Colors.white12,
-              width: focused ? 2.0 : 1.0,
+              color: focused
+                  ? accent
+                  : (primary || selected)
+                      ? accent.withValues(alpha: 0.75)
+                      : Colors.white24,
+              width: focused ? 2.5 : 1.5,
             ),
+            boxShadow: focused
+                ? [
+                    BoxShadow(
+                      color: accent.withValues(alpha: 0.45),
+                      blurRadius: 12,
+                    ),
+                  ]
+                : null,
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -1924,7 +1844,7 @@ class _TvFocusButton extends StatelessWidget {
               Icon(
                 icon,
                 size: 16,
-                color: primary ? bg : accent,
+                color: primary ? bg : (focused ? accent : Colors.white),
               ),
               const SizedBox(width: 9),
               Text(

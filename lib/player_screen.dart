@@ -149,6 +149,8 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
   int _upNextSecondsLeft = 0;
 
   final FocusNode _rootFocus = FocusNode();
+  final FocusNode _osdPlayFocusNode = FocusNode(debugLabel: 'OsdPlayButton');
+  final FocusNode _osdBackFocusNode = FocusNode(debugLabel: 'OsdBackButton');
 
   bool get _isLiveMode =>
       widget.isLive ?? (widget.mediaType.trim().toLowerCase() == 'iptv');
@@ -203,6 +205,8 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
     _player.isCompleted.removeListener(_onPlayerCompleted);
     _player.errorMessage.removeListener(_onPlayerError);
     _rootFocus.dispose();
+    _osdPlayFocusNode.dispose();
+    _osdBackFocusNode.dispose();
     super.dispose();
   }
 
@@ -221,13 +225,25 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
     _osdTimer = Timer(const Duration(seconds: 5), () {
       if (mounted && !_showingModalSheet && _player.errorMessage.value == null) {
         setState(() => _showOsd = false);
+        if (_rootFocus.canRequestFocus) {
+          _rootFocus.requestFocus();
+        }
       }
     });
   }
 
-  void _revealOsd() {
+  void _revealOsd({bool requestControlsFocus = false}) {
+    final wasHidden = !_showOsd;
     if (!_showOsd && mounted) {
       setState(() => _showOsd = true);
+    }
+    if (wasHidden || requestControlsFocus) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_showOsd) return;
+        if (_osdPlayFocusNode.canRequestFocus) {
+          _osdPlayFocusNode.requestFocus();
+        }
+      });
     }
     _scheduleOsdHide();
   }
@@ -612,6 +628,9 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
                 if (isTvBackKey(key)) {
                   if (_showOsd && _player.errorMessage.value == null) {
                     setState(() => _showOsd = false);
+                    if (_rootFocus.canRequestFocus) {
+                      _rootFocus.requestFocus();
+                    }
                   } else {
                     _exitPlayer();
                   }
@@ -624,8 +643,11 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
                             .contains('Up / Down')) {
                       _zapChannel(1);
                     } else {
-                      _revealOsd();
+                      _revealOsd(requestControlsFocus: true);
                     }
+                    return KeyEventResult.handled;
+                  } else if (_rootFocus.hasPrimaryFocus) {
+                    _revealOsd(requestControlsFocus: true);
                     return KeyEventResult.handled;
                   }
                 }
@@ -641,11 +663,11 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
                     _zapChannel(dir);
                     return KeyEventResult.handled;
                   }
-                  _revealOsd();
+                  _revealOsd(requestControlsFocus: true);
                   return KeyEventResult.handled;
                 }
                 if (isTvSelectKey(key) && !_showOsd) {
-                  _revealOsd();
+                  _revealOsd(requestControlsFocus: true);
                   return KeyEventResult.handled;
                 }
                 if (!_isLiveMode && !_showOsd) {
@@ -677,8 +699,14 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  // Edge-to-edge Video Surface (shared Media3 singleton Texture)
-                  _player.buildVideoSurface(aspectMode: _aspectMode),
+                  // Edge-to-edge Video Surface (never traps D-pad focus)
+                  ExcludeFocus(
+                    child: Focus(
+                      canRequestFocus: false,
+                      descendantsAreFocusable: false,
+                      child: _player.buildVideoSurface(aspectMode: _aspectMode),
+                    ),
+                  ),
 
                   // Subtitle Cues Overlay
                   ValueListenableBuilder<List<String>>(
@@ -970,26 +998,32 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
     };
 
     return Positioned.fill(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          // Top Header Bar
-          Container(
-            padding: const EdgeInsets.fromLTRB(26, 20, 90, 24),
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: [Colors.black.withValues(alpha: 0.8), Colors.transparent],
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-              ),
-            ),
-            child: Row(
-              children: [
-                _OsdChipButton(
-                  icon: Icons.arrow_back,
-                  label: 'Back',
-                  onPressed: _exitPlayer,
+      child: FocusTraversalGroup(
+        policy: OrderedTraversalPolicy(),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            // Top Header Bar
+            Container(
+              padding: const EdgeInsets.fromLTRB(26, 20, 90, 24),
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [Colors.black.withValues(alpha: 0.8), Colors.transparent],
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
                 ),
+              ),
+              child: Row(
+                children: [
+                  FocusTraversalOrder(
+                    order: const NumericFocusOrder(0),
+                    child: _OsdChipButton(
+                      focusNode: _osdBackFocusNode,
+                      icon: Icons.arrow_back,
+                      label: 'Back',
+                      onPressed: _exitPlayer,
+                    ),
+                  ),
                 const SizedBox(width: 16),
                 Expanded(
                   child: Column(
@@ -1077,98 +1111,132 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
                     },
                   ),
                 const SizedBox(height: 6),
-                Row(
-                  children: [
-                    ValueListenableBuilder<bool>(
-                      valueListenable: _player.isPlaying,
-                      builder: (context, playing, _) => _OsdChipButton(
-                        icon: playing ? Icons.pause : Icons.play_arrow,
-                        label: playing ? 'Pause' : 'Play',
-                        highlight: true,
-                        onPressed: () {
-                          if (playing) {
-                            _player.pause();
-                          } else {
-                            _player.play();
-                          }
-                          _scheduleOsdHide();
-                        },
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    if (_isLiveMode &&
-                        (widget.channelQueue.length > 1 ||
-                            widget.onChannelZap != null)) ...[
-                      _OsdChipButton(
-                        icon: Icons.skip_previous,
-                        label: 'Prev Ch',
-                        onPressed: () => _zapChannel(-1),
+                FocusTraversalGroup(
+                  policy: OrderedTraversalPolicy(),
+                  child: Row(
+                    children: [
+                      FocusTraversalOrder(
+                        order: const NumericFocusOrder(1),
+                        child: ValueListenableBuilder<bool>(
+                          valueListenable: _player.isPlaying,
+                          builder: (context, playing, _) => _OsdChipButton(
+                            focusNode: _osdPlayFocusNode,
+                            autofocus: true,
+                            icon: playing ? Icons.pause : Icons.play_arrow,
+                            label: playing ? 'Pause' : 'Play',
+                            highlight: true,
+                            onPressed: () {
+                              if (playing) {
+                                _player.pause();
+                              } else {
+                                _player.play();
+                              }
+                              _scheduleOsdHide();
+                            },
+                          ),
+                        ),
                       ),
                       const SizedBox(width: 8),
-                      _OsdChipButton(
-                        icon: Icons.skip_next,
-                        label: 'Next Ch',
-                        onPressed: () => _zapChannel(1),
+                      if (_isLiveMode &&
+                          (widget.channelQueue.length > 1 ||
+                              widget.onChannelZap != null)) ...[
+                        FocusTraversalOrder(
+                          order: const NumericFocusOrder(2),
+                          child: _OsdChipButton(
+                            icon: Icons.skip_previous,
+                            label: 'Prev Ch',
+                            onPressed: () => _zapChannel(-1),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        FocusTraversalOrder(
+                          order: const NumericFocusOrder(3),
+                          child: _OsdChipButton(
+                            icon: Icons.skip_next,
+                            label: 'Next Ch',
+                            onPressed: () => _zapChannel(1),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                      ] else if (!_isLiveMode) ...[
+                        FocusTraversalOrder(
+                          order: const NumericFocusOrder(2),
+                          child: _OsdChipButton(
+                            icon: Icons.replay_10,
+                            label: '-10s',
+                            onPressed: () {
+                              _player.seekTo(_player.position.value -
+                                  const Duration(seconds: 10));
+                              _scheduleOsdHide();
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        FocusTraversalOrder(
+                          order: const NumericFocusOrder(3),
+                          child: _OsdChipButton(
+                            icon: Icons.forward_10,
+                            label: '+10s',
+                            onPressed: () {
+                              _player.seekTo(_player.position.value +
+                                  const Duration(seconds: 10));
+                              _scheduleOsdHide();
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                      ],
+                      const Spacer(),
+                      FocusTraversalOrder(
+                        order: const NumericFocusOrder(4),
+                        child: _OsdChipButton(
+                          icon: Icons.audiotrack,
+                          label: 'Audio',
+                          onPressed: _openAudioTrackPicker,
+                        ),
                       ),
                       const SizedBox(width: 8),
-                    ] else if (!_isLiveMode) ...[
-                      _OsdChipButton(
-                        icon: Icons.replay_10,
-                        label: '-10s',
-                        onPressed: () {
-                          _player.seekTo(_player.position.value -
-                              const Duration(seconds: 10));
-                          _scheduleOsdHide();
-                        },
+                      FocusTraversalOrder(
+                        order: const NumericFocusOrder(5),
+                        child: _OsdChipButton(
+                          icon: Icons.subtitles,
+                          label: 'Subtitles',
+                          onPressed: _openSubtitlePicker,
+                        ),
                       ),
                       const SizedBox(width: 8),
-                      _OsdChipButton(
-                        icon: Icons.forward_10,
-                        label: '+10s',
-                        onPressed: () {
-                          _player.seekTo(_player.position.value +
-                              const Duration(seconds: 10));
-                          _scheduleOsdHide();
-                        },
+                      FocusTraversalOrder(
+                        order: const NumericFocusOrder(6),
+                        child: _OsdChipButton(
+                          icon: Icons.aspect_ratio,
+                          label: 'Aspect: $aspectLabel',
+                          onPressed: _cycleAspectMode,
+                        ),
                       ),
-                      const SizedBox(width: 8),
                     ],
-                    const Spacer(),
-                    _OsdChipButton(
-                      icon: Icons.audiotrack,
-                      label: 'Audio',
-                      onPressed: _openAudioTrackPicker,
-                    ),
-                    const SizedBox(width: 8),
-                    _OsdChipButton(
-                      icon: Icons.subtitles,
-                      label: 'Subtitles',
-                      onPressed: _openSubtitlePicker,
-                    ),
-                    const SizedBox(width: 8),
-                    _OsdChipButton(
-                      icon: Icons.aspect_ratio,
-                      label: 'Aspect: $aspectLabel',
-                      onPressed: _cycleAspectMode,
-                    ),
-                  ],
+                  ),
                 ),
               ],
             ),
           ),
         ],
       ),
+      ),
     );
   }
 }
 
 class _OsdChipButton extends StatefulWidget {
+  final FocusNode? focusNode;
+  final bool autofocus;
   final IconData? icon;
   final String label;
   final bool highlight;
   final VoidCallback onPressed;
 
   const _OsdChipButton({
+    this.focusNode,
+    this.autofocus = false,
     this.icon,
     required this.label,
     this.highlight = false,
@@ -1185,43 +1253,61 @@ class _OsdChipButtonState extends State<_OsdChipButton> {
   @override
   Widget build(BuildContext context) {
     return FloxTvFocusable(
+      focusNode: widget.focusNode,
+      autofocus: widget.autofocus,
       onFocusChange: (f) => setState(() => _focused = f),
       onTap: widget.onPressed,
-      child: AnimatedContainer(
+      child: AnimatedScale(
         duration: const Duration(milliseconds: 110),
-        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
-        decoration: BoxDecoration(
-          color: _focused
-              ? const Color(0xFF00E5FF)
-              : widget.highlight
-                  ? const Color(0xFF00E5FF).withValues(alpha: 0.2)
-                  : Colors.white.withValues(alpha: 0.12),
-          borderRadius: BorderRadius.circular(9),
-          border: Border.all(
-            color: _focused ? Colors.white : Colors.white24,
-            width: _focused ? 2.2 : 1.0,
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (widget.icon != null) ...[
-              Icon(
-                widget.icon,
-                size: 17,
-                color: _focused ? Colors.black : Colors.white,
-              ),
-              const SizedBox(width: 6),
-            ],
-            Text(
-              widget.label,
-              style: TextStyle(
-                color: _focused ? Colors.black : Colors.white,
-                fontSize: 13,
-                fontWeight: FontWeight.w800,
-              ),
+        scale: _focused ? 1.05 : 1.0,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 110),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+          decoration: BoxDecoration(
+            color: _focused
+                ? const Color(0xFF1A2639)
+                : widget.highlight
+                    ? const Color(0xFF192434)
+                    : const Color(0xEB141923),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: _focused
+                  ? const Color(0xFF00E5FF)
+                  : widget.highlight
+                      ? const Color(0xFF00E5FF).withValues(alpha: 0.45)
+                      : Colors.white24,
+              width: _focused ? 2.5 : 1.5,
             ),
-          ],
+            boxShadow: _focused
+                ? [
+                    BoxShadow(
+                      color: const Color(0xFF00E5FF).withValues(alpha: 0.45),
+                      blurRadius: 14,
+                    ),
+                  ]
+                : null,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (widget.icon != null) ...[
+                Icon(
+                  widget.icon,
+                  size: 17,
+                  color: _focused ? const Color(0xFF00E5FF) : Colors.white,
+                ),
+                const SizedBox(width: 6),
+              ],
+              Text(
+                widget.label,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

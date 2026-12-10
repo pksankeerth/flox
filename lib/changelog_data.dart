@@ -13,6 +13,16 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.1.16',
+      title: 'D-Pad Deck & Switcher Navigation, High-Contrast TV Pills, Full Media Server Sync & Live SportsHub',
+      changes: [
+        'Fixed D-pad navigation below full-screen Player Decks by isolating focus from the native video surface and ordering bottom OSD controls',
+        'Fixed IPTV drawer D-pad focus across the Live | Movies | Series catalog switcher and replaced washed-out glass controls with crisp high-contrast TV pills',
+        'Replaced the 250-item media server fetch with full multi-view StartIndex/Limit=500 pagination for Emby & Jellyfin and recursive BFS indexing for Silo & WebDAV backed by SQLite my_media_items',
+        'Rebuilt FLOX SportsHub as a Live & Upcoming Match Center featuring Live Now / Today / Tomorrow / Upcoming tabs, multi-sport scoreboard score/clock sync, and Watch Live broadcast channel matching',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.1.15',
       title: 'Instant Live TV SQLite Auto-Sync, 66% Preview Stage & Clean Header Layout',
       changes: [

@@ -106,19 +106,30 @@ class _PaneActionRowState extends State<_PaneActionRow> {
     return FloxTvFocusable(
       focusNode: _effectiveFocusNode,
       onTap: widget.onTap,
-      builder: (context, focused) => AnimatedContainer(
+      builder: (context, focused) => AnimatedScale(
         duration: const Duration(milliseconds: 120),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-        decoration: BoxDecoration(
-          color: focused
-              ? FloxExtendedSettingsStore.effectiveFocusFill
-              : FloxExtendedSettingsStore.effectiveSurface,
-          borderRadius: BorderRadius.circular(11),
-          border: Border.all(
-            color: focused ? accent : Colors.white12,
-            width: focused ? 2.0 : 1.0,
+        scale: focused ? 1.02 : 1.0,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 120),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+          decoration: BoxDecoration(
+            color: focused
+                ? const Color(0xFF1A2639)
+                : const Color(0xEB141923),
+            borderRadius: BorderRadius.circular(11),
+            border: Border.all(
+              color: focused ? const Color(0xFF00E5FF) : Colors.white24,
+              width: focused ? 2.5 : 1.5,
+            ),
+            boxShadow: focused
+                ? [
+                    BoxShadow(
+                      color: const Color(0xFF00E5FF).withValues(alpha: 0.35),
+                      blurRadius: 12,
+                    ),
+                  ]
+                : null,
           ),
-        ),
         child: Row(
           children: [
             Container(
@@ -193,6 +204,7 @@ class _PaneActionRowState extends State<_PaneActionRow> {
             ),
           ],
         ),
+        ),
       ),
     );
   }
@@ -235,19 +247,30 @@ class _PaneToggleRowState extends State<_PaneToggleRow> {
       focusNode: _focusNode,
       autofocus: widget.autofocus,
       onTap: () => widget.onChanged(!widget.value),
-      builder: (context, focused) => AnimatedContainer(
+      builder: (context, focused) => AnimatedScale(
         duration: const Duration(milliseconds: 120),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-        decoration: BoxDecoration(
-          color: focused
-              ? FloxExtendedSettingsStore.effectiveFocusFill
-              : FloxExtendedSettingsStore.effectiveSurface,
-          borderRadius: BorderRadius.circular(11),
-          border: Border.all(
-            color: focused ? accent : Colors.white12,
-            width: focused ? 2.0 : 1.0,
+        scale: focused ? 1.02 : 1.0,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 120),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+          decoration: BoxDecoration(
+            color: focused
+                ? const Color(0xFF1A2639)
+                : const Color(0xEB141923),
+            borderRadius: BorderRadius.circular(11),
+            border: Border.all(
+              color: focused ? const Color(0xFF00E5FF) : Colors.white24,
+              width: focused ? 2.5 : 1.5,
+            ),
+            boxShadow: focused
+                ? [
+                    BoxShadow(
+                      color: const Color(0xFF00E5FF).withValues(alpha: 0.35),
+                      blurRadius: 12,
+                    ),
+                  ]
+                : null,
           ),
-        ),
         child: Row(
           children: [
             Icon(
@@ -295,13 +318,14 @@ class _PaneToggleRowState extends State<_PaneToggleRow> {
               child: Text(
                 widget.value ? 'ON' : 'OFF',
                 style: TextStyle(
-                  color: widget.value ? accent : Colors.white54,
+                  color: widget.value ? accent : Colors.white,
                   fontSize: FloxTypography.badgeSize,
                   fontWeight: FontWeight.w800,
                 ),
               ),
             ),
           ],
+        ),
         ),
       ),
     );
@@ -360,19 +384,30 @@ class _PanePickerRowState<T> extends State<_PanePickerRow<T>> {
           widget.onSelected(chosen);
         }
       },
-      builder: (context, focused) => AnimatedContainer(
+      builder: (context, focused) => AnimatedScale(
         duration: const Duration(milliseconds: 120),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-        decoration: BoxDecoration(
-          color: focused
-              ? FloxExtendedSettingsStore.effectiveFocusFill
-              : FloxExtendedSettingsStore.effectiveSurface,
-          borderRadius: BorderRadius.circular(11),
-          border: Border.all(
-            color: focused ? accent : Colors.white12,
-            width: focused ? 2.0 : 1.0,
+        scale: focused ? 1.02 : 1.0,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 120),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+          decoration: BoxDecoration(
+            color: focused
+                ? const Color(0xFF1A2639)
+                : const Color(0xEB141923),
+            borderRadius: BorderRadius.circular(11),
+            border: Border.all(
+              color: focused ? const Color(0xFF00E5FF) : Colors.white24,
+              width: focused ? 2.5 : 1.5,
+            ),
+            boxShadow: focused
+                ? [
+                    BoxShadow(
+                      color: const Color(0xFF00E5FF).withValues(alpha: 0.35),
+                      blurRadius: 12,
+                    ),
+                  ]
+                : null,
           ),
-        ),
         child: Row(
           children: [
             Icon(
@@ -430,12 +465,13 @@ class _PanePickerRowState<T> extends State<_PanePickerRow<T>> {
                   Icon(
                     Icons.keyboard_arrow_down_rounded,
                     size: 15,
-                    color: focused ? accent : Colors.white54,
+                    color: focused ? accent : Colors.white,
                   ),
                 ],
               ),
             ),
           ],
+        ),
         ),
       ),
     );
@@ -1479,39 +1515,48 @@ class _FloxAppearancePaneState extends State<FloxAppearancePane> {
           autofocus: autofocus,
           borderRadius: BorderRadius.circular(10),
           onTap: _handleBack,
-          builder: (_, focused) => Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-            decoration: BoxDecoration(
-              color: focused
-                  ? FloxExtendedSettingsStore.effectiveFocusFill
-                  : Colors.white.withValues(alpha: 0.06),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(
+          builder: (_, focused) => AnimatedScale(
+            duration: const Duration(milliseconds: 110),
+            scale: focused ? 1.05 : 1.0,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
                 color: focused
-                    ? FloxExtendedSettingsStore.effectiveAccent
-                    : Colors.white12,
+                    ? const Color(0xFF1A2639)
+                    : const Color(0xEB141923),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: focused ? const Color(0xFF00E5FF) : Colors.white24,
+                  width: focused ? 2.5 : 1.5,
+                ),
+                boxShadow: focused
+                    ? [
+                        BoxShadow(
+                          color: const Color(0xFF00E5FF).withValues(alpha: 0.4),
+                          blurRadius: 12,
+                        ),
+                      ]
+                    : null,
               ),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  Icons.arrow_back_rounded,
-                  size: 17,
-                  color: focused
-                      ? FloxExtendedSettingsStore.effectiveAccent
-                      : Colors.white,
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  title,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: FloxTypography.sectionHeaderSize,
-                    fontWeight: FontWeight.w800,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.arrow_back_rounded,
+                    size: 17,
+                    color: focused ? const Color(0xFF00E5FF) : Colors.white,
                   ),
-                ),
-              ],
+                  const SizedBox(width: 6),
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: FloxTypography.sectionHeaderSize,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -2459,39 +2504,48 @@ class _FloxPlaybackPaneState extends State<FloxPlaybackPane> {
           autofocus: autofocus,
           borderRadius: BorderRadius.circular(10),
           onTap: () => _handleBack(),
-          builder: (_, focused) => Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-            decoration: BoxDecoration(
-              color: focused
-                  ? FloxExtendedSettingsStore.effectiveFocusFill
-                  : Colors.white.withValues(alpha: 0.06),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(
+          builder: (_, focused) => AnimatedScale(
+            duration: const Duration(milliseconds: 110),
+            scale: focused ? 1.05 : 1.0,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
                 color: focused
-                    ? FloxExtendedSettingsStore.effectiveAccent
-                    : Colors.white12,
+                    ? const Color(0xFF1A2639)
+                    : const Color(0xEB141923),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: focused ? const Color(0xFF00E5FF) : Colors.white24,
+                  width: focused ? 2.5 : 1.5,
+                ),
+                boxShadow: focused
+                    ? [
+                        BoxShadow(
+                          color: const Color(0xFF00E5FF).withValues(alpha: 0.4),
+                          blurRadius: 12,
+                        ),
+                      ]
+                    : null,
               ),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  Icons.arrow_back_rounded,
-                  size: 17,
-                  color: focused
-                      ? FloxExtendedSettingsStore.effectiveAccent
-                      : Colors.white,
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  title,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: FloxTypography.sectionHeaderSize,
-                    fontWeight: FontWeight.w800,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.arrow_back_rounded,
+                    size: 17,
+                    color: focused ? const Color(0xFF00E5FF) : Colors.white,
                   ),
-                ),
-              ],
+                  const SizedBox(width: 6),
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: FloxTypography.sectionHeaderSize,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),

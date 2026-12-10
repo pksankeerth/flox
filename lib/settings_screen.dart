@@ -18,6 +18,7 @@ import 'profile_screen.dart';
 import 'profile_storage.dart';
 import 'settings_panes.dart';
 import 'settings_theme_store.dart';
+import 'sports_hub_screen.dart';
 import 'tv_focus.dart';
 
 enum DefaultPlayerMode {
@@ -4091,8 +4092,7 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
     if (!mounted) return;
     await Navigator.of(context, rootNavigator: true).push(
       MaterialPageRoute(
-        builder: (navCtx) => FloxIptvScreen(
-          initialTabIndex: 1,
+        builder: (navCtx) => FloxSportsHubScreen(
           onBackToChannels: () {
             if (Navigator.of(navCtx).canPop()) {
               Navigator.of(navCtx).pop();

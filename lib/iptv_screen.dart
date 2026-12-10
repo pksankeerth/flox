@@ -141,6 +141,12 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
   final FocusNode _firstChannelFocus = FocusNode(debugLabel: 'flox_live_first_ch');
   final FocusNode _firstGroupDrawerFocus =
       FocusNode(debugLabel: 'flox_drawer_groups_first');
+  final FocusNode _drawerModeLiveFocus =
+      FocusNode(debugLabel: 'flox_drawer_mode_live');
+  final FocusNode _drawerModeMoviesFocus =
+      FocusNode(debugLabel: 'flox_drawer_mode_movies');
+  final FocusNode _drawerModeSeriesFocus =
+      FocusNode(debugLabel: 'flox_drawer_mode_series');
   final FocusNode _firstAppRailFocus =
       FocusNode(debugLabel: 'flox_drawer_app_first');
 
@@ -169,6 +175,9 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
     _searchCtrl.dispose();
     _firstChannelFocus.dispose();
     _firstGroupDrawerFocus.dispose();
+    _drawerModeLiveFocus.dispose();
+    _drawerModeMoviesFocus.dispose();
+    _drawerModeSeriesFocus.dispose();
     _firstAppRailFocus.dispose();
     _db.revision.removeListener(_onDbUpdated);
     _db.isSyncing.removeListener(_onSyncStateChanged);
@@ -1338,183 +1347,246 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
   /// Step 1 Drawer: Groups / Categories Drawer (`FLOX` header, `Live | Movies | Series`
   /// pills, `All channels`, `Favourites`, `Recently watched`, pinned & provider groups).
   Widget _buildGroupsDrawer() {
-    return Focus(
-      onKeyEvent: (_, event) {
-        if (event is KeyDownEvent) {
-          if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
-            _stepDrawerOut();
-            return KeyEventResult.handled;
-          }
-          if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
-            _stepDrawerIn();
-            return KeyEventResult.handled;
-          }
-        }
-        return KeyEventResult.ignored;
-      },
-      child: Container(
-        decoration: BoxDecoration(
-          color: const Color(0xFF0E1525),
-          border: Border(
-            right: BorderSide(color: _accentCyan.withValues(alpha: 0.25)),
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.65),
-              blurRadius: 24,
-            ),
-          ],
+    return Container(
+      decoration: BoxDecoration(
+        color: const Color(0xFF0E1525),
+        border: Border(
+          right: BorderSide(color: _accentCyan.withValues(alpha: 0.25)),
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.65),
+            blurRadius: 24,
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
+            child: Row(
+              children: [
+                Text(
+                  'FLOX',
+                  style: TextStyle(
+                    color: _accentCyan,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 1.5,
+                  ),
+                ),
+                const Spacer(),
+                Text(
+                  '◀ App Rail',
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.65),
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: FocusTraversalGroup(
+              policy: OrderedTraversalPolicy(),
               child: Row(
                 children: [
-                  Text(
-                    'FLOX',
-                    style: TextStyle(
-                      color: _accentCyan,
-                      fontSize: 18,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: 1.5,
-                    ),
-                  ),
-                  const Spacer(),
-                  Text(
-                    '◀ App Rail',
-                    style: TextStyle(
-                      color: Colors.white.withValues(alpha: 0.5),
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: Row(
-                children: [
                   Expanded(
-                    child: _LiveChipPill(
-                      label: 'Live',
-                      selected: true,
-                      onPressed: () => setState(() => _drawerStep = 0),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: _LiveChipPill(
-                      label: 'Movies',
-                      selected: false,
-                      onPressed: () => _openVodScreen('movie'),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: _LiveChipPill(
-                      label: 'Series',
-                      selected: false,
-                      onPressed: () => _openVodScreen('series'),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 10),
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                children: [
-                  _DrawerRowItem(
-                    focusNode: _firstGroupDrawerFocus,
-                    icon: Icons.live_tv,
-                    label: 'All channels',
-                    selected: !_favoritesOnly &&
-                        !_recentlyWatchedOnly &&
-                        !_sportsOnly &&
-                        _selectedGroup == 'All',
-                    onTap: () {
-                      setState(() {
-                        _favoritesOnly = false;
-                        _recentlyWatchedOnly = false;
-                        _sportsOnly = false;
-                        _selectedGroup = 'All';
-                        _drawerStep = 0;
-                      });
-                      unawaited(_reloadGroupsAndChannels(resetScroll: true));
-                    },
-                  ),
-                  _DrawerRowItem(
-                    icon: Icons.star_outline,
-                    label: 'Favourites',
-                    countText: '${_favoriteIds.length}',
-                    selected: _favoritesOnly,
-                    onTap: () {
-                      setState(() {
-                        _favoritesOnly = true;
-                        _recentlyWatchedOnly = false;
-                        _sportsOnly = false;
-                        _drawerStep = 0;
-                      });
-                      unawaited(_reloadGroupsAndChannels(resetScroll: true));
-                    },
-                  ),
-                  _DrawerRowItem(
-                    icon: Icons.history,
-                    label: 'Recently watched',
-                    selected: _recentlyWatchedOnly,
-                    onTap: () {
-                      setState(() {
-                        _recentlyWatchedOnly = true;
-                        _favoritesOnly = false;
-                        _sportsOnly = false;
-                        _drawerStep = 0;
-                      });
-                      unawaited(_reloadGroupsAndChannels(resetScroll: true));
-                    },
-                  ),
-                  const Padding(
-                    padding: EdgeInsets.fromLTRB(8, 10, 8, 6),
-                    child: Text(
-                      'GROUPS (Hold OK to Pin)',
-                      style: TextStyle(
-                        color: Colors.white38,
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 1.0,
+                    child: FocusTraversalOrder(
+                      order: const NumericFocusOrder(0),
+                      child: _LiveChipPill(
+                        focusNode: _drawerModeLiveFocus,
+                        label: 'Live',
+                        selected: true,
+                        onKeyEvent: (_, event) {
+                          if (event is! KeyDownEvent) {
+                            return KeyEventResult.ignored;
+                          }
+                          if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
+                            _drawerModeMoviesFocus.requestFocus();
+                            return KeyEventResult.handled;
+                          }
+                          if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
+                            _stepDrawerOut();
+                            return KeyEventResult.handled;
+                          }
+                          if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
+                            _firstGroupDrawerFocus.requestFocus();
+                            return KeyEventResult.handled;
+                          }
+                          return KeyEventResult.ignored;
+                        },
+                        onPressed: () => setState(() => _drawerStep = 0),
                       ),
                     ),
                   ),
-                  for (final g in _groups)
-                    _DrawerRowItem(
-                      icon: g.isPinned ? Icons.push_pin : Icons.folder_outlined,
-                      iconColor: g.isPinned ? _accentPink : null,
-                      label: g.name,
-                      countText: '${g.count}',
-                      selected: !_favoritesOnly &&
-                          !_recentlyWatchedOnly &&
-                          !_sportsOnly &&
-                          _selectedGroup == g.name,
-                      onTap: () {
-                        setState(() {
-                          _favoritesOnly = false;
-                          _recentlyWatchedOnly = false;
-                          _sportsOnly = false;
-                          _selectedGroup = g.name;
-                          _drawerStep = 0;
-                        });
-                        unawaited(_reloadGroupsAndChannels(resetScroll: true));
-                      },
-                      onLongPress: () => _db.togglePinnedGroup(g.name, 'live'),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: FocusTraversalOrder(
+                      order: const NumericFocusOrder(1),
+                      child: _LiveChipPill(
+                        focusNode: _drawerModeMoviesFocus,
+                        label: 'Movies',
+                        selected: false,
+                        onKeyEvent: (_, event) {
+                          if (event is! KeyDownEvent) {
+                            return KeyEventResult.ignored;
+                          }
+                          if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
+                            _drawerModeLiveFocus.requestFocus();
+                            return KeyEventResult.handled;
+                          }
+                          if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
+                            _drawerModeSeriesFocus.requestFocus();
+                            return KeyEventResult.handled;
+                          }
+                          if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
+                            _firstGroupDrawerFocus.requestFocus();
+                            return KeyEventResult.handled;
+                          }
+                          return KeyEventResult.ignored;
+                        },
+                        onPressed: () => _openVodScreen('movie'),
+                      ),
                     ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: FocusTraversalOrder(
+                      order: const NumericFocusOrder(2),
+                      child: _LiveChipPill(
+                        focusNode: _drawerModeSeriesFocus,
+                        label: 'Series',
+                        selected: false,
+                        onKeyEvent: (_, event) {
+                          if (event is! KeyDownEvent) {
+                            return KeyEventResult.ignored;
+                          }
+                          if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
+                            _drawerModeMoviesFocus.requestFocus();
+                            return KeyEventResult.handled;
+                          }
+                          if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
+                            _stepDrawerIn();
+                            return KeyEventResult.handled;
+                          }
+                          if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
+                            _firstGroupDrawerFocus.requestFocus();
+                            return KeyEventResult.handled;
+                          }
+                          return KeyEventResult.ignored;
+                        },
+                        onPressed: () => _openVodScreen('series'),
+                      ),
+                    ),
+                  ),
                 ],
               ),
             ),
-          ],
-        ),
+          ),
+          const SizedBox(height: 10),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              children: [
+                _DrawerRowItem(
+                  focusNode: _firstGroupDrawerFocus,
+                  icon: Icons.live_tv,
+                  label: 'All channels',
+                  selected: !_favoritesOnly &&
+                      !_recentlyWatchedOnly &&
+                      !_sportsOnly &&
+                      _selectedGroup == 'All',
+                  onArrowUp: () => _drawerModeLiveFocus.requestFocus(),
+                  onArrowLeft: _stepDrawerOut,
+                  onArrowRight: _stepDrawerIn,
+                  onTap: () {
+                    setState(() {
+                      _favoritesOnly = false;
+                      _recentlyWatchedOnly = false;
+                      _sportsOnly = false;
+                      _selectedGroup = 'All';
+                      _drawerStep = 0;
+                    });
+                    unawaited(_reloadGroupsAndChannels(resetScroll: true));
+                  },
+                ),
+                _DrawerRowItem(
+                  icon: Icons.star_outline,
+                  label: 'Favourites',
+                  countText: '${_favoriteIds.length}',
+                  selected: _favoritesOnly,
+                  onArrowLeft: _stepDrawerOut,
+                  onArrowRight: _stepDrawerIn,
+                  onTap: () {
+                    setState(() {
+                      _favoritesOnly = true;
+                      _recentlyWatchedOnly = false;
+                      _sportsOnly = false;
+                      _drawerStep = 0;
+                    });
+                    unawaited(_reloadGroupsAndChannels(resetScroll: true));
+                  },
+                ),
+                _DrawerRowItem(
+                  icon: Icons.history,
+                  label: 'Recently watched',
+                  selected: _recentlyWatchedOnly,
+                  onArrowLeft: _stepDrawerOut,
+                  onArrowRight: _stepDrawerIn,
+                  onTap: () {
+                    setState(() {
+                      _recentlyWatchedOnly = true;
+                      _favoritesOnly = false;
+                      _sportsOnly = false;
+                      _drawerStep = 0;
+                    });
+                    unawaited(_reloadGroupsAndChannels(resetScroll: true));
+                  },
+                ),
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(8, 10, 8, 6),
+                  child: Text(
+                    'GROUPS (Hold OK to Pin)',
+                    style: TextStyle(
+                      color: Colors.white38,
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 1.0,
+                    ),
+                  ),
+                ),
+                for (final g in _groups)
+                  _DrawerRowItem(
+                    icon: g.isPinned ? Icons.push_pin : Icons.folder_outlined,
+                    iconColor: g.isPinned ? _accentPink : null,
+                    label: g.name,
+                    countText: '${g.count}',
+                    selected: !_favoritesOnly &&
+                        !_recentlyWatchedOnly &&
+                        !_sportsOnly &&
+                        _selectedGroup == g.name,
+                    onArrowLeft: _stepDrawerOut,
+                    onArrowRight: _stepDrawerIn,
+                    onTap: () {
+                      setState(() {
+                        _favoritesOnly = false;
+                        _recentlyWatchedOnly = false;
+                        _sportsOnly = false;
+                        _selectedGroup = g.name;
+                        _drawerStep = 0;
+                      });
+                      unawaited(_reloadGroupsAndChannels(resetScroll: true));
+                    },
+                    onLongPress: () => _db.togglePinnedGroup(g.name, 'live'),
+                  ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -1904,35 +1976,45 @@ class _LiveChannelRowState extends State<_LiveChannelRow> {
         FloxTvFocusable(
           onFocusChange: (f) => setState(() => _playBtnFocused = f),
           onTap: widget.onPlayArrowTap,
-          child: AnimatedContainer(
+          child: AnimatedScale(
             duration: const Duration(milliseconds: 110),
-            width: 36,
-            height: 46,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: _playBtnFocused
-                  ? const Color(0xFF00E5FF)
-                  : widget.isPreviewing
-                      ? const Color(0xFF00E5FF).withValues(alpha: 0.2)
-                      : Colors.white.withValues(alpha: 0.06),
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(
+            scale: _playBtnFocused ? 1.05 : 1.0,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 110),
+              width: 38,
+              height: 46,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
                 color: _playBtnFocused
-                    ? Colors.white
+                    ? const Color(0xFF1A2639)
                     : widget.isPreviewing
-                        ? const Color(0xFF00E5FF)
-                        : Colors.white12,
-                width: _playBtnFocused ? 2.2 : 1.0,
-              ),
-            ),
-            child: Icon(
-              Icons.play_arrow_rounded,
-              size: 22,
-              color: _playBtnFocused
-                  ? Colors.black
-                  : widget.isPreviewing
+                        ? const Color(0xFF172738)
+                        : const Color(0xEB141923),
+                borderRadius: BorderRadius.circular(9),
+                border: Border.all(
+                  color: _playBtnFocused
                       ? const Color(0xFF00E5FF)
-                      : Colors.white70,
+                      : widget.isPreviewing
+                          ? const Color(0xFF00E5FF).withValues(alpha: 0.7)
+                          : Colors.white24,
+                  width: _playBtnFocused ? 2.5 : 1.5,
+                ),
+                boxShadow: _playBtnFocused
+                    ? [
+                        BoxShadow(
+                          color: const Color(0xFF00E5FF).withValues(alpha: 0.45),
+                          blurRadius: 12,
+                        ),
+                      ]
+                    : null,
+              ),
+              child: Icon(
+                Icons.play_arrow_rounded,
+                size: 22,
+                color: _playBtnFocused || widget.isPreviewing
+                    ? const Color(0xFF00E5FF)
+                    : Colors.white,
+              ),
             ),
           ),
         ),
@@ -1942,19 +2024,23 @@ class _LiveChannelRowState extends State<_LiveChannelRow> {
 }
 
 class _LiveChipPill extends StatefulWidget {
+  final FocusNode? focusNode;
   final IconData? icon;
   final String label;
   final bool selected;
   final bool compact;
   final Color accentColor;
+  final KeyEventResult Function(FocusNode, KeyEvent)? onKeyEvent;
   final VoidCallback onPressed;
 
   const _LiveChipPill({
+    this.focusNode,
     this.icon,
     required this.label,
     required this.selected,
     this.compact = false,
     this.accentColor = const Color(0xFF00E5FF),
+    this.onKeyEvent,
     required this.onPressed,
   });
 
@@ -1968,50 +2054,68 @@ class _LiveChipPillState extends State<_LiveChipPill> {
   @override
   Widget build(BuildContext context) {
     return FloxTvFocusable(
+      focusNode: widget.focusNode,
       onFocusChange: (f) => setState(() => _focused = f),
+      onKeyEvent: widget.onKeyEvent,
       onTap: widget.onPressed,
-      child: AnimatedContainer(
+      child: AnimatedScale(
         duration: const Duration(milliseconds: 110),
-        padding: EdgeInsets.symmetric(
-          horizontal: widget.compact ? 10 : 12,
-          vertical: widget.compact ? 4 : 6,
-        ),
-        decoration: BoxDecoration(
-          color: _focused
-              ? widget.accentColor
-              : widget.selected
-                  ? widget.accentColor.withValues(alpha: 0.22)
-                  : Colors.white.withValues(alpha: 0.07),
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(
-            color: _focused
-                ? Colors.white
-                : widget.selected
-                    ? widget.accentColor
-                    : Colors.white12,
-            width: _focused ? 2.2 : 1.0,
+        scale: _focused ? 1.05 : 1.0,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 110),
+          padding: EdgeInsets.symmetric(
+            horizontal: widget.compact ? 11 : 13,
+            vertical: widget.compact ? 5 : 7,
           ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (widget.icon != null) ...[
-              Icon(
-                widget.icon,
-                size: widget.compact ? 13 : 15,
-                color: _focused ? Colors.black : Colors.white,
-              ),
-              const SizedBox(width: 5),
-            ],
-            Text(
-              widget.label,
-              style: TextStyle(
-                color: _focused ? Colors.black : Colors.white,
-                fontSize: widget.compact ? 11.5 : 12.5,
-                fontWeight: FontWeight.w800,
-              ),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: _focused
+                ? const Color(0xFF1A2639)
+                : widget.selected
+                    ? const Color(0xFF192739)
+                    : const Color(0xEB141923),
+            borderRadius: BorderRadius.circular(9),
+            border: Border.all(
+              color: _focused
+                  ? const Color(0xFF00E5FF)
+                  : widget.selected
+                      ? widget.accentColor
+                      : Colors.white24,
+              width: _focused ? 2.5 : 1.5,
             ),
-          ],
+            boxShadow: _focused
+                ? [
+                    BoxShadow(
+                      color: const Color(0xFF00E5FF).withValues(alpha: 0.45),
+                      blurRadius: 12,
+                    ),
+                  ]
+                : null,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              if (widget.icon != null) ...[
+                Icon(
+                  widget.icon,
+                  size: widget.compact ? 14 : 16,
+                  color: _focused ? const Color(0xFF00E5FF) : Colors.white,
+                ),
+                const SizedBox(width: 5),
+              ],
+              Text(
+                widget.label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -2025,6 +2129,9 @@ class _DrawerRowItem extends StatefulWidget {
   final String label;
   final String? countText;
   final bool selected;
+  final VoidCallback? onArrowUp;
+  final VoidCallback? onArrowLeft;
+  final VoidCallback? onArrowRight;
   final VoidCallback onTap;
   final VoidCallback? onLongPress;
 
@@ -2035,6 +2142,9 @@ class _DrawerRowItem extends StatefulWidget {
     required this.label,
     this.countText,
     this.selected = false,
+    this.onArrowUp,
+    this.onArrowLeft,
+    this.onArrowRight,
     required this.onTap,
     this.onLongPress,
   });
@@ -2049,63 +2159,96 @@ class _DrawerRowItemState extends State<_DrawerRowItem> {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 4),
+      padding: const EdgeInsets.only(bottom: 5),
       child: FloxTvFocusable(
         focusNode: widget.focusNode,
         onFocusChange: (f) => setState(() => _focused = f),
+        onKeyEvent: (_, event) {
+          if (event is! KeyDownEvent) return KeyEventResult.ignored;
+          if (event.logicalKey == LogicalKeyboardKey.arrowUp &&
+              widget.onArrowUp != null) {
+            widget.onArrowUp!();
+            return KeyEventResult.handled;
+          }
+          if (event.logicalKey == LogicalKeyboardKey.arrowLeft &&
+              widget.onArrowLeft != null) {
+            widget.onArrowLeft!();
+            return KeyEventResult.handled;
+          }
+          if (event.logicalKey == LogicalKeyboardKey.arrowRight &&
+              widget.onArrowRight != null) {
+            widget.onArrowRight!();
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.ignored;
+        },
         onTap: widget.onTap,
         onLongPress: widget.onLongPress,
-        child: AnimatedContainer(
+        child: AnimatedScale(
           duration: const Duration(milliseconds: 100),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-          decoration: BoxDecoration(
-            color: _focused
-                ? const Color(0xFF00E5FF).withValues(alpha: 0.22)
-                : widget.selected
-                    ? Colors.white.withValues(alpha: 0.1)
-                    : Colors.transparent,
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(
-              color: _focused ? const Color(0xFF00E5FF) : Colors.transparent,
-              width: 2.2,
+          scale: _focused ? 1.03 : 1.0,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 100),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+            decoration: BoxDecoration(
+              color: _focused
+                  ? const Color(0xFF1A2639)
+                  : widget.selected
+                      ? const Color(0xFF192434)
+                      : const Color(0xEB141923),
+              borderRadius: BorderRadius.circular(9),
+              border: Border.all(
+                color: _focused
+                    ? const Color(0xFF00E5FF)
+                    : widget.selected
+                        ? const Color(0xFF00E5FF).withValues(alpha: 0.5)
+                        : Colors.white24,
+                width: _focused ? 2.5 : 1.5,
+              ),
+              boxShadow: _focused
+                  ? [
+                      BoxShadow(
+                        color: const Color(0xFF00E5FF).withValues(alpha: 0.4),
+                        blurRadius: 12,
+                      ),
+                    ]
+                  : null,
             ),
-          ),
-          child: Row(
-            children: [
-              Icon(
-                widget.icon,
-                size: 16,
-                color: widget.iconColor ??
-                    (_focused || widget.selected
-                        ? const Color(0xFF00E5FF)
-                        : Colors.white60),
-              ),
-              const SizedBox(width: 9),
-              Expanded(
-                child: Text(
-                  widget.label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: _focused || widget.selected
-                        ? Colors.white
-                        : Colors.white70,
-                    fontSize: 13,
-                    fontWeight:
-                        widget.selected ? FontWeight.w800 : FontWeight.w600,
+            child: Row(
+              children: [
+                Icon(
+                  widget.icon,
+                  size: 16,
+                  color: widget.iconColor ??
+                      (_focused || widget.selected
+                          ? const Color(0xFF00E5FF)
+                          : Colors.white),
+                ),
+                const SizedBox(width: 9),
+                Expanded(
+                  child: Text(
+                    widget.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 13,
+                      fontWeight:
+                          widget.selected ? FontWeight.w800 : FontWeight.w600,
+                    ),
                   ),
                 ),
-              ),
-              if (widget.countText != null)
-                Text(
-                  widget.countText!,
-                  style: TextStyle(
-                    color: _focused ? Colors.white : Colors.white54,
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w700,
+                if (widget.countText != null)
+                  Text(
+                    widget.countText!,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
-                ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

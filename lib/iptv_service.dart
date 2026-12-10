@@ -711,7 +711,7 @@ class FloxIptvDatabase {
   static final FloxIptvDatabase instance = FloxIptvDatabase._();
 
   static const String _dbName = 'flox_iptv.db';
-  static const int _dbVersion = 1;
+  static const int _dbVersion = 2;
   static const int _batchChunkSize = 2000;
 
   final ValueNotifier<int> revision = ValueNotifier<int>(0);
@@ -729,6 +729,8 @@ class FloxIptvDatabase {
   final Map<String, Map<String, Object?>> _memFavorites = {};
   final Set<String> _memPinnedGroups = {};
   final Map<String, Map<String, Object?>> _memHistory = {};
+  final List<Map<String, Object?>> _memMyMedia = [];
+  final List<Map<String, Object?>> _memSportsFixtures = [];
   final Map<String, FloxVodSeriesDetails> _seriesInfoCache = {};
   Future<({int liveCount, int vodCount, int seriesCount, int epgCount, String? error})>?
       _inFlightSync;
@@ -954,8 +956,69 @@ class FloxIptvDatabase {
             'CREATE INDEX idx_history_kind_time ON watch_history (kind, updated_at DESC)');
         await db.execute(
             'CREATE INDEX idx_history_parent ON watch_history (parent_id, season_num, episode_num)');
+        await _createV2Tables(db);
+      },
+      onUpgrade: (db, oldVersion, newVersion) async {
+        if (oldVersion < 2) {
+          await _createV2Tables(db);
+        }
       },
     );
+  }
+
+  Future<void> _createV2Tables(DatabaseExecutor db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS my_media_items (
+        id TEXT PRIMARY KEY,
+        source_kind TEXT NOT NULL,
+        server_url TEXT NOT NULL,
+        name TEXT NOT NULL,
+        name_lower TEXT NOT NULL,
+        subtitle TEXT NOT NULL,
+        media_kind TEXT NOT NULL,
+        is_folder INTEGER NOT NULL DEFAULT 0,
+        folder_path TEXT NOT NULL,
+        stream_url TEXT NOT NULL,
+        poster_url TEXT NOT NULL,
+        backdrop_url TEXT NOT NULL,
+        overview TEXT NOT NULL,
+        genres TEXT NOT NULL,
+        year TEXT NOT NULL,
+        imdb_id TEXT NOT NULL,
+        media_source_id TEXT NOT NULL,
+        container TEXT NOT NULL,
+        server_user_id TEXT NOT NULL,
+        access_token TEXT NOT NULL,
+        sort_index INTEGER NOT NULL DEFAULT 0
+      )
+    ''');
+    await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_my_media_source ON my_media_items (source_kind, media_kind, sort_index)');
+    await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_my_media_name ON my_media_items (source_kind, name_lower)');
+    await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_my_media_folder ON my_media_items (source_kind, folder_path)');
+
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS sports_fixtures (
+        id TEXT PRIMARY KEY,
+        sport TEXT NOT NULL,
+        league TEXT NOT NULL,
+        home_team TEXT NOT NULL,
+        away_team TEXT NOT NULL,
+        home_badge TEXT NOT NULL,
+        away_badge TEXT NOT NULL,
+        home_score TEXT NOT NULL,
+        away_score TEXT NOT NULL,
+        status TEXT NOT NULL,
+        period_clock TEXT NOT NULL,
+        kickoff_ms INTEGER NOT NULL DEFAULT 0,
+        date_bucket TEXT NOT NULL,
+        raw_json TEXT NOT NULL
+      )
+    ''');
+    await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_sports_bucket ON sports_fixtures (date_bucket, sport, kickoff_ms)');
   }
 
   Future<void> _batchInsertTable(
@@ -2403,6 +2466,336 @@ class FloxIptvDatabase {
       for (final r in rows)
         (r['item_id'] ?? '').toString(): FloxWatchHistoryItem.fromMap(r),
     };
+  }
+
+  // ---------------------------------------------------------------------------
+  // My Media (Emby / Jellyfin / Silo / WebDAV) SQLite persistence
+  // ---------------------------------------------------------------------------
+
+  Future<void> replaceMyMediaItems(
+    String sourceKind,
+    List<Map<String, Object?>> rows,
+  ) async {
+    final db = await _getDb();
+    if (db == null) {
+      _memMyMedia.removeWhere((r) => (r['source_kind'] ?? '') == sourceKind);
+      _memMyMedia.addAll(rows);
+      revision.value++;
+      return;
+    }
+
+    await db.transaction((txn) async {
+      await txn.delete(
+        'my_media_items',
+        where: 'source_kind = ?',
+        whereArgs: [sourceKind],
+      );
+      for (int i = 0; i < rows.length; i += _batchChunkSize) {
+        final end =
+            (i + _batchChunkSize < rows.length) ? i + _batchChunkSize : rows.length;
+        final batch = txn.batch();
+        for (int j = i; j < end; j++) {
+          batch.insert(
+            'my_media_items',
+            rows[j],
+            conflictAlgorithm: ConflictAlgorithm.replace,
+          );
+        }
+        await batch.commit(noResult: true);
+      }
+    });
+    revision.value++;
+  }
+
+  Future<List<Map<String, Object?>>> queryMyMediaItems({
+    required String sourceKind,
+    String mediaKind = '',
+    String search = '',
+    String folderPath = '',
+    int limit = 250,
+    int offset = 0,
+  }) async {
+    final normSearch = search.trim().toLowerCase();
+    final db = await _getDb();
+    if (db == null) {
+      var list = _memMyMedia
+          .where((r) => (r['source_kind'] ?? '') == sourceKind)
+          .toList();
+      if (mediaKind.isNotEmpty) {
+        list = list.where((r) => (r['media_kind'] ?? '') == mediaKind).toList();
+      }
+      if (folderPath.isNotEmpty) {
+        list = list.where((r) => (r['folder_path'] ?? '') == folderPath).toList();
+      }
+      if (normSearch.isNotEmpty) {
+        list = list
+            .where((r) =>
+                (r['name_lower'] ?? '').toString().contains(normSearch) ||
+                (r['subtitle'] ?? '').toString().toLowerCase().contains(normSearch))
+            .toList();
+      }
+      return list.skip(offset).take(limit).toList();
+    }
+
+    final whereParts = <String>['source_kind = ?'];
+    final args = <Object?>[sourceKind];
+    if (mediaKind.isNotEmpty) {
+      whereParts.add('media_kind = ?');
+      args.add(mediaKind);
+    }
+    if (folderPath.isNotEmpty) {
+      whereParts.add('folder_path = ?');
+      args.add(folderPath);
+    }
+    if (normSearch.isNotEmpty) {
+      whereParts.add('(name_lower LIKE ? OR LOWER(subtitle) LIKE ?)');
+      args.add('%$normSearch%');
+      args.add('%$normSearch%');
+    }
+
+    return db.query(
+      'my_media_items',
+      where: whereParts.join(' AND '),
+      whereArgs: args,
+      orderBy: 'sort_index ASC, name_lower ASC',
+      limit: limit,
+      offset: offset,
+    );
+  }
+
+  Future<int> countMyMediaItems({
+    required String sourceKind,
+    String mediaKind = '',
+    String search = '',
+  }) async {
+    final normSearch = search.trim().toLowerCase();
+    final db = await _getDb();
+    if (db == null) {
+      return _memMyMedia.where((r) {
+        if ((r['source_kind'] ?? '') != sourceKind) return false;
+        if (mediaKind.isNotEmpty && (r['media_kind'] ?? '') != mediaKind) {
+          return false;
+        }
+        if (normSearch.isNotEmpty &&
+            !(r['name_lower'] ?? '').toString().contains(normSearch)) {
+          return false;
+        }
+        return true;
+      }).length;
+    }
+
+    final whereParts = <String>['source_kind = ?'];
+    final args = <Object?>[sourceKind];
+    if (mediaKind.isNotEmpty) {
+      whereParts.add('media_kind = ?');
+      args.add(mediaKind);
+    }
+    if (normSearch.isNotEmpty) {
+      whereParts.add('name_lower LIKE ?');
+      args.add('%$normSearch%');
+    }
+    return Sqflite.firstIntValue(
+          await db.rawQuery(
+            'SELECT COUNT(*) FROM my_media_items WHERE ${whereParts.join(' AND ')}',
+            args,
+          ),
+        ) ??
+        0;
+  }
+
+  // ---------------------------------------------------------------------------
+  // SportsHub Fixtures SQLite Cache & Live Broadcast Matcher
+  // ---------------------------------------------------------------------------
+
+  Future<void> replaceSportsFixtures(List<Map<String, Object?>> rows) async {
+    final db = await _getDb();
+    if (db == null) {
+      _memSportsFixtures
+        ..clear()
+        ..addAll(rows);
+      revision.value++;
+      return;
+    }
+    await db.transaction((txn) async {
+      await txn.delete('sports_fixtures');
+      final batch = txn.batch();
+      for (final row in rows) {
+        batch.insert(
+          'sports_fixtures',
+          row,
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
+      await batch.commit(noResult: true);
+    });
+    revision.value++;
+  }
+
+  Future<List<Map<String, Object?>>> querySportsFixtures({
+    String dateBucket = '',
+    String sport = '',
+  }) async {
+    final db = await _getDb();
+    if (db == null) {
+      var list = List<Map<String, Object?>>.from(_memSportsFixtures);
+      if (dateBucket.isNotEmpty) {
+        list = list
+            .where((r) => (r['date_bucket'] ?? '') == dateBucket)
+            .toList();
+      }
+      if (sport.isNotEmpty && sport != 'All Sports') {
+        final sLower = sport.toLowerCase();
+        list = list
+            .where((r) => (r['sport'] ?? '').toString().toLowerCase() == sLower)
+            .toList();
+      }
+      list.sort((a, b) =>
+          ((a['kickoff_ms'] as int?) ?? 0).compareTo((b['kickoff_ms'] as int?) ?? 0));
+      return list;
+    }
+
+    final whereParts = <String>[];
+    final args = <Object?>[];
+    if (dateBucket.isNotEmpty) {
+      whereParts.add('date_bucket = ?');
+      args.add(dateBucket);
+    }
+    if (sport.isNotEmpty && sport != 'All Sports') {
+      whereParts.add('LOWER(sport) = ?');
+      args.add(sport.toLowerCase());
+    }
+    return db.query(
+      'sports_fixtures',
+      where: whereParts.isEmpty ? null : whereParts.join(' AND '),
+      whereArgs: args.isEmpty ? null : args,
+      orderBy: 'kickoff_ms ASC',
+    );
+  }
+
+  /// Queries FLOX's local SQLite `live_channels` table for channels most likely
+  /// broadcasting a live sporting fixture (matching team names, league, sport
+  /// keyword, or major sports networks such as ESPN, Sky Sports, Star Sports,
+  /// TNT, Willow, beIN, DAZN, Fox Sports, NBA TV, NFL, Tennis Channel, F1).
+  Future<List<IptvChannelEntry>> findSportsBroadcastChannels({
+    required String sport,
+    required String league,
+    required String homeTeam,
+    required String awayTeam,
+    int limit = 25,
+  }) async {
+    final tokens = <String>[];
+    void addToken(String raw) {
+      final clean = raw.trim().toLowerCase();
+      if (clean.length >= 3 && !tokens.contains(clean)) {
+        tokens.add(clean);
+      }
+    }
+
+    addToken(homeTeam);
+    addToken(awayTeam);
+    for (final part in [...homeTeam.split(' '), ...awayTeam.split(' ')]) {
+      if (part.trim().length >= 4 &&
+          part.trim().toLowerCase() != 'city' &&
+          part.trim().toLowerCase() != 'united' &&
+          part.trim().toLowerCase() != 'club') {
+        addToken(part);
+      }
+    }
+    addToken(league);
+    switch (sport.toLowerCase()) {
+      case 'cricket':
+        for (final k in ['cricket', 'willow', 'star sports', 'sky sports', 'ptv sports', 'ten sports', 'sony sports', 'astro cricket']) {
+          addToken(k);
+        }
+        break;
+      case 'nfl':
+        for (final k in ['nfl', 'redzone', 'espn', 'fox sports', 'cbs', 'nbc', 'sky sports nfl']) {
+          addToken(k);
+        }
+        break;
+      case 'nba':
+        for (final k in ['nba', 'tnt', 'espn', 'abc', 'tsn', 'sky sports']) {
+          addToken(k);
+        }
+        break;
+      case 'tennis':
+        for (final k in ['tennis', 'atp', 'wta', 'bein', 'espn', 'sky sports']) {
+          addToken(k);
+        }
+        break;
+      case 'motorsport':
+        for (final k in ['f1', 'formula', 'motorsport', 'sky sports f1', 'espn']) {
+          addToken(k);
+        }
+        break;
+      case 'football':
+      default:
+        for (final k in ['football', 'soccer', 'premier', 'champions', 'bein', 'sky sports', 'tnt', 'dazn', 'usa network', 'peacock', 'espn', 'star sports', 'super sport', 'supersport']) {
+          addToken(k);
+        }
+        break;
+    }
+
+    final nowUtc = DateTime.now().toUtc();
+    final db = await _getDb();
+    List<Map<String, Object?>> candidateRows;
+    if (db == null) {
+      candidateRows = _memLive.where((r) {
+        final nameL = (r['name_lower'] ?? '').toString();
+        final groupL = (r['group_lower'] ?? '').toString();
+        final tags = (r['sports_tags'] ?? '').toString();
+        if (tags.contains('SPORTS')) return true;
+        return tokens.any((t) => nameL.contains(t) || groupL.contains(t));
+      }).toList();
+    } else {
+      final likeClauses = <String>["sports_tags LIKE '%SPORTS%'"];
+      final likeArgs = <Object?>[];
+      for (final tok in tokens.take(14)) {
+        likeClauses.add('name_lower LIKE ?');
+        likeArgs.add('%$tok%');
+        likeClauses.add('group_lower LIKE ?');
+        likeArgs.add('%$tok%');
+      }
+      candidateRows = await db.rawQuery(
+        'SELECT * FROM live_channels WHERE ${likeClauses.join(' OR ')} LIMIT 250',
+        likeArgs,
+      );
+    }
+
+    final scored = <({int score, Map<String, Object?> row})>[];
+    final homeL = homeTeam.trim().toLowerCase();
+    final awayL = awayTeam.trim().toLowerCase();
+    final leagueL = league.trim().toLowerCase();
+    final sportL = sport.trim().toLowerCase();
+    for (final row in candidateRows) {
+      final nameL = (row['name_lower'] ?? '').toString();
+      final groupL = (row['group_lower'] ?? '').toString();
+      int score = 0;
+      if (homeL.isNotEmpty && (nameL.contains(homeL) || groupL.contains(homeL))) {
+        score += 40;
+      }
+      if (awayL.isNotEmpty && (nameL.contains(awayL) || groupL.contains(awayL))) {
+        score += 40;
+      }
+      if (leagueL.isNotEmpty && (nameL.contains(leagueL) || groupL.contains(leagueL))) {
+        score += 25;
+      }
+      if (sportL.isNotEmpty && (nameL.contains(sportL) || groupL.contains(sportL))) {
+        score += 18;
+      }
+      for (final tok in tokens) {
+        if (nameL.contains(tok)) score += 8;
+        if (groupL.contains(tok)) score += 4;
+      }
+      if (score > 0) {
+        scored.add((score: score, row: row));
+      }
+    }
+    scored.sort((a, b) => b.score.compareTo(a.score));
+    return [
+      for (final item in scored.take(limit))
+        _mapLiveRowToEntry(item.row, const {}, nowUtc),
+    ];
   }
 }
 
