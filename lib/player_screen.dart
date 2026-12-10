@@ -388,7 +388,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
 
   Future<void> _zapChannel(int delta) async {
     if (widget.onChannelZap != null) {
-      _revealOsd();
+      _revealOsd(requestControlsFocus: true);
       await widget.onChannelZap!(delta);
       return;
     }
@@ -408,7 +408,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
       _triedFallbackUrl = false;
     });
     widget.onChannelIndexChanged?.call(nextIdx);
-    _revealOsd();
+    _revealOsd(requestControlsFocus: true);
     await _player.openStream(
       rawUrl: _activeUrl,
       ownerId: _ownerId,
@@ -1271,11 +1271,7 @@ class _OsdChipButtonState extends State<_OsdChipButton> {
                     : const Color(0xEB141923),
             borderRadius: BorderRadius.circular(10),
             border: Border.all(
-              color: _focused
-                  ? const Color(0xFF00E5FF)
-                  : widget.highlight
-                      ? const Color(0xFF00E5FF).withValues(alpha: 0.45)
-                      : Colors.white24,
+              color: _focused ? const Color(0xFF00E5FF) : Colors.white24,
               width: _focused ? 2.5 : 1.5,
             ),
             boxShadow: _focused

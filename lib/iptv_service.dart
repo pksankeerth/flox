@@ -2474,22 +2474,27 @@ class FloxIptvDatabase {
 
   Future<void> replaceMyMediaItems(
     String sourceKind,
-    List<Map<String, Object?>> rows,
-  ) async {
+    List<Map<String, Object?>> rows, {
+    bool appendOnly = false,
+  }) async {
     final db = await _getDb();
     if (db == null) {
-      _memMyMedia.removeWhere((r) => (r['source_kind'] ?? '') == sourceKind);
+      if (!appendOnly) {
+        _memMyMedia.removeWhere((r) => (r['source_kind'] ?? '') == sourceKind);
+      }
       _memMyMedia.addAll(rows);
       revision.value++;
       return;
     }
 
     await db.transaction((txn) async {
-      await txn.delete(
-        'my_media_items',
-        where: 'source_kind = ?',
-        whereArgs: [sourceKind],
-      );
+      if (!appendOnly) {
+        await txn.delete(
+          'my_media_items',
+          where: 'source_kind = ?',
+          whereArgs: [sourceKind],
+        );
+      }
       for (int i = 0; i < rows.length; i += _batchChunkSize) {
         final end =
             (i + _batchChunkSize < rows.length) ? i + _batchChunkSize : rows.length;

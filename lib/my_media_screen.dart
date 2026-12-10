@@ -222,6 +222,9 @@ class _FloxMyMediaScreenState extends State<FloxMyMediaScreen> {
       _isLoading = true;
       _statusMessage = '';
       _currentSubPath = subPath;
+      if (subPath.isEmpty) {
+        _items = [];
+      }
     });
 
     try {
@@ -383,6 +386,24 @@ class _FloxMyMediaScreenState extends State<FloxMyMediaScreen> {
         sourceKind: sourceKind,
         server: server,
         sourceLabel: sourceLabel,
+        onChunkFlushed: () async {
+          if (!mounted ||
+              (_selectedSource != _MyMediaSource.emby &&
+                  _selectedSource != _MyMediaSource.jellyfin)) {
+            return;
+          }
+          final chunkRows = await FloxIptvDatabase.instance.queryMyMediaItems(
+            sourceKind: sourceKind,
+            limit: 25000,
+          );
+          if (!mounted) return;
+          setState(() {
+            _items = chunkRows
+                .map((r) =>
+                    _recordToMyMediaItem(FloxMediaServerItemRecord.fromSqlRow(r)))
+                .toList();
+          });
+        },
       );
       final freshRows = await FloxIptvDatabase.instance.queryMyMediaItems(
         sourceKind: sourceKind,

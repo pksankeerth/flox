@@ -592,6 +592,8 @@ class _FloxSportsHubScreenState extends State<FloxSportsHubScreen> {
                   // Header
                   Row(
                     children: [
+                      if (widget.onBackToChannels != null)
+                        const SizedBox(width: 58),
                       _SportsHubPill(
                         icon: Icons.arrow_back_rounded,
                         label: 'Back',

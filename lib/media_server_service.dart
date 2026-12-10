@@ -224,6 +224,7 @@ class FloxMediaServerService {
     required String sourceKind,
     required ServiceConnectionItem server,
     required String sourceLabel,
+    Future<void> Function()? onChunkFlushed,
   }) async {
     final rawBase = cleanBaseUrl(server.serverUrl);
     if (rawBase.isEmpty) return 0;
@@ -284,7 +285,9 @@ class FloxMediaServerService {
       // Fallback root pass if no views returned
       final targetParents = viewIds.isNotEmpty ? viewIds : <String>[''];
       final seenIds = <String>{};
-      final collectedRows = <Map<String, Object?>>[];
+      final pendingFlush = <Map<String, Object?>>[];
+      bool flushedInitial = false;
+      int totalInserted = 0;
       int runningExpectedTotal = 0;
 
       for (int vIdx = 0; vIdx < targetParents.length; vIdx++) {
@@ -330,7 +333,7 @@ class FloxMediaServerService {
               'userId': userId,
               'token': token,
               'sourceLabel': sourceLabel,
-              'startSortIndex': collectedRows.length,
+              'startSortIndex': totalInserted + pendingFlush.length,
             },
           );
 
@@ -345,15 +348,37 @@ class FloxMediaServerService {
           for (final row in parsed.rows) {
             final rowId = (row['id'] ?? '').toString();
             if (rowId.isEmpty || !seenIds.add(rowId)) continue;
-            collectedRows.add(row);
+            pendingFlush.add(row);
           }
 
-          syncedCount.value = collectedRows.length;
-          final displayTotal = runningExpectedTotal > collectedRows.length
+          final currentTotal = totalInserted + pendingFlush.length;
+          syncedCount.value = currentTotal;
+          final displayTotal = runningExpectedTotal > currentTotal
               ? runningExpectedTotal
-              : collectedRows.length;
+              : currentTotal;
           syncProgressText.value =
-              'Synced ${collectedRows.length} / $displayTotal items';
+              'Synced $currentTotal / $displayTotal items';
+
+          if (!flushedInitial && pendingFlush.isNotEmpty) {
+            await FloxIptvDatabase.instance.replaceMyMediaItems(
+              sourceKind,
+              List<Map<String, Object?>>.from(pendingFlush),
+              appendOnly: false,
+            );
+            totalInserted += pendingFlush.length;
+            pendingFlush.clear();
+            flushedInitial = true;
+            if (onChunkFlushed != null) await onChunkFlushed();
+          } else if (pendingFlush.length >= 2500) {
+            await FloxIptvDatabase.instance.replaceMyMediaItems(
+              sourceKind,
+              List<Map<String, Object?>>.from(pendingFlush),
+              appendOnly: true,
+            );
+            totalInserted += pendingFlush.length;
+            pendingFlush.clear();
+            if (onChunkFlushed != null) await onChunkFlushed();
+          }
 
           offset += parsed.rawCount > 0 ? parsed.rawCount : _pageSize;
           if (viewTotal > 0 && offset >= viewTotal) break;
@@ -361,13 +386,20 @@ class FloxMediaServerService {
         }
       }
 
-      await FloxIptvDatabase.instance
-          .replaceMyMediaItems(sourceKind, collectedRows);
-      syncedCount.value = collectedRows.length;
-      totalEstimatedCount.value = collectedRows.length;
-      syncProgressText.value =
-          'Synced ${collectedRows.length} / ${collectedRows.length} items';
-      return collectedRows.length;
+      if (pendingFlush.isNotEmpty || !flushedInitial) {
+        await FloxIptvDatabase.instance.replaceMyMediaItems(
+          sourceKind,
+          List<Map<String, Object?>>.from(pendingFlush),
+          appendOnly: flushedInitial,
+        );
+        totalInserted += pendingFlush.length;
+        pendingFlush.clear();
+        if (onChunkFlushed != null) await onChunkFlushed();
+      }
+      syncedCount.value = totalInserted;
+      totalEstimatedCount.value = totalInserted;
+      syncProgressText.value = 'Synced $totalInserted / $totalInserted items';
+      return totalInserted;
     } finally {
       isSyncing.value = false;
     }
