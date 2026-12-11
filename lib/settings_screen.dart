@@ -670,6 +670,9 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
     unawaited(_loadInstalledVersion());
     FloxSettingsStore.syncRevision.addListener(_onSyncRevisionChanged);
     FloxIptvIngestionStore.countsNotifier.addListener(_onSyncRevisionChanged);
+    FloxProfileStorage.activeProfileNotifier.addListener(
+      _onActiveProfileChanged,
+    );
     _configSyncTimer = Timer.periodic(
       const Duration(seconds: 3),
       (_) => _pollVercelSyncIfVisible(),
@@ -711,7 +714,17 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
     }
     FloxSettingsStore.syncRevision.removeListener(_onSyncRevisionChanged);
     FloxIptvIngestionStore.countsNotifier.removeListener(_onSyncRevisionChanged);
+    FloxProfileStorage.activeProfileNotifier.removeListener(
+      _onActiveProfileChanged,
+    );
     super.dispose();
+  }
+
+  void _onActiveProfileChanged() {
+    final updated = FloxProfileStorage.activeProfileNotifier.value;
+    if (mounted && updated != null) {
+      setState(() => _activeProfile = updated);
+    }
   }
 
   void _onSyncRevisionChanged() {

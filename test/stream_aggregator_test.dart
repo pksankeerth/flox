@@ -11,7 +11,9 @@ import 'package:flox/iptv_ingestion.dart';
 import 'package:flox/iptv_screen.dart';
 import 'package:flox/iptv_service.dart';
 import 'package:flox/playback_provider_service.dart';
+import 'package:flox/profile_storage.dart';
 import 'package:flox/settings_screen.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   group('Unified Stream Aggregator, Services/Genres & v1.1.6+17 Sync', () {
@@ -505,29 +507,74 @@ void main() {
       expect(allSports.length, 4);
     });
 
-    test('all 4 version locations are synced to 1.2.3+31', () {
-      expect(FloxVersionService.appVersion, '1.2.3');
-      expect(FloxVersionService.appBuildNumber, '31');
-      expect(FloxChangelogData.releases.first.version, 'v1.2.3');
+    test('Link to TV profile sync renames default Admin, switches existing, or creates new', () async {
+      SharedPreferences.setMockInitialValues({});
+      FloxProfileStorage.cachedProfiles = [];
+      FloxProfileStorage.activeProfileId = 'admin';
+
+      // Case 1: Only default Admin + Kids exist -> renames default Admin to Kam
+      final renamed = await FloxProfileStorage.applySyncedProfileMetadata({
+        'profile': {
+          'id': 'kam',
+          'name': 'Kam',
+          'avatarId': 'wolf',
+          'color1Value': 0xFF0284C7,
+          'color2Value': 0xFF38BDF8,
+        },
+      });
+      expect(renamed, isNotNull);
+      expect(renamed!.name, 'Kam');
+      expect(renamed.avatarId, 'wolf');
+      expect(FloxProfileStorage.activeProfileNotifier.value?.name, 'Kam');
+
+      // Case 2: Existing profile with matching name -> switches & preserves
+      final existing = await FloxProfileStorage.applySyncedProfileMetadata({
+        'profileName': 'Kam',
+        'avatarId': 'eagle',
+      });
+      expect(existing, isNotNull);
+      expect(existing!.id, renamed.id);
+      expect(existing.avatarId, 'eagle');
+
+      // Case 3: Custom profile already exists -> creates new profile & activates it
+      final created = await FloxProfileStorage.applySyncedProfileMetadata({
+        'profile': {
+          'id': 'alex',
+          'name': 'Alex',
+          'avatarId': 'lion',
+          'color1Value': 0xFF059669,
+          'color2Value': 0xFF34D399,
+        },
+      });
+      expect(created, isNotNull);
+      expect(created!.name, 'Alex');
+      expect(FloxProfileStorage.activeProfileId, created.id);
+      expect(FloxProfileStorage.activeProfileNotifier.value?.name, 'Alex');
+    });
+
+    test('all 4 version locations are synced to 1.2.4+32', () {
+      expect(FloxVersionService.appVersion, '1.2.4');
+      expect(FloxVersionService.appBuildNumber, '32');
+      expect(FloxChangelogData.releases.first.version, 'v1.2.4');
       expect(
         FloxChangelogData.releases.map((r) => r.version).take(5).toList(),
-        ['v1.2.3', 'v1.2.2', 'v1.2.1', 'v1.2.0', 'v1.1.16'],
+        ['v1.2.4', 'v1.2.3', 'v1.2.2', 'v1.2.1', 'v1.2.0'],
       );
 
       final pubspecText = File('pubspec.yaml').readAsStringSync();
-      expect(pubspecText, contains('version: 1.2.3+31'));
+      expect(pubspecText, contains('version: 1.2.4+32'));
 
       final rootVer = jsonDecode(File('version.json').readAsStringSync())
           as Map<String, dynamic>;
-      expect(rootVer['version'], '1.2.3');
-      expect(rootVer['build_number'], '31');
-      expect(rootVer['buildNumber'], 31);
+      expect(rootVer['version'], '1.2.4');
+      expect(rootVer['build_number'], '32');
+      expect(rootVer['buildNumber'], 32);
 
       final webVer = jsonDecode(File('web/version.json').readAsStringSync())
           as Map<String, dynamic>;
-      expect(webVer['version'], '1.2.3');
-      expect(webVer['build_number'], '31');
-      expect(webVer['buildNumber'], 31);
+      expect(webVer['version'], '1.2.4');
+      expect(webVer['build_number'], '32');
+      expect(webVer['buildNumber'], 32);
     });
   });
 }

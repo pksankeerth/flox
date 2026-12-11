@@ -192,6 +192,20 @@ class FloxProfile {
 class FloxProfileStorage {
   static String activeProfileId = 'admin';
   static List<FloxProfile> cachedProfiles = [];
+  static final ValueNotifier<FloxProfile?> activeProfileNotifier =
+      ValueNotifier<FloxProfile?>(null);
+
+  static void _emitActiveProfile() {
+    for (final p in cachedProfiles) {
+      if (p.id == activeProfileId) {
+        activeProfileNotifier.value = p;
+        return;
+      }
+    }
+    if (cachedProfiles.isNotEmpty) {
+      activeProfileNotifier.value = cachedProfiles.first;
+    }
+  }
 
   static const String _profilesListKey = 'flox_profiles_list_v2';
   static const String _lastProfileIdKey = 'flox_last_active_profile_id_v2';
@@ -263,6 +277,7 @@ class FloxProfileStorage {
       _profilesListKey,
       jsonEncode(profiles.map((p) => p.toJson()).toList()),
     );
+    _emitActiveProfile();
   }
 
   static Future<FloxProfile?> getActiveProfile() async {
@@ -271,9 +286,16 @@ class FloxProfileStorage {
     final prefs = await SharedPreferences.getInstance();
     final savedId = prefs.getString(_lastProfileIdKey) ?? activeProfileId;
     for (final p in list) {
-      if (p.id == savedId) return p;
+      if (p.id == savedId) {
+        activeProfileNotifier.value = p;
+        return p;
+      }
     }
-    return list.isNotEmpty ? list.first : null;
+    final fallback = list.isNotEmpty ? list.first : null;
+    if (fallback != null) {
+      activeProfileNotifier.value = fallback;
+    }
+    return fallback;
   }
 
   static Future<void> setAdultUnlocked(String profileId, bool unlocked) async {
@@ -301,6 +323,7 @@ class FloxProfileStorage {
 
     activeProfileId = normalizedId;
     await prefs.setString(_lastProfileIdKey, activeProfileId);
+    _emitActiveProfile();
 
     // 1. Restore saved Default Player Mode
     final savedPlayerIdx = prefs.getInt(_playerModeKey);
@@ -603,5 +626,165 @@ class FloxProfileStorage {
         restoredRepos,
       );
     }
+  }
+
+  static Map<String, dynamic> buildSyncProfileMetadata(FloxProfile profile) => {
+        'id': profile.id,
+        'name': profile.name,
+        'avatarId': profile.avatarId,
+        'color1Value': profile.color1Value,
+        'color2Value': profile.color2Value,
+        'iconCodePoint': profile.iconCodePoint,
+        'role': profile.role.name,
+        'tag': profile.tag,
+      };
+
+  static int? _parseColorInt(dynamic raw) {
+    if (raw is int) return raw;
+    if (raw is num) return raw.toInt();
+    final s = (raw ?? '').toString().trim();
+    if (s.isEmpty) return null;
+    if (s.startsWith('#')) {
+      final hex = s.substring(1);
+      final normalized = hex.length == 6 ? 'FF$hex' : hex;
+      return int.tryParse(normalized, radix: 16);
+    }
+    if (s.startsWith('0x') || s.startsWith('0X')) {
+      return int.tryParse(s.substring(2), radix: 16);
+    }
+    return int.tryParse(s);
+  }
+
+  /// Applies incoming sender profile metadata from a QR / Link to TV payload.
+  /// - If a local profile with the same name already exists, switches to it
+  ///   so incoming connections/settings merge into that profile.
+  /// - If the receiver only has default profiles (e.g. default `Admin`), renames
+  ///   the default `Admin` profile to the incoming name and activates it.
+  /// - Otherwise creates a new profile with the incoming name/avatar/colors and
+  ///   activates it.
+  static Future<FloxProfile?> applySyncedProfileMetadata(
+    Map<String, dynamic> rootMap,
+  ) async {
+    final rawProfile = rootMap['profile'] ??
+        rootMap['activeProfile'] ??
+        rootMap['senderProfile'];
+    final profileMap = rawProfile is Map
+        ? Map<String, dynamic>.from(rawProfile)
+        : const <String, dynamic>{};
+
+    final incomingName = (profileMap['name'] ??
+            rootMap['profileName'] ??
+            rootMap['profile_name'] ??
+            '')
+        .toString()
+        .trim();
+    if (incomingName.isEmpty) return null;
+
+    final incomingIdRaw = (profileMap['id'] ??
+            rootMap['profileId'] ??
+            rootMap['profile_id'] ??
+            '')
+        .toString()
+        .trim();
+    final incomingAvatarId = (profileMap['avatarId'] ??
+            profileMap['avatar'] ??
+            rootMap['avatarId'] ??
+            '')
+        .toString()
+        .trim();
+    final incomingColor1 = _parseColorInt(
+      profileMap['color1Value'] ??
+          profileMap['color1'] ??
+          rootMap['color1Value'],
+    );
+    final incomingColor2 = _parseColorInt(
+      profileMap['color2Value'] ??
+          profileMap['color2'] ??
+          rootMap['color2Value'],
+    );
+    final incomingIconCode = _parseColorInt(
+      profileMap['iconCodePoint'] ?? rootMap['iconCodePoint'],
+    );
+
+    final profiles = List<FloxProfile>.from(await loadProfiles());
+    final lowerName = incomingName.toLowerCase();
+
+    // 1. Existing local profile with matching name -> switch & merge
+    final matchIdx =
+        profiles.indexWhere((p) => p.name.trim().toLowerCase() == lowerName);
+    if (matchIdx >= 0) {
+      final existing = profiles[matchIdx];
+      final updated = existing.copyWith(
+        avatarId: incomingAvatarId.isNotEmpty ? incomingAvatarId : null,
+        color1Value: incomingColor1,
+        color2Value: incomingColor2,
+        iconCodePoint: incomingIconCode,
+      );
+      profiles[matchIdx] = updated;
+      await saveProfiles(profiles);
+      if (activeProfileId != updated.id) {
+        await loadForProfile(updated.id);
+      } else {
+        activeProfileNotifier.value = updated;
+      }
+      return updated;
+    }
+
+    // 2. Receiver only has default profiles (Admin, or default Admin + Kids)
+    final hasOnlyDefaultProfiles = profiles.isNotEmpty &&
+        profiles.every((p) =>
+            (p.id == 'admin' && p.name.trim().toLowerCase() == 'admin') ||
+            (p.id == 'kids' && p.name.trim().toLowerCase() == 'kids'));
+    final defaultAdminIdx = profiles.indexWhere(
+      (p) => p.id == 'admin' && p.name.trim().toLowerCase() == 'admin',
+    );
+    if (hasOnlyDefaultProfiles && defaultAdminIdx >= 0) {
+      final adminProfile = profiles[defaultAdminIdx];
+      final renamed = adminProfile.copyWith(
+        name: incomingName,
+        avatarId: incomingAvatarId.isNotEmpty ? incomingAvatarId : null,
+        color1Value: incomingColor1,
+        color2Value: incomingColor2,
+        iconCodePoint: incomingIconCode,
+      );
+      profiles[defaultAdminIdx] = renamed;
+      await saveProfiles(profiles);
+      if (activeProfileId != renamed.id) {
+        await loadForProfile(renamed.id);
+      } else {
+        activeProfileNotifier.value = renamed;
+      }
+      return renamed;
+    }
+
+    // 3. Create a new profile with the incoming name/avatar/colors and activate it
+    var candidateId = (incomingIdRaw.isNotEmpty ? incomingIdRaw : incomingName)
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9_]+'), '_')
+        .replaceAll(RegExp(r'^_+|_+$'), '');
+    if (candidateId.isEmpty) {
+      candidateId = 'profile_${DateTime.now().millisecondsSinceEpoch}';
+    }
+    if (profiles.any((p) => p.id == candidateId)) {
+      candidateId = '${candidateId}_${DateTime.now().millisecondsSinceEpoch}';
+    }
+
+    final created = FloxProfile(
+      id: candidateId,
+      name: incomingName,
+      tag: (profileMap['tag'] ?? 'Member').toString().trim().isNotEmpty
+          ? (profileMap['tag'] ?? 'Member').toString().trim()
+          : 'Member',
+      role: ProfileRole.admin,
+      isAdultUnlocked: true,
+      color1Value: incomingColor1 ?? 0xFFF43F5E,
+      color2Value: incomingColor2 ?? 0xFFFB7185,
+      iconCodePoint: incomingIconCode ?? Icons.person_rounded.codePoint,
+      avatarId: incomingAvatarId.isNotEmpty ? incomingAvatarId : 'fox',
+    );
+    profiles.add(created);
+    await saveProfiles(profiles);
+    await loadForProfile(created.id);
+    return created;
   }
 }

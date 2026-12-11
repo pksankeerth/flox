@@ -3584,10 +3584,16 @@ class FloxIptvIngestionService {
       return 'Missing FLOX Cloud Sync code or endpoint.';
     }
 
+    final activeProfile = await FloxProfileStorage.getActiveProfile();
     final payload = {
       'code': code,
       'device': FloxSettingsStore.linkedDeviceLabel,
       'email': FloxSettingsStore.linkedAccountEmail,
+      if (activeProfile != null) ...{
+        'profile': FloxProfileStorage.buildSyncProfileMetadata(activeProfile),
+        'profileName': activeProfile.name,
+        'profileId': activeProfile.id,
+      },
       'playlists': FloxSettingsStore.iptvSources
           .map((s) => {
                 'name': s.name,

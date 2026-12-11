@@ -1,11 +1,11 @@
 {
   "app_name": "FLOX",
-  "version": "1.2.3",
-  "build_number": "31",
-  "buildNumber": 31,
+  "version": "1.2.4",
+  "build_number": "32",
+  "buildNumber": 32,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.3+31/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.3+31/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.3+31/app-release.apk",
-  "notes": "v1.2.3+31: Universal cross-platform startup update banner & Settings badge, 1-click Android/Fire TV APK installer (with REQUEST_INSTALL_PACKAGES + FileProvider) & Web cache-busting reloader, plus automated GitHub Release + GitHub Pages CI pipeline."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.4+32/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.4+32/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.4+32/app-release.apk",
+  "notes": "v1.2.4+32: QR / Link to TV sync now includes sender profile metadata (name, avatar/colors, profile ID) and automatically switches, renames default Admin, or creates & activates the synced profile on the receiving device."
 }

@@ -13,6 +13,14 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.2.4',
+      title: 'QR / Link to TV Active Profile Metadata Transfer',
+      changes: [
+        'Included active sender profile metadata (profile name, avatar/colors, and profile ID) in QR / Link to TV sync payloads',
+        'Updated Link to TV payload receiver to switch & merge into an existing matching profile, rename default Admin when only default profiles exist, or create & activate the incoming profile so Home immediately displays Welcome, <ProfileName>',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.2.3',
       title: 'Universal Startup Update Banner, 1-Click APK/Web Installer & Automated Release Pipeline',
       changes: [

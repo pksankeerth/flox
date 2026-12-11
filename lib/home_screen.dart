@@ -136,6 +136,9 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
       if (mounted && isMenuOpen) setState(() {});
     });
     unawaited(FloxVersionService.instance.load(forceRefresh: kIsWeb));
+    FloxProfileStorage.activeProfileNotifier.addListener(
+      _onActiveProfileChanged,
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       unawaited(UpdateService.instance.checkForUpdate());
@@ -150,8 +153,18 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
     }
   }
 
+  void _onActiveProfileChanged() {
+    final updated = FloxProfileStorage.activeProfileNotifier.value;
+    if (mounted && updated != null) {
+      setState(() => _activeProfile = updated);
+    }
+  }
+
   @override
   void dispose() {
+    FloxProfileStorage.activeProfileNotifier.removeListener(
+      _onActiveProfileChanged,
+    );
     WidgetsBinding.instance.removeObserver(this);
     _clockTimer?.cancel();
     _homeScrollController.dispose();

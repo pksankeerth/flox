@@ -160,6 +160,7 @@ class FloxQrImportService {
     int addonsAdded = 0;
     int csReposAdded = 0;
     String linkedEmail = '';
+    FloxProfile? syncedProfile;
 
     Map<String, dynamic>? rootMap;
     if (trimmed.startsWith('{')) {
@@ -172,6 +173,8 @@ class FloxQrImportService {
     }
 
     if (rootMap != null) {
+      syncedProfile =
+          await FloxProfileStorage.applySyncedProfileMetadata(rootMap);
       final rawEmail = (rootMap['email'] ?? '').toString().trim();
       if (rawEmail.isNotEmpty) {
         FloxSettingsStore.linkedAccountEmail = rawEmail;
@@ -667,6 +670,9 @@ class FloxQrImportService {
     if (addonsAdded > 0) parts.add('$addonsAdded addon(s)');
     if (csReposAdded > 0) parts.add('$csReposAdded CloudStream repo(s)');
 
+    if (parts.isEmpty && syncedProfile != null) {
+      return 'Synced profile "${syncedProfile.name}"!';
+    }
     if (parts.isEmpty && linkedEmail.isNotEmpty) {
       return 'Linked FLOX account ($linkedEmail)!';
     }
@@ -674,7 +680,10 @@ class FloxQrImportService {
       return 'No valid playlists, connections, trackers, addons, or CloudStream repos found.';
     }
     final prefix = linkedEmail.isNotEmpty ? '[$linkedEmail] ' : '';
-    return '${prefix}Imported ${parts.join(', ')} for active profile!';
+    final profileLabel = syncedProfile != null
+        ? 'profile "${syncedProfile.name}"'
+        : 'active profile';
+    return '${prefix}Imported ${parts.join(', ')} for $profileLabel!';
   }
 
   static Future<void> showImportDialog(
