@@ -963,17 +963,41 @@ class _TmdbDiscoverTitle {
 class FloxServiceCatalogScreen extends StatefulWidget {
   final FloxStreamingServiceSpec? service;
   final FloxGenrePreset? genre;
+  final FloxGenrePreset? filterGenre;
+  final String? originCountry;
+  final bool initialIsTv;
 
   const FloxServiceCatalogScreen._({
     this.service,
     this.genre,
+    this.filterGenre,
+    this.originCountry,
+    this.initialIsTv = false,
   });
 
-  factory FloxServiceCatalogScreen.forService(FloxStreamingServiceSpec service) =>
-      FloxServiceCatalogScreen._(service: service);
+  factory FloxServiceCatalogScreen.forService(
+    FloxStreamingServiceSpec service, {
+    FloxGenrePreset? filterGenre,
+    String? originCountry,
+    bool initialIsTv = false,
+  }) =>
+      FloxServiceCatalogScreen._(
+        service: service,
+        filterGenre: filterGenre,
+        originCountry: originCountry,
+        initialIsTv: initialIsTv,
+      );
 
-  factory FloxServiceCatalogScreen.forGenre(FloxGenrePreset genre) =>
-      FloxServiceCatalogScreen._(genre: genre);
+  factory FloxServiceCatalogScreen.forGenre(
+    FloxGenrePreset genre, {
+    String? originCountry,
+    bool initialIsTv = false,
+  }) =>
+      FloxServiceCatalogScreen._(
+        genre: genre,
+        originCountry: originCountry,
+        initialIsTv: initialIsTv,
+      );
 
   @override
   State<FloxServiceCatalogScreen> createState() =>
@@ -997,22 +1021,35 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
   final Map<String, ({List<_TmdbDiscoverTitle> items, int page, int totalPages})>
       _tabCache = {};
 
-  String get _headerTitle =>
-      widget.service?.name ?? widget.genre?.name ?? 'Catalog';
+  String get _headerTitle {
+    final base = widget.service?.name ?? widget.genre?.name ?? 'Catalog';
+    final tags = <String>[
+      if (widget.filterGenre != null) widget.filterGenre!.name,
+      if ((widget.originCountry ?? '').trim().isNotEmpty &&
+          widget.originCountry != 'All')
+        widget.originCountry!.trim().toUpperCase(),
+    ];
+    return tags.isEmpty ? base : '$base • ${tags.join(' · ')}';
+  }
 
   Color get _accentColor =>
       widget.service?.accentColor ??
       widget.genre?.accentColor ??
       const Color(0xFF38BDF8);
 
-  String get _cacheKey => '${_isTvTab ? 'tv' : 'movie'}_$_activeRegion';
+  String get _cacheKey =>
+      '${_isTvTab ? 'tv' : 'movie'}_${_activeRegion}_${widget.filterGenre?.id ?? ''}_${widget.originCountry ?? ''}';
 
   @override
   void initState() {
     super.initState();
+    _isTvTab = widget.initialIsTv;
     final svc = widget.service;
+    final normOrigin = (widget.originCountry ?? '').trim().toUpperCase();
     final configuredRegion = FloxSettingsStore.watchRegion.trim().toUpperCase();
-    if (svc != null) {
+    if (normOrigin.isNotEmpty && normOrigin != 'ALL') {
+      _activeRegion = normOrigin;
+    } else if (svc != null) {
       _activeRegion = svc.supportedRegions.contains(configuredRegion)
           ? configuredRegion
           : svc.defaultRegion;
@@ -1123,15 +1160,21 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
         if (widget.service != null) {
           qp['with_watch_providers'] = providerQuery;
           qp['watch_region'] = region;
-        } else if (widget.genre != null) {
+        }
+        final activeGenre = widget.genre ?? widget.filterGenre;
+        if (activeGenre != null) {
           final genreId = _isTvTab
-              ? (widget.genre!.tmdbTvGenreId > 0
-                  ? widget.genre!.tmdbTvGenreId
+              ? (activeGenre.tmdbTvGenreId > 0
+                  ? activeGenre.tmdbTvGenreId
                   : FloxWatchProviderCatalog.tvGenreIdForMovieGenre(
-                      widget.genre!.tmdbMovieGenreId,
+                      activeGenre.tmdbMovieGenreId,
                     ))
-              : widget.genre!.tmdbMovieGenreId;
+              : activeGenre.tmdbMovieGenreId;
           qp['with_genres'] = genreId.toString();
+        }
+        final normOrigin = (widget.originCountry ?? '').trim().toUpperCase();
+        if (normOrigin.isNotEmpty && normOrigin != 'ALL') {
+          qp['with_origin_country'] = normOrigin;
         }
 
         final req = FloxIptvIngestionService.buildTmdbRequest(

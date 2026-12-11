@@ -1,11 +1,11 @@
 {
   "app_name": "FLOX",
-  "version": "1.1.16",
-  "build_number": "27",
-  "buildNumber": 27,
+  "version": "1.2.0",
+  "build_number": "28",
+  "buildNumber": 28,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.1.16/flox-v1.1.16.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.1.16/flox-v1.1.16.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.1.16/flox-v1.1.16.apk",
-  "notes": "v1.1.16+27: Fix D-pad traversal into Player Deck & IPTV Live|Movies|Series switcher, high-contrast TV pill styling, paginated full Emby/Jellyfin/Silo/WebDAV library sync, and live SportsHub Match Center."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.0/flox-v1.2.0.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.0/flox-v1.2.0.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.0/flox-v1.2.0.apk",
+  "notes": "v1.2.0+28: Discovery top-level Genre & Country filters across global, Indian OTT, and Stremio catalogs; Split-Pane TV Keyboard + wide federated multi-source Search across TMDB Pages 1-3, Stremio addons, IPTV VOD, Emby, Jellyfin, Silo, and WebDAV."
 }

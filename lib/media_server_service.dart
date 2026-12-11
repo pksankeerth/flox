@@ -471,6 +471,55 @@ class FloxMediaServerService {
     return out;
   }
 
+  /// Live server-side search against connected Emby or Jellyfin servers
+  /// (`/Users/{userId}/Items?Recursive=true&SearchTerm=$query`).
+  Future<List<FloxMediaServerItemRecord>> searchEmbyOrJellyfinLive({
+    required String sourceKind,
+    required ServiceConnectionItem server,
+    required String query,
+    required String sourceLabel,
+    int limit = 40,
+  }) async {
+    final cleanQ = query.trim();
+    final rawBase = cleanBaseUrl(server.serverUrl);
+    if (cleanQ.isEmpty || rawBase.isEmpty) return const [];
+    try {
+      final auth = await _authenticateEmbyOrJellyfin(server, rawBase);
+      final endpoint = auth.userId.isNotEmpty
+          ? '${auth.effectiveBase}/Users/${auth.userId}/Items'
+          : '${auth.effectiveBase}/Items';
+      final uri = Uri.parse(endpoint).replace(queryParameters: {
+        if (auth.token.isNotEmpty) 'api_key': auth.token,
+        'Recursive': 'true',
+        'IncludeItemTypes': 'Movie,Series',
+        'SearchTerm': cleanQ,
+        'Fields': 'Overview,Genres,ProviderIds,MediaSources,ProductionYear',
+        'Limit': '$limit',
+      });
+      final res = await FloxIptvIngestionService.resilientGet(
+        uri.toString(),
+        extraHeaders: auth.headers,
+        timeout: const Duration(seconds: 10),
+      );
+      if (res.statusCode != 200) return const [];
+      final parsed = await compute(
+        _parseEmbyPageToSqlRowsIsolate,
+        <String, Object>{
+          'bytes': res.bodyBytes,
+          'sourceKind': sourceKind,
+          'effectiveBase': auth.effectiveBase,
+          'userId': auth.userId,
+          'token': auth.token,
+          'sourceLabel': sourceLabel,
+          'startSortIndex': 0,
+        },
+      );
+      return parsed.rows.map(FloxMediaServerItemRecord.fromSqlRow).toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
   /// Syncs the ENTIRE Silo or WebDAV library via recursive BFS directory traversal
   /// (`PROPFIND` `Depth: 1` queue per subfolder, plus paginated Silo JSON when
   /// supported) and writes all indexed items to SQLite `my_media_items`.

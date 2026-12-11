@@ -13,6 +13,15 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.2.0',
+      title: 'Discovery Top-Level Genre/Country Filters & Split-Pane Federated Multi-Source Search',
+      changes: [
+        'Added D-pad focusable top-level Genre & Country filter pill bars and active filter reset bar on Discovery, refreshing all global OTT, Indian regional OTT (JioHotstar, ZEE5, SonyLIV, aha, Sun NXT, Amazon MX Player), and installed Stremio catalog rows simultaneously with 250ms debounce and drill-down filter preservation',
+        'Rebuilt Search into a split-pane Left TV Keyboard (6x6 focusable grid + physical keyboard typing) and Right Federated Results view across TMDB Pages 1-3, installed Stremio catalog addons, instant SQLite IPTV VOD, and SQLite + live Emby/Jellyfin/Silo/WebDAV media servers with deduplication, Load More pagination, Recent & Trending Searches',
+        'Enabled full Flutter Web parity with sqflite_common_ffi_web IndexedDB persistence, hls.js + mpegts.js + HTML5 video routing, and CORS proxy relay',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.1.16',
       title: 'D-Pad Deck & Switcher Navigation, High-Contrast TV Pills, Full Media Server Sync & Live SportsHub',
       changes: [

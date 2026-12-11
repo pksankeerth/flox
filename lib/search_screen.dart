@@ -2,41 +2,85 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
+import 'addons_screen.dart';
 import 'details_screen.dart';
 import 'flox_typography.dart';
+import 'iptv_ingestion.dart';
+import 'iptv_service.dart';
+import 'media_server_service.dart';
+import 'playback_provider_service.dart';
 import 'player_screen.dart';
-import 'profile_storage.dart';
+import 'settings_screen.dart';
 import 'tv_focus.dart';
+import 'vod_screen.dart';
 
-enum SearchResultKind { movie, series, iptv }
+enum FloxSearchBucket {
+  all,
+  movies,
+  series,
+  iptvVod,
+  emby,
+  jellyfin,
+  silo,
+  webdav,
+}
 
-class SearchMediaEntry {
+class FloxFederatedSearchItem {
   final String id;
+  final String imdbId;
   final String title;
+  final String year;
   final String rating;
-  final String maturity;
   final String meta;
   final String synopsis;
+  final String posterUrl;
   final String backdropUrl;
-  final SearchResultKind kind;
-  final String? streamUrl;
-  final bool isRestricted;
+  final String sourceBadge;
+  final FloxSearchBucket bucket;
+  final String mediaType; // 'movie' or 'series'
+  final FloxVodItem? vodItem;
+  final FloxMediaServerItemRecord? mediaServerRecord;
 
-  const SearchMediaEntry({
+  const FloxFederatedSearchItem({
     required this.id,
+    this.imdbId = '',
     required this.title,
-    required this.rating,
-    this.maturity = 'NR',
+    this.year = '',
+    this.rating = '',
     required this.meta,
     required this.synopsis,
+    required this.posterUrl,
     required this.backdropUrl,
-    required this.kind,
-    this.streamUrl,
-    this.isRestricted = false,
+    required this.sourceBadge,
+    required this.bucket,
+    required this.mediaType,
+    this.vodItem,
+    this.mediaServerRecord,
   });
 
-  String get mediaTypeArg => kind == SearchResultKind.series ? 'series' : 'movie';
+  String get dedupeKey {
+    final cleanImdb = imdbId.trim().toLowerCase();
+    if (cleanImdb.startsWith('tt')) return 'imdb:$cleanImdb';
+    final normTitle =
+        title.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '');
+    final normYear = year.trim();
+    return 'ty:$normTitle:$normYear';
+  }
+}
+
+class _StremioSearchCatalog {
+  final String addonName;
+  final String manifestUrl;
+  final String type; // 'movie' or 'series'
+  final String id;
+
+  const _StremioSearchCatalog({
+    required this.addonName,
+    required this.manifestUrl,
+    required this.type,
+    required this.id,
+  });
 }
 
 class FloxSearchScreen extends StatefulWidget {
@@ -47,395 +91,778 @@ class FloxSearchScreen extends StatefulWidget {
 }
 
 class _FloxSearchScreenState extends State<FloxSearchScreen> {
-  final TextEditingController _searchController = TextEditingController();
-  final FocusNode _searchInputFocusNode =
-      FocusNode(debugLabel: 'search_input');
-  final FocusNode _firstTabFocusNode =
-      FocusNode(debugLabel: 'search_first_tab');
-  Timer? _debounce;
+  static const Color _bg = Color(0xFF090B10);
+  static const Color _accentCyan = Color(0xFF00E5FF);
+  static const String _recentPrefsKey = 'flox_recent_searches_v1';
 
-  FloxProfile? _activeProfile;
-  String _query = '';
-  String _selectedTab = 'All'; // All, Movies, Series, IPTV
-  bool _isSearching = false;
-  List<SearchMediaEntry> _results = [];
-
-  static const List<String> _tabs = ['All', 'Movies', 'Series', 'IPTV'];
-
-  // Lightweight live/IPTV sample entries searchable immediately alongside Cinemeta
-  static const List<SearchMediaEntry> _iptvCatalog = [
-    SearchMediaEntry(
-      id: 'iptv-nasa',
-      title: 'NASA TV Public Live',
-      rating: '',
-      maturity: 'G',
-      meta: 'IPTV • Live • Space & Science',
-      synopsis: 'Live spaceflight coverage, ISS views, and science programming.',
-      backdropUrl: '',
-      kind: SearchResultKind.iptv,
-      streamUrl:
-          'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4',
-    ),
-    SearchMediaEntry(
-      id: 'iptv-sports-hd',
-      title: 'FLOX Sports & Highlights Live',
-      rating: '',
-      maturity: 'PG',
-      meta: 'IPTV • Live • Sports',
-      synopsis: 'Live sports highlights, match recaps, and studio feeds.',
-      backdropUrl: '',
-      kind: SearchResultKind.iptv,
-      streamUrl:
-          'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4',
-    ),
-    SearchMediaEntry(
-      id: 'iptv-cinema-247',
-      title: 'FLOX Cinema 24/7',
-      rating: '',
-      maturity: 'PG-13',
-      meta: 'IPTV • Live • Movies',
-      synopsis: 'Continuous widescreen movie stream channel.',
-      backdropUrl: '',
-      kind: SearchResultKind.iptv,
-      streamUrl:
-          'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerFun.mp4',
-    ),
+  static const List<String> _abcKeys = [
+    'A', 'B', 'C', 'D', 'E', 'F',
+    'G', 'H', 'I', 'J', 'K', 'L',
+    'M', 'N', 'O', 'P', 'Q', 'R',
+    'S', 'T', 'U', 'V', 'W', 'X',
+    'Y', 'Z', '0', '1', '2', '3',
+    '4', '5', '6', '7', '8', '9',
   ];
 
-  bool get _canAccessRestricted => _activeProfile?.canAccessAdultGenres ?? false;
+  static const List<String> _numSymKeys = [
+    '1', '2', '3', '4', '5', '6',
+    '7', '8', '9', '0', '-', ':',
+    '&', '\'', '.', '!', '?', '/',
+    'A', 'B', 'C', 'D', 'E', 'F',
+    'G', 'H', 'I', 'J', 'K', 'L',
+    'M', 'N', 'O', 'P', 'Q', 'R',
+  ];
+
+  static const List<String> _trendingSearches = [
+    'Dune',
+    'Spider-Man',
+    'Avengers',
+    'Stranger Things',
+    'Interstellar',
+    'Breaking Bad',
+    'Oppenheimer',
+    'Inception',
+    'RRR',
+    'Squid Game',
+  ];
+
+  static const List<({FloxSearchBucket bucket, String label})> _sourceTabs = [
+    (bucket: FloxSearchBucket.all, label: 'All'),
+    (bucket: FloxSearchBucket.movies, label: 'Movies'),
+    (bucket: FloxSearchBucket.series, label: 'Series'),
+    (bucket: FloxSearchBucket.iptvVod, label: 'IPTV VOD'),
+    (bucket: FloxSearchBucket.emby, label: 'Emby'),
+    (bucket: FloxSearchBucket.jellyfin, label: 'Jellyfin'),
+    (bucket: FloxSearchBucket.silo, label: 'Silo'),
+    (bucket: FloxSearchBucket.webdav, label: 'WebDAV'),
+  ];
+
+  String _query = '';
+  bool _isNumericKeyboard = false;
+  FloxSearchBucket _selectedBucket = FloxSearchBucket.all;
+  bool _isSearchingNetwork = false;
+  int _searchSeq = 0;
+  Timer? _debounceTimer;
+
+  List<String> _recentSearches = const [];
+  List<_StremioSearchCatalog> _stremioSearchCatalogs = const [];
+
+  final Map<FloxSearchBucket, List<FloxFederatedSearchItem>> _resultsByBucket = {
+    FloxSearchBucket.movies: [],
+    FloxSearchBucket.series: [],
+    FloxSearchBucket.iptvVod: [],
+    FloxSearchBucket.emby: [],
+    FloxSearchBucket.jellyfin: [],
+    FloxSearchBucket.silo: [],
+    FloxSearchBucket.webdav: [],
+  };
+
+  int _movieTmdbPageLoaded = 3;
+  int _movieTmdbTotalPages = 3;
+  int _seriesTmdbPageLoaded = 3;
+  int _seriesTmdbTotalPages = 3;
+  bool _loadingMoreMovies = false;
+  bool _loadingMoreSeries = false;
+
+  final FocusNode _keyboardAnchorFocus =
+      FocusNode(debugLabel: 'search_kb_first_key');
+  final FocusNode _resultsAnchorFocus =
+      FocusNode(debugLabel: 'search_results_first_tab');
 
   @override
   void initState() {
     super.initState();
-    FloxTvBackCoordinator.register(_handleSearchInnerBack);
-    _loadProfile();
+    FloxTvBackCoordinator.register(_handleSearchBack);
+    _loadRecentSearches();
+    unawaited(_discoverSearchableStremioCatalogs());
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      if (_searchInputFocusNode.canRequestFocus) {
-        _searchInputFocusNode.requestFocus();
-      } else if (_firstTabFocusNode.canRequestFocus) {
-        _firstTabFocusNode.requestFocus();
+      if (mounted && _keyboardAnchorFocus.canRequestFocus) {
+        _keyboardAnchorFocus.requestFocus();
       }
     });
   }
 
-  bool _handleSearchInnerBack() {
+  @override
+  void dispose() {
+    FloxTvBackCoordinator.unregister(_handleSearchBack);
+    _debounceTimer?.cancel();
+    _keyboardAnchorFocus.dispose();
+    _resultsAnchorFocus.dispose();
+    super.dispose();
+  }
+
+  bool _handleSearchBack() {
     if (!mounted) return false;
-    final kbOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
-    if (kbOpen || _searchInputFocusNode.hasFocus) {
-      SystemChannels.textInput.invokeMethod<void>('TextInput.hide');
-      _searchInputFocusNode.unfocus();
-      if (_firstTabFocusNode.canRequestFocus) {
-        _firstTabFocusNode.requestFocus();
-      }
+    if (_selectedBucket != FloxSearchBucket.all) {
+      setState(() => _selectedBucket = FloxSearchBucket.all);
       return true;
     }
-    if (_query.isNotEmpty || _selectedTab != 'All') {
-      _debounce?.cancel();
-      _searchController.clear();
-      setState(() {
-        _query = '';
-        _selectedTab = 'All';
-        _results = [];
-        _isSearching = false;
-      });
-      if (_searchInputFocusNode.canRequestFocus) {
-        _searchInputFocusNode.requestFocus();
-      }
+    if (_query.isNotEmpty) {
+      _clearQuery();
       return true;
     }
     return false;
   }
 
-  Future<void> _loadProfile() async {
-    final profile = await FloxProfileStorage.getActiveProfile();
-    if (mounted) {
-      setState(() => _activeProfile = profile);
-    }
-  }
-
-  @override
-  void dispose() {
-    FloxTvBackCoordinator.unregister(_handleSearchInnerBack);
-    _debounce?.cancel();
-    _searchController.dispose();
-    _searchInputFocusNode.dispose();
-    _firstTabFocusNode.dispose();
-    super.dispose();
-  }
-
-  bool _containsRestrictedKeyword(String text) {
-    final lower = text.toLowerCase();
-    return lower.contains('romance') ||
-        lower.contains('adult') ||
-        lower.contains('erotic') ||
-        lower.contains('xxx') ||
-        lower.contains('nsfw');
-  }
-
-  String _inferMaturity({
-    required Map<String, dynamic> rawMeta,
-    required List<String> genres,
-    required String name,
-    required String synopsis,
-    required bool isSeries,
-  }) {
-    String? normalizeRating(String raw) {
-      final clean = raw.trim().toUpperCase();
-      if (clean.isEmpty) return null;
-
-      if (clean.contains('TV-MA') || clean.contains('TVMA')) return 'TV-MA';
-      if (clean.contains('TV-14') || clean.contains('TV14')) return 'TV-14';
-      if (clean.contains('TV-PG') || clean.contains('TVPG')) return 'TV-PG';
-      if (clean.contains('TV-Y7')) return 'TV-Y7';
-      if (clean.contains('TV-Y') || clean.contains('TVY')) return 'TV-Y';
-      if (clean.contains('TV-G') || clean.contains('TVG')) return 'TV-G';
-
-      if (clean.contains('NC-17') || clean.contains('NC17')) return 'NC-17';
-      if (clean.contains('PG-13') || clean.contains('PG13')) return 'PG-13';
-      if (clean == 'R' ||
-          clean.startsWith('R ') ||
-          clean.contains('(R)') ||
-          clean == 'RATED R') {
-        return 'R';
-      }
-      if (clean == 'PG' ||
-          clean.startsWith('PG ') ||
-          clean.contains('(PG)') ||
-          clean == 'RATED PG') {
-        return 'PG';
-      }
-      if (clean == 'G' ||
-          clean.startsWith('G ') ||
-          clean.contains('(G)') ||
-          clean == 'RATED G') {
-        return 'G';
-      }
-
-      if (clean == 'A' || clean.contains('18+') || clean.contains('R18')) {
-        return isSeries ? 'TV-MA' : 'R';
-      }
-      if (clean.contains('U/A 16+') ||
-          clean.contains('UA 16+') ||
-          clean.contains('16+') ||
-          clean.contains('15+') ||
-          clean.contains('U/A 13+') ||
-          clean.contains('UA 13+') ||
-          clean.contains('13+') ||
-          clean.contains('12+')) {
-        return isSeries ? 'TV-14' : 'PG-13';
-      }
-      if (clean.contains('U/A 7+') ||
-          clean.contains('UA 7+') ||
-          clean.contains('U/A') ||
-          clean.contains('UA')) {
-        return isSeries ? 'TV-PG' : 'PG';
-      }
-      if (clean == 'U' || clean.contains('ALL AGES')) {
-        return isSeries ? 'TV-G' : 'G';
-      }
-      if (clean.contains('UNRATED') ||
-          clean == 'NR' ||
-          clean == 'NOT RATED') {
-        return 'NR';
-      }
-      return null;
-    }
-
-    for (final key in const [
-      'certification',
-      'rated',
-      'mpaa',
-      'contentRating',
-      'ageRating',
-      'maturityRating',
-    ]) {
-      final val = rawMeta[key];
-      if (val != null) {
-        final parsed = normalizeRating(val.toString());
-        if (parsed != null) return parsed;
-      }
-    }
-
-    final links = rawMeta['links'];
-    if (links is List) {
-      for (final entry in links) {
-        if (entry is Map) {
-          final category = (entry['category'] ?? '').toString().toLowerCase();
-          final linkName = (entry['name'] ?? '').toString();
-          if (category.contains('cert') ||
-              category.contains('rating') ||
-              category.contains('maturity') ||
-              category.contains('age')) {
-            final parsed = normalizeRating(linkName);
-            if (parsed != null) return parsed;
-          }
-        }
-      }
-    }
-
-    final combined = '${genres.join(' ')} $name $synopsis'.toLowerCase();
-    if (combined.contains('erotic') ||
-        combined.contains('adult') ||
-        combined.contains('xxx') ||
-        combined.contains('nsfw') ||
-        combined.contains('horror') ||
-        combined.contains('slasher') ||
-        combined.contains('gore')) {
-      return isSeries ? 'TV-MA' : 'R';
-    }
-    if (combined.contains('thriller') ||
-        combined.contains('crime') ||
-        combined.contains('mystery') ||
-        combined.contains('action') ||
-        combined.contains('sci-fi') ||
-        combined.contains('adventure')) {
-      return isSeries ? 'TV-14' : 'PG-13';
-    }
-    if (combined.contains('animation') || combined.contains('family')) {
-      return isSeries ? 'TV-PG' : 'PG';
-    }
-    return 'NR';
-  }
-
-  void _onQueryChanged(String value) {
-    final trimmed = value.trim();
-    _debounce?.cancel();
-
-    setState(() {
-      _query = trimmed;
-      if (trimmed.isEmpty) {
-        _results = [];
-        _isSearching = false;
-      } else {
-        _isSearching = true;
-      }
-    });
-
-    if (trimmed.isEmpty) return;
-
-    _debounce = Timer(const Duration(milliseconds: 260), () {
-      _runDynamicSearch(trimmed);
-    });
-  }
-
-  Future<void> _runDynamicSearch(String query) async {
-    final encoded = Uri.encodeComponent(query);
-    final movieUri =
-        Uri.parse('https://v3-cinemeta.strem.io/catalog/movie/search=$encoded.json');
-    final seriesUri =
-        Uri.parse('https://v3-cinemeta.strem.io/catalog/series/search=$encoded.json');
-
-    final lowerQ = query.toLowerCase();
-    final iptvMatches = _iptvCatalog.where((ch) {
-      final matchesText = ch.title.toLowerCase().contains(lowerQ) ||
-          ch.meta.toLowerCase().contains(lowerQ) ||
-          ch.synopsis.toLowerCase().contains(lowerQ);
-      if (!matchesText) return false;
-      if (!_canAccessRestricted && ch.isRestricted) return false;
-      return true;
-    }).toList();
-
-    List<SearchMediaEntry> parseCinemeta(
-      String body,
-      SearchResultKind kind,
-    ) {
-      final isSeries = kind == SearchResultKind.series;
-      final decoded = jsonDecode(body) as Map<String, dynamic>;
-      final metas = (decoded['metas'] as List?) ?? [];
-
-      final out = <SearchMediaEntry>[];
-      for (final raw in metas.take(24)) {
-        if (raw is! Map) continue;
-        final m = Map<String, dynamic>.from(raw);
-        final id = (m['id'] ?? '').toString();
-        final name = (m['name'] ?? 'Untitled').toString();
-        final rating = (m['imdbRating'] ?? '').toString();
-        final genresList =
-            (m['genres'] as List?)?.map((e) => e.toString()).toList() ?? [];
-        final genres = genresList.take(2).join(' • ');
-        final year = (m['releaseInfo'] ?? '').toString();
-        final synopsis =
-            (m['description'] ?? 'No synopsis available.').toString();
-        final maturity = _inferMaturity(
-          rawMeta: m,
-          genres: genresList,
-          name: name,
-          synopsis: synopsis,
-          isSeries: isSeries,
-        );
-        final restricted = _containsRestrictedKeyword(name) ||
-            _containsRestrictedKeyword(synopsis) ||
-            genresList.any((g) => _containsRestrictedKeyword(g));
-
-        if (!_canAccessRestricted && restricted) continue;
-
-        final metaLine = [
-          isSeries ? 'Series' : 'Film',
-          maturity,
-          if (genres.isNotEmpty) genres,
-          if (year.isNotEmpty) year,
-        ].join(' • ');
-
-        final backdrop = (m['background'] ??
-                Uri.https(
-                  'images.metahub.space',
-                  '/background/medium/$id/img',
-                ).toString())
-            .toString();
-
-        out.add(
-          SearchMediaEntry(
-            id: id,
-            title: name,
-            rating: rating,
-            maturity: maturity,
-            meta: metaLine,
-            synopsis: synopsis,
-            backdropUrl: backdrop,
-            kind: kind,
-            isRestricted: restricted,
-          ),
-        );
-      }
-      return out;
-    }
-
-    final collected = <SearchMediaEntry>[];
-
+  Future<void> _loadRecentSearches() async {
     try {
-      final responses = await Future.wait([
-        http.get(movieUri).timeout(const Duration(seconds: 6)),
-        http.get(seriesUri).timeout(const Duration(seconds: 6)),
-      ]);
-
-      if (responses[0].statusCode == 200) {
-        collected.addAll(parseCinemeta(responses[0].body, SearchResultKind.movie));
-      }
-      if (responses[1].statusCode == 200) {
-        collected.addAll(parseCinemeta(responses[1].body, SearchResultKind.series));
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getStringList(_recentPrefsKey) ?? const [];
+      if (mounted) {
+        setState(() => _recentSearches = saved.take(10).toList());
       }
     } catch (_) {}
+  }
 
-    collected.addAll(iptvMatches);
+  Future<void> _recordRecentSearch(String raw) async {
+    final clean = raw.trim();
+    if (clean.length < 2) return;
+    final next = <String>[
+      clean,
+      ..._recentSearches
+          .where((e) => e.toLowerCase() != clean.toLowerCase()),
+    ].take(10).toList();
+    if (mounted) {
+      setState(() => _recentSearches = next);
+    }
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(_recentPrefsKey, next);
+    } catch (_) {}
+  }
 
-    if (!mounted || _query != query) return;
+  Future<void> _discoverSearchableStremioCatalogs() async {
+    final installed = AddonsRegistry.sharedStremioAddons
+        .where((a) => a.isInstalled && a.isEnabled && a.url.trim().isNotEmpty);
+
+    final seenManifests = <String>{};
+    final found = <_StremioSearchCatalog>[];
+
+    await Future.wait(installed.map((addon) async {
+      final manifestUrl = FloxExtensionItem.normalizeAddonUrl(addon.url);
+      if (manifestUrl.isEmpty || !seenManifests.add(manifestUrl)) return;
+      try {
+        final res = await FloxIptvIngestionService.resilientGet(
+          manifestUrl,
+          timeout: const Duration(seconds: 7),
+        );
+        if (res.statusCode != 200) return;
+        final decoded =
+            jsonDecode(utf8.decode(res.bodyBytes, allowMalformed: true));
+        if (decoded is! Map) return;
+        final catalogs = decoded['catalogs'];
+        if (catalogs is! List) return;
+        final addonName = (decoded['name'] ?? addon.name).toString().trim();
+
+        for (final c in catalogs) {
+          if (c is! Map) continue;
+          final type = (c['type'] ?? '').toString().trim().toLowerCase();
+          final id = (c['id'] ?? '').toString().trim();
+          if (id.isEmpty || (type != 'movie' && type != 'series')) continue;
+
+          bool supportsSearch = false;
+          final extra = c['extra'];
+          if (extra is List) {
+            for (final ex in extra) {
+              if (ex is Map &&
+                  (ex['name'] ?? '').toString().toLowerCase() == 'search') {
+                supportsSearch = true;
+                break;
+              }
+            }
+          }
+          if (!supportsSearch && c['extraSupported'] is List) {
+            for (final ex in (c['extraSupported'] as List)) {
+              if (ex.toString().toLowerCase() == 'search') {
+                supportsSearch = true;
+                break;
+              }
+            }
+          }
+
+          if (supportsSearch) {
+            found.add(_StremioSearchCatalog(
+              addonName: addonName,
+              manifestUrl: manifestUrl,
+              type: type,
+              id: id,
+            ));
+          }
+        }
+      } catch (_) {}
+    }));
+
+    // Always keep Cinemeta searchable fallback even if manifest fetch timed out
+    if (!found.any((c) => c.manifestUrl.contains('v3-cinemeta.strem.io'))) {
+      found.addAll(const [
+        _StremioSearchCatalog(
+          addonName: 'Cinemeta',
+          manifestUrl: 'https://v3-cinemeta.strem.io/manifest.json',
+          type: 'movie',
+          id: 'top',
+        ),
+        _StremioSearchCatalog(
+          addonName: 'Cinemeta',
+          manifestUrl: 'https://v3-cinemeta.strem.io/manifest.json',
+          type: 'series',
+          id: 'top',
+        ),
+      ]);
+    }
+
+    if (mounted) {
+      _stremioSearchCatalogs = found;
+    }
+  }
+
+  void _setQuery(String next) {
+    if (next == _query) return;
     setState(() {
-      _results = collected;
-      _isSearching = false;
+      _query = next;
+    });
+    _triggerFederatedSearch(next);
+  }
+
+  void _appendChar(String ch) => _setQuery('$_query$ch');
+
+  void _backspace() {
+    if (_query.isEmpty) return;
+    _setQuery(_query.substring(0, _query.length - 1));
+  }
+
+  void _clearQuery() {
+    _debounceTimer?.cancel();
+    _searchSeq++;
+    setState(() {
+      _query = '';
+      _isSearchingNetwork = false;
+      for (final list in _resultsByBucket.values) {
+        list.clear();
+      }
     });
   }
 
-  void _openEntry(SearchMediaEntry item) {
-    if (item.kind == SearchResultKind.iptv && item.streamUrl != null) {
+  KeyEventResult _handlePhysicalKeyboardEvent(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+      return KeyEventResult.ignored;
+    }
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.backspace) {
+      if (_query.isNotEmpty) {
+        _backspace();
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
+    }
+    if (key == LogicalKeyboardKey.space && _query.isNotEmpty) {
+      if (HardwareKeyboard.instance.isControlPressed ||
+          HardwareKeyboard.instance.isMetaPressed) {
+        return KeyEventResult.ignored;
+      }
+      // Allow physical spacebar typing when user isn't pressing Enter/Select
+      _appendChar(' ');
+      return KeyEventResult.handled;
+    }
+    final ch = event.character;
+    if (ch != null && ch.length == 1) {
+      final code = ch.codeUnitAt(0);
+      if (code >= 33 && code <= 126) {
+        _appendChar(ch);
+        return KeyEventResult.handled;
+      }
+    }
+    return KeyEventResult.ignored;
+  }
+
+  void _triggerFederatedSearch(String rawQuery) {
+    final clean = rawQuery.trim();
+    _debounceTimer?.cancel();
+    final seq = ++_searchSeq;
+
+    if (clean.isEmpty) {
+      setState(() {
+        _isSearchingNetwork = false;
+        for (final list in _resultsByBucket.values) {
+          list.clear();
+        }
+      });
+      return;
+    }
+
+    // 1. Instant 0ms Local SQLite search (IPTV VOD + Emby/Jellyfin/Silo/WebDAV)
+    unawaited(_runInstantLocalSqliteSearch(clean, seq));
+
+    // 2. Debounced 200ms Wide Federated Network Search (TMDB Pages 1-3 + Stremio + Live Emby/Jellyfin)
+    setState(() => _isSearchingNetwork = true);
+    _debounceTimer = Timer(const Duration(milliseconds: 200), () {
+      if (mounted && seq == _searchSeq) {
+        unawaited(_runFederatedNetworkSearch(clean, seq));
+      }
+    });
+  }
+
+  Future<void> _runInstantLocalSqliteSearch(String query, int seq) async {
+    final db = FloxIptvDatabase.instance;
+    final results = await Future.wait([
+      db.searchVodPrefixRanked(query: query, limit: 60),
+      db.searchMyMediaPrefixRanked(sourceKind: 'emby', query: query, limit: 60),
+      db.searchMyMediaPrefixRanked(
+          sourceKind: 'jellyfin', query: query, limit: 60),
+      db.searchMyMediaPrefixRanked(sourceKind: 'silo', query: query, limit: 60),
+      db.searchMyMediaPrefixRanked(
+          sourceKind: 'webdav', query: query, limit: 60),
+    ]);
+
+    if (!mounted || seq != _searchSeq) return;
+
+    final vodList = results[0] as List<FloxVodItem>;
+    List<FloxFederatedSearchItem> mapMediaRows(
+      List<Map<String, Object?>> rows,
+      FloxSearchBucket bucket,
+      String badge,
+    ) {
+      return rows.map((r) {
+        final rec = FloxMediaServerItemRecord.fromSqlRow(r);
+        return FloxFederatedSearchItem(
+          id: rec.id,
+          imdbId: rec.imdbId,
+          title: rec.name,
+          year: rec.year,
+          meta: rec.subtitle,
+          synopsis: rec.overview.isNotEmpty ? rec.overview : rec.subtitle,
+          posterUrl: rec.posterUrl,
+          backdropUrl: rec.posterUrl,
+          sourceBadge: badge,
+          bucket: bucket,
+          mediaType: rec.mediaKind == 'series' ? 'series' : 'movie',
+          mediaServerRecord: rec,
+        );
+      }).toList();
+    }
+
+    setState(() {
+      _resultsByBucket[FloxSearchBucket.iptvVod] = vodList
+          .map((v) => FloxFederatedSearchItem(
+                id: v.id,
+                title: v.name,
+                year: v.releaseDate,
+                rating: v.rating,
+                meta: '${v.isSeries ? 'Series' : 'Movie'} • ${v.group}',
+                synopsis: v.plot.isNotEmpty ? v.plot : v.group,
+                posterUrl: v.posterUrl,
+                backdropUrl:
+                    v.backdropUrl.isNotEmpty ? v.backdropUrl : v.posterUrl,
+                sourceBadge: 'IPTV VOD',
+                bucket: FloxSearchBucket.iptvVod,
+                mediaType: v.isSeries ? 'series' : 'movie',
+                vodItem: v,
+              ))
+          .toList();
+      _resultsByBucket[FloxSearchBucket.emby] = mapMediaRows(
+        results[1] as List<Map<String, Object?>>,
+        FloxSearchBucket.emby,
+        'Emby',
+      );
+      _resultsByBucket[FloxSearchBucket.jellyfin] = mapMediaRows(
+        results[2] as List<Map<String, Object?>>,
+        FloxSearchBucket.jellyfin,
+        'Jellyfin',
+      );
+      _resultsByBucket[FloxSearchBucket.silo] = mapMediaRows(
+        results[3] as List<Map<String, Object?>>,
+        FloxSearchBucket.silo,
+        'Silo',
+      );
+      _resultsByBucket[FloxSearchBucket.webdav] = mapMediaRows(
+        results[4] as List<Map<String, Object?>>,
+        FloxSearchBucket.webdav,
+        'WebDAV',
+      );
+    });
+  }
+
+  Future<void> _runFederatedNetworkSearch(String query, int seq) async {
+    final apiKey = FloxSettingsStore.tmdbApiKey.trim();
+    final movieMap = <String, FloxFederatedSearchItem>{};
+    final seriesMap = <String, FloxFederatedSearchItem>{};
+
+    void addDeduped(
+      Map<String, FloxFederatedSearchItem> target,
+      FloxFederatedSearchItem item,
+    ) {
+      final k = item.dedupeKey;
+      final existing = target[k];
+      if (existing == null) {
+        target[k] = item;
+      } else if (existing.posterUrl.isEmpty && item.posterUrl.isNotEmpty) {
+        target[k] = item;
+      }
+    }
+
+    final tasks = <Future<void>>[];
+
+    // 1. Deep Multi-Page TMDB Search (Pages 1-3 in parallel for Movies & TV)
+    if (apiKey.isNotEmpty) {
+      for (int page = 1; page <= 3; page++) {
+        tasks.add(_fetchTmdbSearchPage(
+          apiKey: apiKey,
+          query: query,
+          isTv: false,
+          page: page,
+        ).then((res) {
+          if (page == 1) _movieTmdbTotalPages = res.totalPages;
+          for (final item in res.items) {
+            addDeduped(movieMap, item);
+          }
+        }));
+        tasks.add(_fetchTmdbSearchPage(
+          apiKey: apiKey,
+          query: query,
+          isTv: true,
+          page: page,
+        ).then((res) {
+          if (page == 1) _seriesTmdbTotalPages = res.totalPages;
+          for (final item in res.items) {
+            addDeduped(seriesMap, item);
+          }
+        }));
+      }
+      _movieTmdbPageLoaded = 3;
+      _seriesTmdbPageLoaded = 3;
+    }
+
+    // 2. All Installed Stremio Catalog Addons declaring "search"
+    for (final cat in _stremioSearchCatalogs) {
+      tasks.add(_fetchStremioSearchCatalog(cat, query).then((items) {
+        for (final item in items) {
+          if (cat.type == 'series') {
+            addDeduped(seriesMap, item);
+          } else {
+            addDeduped(movieMap, item);
+          }
+        }
+      }));
+    }
+
+    // 3. Live Connected Emby & Jellyfin Server Search (merged with SQLite)
+    final embyConn = FloxSettingsStore.connectionById('emby');
+    if (embyConn.serverUrl.trim().isNotEmpty) {
+      tasks.add(FloxMediaServerService.instance
+          .searchEmbyOrJellyfinLive(
+            sourceKind: 'emby',
+            server: embyConn,
+            query: query,
+            sourceLabel: 'Emby',
+          )
+          .then((liveRecs) {
+        if (!mounted || seq != _searchSeq || liveRecs.isEmpty) return;
+        final existing = List<FloxFederatedSearchItem>.from(
+            _resultsByBucket[FloxSearchBucket.emby] ?? const []);
+        final seenIds = existing.map((e) => e.id).toSet();
+        for (final rec in liveRecs) {
+          if (!seenIds.add(rec.id)) continue;
+          existing.add(FloxFederatedSearchItem(
+            id: rec.id,
+            imdbId: rec.imdbId,
+            title: rec.name,
+            year: rec.year,
+            meta: rec.subtitle,
+            synopsis: rec.overview.isNotEmpty ? rec.overview : rec.subtitle,
+            posterUrl: rec.posterUrl,
+            backdropUrl: rec.posterUrl,
+            sourceBadge: 'Emby',
+            bucket: FloxSearchBucket.emby,
+            mediaType: rec.mediaKind == 'series' ? 'series' : 'movie',
+            mediaServerRecord: rec,
+          ));
+        }
+        setState(() => _resultsByBucket[FloxSearchBucket.emby] = existing);
+      }));
+    }
+
+    final jellyConn = FloxSettingsStore.connectionById('jellyfin');
+    if (jellyConn.serverUrl.trim().isNotEmpty) {
+      tasks.add(FloxMediaServerService.instance
+          .searchEmbyOrJellyfinLive(
+            sourceKind: 'jellyfin',
+            server: jellyConn,
+            query: query,
+            sourceLabel: 'Jellyfin',
+          )
+          .then((liveRecs) {
+        if (!mounted || seq != _searchSeq || liveRecs.isEmpty) return;
+        final existing = List<FloxFederatedSearchItem>.from(
+            _resultsByBucket[FloxSearchBucket.jellyfin] ?? const []);
+        final seenIds = existing.map((e) => e.id).toSet();
+        for (final rec in liveRecs) {
+          if (!seenIds.add(rec.id)) continue;
+          existing.add(FloxFederatedSearchItem(
+            id: rec.id,
+            imdbId: rec.imdbId,
+            title: rec.name,
+            year: rec.year,
+            meta: rec.subtitle,
+            synopsis: rec.overview.isNotEmpty ? rec.overview : rec.subtitle,
+            posterUrl: rec.posterUrl,
+            backdropUrl: rec.posterUrl,
+            sourceBadge: 'Jellyfin',
+            bucket: FloxSearchBucket.jellyfin,
+            mediaType: rec.mediaKind == 'series' ? 'series' : 'movie',
+            mediaServerRecord: rec,
+          ));
+        }
+        setState(() => _resultsByBucket[FloxSearchBucket.jellyfin] = existing);
+      }));
+    }
+
+    await Future.wait(tasks);
+    if (!mounted || seq != _searchSeq) return;
+
+    setState(() {
+      _resultsByBucket[FloxSearchBucket.movies] = movieMap.values.toList();
+      _resultsByBucket[FloxSearchBucket.series] = seriesMap.values.toList();
+      _isSearchingNetwork = false;
+    });
+  }
+
+  Future<({List<FloxFederatedSearchItem> items, int totalPages})>
+      _fetchTmdbSearchPage({
+    required String apiKey,
+    required String query,
+    required bool isTv,
+    required int page,
+  }) async {
+    try {
+      final req = FloxIptvIngestionService.buildTmdbRequest(
+        isTv ? '/3/search/tv' : '/3/search/movie',
+        queryParameters: {
+          'query': query,
+          'include_adult': 'false',
+          'language': 'en-US',
+          'page': '$page',
+        },
+        apiKeyOrToken: apiKey,
+      );
+      final res = await FloxIptvIngestionService.resilientGet(
+        req.uri.toString(),
+        extraHeaders: req.headers,
+        timeout: const Duration(seconds: 8),
+      );
+      if (res.statusCode != 200) return (items: const <FloxFederatedSearchItem>[], totalPages: 1);
+      final decoded =
+          jsonDecode(utf8.decode(res.bodyBytes, allowMalformed: true));
+      final list =
+          (decoded is Map ? decoded['results'] as List? : null) ?? const [];
+      final totalPages = decoded is Map && decoded['total_pages'] is int
+          ? (decoded['total_pages'] as int).clamp(1, 20)
+          : 1;
+
+      final out = <FloxFederatedSearchItem>[];
+      for (final raw in list) {
+        if (raw is! Map) continue;
+        final id = (raw['id'] ?? '').toString().trim();
+        final title = (isTv
+                ? (raw['name'] ?? raw['original_name'] ?? '')
+                : (raw['title'] ?? raw['original_title'] ?? ''))
+            .toString()
+            .trim();
+        if (id.isEmpty || title.isEmpty) continue;
+        final release = (isTv
+                ? (raw['first_air_date'] ?? '')
+                : (raw['release_date'] ?? ''))
+            .toString()
+            .trim();
+        final year = release.length >= 4 ? release.substring(0, 4) : '';
+        final vote = raw['vote_average'] is num
+            ? (raw['vote_average'] as num).toStringAsFixed(1)
+            : '';
+        final posterPath = (raw['poster_path'] ?? '').toString().trim();
+        final backdropPath = (raw['backdrop_path'] ?? '').toString().trim();
+        final posterUrl = posterPath.isNotEmpty
+            ? 'https://image.tmdb.org/t/p/w342$posterPath'
+            : (backdropPath.isNotEmpty
+                ? 'https://image.tmdb.org/t/p/w500$backdropPath'
+                : '');
+        final backdropUrl = backdropPath.isNotEmpty
+            ? 'https://image.tmdb.org/t/p/w780$backdropPath'
+            : posterUrl;
+
+        out.add(FloxFederatedSearchItem(
+          id: id,
+          title: title,
+          year: year,
+          rating: vote == '0.0' ? '' : vote,
+          meta: [
+            isTv ? 'Series' : 'Movie',
+            if (year.isNotEmpty) year,
+            'TMDB',
+          ].join(' • '),
+          synopsis: (raw['overview'] ?? '').toString().trim(),
+          posterUrl: posterUrl,
+          backdropUrl: backdropUrl,
+          sourceBadge: isTv ? 'Series' : 'Movies',
+          bucket: isTv ? FloxSearchBucket.series : FloxSearchBucket.movies,
+          mediaType: isTv ? 'series' : 'movie',
+        ));
+      }
+      return (items: out, totalPages: totalPages);
+    } catch (_) {
+      return (items: const <FloxFederatedSearchItem>[], totalPages: 1);
+    }
+  }
+
+  Future<List<FloxFederatedSearchItem>> _fetchStremioSearchCatalog(
+    _StremioSearchCatalog cat,
+    String query,
+  ) async {
+    try {
+      final targetId = '${cat.id}/search=${Uri.encodeComponent(query)}';
+      final url = FloxPlaybackProviderService.buildStremioResourceUrl(
+        cat.manifestUrl,
+        resource: 'catalog',
+        mediaType: cat.type,
+        targetId: targetId,
+      );
+      if (url.isEmpty) return const [];
+      final res = await FloxIptvIngestionService.resilientGet(
+        url,
+        timeout: const Duration(seconds: 7),
+      );
+      if (res.statusCode != 200) return const [];
+      final decoded =
+          jsonDecode(utf8.decode(res.bodyBytes, allowMalformed: true));
+      final metas =
+          (decoded is Map ? decoded['metas'] as List? : null) ?? const [];
+      final out = <FloxFederatedSearchItem>[];
+      for (final raw in metas) {
+        if (raw is! Map) continue;
+        final rawId = (raw['imdb_id'] ?? raw['id'] ?? '').toString().trim();
+        final title = (raw['name'] ?? raw['title'] ?? '').toString().trim();
+        if (rawId.isEmpty || title.isEmpty) continue;
+        final year = (raw['releaseInfo'] ?? raw['year'] ?? '').toString().trim();
+        final year4 = year.length >= 4 ? year.substring(0, 4) : year;
+        final poster = (raw['poster'] ?? '').toString().trim();
+        final backdrop = (raw['background'] ?? poster).toString().trim();
+        final rating = (raw['imdbRating'] ?? '').toString().trim();
+        final isSeries = cat.type == 'series';
+
+        out.add(FloxFederatedSearchItem(
+          id: rawId,
+          imdbId: rawId.startsWith('tt') ? rawId : '',
+          title: title,
+          year: year4,
+          rating: rating,
+          meta: [
+            isSeries ? 'Series' : 'Movie',
+            if (year4.isNotEmpty) year4,
+            cat.addonName,
+          ].join(' • '),
+          synopsis: (raw['description'] ?? '').toString().trim(),
+          posterUrl: poster,
+          backdropUrl: backdrop,
+          sourceBadge: cat.addonName,
+          bucket: isSeries ? FloxSearchBucket.series : FloxSearchBucket.movies,
+          mediaType: cat.type,
+        ));
+      }
+      return out;
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<void> _loadMoreTmdb(FloxSearchBucket bucket) async {
+    final apiKey = FloxSettingsStore.tmdbApiKey.trim();
+    final cleanQ = _query.trim();
+    if (apiKey.isEmpty || cleanQ.isEmpty) return;
+
+    final isTv = bucket == FloxSearchBucket.series;
+    if (isTv) {
+      if (_loadingMoreSeries || _seriesTmdbPageLoaded >= _seriesTmdbTotalPages) {
+        return;
+      }
+      setState(() => _loadingMoreSeries = true);
+    } else {
+      if (_loadingMoreMovies || _movieTmdbPageLoaded >= _movieTmdbTotalPages) {
+        return;
+      }
+      setState(() => _loadingMoreMovies = true);
+    }
+
+    final seq = _searchSeq;
+    final nextPage =
+        (isTv ? _seriesTmdbPageLoaded : _movieTmdbPageLoaded) + 1;
+    final res = await _fetchTmdbSearchPage(
+      apiKey: apiKey,
+      query: cleanQ,
+      isTv: isTv,
+      page: nextPage,
+    );
+    if (!mounted || seq != _searchSeq) return;
+
+    setState(() {
+      final list = List<FloxFederatedSearchItem>.from(
+          _resultsByBucket[bucket] ?? const []);
+      final seenKeys = list.map((e) => e.dedupeKey).toSet();
+      for (final item in res.items) {
+        if (seenKeys.add(item.dedupeKey)) {
+          list.add(item);
+        }
+      }
+      _resultsByBucket[bucket] = list;
+      if (isTv) {
+        _seriesTmdbPageLoaded = nextPage;
+        _loadingMoreSeries = false;
+      } else {
+        _movieTmdbPageLoaded = nextPage;
+        _loadingMoreMovies = false;
+      }
+    });
+  }
+
+  void _openItem(FloxFederatedSearchItem item) {
+    unawaited(_recordRecentSearch(_query));
+
+    if (item.bucket == FloxSearchBucket.iptvVod && item.vodItem != null) {
       Navigator.of(context).push(
         MaterialPageRoute(
-          builder: (_) => FloxPlayerScreen(
-            title: item.title,
-            subtitle: item.meta,
-            streamUrl: item.streamUrl!,
-            mediaId: item.id,
-            mediaType: 'iptv',
+          builder: (_) => FloxVodDetailsScreen(item: item.vodItem!),
+        ),
+      );
+      return;
+    }
+
+    if (item.mediaServerRecord != null) {
+      final rec = item.mediaServerRecord!;
+      if (rec.streamUrl.isNotEmpty && !rec.isFolder) {
+        final headers = <String, String>{
+          if (rec.accessToken.isNotEmpty) 'X-Emby-Token': rec.accessToken,
+        };
+        Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => FloxPlayerScreen(
+              title: rec.name,
+              subtitle: rec.subtitle,
+              streamUrl: rec.streamUrl,
+              posterUrl: rec.posterUrl,
+              mediaId: rec.id,
+              mediaType: rec.mediaKind == 'series' ? 'series' : 'movie',
+              httpHeaders: headers,
+            ),
+          ),
+        );
+        return;
+      }
+      // Folder / Series record -> open Details screen if IMDb or title available
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => FloxDetailsScreen(
+            mediaId: rec.imdbId.isNotEmpty ? rec.imdbId : rec.id,
+            mediaType: rec.mediaKind == 'series' ? 'series' : 'movie',
+            initialTitle: rec.name,
+            initialMeta: rec.subtitle,
+            initialSynopsis: rec.overview,
+            initialBackdropUrl: rec.posterUrl,
           ),
         ),
       );
@@ -445,274 +872,660 @@ class _FloxSearchScreenState extends State<FloxSearchScreen> {
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => FloxDetailsScreen(
-          mediaId: item.id,
-          mediaType: item.mediaTypeArg,
+          mediaId: item.imdbId.isNotEmpty ? item.imdbId : item.id,
+          mediaType: item.mediaType,
           initialTitle: item.title,
           initialMeta: item.meta,
           initialSynopsis: item.synopsis,
-          initialBackdropUrl: item.backdropUrl,
+          initialBackdropUrl:
+              item.backdropUrl.isNotEmpty ? item.backdropUrl : item.posterUrl,
           initialRating: item.rating,
         ),
       ),
     );
   }
 
+  int _countForBucket(FloxSearchBucket bucket) {
+    if (bucket == FloxSearchBucket.all) {
+      int total = 0;
+      for (final list in _resultsByBucket.values) {
+        total += list.length;
+      }
+      return total;
+    }
+    return _resultsByBucket[bucket]?.length ?? 0;
+  }
+
+  bool _canLoadMore(FloxSearchBucket bucket) {
+    if (FloxSettingsStore.tmdbApiKey.trim().isEmpty) return false;
+    if (bucket == FloxSearchBucket.movies) {
+      return _movieTmdbPageLoaded < _movieTmdbTotalPages;
+    }
+    if (bucket == FloxSearchBucket.series) {
+      return _seriesTmdbPageLoaded < _seriesTmdbTotalPages;
+    }
+    return false;
+  }
+
   @override
   Widget build(BuildContext context) {
-    final visibleResults = _results.where((item) {
-      if (_selectedTab == 'Movies') return item.kind == SearchResultKind.movie;
-      if (_selectedTab == 'Series') return item.kind == SearchResultKind.series;
-      if (_selectedTab == 'IPTV') return item.kind == SearchResultKind.iptv;
-      return true;
-    }).toList();
+    final keys = _isNumericKeyboard ? _numSymKeys : _abcKeys;
 
-    return Scaffold(
-      backgroundColor: const Color(0xFF090B10),
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(36, 76, 36, 32),
+    return Focus(
+      canRequestFocus: false,
+      onKeyEvent: _handlePhysicalKeyboardEvent,
+      child: Scaffold(
+        backgroundColor: _bg,
+        body: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(28, 66, 28, 16),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // =============================================================
+                // LEFT PANE (~33% width, pinned): Input + Action Row + 6x6 Grid
+                // =============================================================
+                Expanded(
+                  flex: 33,
+                  child: Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF0E1422),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: Colors.white12),
+                    ),
+                    child: FocusTraversalGroup(
+                      policy: OrderedTraversalPolicy(),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          // Live Search Input Box with Cursor
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 12,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF141B2B),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: _query.isNotEmpty
+                                    ? _accentCyan
+                                    : Colors.white24,
+                                width: 1.8,
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                const Icon(Icons.search_rounded,
+                                    color: _accentCyan, size: 20),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Text(
+                                    _query.isEmpty
+                                        ? 'Type or use keyboard...'
+                                        : '$_query|',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: _query.isEmpty
+                                          ? Colors.white38
+                                          : Colors.white,
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: 0.4,
+                                    ),
+                                  ),
+                                ),
+                                if (_isSearchingNetwork)
+                                  const SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: _accentCyan,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+
+                          // Action Row: Space | Backspace | Clear | ABC/123
+                          Row(
+                            children: [
+                              Expanded(
+                                child: _SearchKeyTile(
+                                  label: 'Space',
+                                  compact: true,
+                                  onTap: () => _appendChar(' '),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: _SearchKeyTile(
+                                  label: '⌫',
+                                  compact: true,
+                                  onTap: _backspace,
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: _SearchKeyTile(
+                                  label: 'Clear',
+                                  compact: true,
+                                  onTap: _clearQuery,
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: _SearchKeyTile(
+                                  label: _isNumericKeyboard ? 'ABC' : '123',
+                                  compact: true,
+                                  onArrowRight: () {
+                                    if (_resultsAnchorFocus.canRequestFocus) {
+                                      _resultsAnchorFocus.requestFocus();
+                                    }
+                                  },
+                                  onTap: () => setState(
+                                    () => _isNumericKeyboard =
+                                        !_isNumericKeyboard,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+
+                          // 6x6 Focusable TV Keyboard Grid
+                          Expanded(
+                            child: GridView.builder(
+                              physics: const NeverScrollableScrollPhysics(),
+                              gridDelegate:
+                                  const SliverGridDelegateWithFixedCrossAxisCount(
+                                crossAxisCount: 6,
+                                mainAxisSpacing: 6,
+                                crossAxisSpacing: 6,
+                                childAspectRatio: 1.15,
+                              ),
+                              itemCount: keys.length,
+                              itemBuilder: (context, idx) {
+                                final ch = keys[idx];
+                                final isRightEdge = (idx % 6) == 5;
+                                return _SearchKeyTile(
+                                  focusNode:
+                                      idx == 0 ? _keyboardAnchorFocus : null,
+                                  autofocus: idx == 0,
+                                  label: ch,
+                                  onArrowRight: isRightEdge
+                                      ? () {
+                                          if (_resultsAnchorFocus
+                                              .canRequestFocus) {
+                                            _resultsAnchorFocus.requestFocus();
+                                          }
+                                        }
+                                      : null,
+                                  onTap: () => _appendChar(ch.toLowerCase()),
+                                );
+                              },
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+
+                const SizedBox(width: 18),
+
+                // =============================================================
+                // RIGHT PANE (~67% width, scrollable): Source Pills + Results
+                // =============================================================
+                Expanded(
+                  flex: 67,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // Source Filter Pills with Live Counts
+                      FocusTraversalGroup(
+                        policy: OrderedTraversalPolicy(),
+                        child: SizedBox(
+                          height: 40,
+                          child: ListView.separated(
+                            scrollDirection: Axis.horizontal,
+                            itemCount: _sourceTabs.length,
+                            separatorBuilder: (_, _) =>
+                                const SizedBox(width: 8),
+                            itemBuilder: (context, idx) {
+                              final tab = _sourceTabs[idx];
+                              final count = _countForBucket(tab.bucket);
+                              final label = _query.trim().isEmpty
+                                  ? tab.label
+                                  : '${tab.label} ($count)';
+                              return _SearchPillButton(
+                                focusNode:
+                                    idx == 0 ? _resultsAnchorFocus : null,
+                                label: label,
+                                selected: _selectedBucket == tab.bucket,
+                                onArrowLeft: idx == 0
+                                    ? () {
+                                        if (_keyboardAnchorFocus
+                                            .canRequestFocus) {
+                                          _keyboardAnchorFocus.requestFocus();
+                                        }
+                                      }
+                                    : null,
+                                onTap: () => setState(
+                                    () => _selectedBucket = tab.bucket),
+                              );
+                            },
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+
+                      // Body: Empty State (Recent + Trending) vs Federated Results
+                      Expanded(
+                        child: _query.trim().isEmpty
+                            ? _buildInitialEmptyState()
+                            : _selectedBucket == FloxSearchBucket.all
+                                ? _buildAllSourceShelves()
+                                : _buildSingleSourceGrid(_selectedBucket),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildInitialEmptyState() {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.only(top: 6, bottom: 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (_recentSearches.isNotEmpty) ...[
+            const Text(
+              'Recent Searches',
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: FloxTypography.sectionHeaderSize,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              children: [
+                for (int i = 0; i < _recentSearches.length; i++)
+                  _SearchPillButton(
+                    icon: Icons.history_rounded,
+                    label: _recentSearches[i],
+                    selected: false,
+                    onArrowLeft: i == 0
+                        ? () => _keyboardAnchorFocus.requestFocus()
+                        : null,
+                    onTap: () => _setQuery(_recentSearches[i]),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 24),
+          ],
+          const Text(
+            'Trending Searches',
+            style: TextStyle(
+              color: Colors.white,
+              fontSize: FloxTypography.sectionHeaderSize,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: [
+              for (int i = 0; i < _trendingSearches.length; i++)
+                _SearchPillButton(
+                  icon: Icons.trending_up_rounded,
+                  label: _trendingSearches[i],
+                  selected: false,
+                  onArrowLeft: i == 0
+                      ? () => _keyboardAnchorFocus.requestFocus()
+                      : null,
+                  onTap: () => _setQuery(_trendingSearches[i]),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAllSourceShelves() {
+    final shelves = _sourceTabs
+        .where((t) =>
+            t.bucket != FloxSearchBucket.all &&
+            (_resultsByBucket[t.bucket]?.isNotEmpty ?? false))
+        .toList();
+
+    if (shelves.isEmpty) {
+      return Center(
+        child: Text(
+          _isSearchingNetwork
+              ? 'Searching TMDB, Stremio addons, IPTV VOD & My Media for "$_query"...'
+              : 'No matches found for "$_query".',
+          textAlign: TextAlign.center,
+          style: const TextStyle(
+            color: Colors.white70,
+            fontSize: 15,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      );
+    }
+
+    return ListView.builder(
+      padding: const EdgeInsets.only(bottom: 24),
+      itemCount: shelves.length,
+      itemBuilder: (context, idx) {
+        final tab = shelves[idx];
+        final items = _resultsByBucket[tab.bucket] ?? const [];
+        final canMore = _canLoadMore(tab.bucket);
+        final loadingMore = (tab.bucket == FloxSearchBucket.movies &&
+                _loadingMoreMovies) ||
+            (tab.bucket == FloxSearchBucket.series && _loadingMoreSeries);
+
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 18),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
                 children: [
-                  const Text(
-                    'Search',
-                    style: TextStyle(
-                      fontSize: FloxTypography.screenTitleSize,
-                      fontWeight: FontWeight.w900,
+                  Text(
+                    '${tab.label} (${items.length})',
+                    style: const TextStyle(
                       color: Colors.white,
+                      fontSize: FloxTypography.sectionHeaderSize,
+                      fontWeight: FontWeight.w800,
                     ),
                   ),
-                  const SizedBox(width: 12),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF131824),
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: Colors.white12),
-                    ),
-                    child: Text(
-                      _query.isEmpty
-                          ? 'Type a word to search'
-                          : '${visibleResults.length} results for "$_query"',
-                      style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.65),
-                        fontSize: FloxTypography.subtitleSize,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
+                  const Spacer(),
+                  _SearchPillButton(
+                    label: 'View Grid',
+                    compact: true,
+                    selected: false,
+                    onTap: () => setState(() => _selectedBucket = tab.bucket),
                   ),
                 ],
               ),
-              const SizedBox(height: 16),
-
-              // Keyboard Search Input
-              Focus(
-                canRequestFocus: false,
-                onKeyEvent: (node, event) {
-                  if (event is! KeyDownEvent) return KeyEventResult.ignored;
-                  if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
-                    SystemChannels.textInput.invokeMethod<void>('TextInput.hide');
-                    if (_firstTabFocusNode.canRequestFocus) {
-                      _firstTabFocusNode.requestFocus();
-                    } else {
-                      FocusScope.of(context)
-                          .focusInDirection(TraversalDirection.down);
-                    }
-                    return KeyEventResult.handled;
-                  }
-                  if (isTvBackKey(event.logicalKey)) {
-                    SystemChannels.textInput.invokeMethod<void>('TextInput.hide');
-                    FocusScope.of(context).unfocus();
-                    if (_firstTabFocusNode.canRequestFocus) {
-                      _firstTabFocusNode.requestFocus();
-                    }
-                    return KeyEventResult.handled;
-                  }
-                  return KeyEventResult.ignored;
-                },
-                child: TextField(
-                  controller: _searchController,
-                  focusNode: _searchInputFocusNode,
-                  autofocus: true,
-                  textInputAction: TextInputAction.search,
-                  onSubmitted: (_) {
-                    SystemChannels.textInput.invokeMethod<void>('TextInput.hide');
-                    if (_firstTabFocusNode.canRequestFocus) {
-                      _firstTabFocusNode.requestFocus();
-                    }
-                  },
-                  onChanged: _onQueryChanged,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: FloxTypography.sectionHeaderSize,
-                    fontWeight: FontWeight.w600,
-                  ),
-                  decoration: InputDecoration(
-                    hintText: 'Search movies, series, or IPTV channels...',
-                    hintStyle: TextStyle(
-                      color: Colors.white.withValues(alpha: 0.38),
-                      fontSize: FloxTypography.sectionHeaderSize,
-                    ),
-                    prefixIcon: const Icon(
-                      Icons.search_rounded,
-                      color: Color(0xFFF43F5E),
-                      size: 22,
-                    ),
-                    suffixIcon: _query.isNotEmpty
-                        ? IconButton(
-                            icon: const Icon(
-                              Icons.clear_rounded,
-                              color: Colors.white70,
-                            ),
-                            onPressed: () {
-                              _searchController.clear();
-                              _onQueryChanged('');
-                            },
-                          )
-                        : null,
-                    filled: true,
-                    fillColor: const Color(0xFF131824),
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 18,
-                      vertical: 16,
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
-                      borderSide: const BorderSide(color: Colors.white12),
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
-                      borderSide: const BorderSide(
-                        color: Color(0xFFF43F5E),
-                        width: 1.8,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 14),
-
-              // Type Filter Chips
+              const SizedBox(height: 8),
               SizedBox(
-                height: 36,
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  itemCount: _tabs.length,
-                  separatorBuilder: (_, __) => const SizedBox(width: 8),
-                  itemBuilder: (context, index) {
-                    final tab = _tabs[index];
-                    final active = _selectedTab == tab;
-                    return FloxTvFocusable(
-                      focusNode: index == 0 ? _firstTabFocusNode : null,
-                      borderRadius: BorderRadius.circular(20),
-                      onTap: () => setState(() => _selectedTab = tab),
-                      builder: (context, focused) => AnimatedContainer(
-                        duration: const Duration(milliseconds: 150),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 8,
-                        ),
-                        decoration: BoxDecoration(
-                          color: active
-                              ? const Color(0xFFF43F5E)
-                              : (focused
-                                  ? kFloxTvFocusFill
-                                  : const Color(0xFF131824)),
-                          borderRadius: BorderRadius.circular(20),
-                          border: Border.all(
-                            color: focused
-                                ? kFloxTvAccent
-                                : (active
-                                    ? const Color(0xFFF43F5E)
-                                    : Colors.white12),
-                            width: focused ? 2.0 : 1.0,
-                          ),
-                        ),
-                        child: Text(
-                          tab,
-                          style: TextStyle(
-                            color: active || focused
-                                ? Colors.white
-                                : Colors.white70,
-                            fontSize: FloxTypography.bodyTitleSize,
-                            fontWeight: active || focused
-                                ? FontWeight.w800
-                                : FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ),
-              const SizedBox(height: 18),
-
-              if (_isSearching)
-                const Padding(
-                  padding: EdgeInsets.only(bottom: 12),
-                  child: LinearProgressIndicator(
-                    color: Color(0xFFF43F5E),
-                    backgroundColor: Colors.white10,
+                height: 215,
+                child: FocusTraversalGroup(
+                  policy: OrderedTraversalPolicy(),
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: items.length + (canMore ? 1 : 0),
+                    separatorBuilder: (_, _) => const SizedBox(width: 12),
+                    itemBuilder: (context, cardIdx) {
+                      if (cardIdx == items.length) {
+                        return _LoadMoreCard(
+                          isLoading: loadingMore,
+                          onTap: () => _loadMoreTmdb(tab.bucket),
+                        );
+                      }
+                      final item = items[cardIdx];
+                      return _SearchResultPosterCard(
+                        item: item,
+                        onArrowLeft: cardIdx == 0
+                            ? () => _keyboardAnchorFocus.requestFocus()
+                            : null,
+                        onTap: () => _openItem(item),
+                      );
+                    },
                   ),
                 ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
 
-              Expanded(
-                child: _query.isEmpty
-                    ? Center(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.keyboard_rounded,
-                              size: 46,
-                              color: Colors.white.withValues(alpha: 0.25),
-                            ),
-                            const SizedBox(height: 12),
-                            Text(
-                              'Start typing at least one word using your keyboard',
-                              style: TextStyle(
-                                color: Colors.white.withValues(alpha: 0.6),
-                                fontSize: FloxTypography.sectionHeaderSize,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ],
-                        ),
-                      )
-                    : visibleResults.isEmpty && !_isSearching
-                        ? Center(
-                            child: Text(
-                              'No matching titles or channels for "$_query".',
-                              style: TextStyle(
-                                color: Colors.white.withValues(alpha: 0.55),
-                                fontSize: FloxTypography.sectionHeaderSize,
-                              ),
-                            ),
-                          )
-                        : GridView.builder(
-                            clipBehavior: Clip.none,
-                            padding: const EdgeInsets.all(6),
-                            gridDelegate:
-                                const SliverGridDelegateWithMaxCrossAxisExtent(
-                              maxCrossAxisExtent: 310,
-                              mainAxisSpacing: 16,
-                              crossAxisSpacing: 16,
-                              childAspectRatio: 16 / 10,
-                            ),
-                            itemCount: visibleResults.length,
-                            itemBuilder: (context, index) {
-                              final item = visibleResults[index];
-                              return _SearchResultCard(
-                                item: item,
-                                onTap: () => _openEntry(item),
-                              );
-                            },
-                          ),
+  Widget _buildSingleSourceGrid(FloxSearchBucket bucket) {
+    final items = _resultsByBucket[bucket] ?? const [];
+    final canMore = _canLoadMore(bucket);
+    final loadingMore = (bucket == FloxSearchBucket.movies &&
+            _loadingMoreMovies) ||
+        (bucket == FloxSearchBucket.series && _loadingMoreSeries);
+
+    if (items.isEmpty) {
+      return Center(
+        child: Text(
+          _isSearchingNetwork
+              ? 'Searching...'
+              : 'No matches in ${_sourceTabs.firstWhere((t) => t.bucket == bucket).label} for "$_query".',
+          style: const TextStyle(
+            color: Colors.white70,
+            fontSize: 15,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      );
+    }
+
+    return GridView.builder(
+      padding: const EdgeInsets.only(bottom: 24),
+      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+        maxCrossAxisExtent: 156,
+        mainAxisExtent: 222,
+        mainAxisSpacing: 12,
+        crossAxisSpacing: 12,
+      ),
+      itemCount: items.length + (canMore ? 1 : 0),
+      itemBuilder: (context, idx) {
+        if (idx == items.length) {
+          return _LoadMoreCard(
+            isLoading: loadingMore,
+            onTap: () => _loadMoreTmdb(bucket),
+          );
+        }
+        return _SearchResultPosterCard(
+          item: items[idx],
+          onArrowLeft: idx == 0
+              ? () => _keyboardAnchorFocus.requestFocus()
+              : null,
+          onTap: () => _openItem(items[idx]),
+        );
+      },
+    );
+  }
+}
+
+class _SearchKeyTile extends StatefulWidget {
+  final FocusNode? focusNode;
+  final bool autofocus;
+  final String label;
+  final bool compact;
+  final VoidCallback? onArrowRight;
+  final VoidCallback onTap;
+
+  const _SearchKeyTile({
+    this.focusNode,
+    this.autofocus = false,
+    required this.label,
+    this.compact = false,
+    this.onArrowRight,
+    required this.onTap,
+  });
+
+  @override
+  State<_SearchKeyTile> createState() => _SearchKeyTileState();
+}
+
+class _SearchKeyTileState extends State<_SearchKeyTile> {
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return FloxTvFocusable(
+      focusNode: widget.focusNode,
+      autofocus: widget.autofocus,
+      onFocusChange: (f) => setState(() => _focused = f),
+      onKeyEvent: (_, event) {
+        if (event is KeyDownEvent &&
+            event.logicalKey == LogicalKeyboardKey.arrowRight &&
+            widget.onArrowRight != null) {
+          widget.onArrowRight!();
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+      onTap: widget.onTap,
+      child: AnimatedScale(
+        duration: const Duration(milliseconds: 90),
+        scale: _focused ? 1.06 : 1.0,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 90),
+          alignment: Alignment.center,
+          padding: EdgeInsets.symmetric(
+            horizontal: widget.compact ? 6 : 4,
+            vertical: widget.compact ? 9 : 4,
+          ),
+          decoration: BoxDecoration(
+            color: _focused ? const Color(0xFF1A2639) : const Color(0xEB141923),
+            borderRadius: BorderRadius.circular(9),
+            border: Border.all(
+              color: _focused ? const Color(0xFF00E5FF) : Colors.white24,
+              width: _focused ? 2.5 : 1.4,
+            ),
+            boxShadow: _focused
+                ? [
+                    BoxShadow(
+                      color: const Color(0xFF00E5FF).withValues(alpha: 0.45),
+                      blurRadius: 12,
+                    ),
+                  ]
+                : null,
+          ),
+          child: Text(
+            widget.label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: _focused ? const Color(0xFF00E5FF) : Colors.white,
+              fontSize: widget.compact ? 12 : 14.5,
+              fontWeight: FontWeight.w900,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SearchPillButton extends StatefulWidget {
+  final FocusNode? focusNode;
+  final IconData? icon;
+  final String label;
+  final bool selected;
+  final bool compact;
+  final VoidCallback? onArrowLeft;
+  final VoidCallback onTap;
+
+  const _SearchPillButton({
+    this.focusNode,
+    this.icon,
+    required this.label,
+    required this.selected,
+    this.compact = false,
+    this.onArrowLeft,
+    required this.onTap,
+  });
+
+  @override
+  State<_SearchPillButton> createState() => _SearchPillButtonState();
+}
+
+class _SearchPillButtonState extends State<_SearchPillButton> {
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return FloxTvFocusable(
+      focusNode: widget.focusNode,
+      onFocusChange: (f) => setState(() => _focused = f),
+      onKeyEvent: (_, event) {
+        if (event is KeyDownEvent &&
+            event.logicalKey == LogicalKeyboardKey.arrowLeft &&
+            widget.onArrowLeft != null) {
+          widget.onArrowLeft!();
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+      onTap: widget.onTap,
+      child: AnimatedScale(
+        duration: const Duration(milliseconds: 95),
+        scale: _focused ? 1.05 : 1.0,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 95),
+          padding: EdgeInsets.symmetric(
+            horizontal: widget.compact ? 11 : 14,
+            vertical: widget.compact ? 5 : 7,
+          ),
+          decoration: BoxDecoration(
+            color: _focused
+                ? const Color(0xFF1A2639)
+                : widget.selected
+                    ? const Color(0xFF192739)
+                    : const Color(0xEB141923),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: _focused
+                  ? const Color(0xFF00E5FF)
+                  : widget.selected
+                      ? const Color(0xFF00E5FF).withValues(alpha: 0.75)
+                      : Colors.white24,
+              width: _focused ? 2.5 : 1.5,
+            ),
+            boxShadow: _focused
+                ? [
+                    BoxShadow(
+                      color: const Color(0xFF00E5FF).withValues(alpha: 0.42),
+                      blurRadius: 12,
+                    ),
+                  ]
+                : null,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (widget.icon != null) ...[
+                Icon(
+                  widget.icon,
+                  size: 14,
+                  color: _focused || widget.selected
+                      ? const Color(0xFF00E5FF)
+                      : Colors.white,
+                ),
+                const SizedBox(width: 6),
+              ],
+              Text(
+                widget.label,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w800,
+                ),
               ),
             ],
           ),
@@ -722,151 +1535,219 @@ class _FloxSearchScreenState extends State<FloxSearchScreen> {
   }
 }
 
-class _SearchResultCard extends StatefulWidget {
-  final SearchMediaEntry item;
+class _SearchResultPosterCard extends StatefulWidget {
+  final FloxFederatedSearchItem item;
+  final VoidCallback? onArrowLeft;
   final VoidCallback onTap;
 
-  const _SearchResultCard({
+  const _SearchResultPosterCard({
     required this.item,
+    this.onArrowLeft,
     required this.onTap,
   });
 
   @override
-  State<_SearchResultCard> createState() => _SearchResultCardState();
+  State<_SearchResultPosterCard> createState() =>
+      _SearchResultPosterCardState();
 }
 
-class _SearchResultCardState extends State<_SearchResultCard> {
+class _SearchResultPosterCardState extends State<_SearchResultPosterCard> {
+  bool _focused = false;
+
   @override
   Widget build(BuildContext context) {
+    final item = widget.item;
+    final img = item.posterUrl.isNotEmpty ? item.posterUrl : item.backdropUrl;
+
     return FloxTvFocusable(
-      borderRadius: BorderRadius.circular(14),
-      scaleOnFocus: 1.07,
+      onFocusChange: (f) => setState(() => _focused = f),
+      onKeyEvent: (_, event) {
+        if (event is KeyDownEvent &&
+            event.logicalKey == LogicalKeyboardKey.arrowLeft &&
+            widget.onArrowLeft != null) {
+          widget.onArrowLeft!();
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
       onTap: widget.onTap,
-      builder: (context, isFocused) => AnimatedContainer(
-        duration: const Duration(milliseconds: 160),
-        clipBehavior: Clip.antiAlias,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(14),
-          color: const Color(0xFF141824),
-          border: Border.all(
-            color: isFocused ? kFloxTvAccent : Colors.white12,
-            width: isFocused ? 2.2 : 1.0,
-          ),
-        ),
-        child: Stack(
-              fit: StackFit.expand,
-              children: [
-                if (widget.item.backdropUrl.isNotEmpty)
-                  Image.network(
-                    widget.item.backdropUrl,
-                    fit: BoxFit.cover,
-                    webHtmlElementStrategy: WebHtmlElementStrategy.prefer,
-                    errorBuilder: (_, __, ___) => Container(
-                      color: const Color(0xFF1A2030),
-                      alignment: Alignment.center,
-                      child: const Icon(
-                        Icons.search_rounded,
-                        color: Colors.white24,
-                        size: 34,
-                      ),
+      child: AnimatedScale(
+        duration: const Duration(milliseconds: 100),
+        scale: _focused ? 1.05 : 1.0,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 100),
+          width: 138,
+          decoration: BoxDecoration(
+            color: const Color(0xFF121826),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: _focused ? const Color(0xFF00E5FF) : Colors.white12,
+              width: _focused ? 2.5 : 1.2,
+            ),
+            boxShadow: _focused
+                ? [
+                    BoxShadow(
+                      color: const Color(0xFF00E5FF).withValues(alpha: 0.42),
+                      blurRadius: 14,
                     ),
-                  )
-                else
-                  Container(
-                    color: const Color(0xFF1A2030),
-                    alignment: Alignment.center,
-                    child: const Icon(
-                      Icons.live_tv_rounded,
-                      color: Color(0xFF38BDF8),
-                      size: 36,
+                  ]
+                : null,
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              if (img.isNotEmpty)
+                Image.network(
+                  img,
+                  fit: BoxFit.cover,
+                  cacheWidth: 280,
+                  errorBuilder: (_, _, _) => const Center(
+                    child: Icon(Icons.movie_outlined,
+                        color: Colors.white38, size: 30),
+                  ),
+                )
+              else
+                const Center(
+                  child: Icon(Icons.movie_outlined,
+                      color: Colors.white38, size: 30),
+                ),
+
+              // Source Badge Top-Left
+              Positioned(
+                top: 6,
+                left: 6,
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: const Color(0xDE090B10),
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(
+                      color: const Color(0xFF00E5FF).withValues(alpha: 0.65),
                     ),
                   ),
-                Container(
-                  decoration: BoxDecoration(
+                  child: Text(
+                    item.sourceBadge,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Color(0xFF00E5FF),
+                      fontSize: 9.5,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                ),
+              ),
+
+              // Title & Meta Footer
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: Container(
+                  padding: const EdgeInsets.fromLTRB(8, 22, 8, 8),
+                  decoration: const BoxDecoration(
                     gradient: LinearGradient(
                       begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
-                      stops: const [0.35, 1.0],
-                      colors: [
-                        Colors.transparent,
-                        Colors.black.withValues(alpha: 0.92),
-                      ],
+                      colors: [Colors.transparent, Color(0xF0090B10)],
                     ),
                   ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.all(14),
                   child: Column(
-                    mainAxisAlignment: MainAxisAlignment.end,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        widget.item.title,
-                        maxLines: 1,
+                        item.title,
+                        maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                           color: Colors.white,
-                          fontSize: FloxTypography.sectionHeaderSize,
+                          fontSize: 12,
                           fontWeight: FontWeight.w800,
+                          height: 1.15,
                         ),
                       ),
-                      const SizedBox(height: 4),
-                      Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 1.5,
-                            ),
-                            decoration: BoxDecoration(
-                              color: Colors.white.withValues(alpha: 0.12),
-                              borderRadius: BorderRadius.circular(4),
-                            ),
-                            child: Text(
-                              widget.item.maturity,
-                              style: const TextStyle(
-                                color: Color(0xFFFDE68A),
-                                fontSize: FloxTypography.badgeSize,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
+                      if (item.year.isNotEmpty || item.rating.isNotEmpty) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          [
+                            if (item.year.isNotEmpty) item.year,
+                            if (item.rating.isNotEmpty) '★ ${item.rating}',
+                          ].join(' • '),
+                          style: const TextStyle(
+                            color: Color(0xFFFBBF24),
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
                           ),
-                          const SizedBox(width: 7),
-                          if (widget.item.rating.isNotEmpty) ...[
-                            const Icon(
-                              Icons.star_rounded,
-                              color: Color(0xFFFBBF24),
-                              size: 13,
-                            ),
-                            const SizedBox(width: 3),
-                            Text(
-                              widget.item.rating,
-                              style: const TextStyle(
-                                color: Color(0xFFFDE68A),
-                                fontSize: FloxTypography.subtitleSize,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                          ],
-                          Expanded(
-                            child: Text(
-                              widget.item.meta,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: Colors.white.withValues(alpha: 0.65),
-                                fontSize: FloxTypography.subtitleSize,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ],
                   ),
                 ),
-              ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _LoadMoreCard extends StatefulWidget {
+  final bool isLoading;
+  final VoidCallback onTap;
+
+  const _LoadMoreCard({
+    required this.isLoading,
+    required this.onTap,
+  });
+
+  @override
+  State<_LoadMoreCard> createState() => _LoadMoreCardState();
+}
+
+class _LoadMoreCardState extends State<_LoadMoreCard> {
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return FloxTvFocusable(
+      onFocusChange: (f) => setState(() => _focused = f),
+      onTap: widget.onTap,
+      child: AnimatedScale(
+        duration: const Duration(milliseconds: 100),
+        scale: _focused ? 1.05 : 1.0,
+        child: Container(
+          width: 138,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: _focused ? const Color(0xFF1A2639) : const Color(0xEB141923),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: _focused ? const Color(0xFF00E5FF) : Colors.white24,
+              width: _focused ? 2.5 : 1.5,
             ),
+          ),
+          child: widget.isLoading
+              ? const CircularProgressIndicator(color: Color(0xFF00E5FF))
+              : const Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.add_circle_outline_rounded,
+                        color: Color(0xFF00E5FF), size: 30),
+                    SizedBox(height: 8),
+                    Text(
+                      'Load More',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ],
+                ),
+        ),
       ),
     );
   }

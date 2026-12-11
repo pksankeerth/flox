@@ -2576,6 +2576,101 @@ class FloxIptvDatabase {
     );
   }
 
+  /// Instant prefix-ranked IPTV VOD search (`LIKE '$q%'` ranked ahead of `LIKE '%$q%'`).
+  Future<List<FloxVodItem>> searchVodPrefixRanked({
+    required String query,
+    int limit = 60,
+  }) async {
+    final q = query.trim().toLowerCase();
+    if (q.isEmpty) return const [];
+    final db = await _getDb();
+    if (db == null) {
+      final matches = <({bool startsWith, FloxVodItem item})>[];
+      for (final r in _memMovies) {
+        final nameL = (r['name_lower'] ?? '').toString();
+        if (nameL.contains(q)) {
+          matches.add((
+            startsWith: nameL.startsWith(q),
+            item: FloxVodItem.fromDb(r, 'movie'),
+          ));
+        }
+      }
+      for (final r in _memSeries) {
+        final nameL = (r['name_lower'] ?? '').toString();
+        if (nameL.contains(q)) {
+          matches.add((
+            startsWith: nameL.startsWith(q),
+            item: FloxVodItem.fromDb(r, 'series'),
+          ));
+        }
+      }
+      matches.sort((a, b) {
+        if (a.startsWith != b.startsWith) return a.startsWith ? -1 : 1;
+        return a.item.name.toLowerCase().compareTo(b.item.name.toLowerCase());
+      });
+      return matches.take(limit).map((e) => e.item).toList();
+    }
+
+    final half = (limit ~/ 2).clamp(15, 60);
+    final movieRows = await db.rawQuery(
+      'SELECT * FROM vod_movies WHERE name_lower LIKE ? ORDER BY CASE WHEN name_lower LIKE ? THEN 0 ELSE 1 END, name_lower ASC LIMIT ?',
+      ['%$q%', '$q%', half],
+    );
+    final seriesRows = await db.rawQuery(
+      'SELECT * FROM vod_series WHERE name_lower LIKE ? ORDER BY CASE WHEN name_lower LIKE ? THEN 0 ELSE 1 END, name_lower ASC LIMIT ?',
+      ['%$q%', '$q%', half],
+    );
+    final combined = <({bool startsWith, FloxVodItem item})>[
+      for (final r in movieRows)
+        (
+          startsWith: (r['name_lower'] ?? '').toString().startsWith(q),
+          item: FloxVodItem.fromDb(r, 'movie'),
+        ),
+      for (final r in seriesRows)
+        (
+          startsWith: (r['name_lower'] ?? '').toString().startsWith(q),
+          item: FloxVodItem.fromDb(r, 'series'),
+        ),
+    ];
+    combined.sort((a, b) {
+      if (a.startsWith != b.startsWith) return a.startsWith ? -1 : 1;
+      return a.item.name.toLowerCase().compareTo(b.item.name.toLowerCase());
+    });
+    return combined.take(limit).map((e) => e.item).toList();
+  }
+
+  /// Instant prefix-ranked My Media SQLite search partitioned by `source_kind`.
+  Future<List<Map<String, Object?>>> searchMyMediaPrefixRanked({
+    required String sourceKind,
+    required String query,
+    int limit = 60,
+  }) async {
+    final q = query.trim().toLowerCase();
+    if (q.isEmpty) return const [];
+    final db = await _getDb();
+    if (db == null) {
+      final list = _memMyMedia
+          .where((r) =>
+              (r['source_kind'] ?? '') == sourceKind &&
+              (r['name_lower'] ?? '').toString().contains(q))
+          .toList();
+      list.sort((a, b) {
+        final aStarts = (a['name_lower'] ?? '').toString().startsWith(q);
+        final bStarts = (b['name_lower'] ?? '').toString().startsWith(q);
+        if (aStarts != bStarts) return aStarts ? -1 : 1;
+        return (a['name_lower'] ?? '')
+            .toString()
+            .compareTo((b['name_lower'] ?? '').toString());
+      });
+      return list.take(limit).toList();
+    }
+
+    return db.rawQuery(
+      'SELECT * FROM my_media_items WHERE source_kind = ? AND name_lower LIKE ? ORDER BY CASE WHEN name_lower LIKE ? THEN 0 ELSE 1 END, name_lower ASC LIMIT ?',
+      [sourceKind, '%$q%', '$q%', limit],
+    );
+  }
+
   Future<int> countMyMediaItems({
     required String sourceKind,
     String mediaKind = '',
