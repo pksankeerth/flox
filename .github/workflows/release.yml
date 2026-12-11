@@ -26,11 +26,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Java 17
-        uses: actions/setup-java@v4
+      - name: Setup Java 21
+        uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
-          java-version: '17'
+          java-version: '21'
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -56,9 +56,9 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           if [ -n "$KEYSTORE_BASE64" ]; then
-            CLEAN_STORE_PW=$(printf '%s' "$KEYSTORE_PASSWORD" | tr -d '\r\n')
-            CLEAN_KEY_PW=$(printf '%s' "$KEY_PASSWORD" | tr -d '\r\n')
-            CLEAN_ALIAS=$(printf '%s' "$KEY_ALIAS" | tr -d '\r\n')
+            CLEAN_STORE_PW=$(printf '%s' "$KEYSTORE_PASSWORD" | tr -d '\r\n ')
+            CLEAN_KEY_PW=$(printf '%s' "$KEY_PASSWORD" | tr -d '\r\n ')
+            CLEAN_ALIAS=$(printf '%s' "$KEY_ALIAS" | tr -d '\r\n ')
 
             if [ -z "$CLEAN_STORE_PW" ] || [ -z "$CLEAN_KEY_PW" ] || [ -z "$CLEAN_ALIAS" ]; then
               echo "::error::KEYSTORE_BASE64 is set, but one or more of KEYSTORE_PASSWORD, KEY_PASSWORD, or KEY_ALIAS secrets are empty."
@@ -73,14 +73,24 @@ jobs:
               exit 1
             fi
 
+            cp android/app/upload-keystore.jks /tmp/verify-key.jks
+            if ! keytool -keypasswd -keystore /tmp/verify-key.jks -storepass "$CLEAN_STORE_PW" -alias "$CLEAN_ALIAS" -keypass "$CLEAN_KEY_PW" -new "$CLEAN_KEY_PW" >/dev/null 2>&1; then
+              rm -f /tmp/verify-key.jks
+              echo "::error::KEY_PASSWORD does not match the private key for alias '$CLEAN_ALIAS' in upload-keystore.jks."
+              exit 1
+            fi
+            rm -f /tmp/verify-key.jks
+
             printf 'storePassword=%s\nkeyPassword=%s\nkeyAlias=%s\nstoreFile=upload-keystore.jks\n' \
               "$CLEAN_STORE_PW" "$CLEAN_KEY_PW" "$CLEAN_ALIAS" > android/key.properties
-            echo "Verified and configured persistent Android release signing keystore."
+            echo "Verified keystore, alias, storePassword, and keyPassword successfully."
           else
             echo "KEYSTORE_BASE64 secret not set; falling back to debug signing."
           fi
 
       - name: Build Android Release APK
+        env:
+          GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g
         run: flutter build apk --release --no-pub
 
       - name: Upload APK artifact

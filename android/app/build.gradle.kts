@@ -61,8 +61,8 @@ android {
     }
 
     signingConfigs {
-        create("release") {
-            if (hasReleaseKeystore) {
+        if (hasReleaseKeystore) {
+            create("release") {
                 keyAlias = releaseKeyAlias
                 keyPassword = releaseKeyPassword
                 storeFile = releaseStoreFile

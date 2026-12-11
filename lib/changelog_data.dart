@@ -13,6 +13,14 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.2.6',
+      title: 'Android Release Build & CI Signing Hardening',
+      changes: [
+        'Guarded release signingConfig creation in android/app/build.gradle.kts so missing key.properties never creates an empty signingConfig',
+        'Upgraded CI build-apk to Java 21 (matching Gradle 9.5 / AGP 9.3.1), capped CI Gradle JVM heap to prevent runner OOM, and added keyPassword verification in Decode Android Release Keystore',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.2.5',
       title: 'Persistent Connections Master Config Storage & WebDAV Cloud Sync',
       changes: [

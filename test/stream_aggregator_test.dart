@@ -610,29 +610,29 @@ void main() {
       expect(savedCfg.password, 'app-password');
     });
 
-    test('all 4 version locations are synced to 1.2.5+33', () {
-      expect(FloxVersionService.appVersion, '1.2.5');
-      expect(FloxVersionService.appBuildNumber, '33');
-      expect(FloxChangelogData.releases.first.version, 'v1.2.5');
+    test('all 4 version locations are synced to 1.2.6+34', () {
+      expect(FloxVersionService.appVersion, '1.2.6');
+      expect(FloxVersionService.appBuildNumber, '34');
+      expect(FloxChangelogData.releases.first.version, 'v1.2.6');
       expect(
         FloxChangelogData.releases.map((r) => r.version).take(5).toList(),
-        ['v1.2.5', 'v1.2.4', 'v1.2.3', 'v1.2.2', 'v1.2.1'],
+        ['v1.2.6', 'v1.2.5', 'v1.2.4', 'v1.2.3', 'v1.2.2'],
       );
 
       final pubspecText = File('pubspec.yaml').readAsStringSync();
-      expect(pubspecText, contains('version: 1.2.5+33'));
+      expect(pubspecText, contains('version: 1.2.6+34'));
 
       final rootVer = jsonDecode(File('version.json').readAsStringSync())
           as Map<String, dynamic>;
-      expect(rootVer['version'], '1.2.5');
-      expect(rootVer['build_number'], '33');
-      expect(rootVer['buildNumber'], 33);
+      expect(rootVer['version'], '1.2.6');
+      expect(rootVer['build_number'], '34');
+      expect(rootVer['buildNumber'], 34);
 
       final webVer = jsonDecode(File('web/version.json').readAsStringSync())
           as Map<String, dynamic>;
-      expect(webVer['version'], '1.2.5');
-      expect(webVer['build_number'], '33');
-      expect(webVer['buildNumber'], 33);
+      expect(webVer['version'], '1.2.6');
+      expect(webVer['build_number'], '34');
+      expect(webVer['buildNumber'], 34);
     });
   });
 }
