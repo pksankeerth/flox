@@ -1,3 +1,4 @@
+import java.io.File
 import java.io.FileInputStream
 import java.util.Properties
 
@@ -9,10 +10,30 @@ plugins {
 
 val keystoreProperties = Properties()
 val keystorePropertiesFile = rootProject.file("key.properties")
-val hasReleaseKeystore = keystorePropertiesFile.exists()
-if (hasReleaseKeystore) {
+if (keystorePropertiesFile.exists()) {
     FileInputStream(keystorePropertiesFile).use { keystoreProperties.load(it) }
 }
+
+fun resolveKeystoreFile(rawPath: String?): File? {
+    val cleaned = rawPath?.trim().orEmpty()
+    if (cleaned.isEmpty()) return null
+    val candidates = listOf(
+        file(cleaned),
+        rootProject.file(cleaned),
+        File(rootProject.projectDir.parentFile, cleaned),
+        file("upload-keystore.jks")
+    )
+    return candidates.firstOrNull { it.exists() && it.isFile }
+}
+
+val releaseKeyAlias = keystoreProperties.getProperty("keyAlias")?.trim().orEmpty()
+val releaseKeyPassword = keystoreProperties.getProperty("keyPassword")?.trim().orEmpty()
+val releaseStorePassword = keystoreProperties.getProperty("storePassword")?.trim().orEmpty()
+val releaseStoreFile = resolveKeystoreFile(keystoreProperties.getProperty("storeFile"))
+val hasReleaseKeystore = releaseStoreFile != null &&
+    releaseKeyAlias.isNotEmpty() &&
+    releaseKeyPassword.isNotEmpty() &&
+    releaseStorePassword.isNotEmpty()
 
 android {
     namespace = "com.flox.app.flox"
@@ -42,10 +63,10 @@ android {
     signingConfigs {
         create("release") {
             if (hasReleaseKeystore) {
-                keyAlias = keystoreProperties.getProperty("keyAlias")
-                keyPassword = keystoreProperties.getProperty("keyPassword")
-                storeFile = file(keystoreProperties.getProperty("storeFile"))
-                storePassword = keystoreProperties.getProperty("storePassword")
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+                storeFile = releaseStoreFile
+                storePassword = releaseStorePassword
             }
         }
     }

@@ -56,14 +56,26 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > android/app/upload-keystore.jks
-            cat <<EOF > android/key.properties
-          storePassword=${KEYSTORE_PASSWORD}
-          keyPassword=${KEY_PASSWORD}
-          keyAlias=${KEY_ALIAS}
-          storeFile=upload-keystore.jks
-          EOF
-            echo "Configured persistent Android release signing keystore."
+            CLEAN_STORE_PW=$(printf '%s' "$KEYSTORE_PASSWORD" | tr -d '\r\n')
+            CLEAN_KEY_PW=$(printf '%s' "$KEY_PASSWORD" | tr -d '\r\n')
+            CLEAN_ALIAS=$(printf '%s' "$KEY_ALIAS" | tr -d '\r\n')
+
+            if [ -z "$CLEAN_STORE_PW" ] || [ -z "$CLEAN_KEY_PW" ] || [ -z "$CLEAN_ALIAS" ]; then
+              echo "::error::KEYSTORE_BASE64 is set, but one or more of KEYSTORE_PASSWORD, KEY_PASSWORD, or KEY_ALIAS secrets are empty."
+              exit 1
+            fi
+
+            printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > android/app/upload-keystore.jks
+            ls -la android/app/upload-keystore.jks
+
+            if ! keytool -list -keystore android/app/upload-keystore.jks -storepass "$CLEAN_STORE_PW" -alias "$CLEAN_ALIAS"; then
+              echo "::error::Decoded android/app/upload-keystore.jks failed keytool verification. Check KEYSTORE_BASE64, KEYSTORE_PASSWORD, and KEY_ALIAS secrets."
+              exit 1
+            fi
+
+            printf 'storePassword=%s\nkeyPassword=%s\nkeyAlias=%s\nstoreFile=upload-keystore.jks\n' \
+              "$CLEAN_STORE_PW" "$CLEAN_KEY_PW" "$CLEAN_ALIAS" > android/key.properties
+            echo "Verified and configured persistent Android release signing keystore."
           else
             echo "KEYSTORE_BASE64 secret not set; falling back to debug signing."
           fi
