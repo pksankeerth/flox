@@ -98,7 +98,7 @@ class FloxMediaServerService {
     final streamUa = FloxIptvIngestionService.buildRequestHeaders()['User-Agent'] ??
         FloxIptvIngestionService.defaultStreamUserAgent;
     return <String, String>{
-      'User-Agent': streamUa,
+      if (!kIsWeb) 'User-Agent': streamUa,
       'Accept': 'application/json',
       'Content-Type': 'application/json',
       'X-Emby-Authorization':
@@ -490,9 +490,10 @@ class FloxMediaServerService {
     try {
       final authHeaders = <String, String>{
         'Accept': '*/*',
-        'User-Agent':
-            FloxIptvIngestionService.buildRequestHeaders()['User-Agent'] ??
-                FloxIptvIngestionService.defaultStreamUserAgent,
+        if (!kIsWeb)
+          'User-Agent':
+              FloxIptvIngestionService.buildRequestHeaders()['User-Agent'] ??
+                  FloxIptvIngestionService.defaultStreamUserAgent,
       };
       if (server.username.trim().isNotEmpty) {
         final creds = base64Encode(
@@ -542,7 +543,12 @@ class FloxMediaServerService {
           String body = '';
           int statusCode = 0;
           try {
-            final req = http.Request('PROPFIND', Uri.parse(dirUrl));
+            final req = http.Request(
+              'PROPFIND',
+              kIsWeb
+                  ? FloxIptvIngestionService.proxiedUri(dirUrl)
+                  : Uri.parse(dirUrl),
+            );
             req.headers.addAll({...authHeaders, 'Depth': '1'});
             final streamed =
                 await client.send(req).timeout(const Duration(seconds: 15));

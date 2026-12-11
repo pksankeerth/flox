@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'flox_typography.dart';
@@ -278,13 +279,19 @@ class _FloxSportsHubScreenState extends State<FloxSportsHubScreen> {
       try {
         await Future.wait(feeds.map((feed) async {
           try {
-            final res = await client.get(
-              Uri.parse(feed.url),
-              headers: const {
-                'Accept': 'application/json',
-                'User-Agent': 'Mozilla/5.0 FLOX-TV/1.0',
-              },
-            ).timeout(const Duration(seconds: 8));
+            final res = kIsWeb
+                ? await FloxIptvIngestionService.resilientGet(
+                    feed.url,
+                    extraHeaders: const {'Accept': 'application/json'},
+                    timeout: const Duration(seconds: 8),
+                  )
+                : await client.get(
+                    Uri.parse(feed.url),
+                    headers: const {
+                      'Accept': 'application/json',
+                      'User-Agent': 'Mozilla/5.0 FLOX-TV/1.0',
+                    },
+                  ).timeout(const Duration(seconds: 8));
             if (res.statusCode != 200 || res.bodyBytes.isEmpty) return;
             final list = _parseEspnScoreboardJson(
               utf8.decode(res.bodyBytes, allowMalformed: true),
