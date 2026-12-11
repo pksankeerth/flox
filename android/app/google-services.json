@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "1048707869596",
+    "project_id": "my-streaming-apps-cloud",
+    "storage_bucket": "my-streaming-apps-cloud.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1048707869596:android:1809a444687804a4deb659",
+        "android_client_info": {
+          "package_name": "com.flox.app.flox"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDRQNzCNmPLCYGcYF9tptLIAbADYnHH49s"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -3,6 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart' show ChangeNotifier, debugPrint;
+import '../firebase_options.dart';
 import '../profile_storage.dart';
 import '../settings_screen.dart';
 import '../settings_theme_store.dart';
@@ -56,7 +57,9 @@ class FloxFirebaseVaultService extends ChangeNotifier {
     if (_isInitialized) return true;
     try {
       if (Firebase.apps.isEmpty) {
-        await Firebase.initializeApp().timeout(const Duration(seconds: 6));
+        await Firebase.initializeApp(
+          options: DefaultFirebaseOptions.currentPlatform,
+        ).timeout(const Duration(seconds: 6));
       }
       _isInitialized = Firebase.apps.isNotEmpty;
       if (_isInitialized) {
