@@ -16,6 +16,7 @@ import 'iptv_service.dart';
 import 'iptv_settings_panel.dart';
 import 'profile_screen.dart';
 import 'profile_storage.dart';
+import 'services/webdav_sync_manager.dart';
 import 'settings_panes.dart';
 import 'settings_theme_store.dart';
 import 'sports_hub_screen.dart';
@@ -525,6 +526,7 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
   int selectedCategoryIndex = 0;
   String settingsSearch = '';
   FloxProfile? _activeProfile;
+  WebDavSyncConfig _webDavSyncConfig = const WebDavSyncConfig();
   Timer? _configSyncTimer;
   bool _isSyncChecking = false;
   String _lastSyncPayloadHash = '';
@@ -667,6 +669,7 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
     );
     FloxIptvIngestionStore.hydrateFromSources(FloxSettingsStore.iptvSources);
     _loadActiveProfile();
+    unawaited(_loadWebDavSyncConfig());
     unawaited(_loadInstalledVersion());
     FloxSettingsStore.syncRevision.addListener(_onSyncRevisionChanged);
     FloxIptvIngestionStore.countsNotifier.addListener(_onSyncRevisionChanged);
@@ -4519,7 +4522,456 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
     );
   }
 
+  Future<void> _loadWebDavSyncConfig() async {
+    final cfg = await WebDavSyncManager.instance.loadConfig();
+    if (!mounted) return;
+    setState(() => _webDavSyncConfig = cfg);
+  }
+
+  Widget _buildWebDavTextField({
+    required TextEditingController controller,
+    required FocusNode focusNode,
+    required String label,
+    required String hint,
+    bool obscure = false,
+    FocusNode? nextFocus,
+  }) {
+    return TextField(
+      controller: controller,
+      focusNode: focusNode,
+      obscureText: obscure,
+      style: const TextStyle(
+        color: Colors.white,
+        fontSize: FloxTypography.bodyTitleSize,
+      ),
+      textInputAction:
+          nextFocus != null ? TextInputAction.next : TextInputAction.done,
+      onSubmitted: (_) {
+        if (nextFocus != null && nextFocus.canRequestFocus) {
+          nextFocus.requestFocus();
+        }
+      },
+      decoration: InputDecoration(
+        labelText: label,
+        hintText: hint,
+        labelStyle: const TextStyle(color: _tvAccent),
+        hintStyle: const TextStyle(color: Colors.white38),
+        filled: true,
+        fillColor: const Color(0xFF141824),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(10),
+          borderSide: const BorderSide(color: Colors.white24),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(10),
+          borderSide: const BorderSide(color: _tvAccent, width: 1.8),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openWebDavSyncDialog() async {
+    final current = await WebDavSyncManager.instance.loadConfig();
+    if (!mounted) return;
+    final urlCtrl = TextEditingController(text: current.fileUrl);
+    final userCtrl = TextEditingController(text: current.username);
+    final passCtrl = TextEditingController(text: current.password);
+    final urlFocus = FocusNode(debugLabel: 'webdav_sync_url');
+    final userFocus = FocusNode(debugLabel: 'webdav_sync_user');
+    final passFocus = FocusNode(debugLabel: 'webdav_sync_pass');
+    final pullFocus = FocusNode(debugLabel: 'webdav_sync_pull');
+    final pushFocus = FocusNode(debugLabel: 'webdav_sync_push');
+    final closeFocus = FocusNode(debugLabel: 'webdav_sync_close');
+
+    bool isBusy = false;
+    bool statusIsError = false;
+    String statusText = current.isConfigured
+        ? (current.lastSyncedAt.isNotEmpty
+            ? 'Last synced: ${current.lastSyncedAt.split('T').first}'
+            : 'WebDAV credentials saved • ready to Pull or Push.')
+        : 'Enter your WebDAV file URL (e.g. https://.../flox_config.json), Username, and App Password.';
+
+    await showFloxDialogWithFocusRestore<void>(
+      context: context,
+      builder: (ctx) => PopScope(
+        canPop: true,
+        child: Focus(
+          canRequestFocus: false,
+          onKeyEvent: (_, event) {
+            if (event is KeyDownEvent && isTvBackKey(event.logicalKey)) {
+              if (FloxTvBackCoordinator.tryDismissActiveTextInput(ctx)) {
+                if (pullFocus.canRequestFocus) pullFocus.requestFocus();
+              } else {
+                Navigator.pop(ctx);
+              }
+              return KeyEventResult.handled;
+            }
+            return KeyEventResult.ignored;
+          },
+          child: StatefulBuilder(
+            builder: (dialogContext, setDlgState) {
+              Future<void> runSync({required bool isPull}) async {
+                if (isBusy) return;
+                setDlgState(() {
+                  isBusy = true;
+                  statusIsError = false;
+                  statusText = isPull
+                      ? 'Pulling flox_config.json from WebDAV...'
+                      : 'Backing up connections to WebDAV...';
+                });
+                final result = isPull
+                    ? await WebDavSyncManager.instance.pullConfig(
+                        fileUrl: urlCtrl.text,
+                        username: userCtrl.text,
+                        password: passCtrl.text,
+                      )
+                    : await WebDavSyncManager.instance.pushConfig(
+                        fileUrl: urlCtrl.text,
+                        username: userCtrl.text,
+                        password: passCtrl.text,
+                      );
+                final updatedCfg = await WebDavSyncManager.instance.loadConfig();
+                if (mounted) {
+                  setState(() => _webDavSyncConfig = updatedCfg);
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      behavior: SnackBarBehavior.floating,
+                      backgroundColor: result.ok
+                          ? const Color(0xFF0F2922)
+                          : const Color(0xFF7F1D1D),
+                      content: Text(
+                        result.message,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  );
+                }
+                if (dialogContext.mounted) {
+                  setDlgState(() {
+                    isBusy = false;
+                    statusIsError = !result.ok;
+                    statusText = result.message;
+                  });
+                }
+              }
+
+              return Dialog(
+                backgroundColor: const Color(0xFF0E131F),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(18),
+                  side: BorderSide(
+                    color: _tvAccent.withValues(alpha: 0.65),
+                    width: 1.4,
+                  ),
+                ),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 560),
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(22),
+                    child: FocusTraversalGroup(
+                      policy: OrderedTraversalPolicy(),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(9),
+                                decoration: BoxDecoration(
+                                  color: _tvAccent.withValues(alpha: 0.16),
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                    color: _tvAccent.withValues(alpha: 0.5),
+                                  ),
+                                ),
+                                child: const Icon(
+                                  Icons.cloud_sync_rounded,
+                                  color: _tvAccent,
+                                  size: 20,
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              const Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'WebDAV Cloud Config Sync',
+                                      style: TextStyle(
+                                        color: Colors.white,
+                                        fontSize:
+                                            FloxTypography.sectionHeaderSize,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                    Text(
+                                      'Sync all Debrid, Media Server, Tracker & IPTV connections via flox_config.json',
+                                      style: TextStyle(
+                                        color: Colors.white60,
+                                        fontSize: FloxTypography.subtitleSize,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 16),
+                          _buildWebDavTextField(
+                            controller: urlCtrl,
+                            focusNode: urlFocus,
+                            label: 'WebDAV File URL',
+                            hint: 'https://dav.example.com/flox/flox_config.json',
+                            nextFocus: userFocus,
+                          ),
+                          const SizedBox(height: 10),
+                          _buildWebDavTextField(
+                            controller: userCtrl,
+                            focusNode: userFocus,
+                            label: 'Username',
+                            hint: 'your-username',
+                            nextFocus: passFocus,
+                          ),
+                          const SizedBox(height: 10),
+                          _buildWebDavTextField(
+                            controller: passCtrl,
+                            focusNode: passFocus,
+                            label: 'App Password',
+                            hint: '••••••••••••',
+                            obscure: true,
+                            nextFocus: pullFocus,
+                          ),
+                          const SizedBox(height: 12),
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 9,
+                            ),
+                            decoration: BoxDecoration(
+                              color: statusIsError
+                                  ? const Color(0xFF7F1D1D)
+                                      .withValues(alpha: 0.35)
+                                  : Colors.white.withValues(alpha: 0.05),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: statusIsError
+                                    ? const Color(0xFFF87171)
+                                    : Colors.white12,
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                if (isBusy)
+                                  const SizedBox(
+                                    width: 14,
+                                    height: 14,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: _tvAccent,
+                                    ),
+                                  )
+                                else
+                                  Icon(
+                                    statusIsError
+                                        ? Icons.error_outline_rounded
+                                        : Icons.info_outline_rounded,
+                                    size: 16,
+                                    color: statusIsError
+                                        ? const Color(0xFFF87171)
+                                        : const Color(0xFF34D399),
+                                  ),
+                                const SizedBox(width: 9),
+                                Expanded(
+                                  child: Text(
+                                    statusText,
+                                    style: TextStyle(
+                                      color: statusIsError
+                                          ? const Color(0xFFFCA5A5)
+                                          : Colors.white.withValues(alpha: 0.85),
+                                      fontSize: FloxTypography.subtitleSize,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          Wrap(
+                            spacing: 10,
+                            runSpacing: 10,
+                            alignment: WrapAlignment.end,
+                            children: [
+                              FloxTvFocusable(
+                                focusNode: pullFocus,
+                                borderRadius: BorderRadius.circular(10),
+                                onTap: isBusy ? null : () => runSync(isPull: true),
+                                builder: (_, focused) => Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 10,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: focused
+                                        ? const Color(0xFF34D399)
+                                        : const Color(0xFF34D399)
+                                            .withValues(alpha: 0.88),
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(
+                                      color: focused
+                                          ? Colors.white
+                                          : const Color(0xFF34D399),
+                                      width: focused ? 2.2 : 1.0,
+                                    ),
+                                  ),
+                                  child: const Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        Icons.cloud_download_rounded,
+                                        size: 16,
+                                        color: Color(0xFF09101A),
+                                      ),
+                                      SizedBox(width: 7),
+                                      Text(
+                                        'Sync Now (Pull)',
+                                        style: TextStyle(
+                                          color: Color(0xFF09101A),
+                                          fontSize: FloxTypography.bodyTitleSize,
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                              FloxTvFocusable(
+                                focusNode: pushFocus,
+                                borderRadius: BorderRadius.circular(10),
+                                onTap:
+                                    isBusy ? null : () => runSync(isPull: false),
+                                builder: (_, focused) => Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 10,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: focused
+                                        ? _tvAccent
+                                        : const Color(0xEB141923),
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(
+                                      color: focused ? Colors.white : _tvAccent,
+                                      width: focused ? 2.2 : 1.2,
+                                    ),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        Icons.cloud_upload_rounded,
+                                        size: 16,
+                                        color: focused
+                                            ? const Color(0xFF09101A)
+                                            : _tvAccent,
+                                      ),
+                                      const SizedBox(width: 7),
+                                      Text(
+                                        'Backup to Cloud (Push)',
+                                        style: TextStyle(
+                                          color: focused
+                                              ? const Color(0xFF09101A)
+                                              : Colors.white,
+                                          fontSize: FloxTypography.bodyTitleSize,
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                              FloxTvFocusable(
+                                focusNode: closeFocus,
+                                borderRadius: BorderRadius.circular(10),
+                                onTap: isBusy
+                                    ? null
+                                    : () async {
+                                        if (urlCtrl.text.trim().isNotEmpty) {
+                                          await WebDavSyncManager.instance
+                                              .saveConfig(
+                                            current.copyWith(
+                                              fileUrl: urlCtrl.text.trim(),
+                                              username: userCtrl.text.trim(),
+                                              password: passCtrl.text,
+                                            ),
+                                          );
+                                          await _loadWebDavSyncConfig();
+                                        }
+                                        if (ctx.mounted) Navigator.pop(ctx);
+                                      },
+                                builder: (_, focused) => Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 10,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: focused
+                                        ? const Color(0xFF1E293B)
+                                        : const Color(0xEB141923),
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(
+                                      color: focused
+                                          ? _tvAccent
+                                          : Colors.white24,
+                                      width: focused ? 2.0 : 1.0,
+                                    ),
+                                  ),
+                                  child: const Text(
+                                    'Save & Close',
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontSize: FloxTypography.bodyTitleSize,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+
+    urlCtrl.dispose();
+    userCtrl.dispose();
+    passCtrl.dispose();
+    urlFocus.dispose();
+    userFocus.dispose();
+    passFocus.dispose();
+    pullFocus.dispose();
+    pushFocus.dispose();
+    closeFocus.dispose();
+  }
+
   Widget buildConnectionsPane() {
+    final davHost = Uri.tryParse(_webDavSyncConfig.fileUrl.trim())?.host ?? '';
+    final davSubtitle = _webDavSyncConfig.isConfigured
+        ? '${davHost.isNotEmpty ? davHost : _webDavSyncConfig.fileUrl} • ${_webDavSyncConfig.lastSyncedAt.isNotEmpty ? 'Synced ${_webDavSyncConfig.lastSyncedAt.split('T').first}' : 'Credentials saved'}'
+        : 'Pull (GET) or Backup (PUT) flox_config.json across Fire TV, Android & Web';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -4549,7 +5001,97 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
             fontSize: FloxTypography.bodyTitleSize,
           ),
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: 12),
+        _TvFocusableContainer(
+          onTap: _openWebDavSyncDialog,
+          builder: (context, focused) => Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+            decoration: BoxDecoration(
+              color: focused ? _tvFocusFill : const Color(0xFF111827),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: focused
+                    ? _tvAccent
+                    : (_webDavSyncConfig.isConfigured
+                        ? const Color(0xFF34D399).withValues(alpha: 0.5)
+                        : _tvAccent.withValues(alpha: 0.35)),
+                width: focused ? 2.0 : 1.1,
+              ),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 36,
+                  height: 36,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: _tvAccent.withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(9),
+                  ),
+                  child: const Icon(
+                    Icons.cloud_sync_rounded,
+                    color: _tvAccent,
+                    size: 19,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'WebDAV Sync (flox_config.json)',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: FloxTypography.bodyTitleSize,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      Text(
+                        davSubtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.62),
+                          fontSize: FloxTypography.subtitleSize,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: focused
+                        ? _tvAccent
+                        : const Color(0xFF34D399).withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(
+                      color: focused
+                          ? Colors.white
+                          : const Color(0xFF34D399).withValues(alpha: 0.5),
+                    ),
+                  ),
+                  child: Text(
+                    'Pull / Push',
+                    style: TextStyle(
+                      color: focused
+                          ? const Color(0xFF09101A)
+                          : const Color(0xFF34D399),
+                      fontSize: FloxTypography.subtitleSize,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
         Expanded(
           child: GridView.builder(
             gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(

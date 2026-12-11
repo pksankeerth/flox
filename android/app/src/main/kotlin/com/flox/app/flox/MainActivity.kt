@@ -23,6 +23,9 @@ class MainActivity : FlutterActivity() {
                     "getApkCacheDir" -> {
                         result.success(cacheDir.absolutePath)
                     }
+                    "getFilesDir" -> {
+                        result.success(filesDir.absolutePath)
+                    }
                     "canRequestPackageInstalls" -> {
                         val allowed = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                             packageManager.canRequestPackageInstalls()

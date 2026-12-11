@@ -13,6 +13,15 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.2.5',
+      title: 'Persistent Connections Master Config Storage & WebDAV Cloud Sync',
+      changes: [
+        'Hardened Connections persistence to save a master JSON config in Android filesDir / persistent app support storage alongside SharedPreferences so Force Stop + Clear Cache retains all saved credentials and IPTV playlists',
+        'Added WebDavSyncManager using HTTP Basic Auth supporting GET pull (with JSON structure validation and live UI refresh) and PUT push (formatted flox_config.json backup)',
+        'Added a D-pad- and touch-friendly WebDAV Sync card & dialog inside Settings -> Connections with WebDAV File URL, Username, App Password, Sync Now (Pull), and Backup to Cloud (Push)',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.2.4',
       title: 'QR / Link to TV Active Profile Metadata Transfer',
       changes: [

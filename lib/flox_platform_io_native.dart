@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
@@ -774,3 +775,78 @@ Widget buildWebHlsVideoWidget(
     const SizedBox.shrink();
 
 void initWebSqliteDatabaseFactory() {}
+
+const MethodChannel _floxSystemChannel =
+    MethodChannel('com.flox.app.flox/system');
+String? _cachedPersistentConfigDir;
+
+Future<String?> _resolvePersistentConfigDir() async {
+  if (_cachedPersistentConfigDir != null &&
+      _cachedPersistentConfigDir!.isNotEmpty) {
+    return _cachedPersistentConfigDir;
+  }
+  try {
+    if (Platform.isAndroid) {
+      final androidFilesDir =
+          await _floxSystemChannel.invokeMethod<String>('getFilesDir');
+      if (androidFilesDir != null && androidFilesDir.trim().isNotEmpty) {
+        _cachedPersistentConfigDir = androidFilesDir.trim();
+        return _cachedPersistentConfigDir;
+      }
+    } else if (Platform.isWindows) {
+      final appData = Platform.environment['APPDATA'] ??
+          Platform.environment['LOCALAPPDATA'] ??
+          '';
+      if (appData.trim().isNotEmpty) {
+        final dir = Directory('$appData${Platform.pathSeparator}FLOX');
+        if (!dir.existsSync()) dir.createSync(recursive: true);
+        _cachedPersistentConfigDir = dir.path;
+        return _cachedPersistentConfigDir;
+      }
+    } else {
+      final xdg = Platform.environment['XDG_CONFIG_HOME'] ?? '';
+      final home = Platform.environment['HOME'] ?? '';
+      final base = xdg.trim().isNotEmpty
+          ? '$xdg/flox'
+          : (home.trim().isNotEmpty ? '$home/.config/flox' : '');
+      if (base.isNotEmpty) {
+        final dir = Directory(base);
+        if (!dir.existsSync()) dir.createSync(recursive: true);
+        _cachedPersistentConfigDir = dir.path;
+        return _cachedPersistentConfigDir;
+      }
+    }
+  } catch (_) {}
+  return null;
+}
+
+Future<void> writePersistentAppConfigFile(
+  String fileName,
+  String content,
+) async {
+  try {
+    final dirPath = await _resolvePersistentConfigDir();
+    if (dirPath == null || dirPath.isEmpty) return;
+    final dir = Directory(dirPath);
+    if (!dir.existsSync()) dir.createSync(recursive: true);
+    final sep = Platform.pathSeparator;
+    final target = File('$dirPath$sep$fileName');
+    final tmp = File('$dirPath$sep$fileName.tmp');
+    await tmp.writeAsString(content, flush: true);
+    await tmp.rename(target.path);
+  } catch (_) {}
+}
+
+Future<String?> readPersistentAppConfigFile(String fileName) async {
+  try {
+    final dirPath = await _resolvePersistentConfigDir();
+    if (dirPath == null || dirPath.isEmpty) return null;
+    final sep = Platform.pathSeparator;
+    final target = File('$dirPath$sep$fileName');
+    if (!target.existsSync()) return null;
+    final text = await target.readAsString();
+    return text.trim().isEmpty ? null : text;
+  } catch (_) {
+    return null;
+  }
+}

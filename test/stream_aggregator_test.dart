@@ -12,7 +12,9 @@ import 'package:flox/iptv_screen.dart';
 import 'package:flox/iptv_service.dart';
 import 'package:flox/playback_provider_service.dart';
 import 'package:flox/profile_storage.dart';
+import 'package:flox/services/webdav_sync_manager.dart';
 import 'package:flox/settings_screen.dart';
+import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -552,29 +554,85 @@ void main() {
       expect(FloxProfileStorage.activeProfileNotifier.value?.name, 'Alex');
     });
 
-    test('all 4 version locations are synced to 1.2.4+32', () {
-      expect(FloxVersionService.appVersion, '1.2.4');
-      expect(FloxVersionService.appBuildNumber, '32');
-      expect(FloxChangelogData.releases.first.version, 'v1.2.4');
+    test('WebDavSyncManager pushes PUT and pulls GET with Basic Auth & validation', () async {
+      SharedPreferences.setMockInitialValues({});
+      FloxProfileStorage.activeProfileId = 'admin';
+      final rd = FloxSettingsStore.connectionById('real_debrid');
+      rd.apiKey = 'RD_TEST_TOKEN_123';
+      rd.isConnected = true;
+      rd.statusText = 'Connected';
+
+      String? uploadedBody;
+      String? seenAuthHeader;
+      final mockClient = MockClient((req) async {
+        seenAuthHeader = req.headers['Authorization'];
+        if (req.method == 'PUT') {
+          uploadedBody = req.body;
+          return http.Response('', 201);
+        }
+        if (req.method == 'GET') {
+          return http.Response(uploadedBody ?? '{}', 200);
+        }
+        return http.Response('Method Not Allowed', 405);
+      });
+
+      final pushRes = await WebDavSyncManager.instance.pushConfig(
+        fileUrl: 'https://dav.example.com/flox_config.json',
+        username: 'alice',
+        password: 'app-password',
+        client: mockClient,
+      );
+      expect(pushRes.ok, isTrue);
+      expect(
+        seenAuthHeader,
+        WebDavSyncManager.buildBasicAuthHeader('alice', 'app-password'),
+      );
+      expect(uploadedBody, isNotNull);
+      expect(uploadedBody, contains('RD_TEST_TOKEN_123'));
+
+      // Wipe in-memory token and pull it back from WebDAV
+      rd.apiKey = '';
+      rd.isConnected = false;
+
+      final pullRes = await WebDavSyncManager.instance.pullConfig(
+        fileUrl: 'https://dav.example.com/flox_config.json',
+        username: 'alice',
+        password: 'app-password',
+        client: mockClient,
+      );
+      expect(pullRes.ok, isTrue);
+      expect(FloxSettingsStore.connectionById('real_debrid').apiKey, 'RD_TEST_TOKEN_123');
+      expect(FloxSettingsStore.connectionById('real_debrid').isConnected, isTrue);
+
+      final savedCfg = await WebDavSyncManager.instance.loadConfig();
+      expect(savedCfg.fileUrl, 'https://dav.example.com/flox_config.json');
+      expect(savedCfg.username, 'alice');
+      expect(savedCfg.password, 'app-password');
+    });
+
+    test('all 4 version locations are synced to 1.2.5+33', () {
+      expect(FloxVersionService.appVersion, '1.2.5');
+      expect(FloxVersionService.appBuildNumber, '33');
+      expect(FloxChangelogData.releases.first.version, 'v1.2.5');
       expect(
         FloxChangelogData.releases.map((r) => r.version).take(5).toList(),
-        ['v1.2.4', 'v1.2.3', 'v1.2.2', 'v1.2.1', 'v1.2.0'],
+        ['v1.2.5', 'v1.2.4', 'v1.2.3', 'v1.2.2', 'v1.2.1'],
       );
 
       final pubspecText = File('pubspec.yaml').readAsStringSync();
-      expect(pubspecText, contains('version: 1.2.4+32'));
+      expect(pubspecText, contains('version: 1.2.5+33'));
 
       final rootVer = jsonDecode(File('version.json').readAsStringSync())
           as Map<String, dynamic>;
-      expect(rootVer['version'], '1.2.4');
-      expect(rootVer['build_number'], '32');
-      expect(rootVer['buildNumber'], 32);
+      expect(rootVer['version'], '1.2.5');
+      expect(rootVer['build_number'], '33');
+      expect(rootVer['buildNumber'], 33);
 
       final webVer = jsonDecode(File('web/version.json').readAsStringSync())
           as Map<String, dynamic>;
-      expect(webVer['version'], '1.2.4');
-      expect(webVer['build_number'], '32');
-      expect(webVer['buildNumber'], 32);
+      expect(webVer['version'], '1.2.5');
+      expect(webVer['build_number'], '33');
+      expect(webVer['buildNumber'], 33);
     });
   });
 }

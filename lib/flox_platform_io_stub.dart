@@ -432,3 +432,22 @@ Widget buildWebHlsVideoWidget(
   handle.setBoxFit(fit);
   return HtmlElementView(viewType: handle.viewType);
 }
+
+Future<void> writePersistentAppConfigFile(
+  String fileName,
+  String content,
+) async {
+  try {
+    web.window.localStorage.setItem('flox_persistent_$fileName', content);
+  } catch (_) {}
+}
+
+Future<String?> readPersistentAppConfigFile(String fileName) async {
+  try {
+    final raw = web.window.localStorage.getItem('flox_persistent_$fileName');
+    if (raw == null || raw.trim().isEmpty) return null;
+    return raw;
+  } catch (_) {
+    return null;
+  }
+}

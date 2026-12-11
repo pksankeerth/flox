@@ -1,11 +1,11 @@
 {
   "app_name": "FLOX",
-  "version": "1.2.4",
-  "build_number": "32",
-  "buildNumber": 32,
+  "version": "1.2.5",
+  "build_number": "33",
+  "buildNumber": 33,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.4+32/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.4+32/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.4+32/app-release.apk",
-  "notes": "v1.2.4+32: QR / Link to TV sync now includes sender profile metadata (name, avatar/colors, profile ID) and automatically switches, renames default Admin, or creates & activates the synced profile on the receiving device."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.5+33/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.5+33/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.5+33/app-release.apk",
+  "notes": "v1.2.5+33: Hardened persistent Connections storage (filesDir + SharedPreferences, survives Force Stop + Clear Cache) and added WebDAV Cloud Config Sync (GET pull / PUT push) inside Settings -> Connections."
 }

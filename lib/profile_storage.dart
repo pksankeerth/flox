@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'addons_screen.dart';
+import 'flox_platform_io.dart' as flox_io;
 import 'iptv_ingestion.dart';
 import 'settings_screen.dart';
 import 'settings_theme_store.dart';
@@ -211,6 +212,8 @@ class FloxProfileStorage {
   static const String _lastProfileIdKey = 'flox_last_active_profile_id_v2';
 
   static String get _connectionsKey => 'flox_${activeProfileId}_connections';
+  static String get _persistentConfigFileName =>
+      'flox_config_$activeProfileId.json';
   static String get _addonsKey => 'flox_${activeProfileId}_addons';
   static String get _enginesKey => 'flox_${activeProfileId}_torrent_engines';
   static String get _reposKey => 'flox_${activeProfileId}_cs_repos';
@@ -355,82 +358,24 @@ class FloxProfileStorage {
     FloxSettingsStore.lastSyncUpdatedAt = '';
     FloxSettingsStore.webCorsProxyUrl = '';
 
-    final rawConnJson = prefs.getString(_connectionsKey);
+    var rawConnJson = prefs.getString(_connectionsKey);
+    if (rawConnJson == null || rawConnJson.isEmpty) {
+      final diskBackup =
+          await flox_io.readPersistentAppConfigFile(_persistentConfigFileName);
+      if (diskBackup != null && diskBackup.isNotEmpty) {
+        rawConnJson = diskBackup;
+        await prefs.setString(_connectionsKey, diskBackup);
+      }
+    }
     if (rawConnJson != null && rawConnJson.isNotEmpty) {
       try {
         final decoded = jsonDecode(rawConnJson) as Map<String, dynamic>;
-        for (final conn in FloxSettingsStore.connections) {
-          if (decoded.containsKey(conn.id) && decoded[conn.id] is Map) {
-            final map = decoded[conn.id] as Map<String, dynamic>;
-            conn.apiKey = (map['apiKey'] ?? '').toString();
-            conn.serverUrl = (map['serverUrl'] ?? '').toString();
-            conn.username = (map['username'] ?? '').toString();
-            conn.password = (map['password'] ?? '').toString();
-            conn.macAddress = (map['macAddress'] ?? '').toString();
-            conn.isConnected = map['isConnected'] == true;
-            conn.statusText = (map['statusText'] ?? 'Not connected').toString();
-          }
-        }
-        if (decoded['_iptv_sources'] is List) {
-          for (final rawSrc in (decoded['_iptv_sources'] as List)) {
-            if (rawSrc is Map) {
-              FloxSettingsStore.iptvSources.add(
-                IptvPlaylistSource.fromJson(Map<String, dynamic>.from(rawSrc)),
-              );
-            }
-          }
-          FloxSettingsStore.syncIptvConnectionSummary();
-          FloxIptvIngestionStore.hydrateFromSources(
-            FloxSettingsStore.iptvSources,
-          );
-          unawaited(
-            FloxIptvIngestionStore.loadCachedIntoStoreIfNeeded(normalizedId),
-          );
-        }
-        final iptvConn = FloxSettingsStore.connectionById('iptv');
-        if (FloxSettingsStore.iptvSources.isEmpty &&
-            iptvConn.serverUrl.trim().isNotEmpty) {
-          final hasCreds = iptvConn.username.trim().isNotEmpty &&
-              iptvConn.password.trim().isNotEmpty;
-          FloxSettingsStore.iptvSources.add(
-            IptvPlaylistSource(
-              id: 'iptv_restored_${DateTime.now().millisecondsSinceEpoch}',
-              loginType: hasCreds
-                  ? IptvSourceLoginType.xtreamLogin
-                  : IptvSourceLoginType.fromUrl,
-              name: Uri.tryParse(iptvConn.serverUrl.trim())?.host.isNotEmpty ==
-                      true
-                  ? Uri.parse(iptvConn.serverUrl.trim()).host
-                  : 'IPTV Playlist',
-              serverOrUrl: iptvConn.serverUrl.trim(),
-              username: iptvConn.username.trim(),
-              password: iptvConn.password.trim(),
-              macAddress: iptvConn.macAddress.trim(),
-              isEnabled: true,
-            ),
-          );
-          FloxSettingsStore.syncIptvConnectionSummary();
-          FloxIptvIngestionStore.hydrateFromSources(
-            FloxSettingsStore.iptvSources,
-          );
-          unawaited(
-            FloxIptvIngestionStore.loadCachedIntoStoreIfNeeded(normalizedId),
-          );
-        }
-        FloxSettingsStore.tmdbApiKey =
-            (decoded['_tmdb_api_key'] ?? '').toString();
-        FloxSettingsStore.linkedAccountEmail =
-            (decoded['_linked_account_email'] ?? '').toString();
-        final savedLabel = (decoded['_linked_device_label'] ?? '').toString();
-        if (savedLabel.isNotEmpty) {
-          FloxSettingsStore.linkedDeviceLabel = savedLabel;
-        }
-        FloxSettingsStore.lastSyncedAt =
-            (decoded['_last_synced_at'] ?? '').toString();
-        FloxSettingsStore.lastSyncUpdatedAt =
-            (decoded['_last_sync_updated_at'] ?? '').toString();
-        FloxSettingsStore.webCorsProxyUrl =
-            (decoded['_web_cors_proxy_url'] ?? '').toString();
+        await applyMasterConnectionsConfig(
+          decoded,
+          persist: false,
+          hydrateIptvCache: true,
+          profileIdForCache: normalizedId,
+        );
       } catch (_) {}
     }
 
@@ -493,9 +438,12 @@ class FloxProfileStorage {
     }
   }
 
-  static Future<void> saveConnections() async {
-    final prefs = await SharedPreferences.getInstance();
-    final Map<String, dynamic> out = {};
+  static Map<String, dynamic> exportMasterConnectionsConfig() {
+    final Map<String, dynamic> out = {
+      '_schema': 'flox_connections_v1',
+      '_exported_at': DateTime.now().toUtc().toIso8601String(),
+      '_profile_id': activeProfileId,
+    };
     for (final conn in FloxSettingsStore.connections) {
       out[conn.id] = {
         'apiKey': conn.apiKey,
@@ -515,7 +463,136 @@ class FloxProfileStorage {
     out['_last_synced_at'] = FloxSettingsStore.lastSyncedAt;
     out['_last_sync_updated_at'] = FloxSettingsStore.lastSyncUpdatedAt;
     out['_web_cors_proxy_url'] = FloxSettingsStore.webCorsProxyUrl.trim();
-    await prefs.setString(_connectionsKey, jsonEncode(out));
+    return out;
+  }
+
+  static Future<int> applyMasterConnectionsConfig(
+    Map<String, dynamic> decoded, {
+    bool persist = true,
+    bool hydrateIptvCache = false,
+    String? profileIdForCache,
+  }) async {
+    int updatedCount = 0;
+    final Map<String, dynamic> connSource =
+        decoded['connections'] is Map
+            ? Map<String, dynamic>.from(decoded['connections'] as Map)
+            : decoded;
+
+    for (final conn in FloxSettingsStore.connections) {
+      if (connSource.containsKey(conn.id) && connSource[conn.id] is Map) {
+        final map = Map<String, dynamic>.from(connSource[conn.id] as Map);
+        conn.apiKey = (map['apiKey'] ?? '').toString();
+        conn.serverUrl = (map['serverUrl'] ?? '').toString();
+        conn.username = (map['username'] ?? '').toString();
+        conn.password = (map['password'] ?? '').toString();
+        conn.macAddress = (map['macAddress'] ?? '').toString();
+        conn.isConnected = map['isConnected'] == true;
+        conn.statusText = (map['statusText'] ?? 'Not connected').toString();
+        if (conn.isConnected ||
+            conn.apiKey.trim().isNotEmpty ||
+            conn.serverUrl.trim().isNotEmpty) {
+          updatedCount++;
+        }
+      }
+    }
+
+    if (decoded['_iptv_sources'] is List) {
+      FloxSettingsStore.iptvSources.clear();
+      for (final rawSrc in (decoded['_iptv_sources'] as List)) {
+        if (rawSrc is Map) {
+          FloxSettingsStore.iptvSources.add(
+            IptvPlaylistSource.fromJson(Map<String, dynamic>.from(rawSrc)),
+          );
+        }
+      }
+      FloxSettingsStore.syncIptvConnectionSummary();
+      FloxIptvIngestionStore.hydrateFromSources(
+        FloxSettingsStore.iptvSources,
+      );
+      if (hydrateIptvCache) {
+        unawaited(
+          FloxIptvIngestionStore.loadCachedIntoStoreIfNeeded(
+            profileIdForCache ?? activeProfileId,
+          ),
+        );
+      }
+    }
+
+    final iptvConn = FloxSettingsStore.connectionById('iptv');
+    if (FloxSettingsStore.iptvSources.isEmpty &&
+        iptvConn.serverUrl.trim().isNotEmpty) {
+      final hasCreds = iptvConn.username.trim().isNotEmpty &&
+          iptvConn.password.trim().isNotEmpty;
+      FloxSettingsStore.iptvSources.add(
+        IptvPlaylistSource(
+          id: 'iptv_restored_${DateTime.now().millisecondsSinceEpoch}',
+          loginType: hasCreds
+              ? IptvSourceLoginType.xtreamLogin
+              : IptvSourceLoginType.fromUrl,
+          name: Uri.tryParse(iptvConn.serverUrl.trim())?.host.isNotEmpty == true
+              ? Uri.parse(iptvConn.serverUrl.trim()).host
+              : 'IPTV Playlist',
+          serverOrUrl: iptvConn.serverUrl.trim(),
+          username: iptvConn.username.trim(),
+          password: iptvConn.password.trim(),
+          macAddress: iptvConn.macAddress.trim(),
+          isEnabled: true,
+        ),
+      );
+      FloxSettingsStore.syncIptvConnectionSummary();
+      FloxIptvIngestionStore.hydrateFromSources(
+        FloxSettingsStore.iptvSources,
+      );
+      if (hydrateIptvCache) {
+        unawaited(
+          FloxIptvIngestionStore.loadCachedIntoStoreIfNeeded(
+            profileIdForCache ?? activeProfileId,
+          ),
+        );
+      }
+    }
+
+    if (decoded.containsKey('_tmdb_api_key')) {
+      FloxSettingsStore.tmdbApiKey =
+          (decoded['_tmdb_api_key'] ?? '').toString();
+    }
+    if (decoded.containsKey('_linked_account_email')) {
+      FloxSettingsStore.linkedAccountEmail =
+          (decoded['_linked_account_email'] ?? '').toString();
+    }
+    final savedLabel = (decoded['_linked_device_label'] ?? '').toString();
+    if (savedLabel.isNotEmpty) {
+      FloxSettingsStore.linkedDeviceLabel = savedLabel;
+    }
+    if (decoded.containsKey('_last_synced_at')) {
+      FloxSettingsStore.lastSyncedAt =
+          (decoded['_last_synced_at'] ?? '').toString();
+    }
+    if (decoded.containsKey('_last_sync_updated_at')) {
+      FloxSettingsStore.lastSyncUpdatedAt =
+          (decoded['_last_sync_updated_at'] ?? '').toString();
+    }
+    if (decoded.containsKey('_web_cors_proxy_url')) {
+      FloxSettingsStore.webCorsProxyUrl =
+          (decoded['_web_cors_proxy_url'] ?? '').toString();
+    }
+
+    if (persist) {
+      await saveConnections();
+      FloxSettingsStore.notifySyncChanged();
+    }
+    return updatedCount;
+  }
+
+  static Future<void> saveConnections() async {
+    final prefs = await SharedPreferences.getInstance();
+    final out = exportMasterConnectionsConfig();
+    final encoded = jsonEncode(out);
+    await prefs.setString(_connectionsKey, encoded);
+    await flox_io.writePersistentAppConfigFile(
+      _persistentConfigFileName,
+      const JsonEncoder.withIndent('  ').convert(out),
+    );
   }
 
   static Future<void> saveAddons() async {
@@ -565,7 +642,15 @@ class FloxProfileStorage {
       activeProfileId = savedActive.trim().toLowerCase().replaceAll(' ', '_');
     }
 
-    final rawConnJson = prefs.getString(_connectionsKey);
+    var rawConnJson = prefs.getString(_connectionsKey);
+    if (rawConnJson == null || rawConnJson.isEmpty) {
+      final diskBackup =
+          await flox_io.readPersistentAppConfigFile(_persistentConfigFileName);
+      if (diskBackup != null && diskBackup.isNotEmpty) {
+        rawConnJson = diskBackup;
+        await prefs.setString(_connectionsKey, diskBackup);
+      }
+    }
     if (rawConnJson != null && rawConnJson.isNotEmpty) {
       try {
         final decoded = jsonDecode(rawConnJson) as Map<String, dynamic>;
