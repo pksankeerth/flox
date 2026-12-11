@@ -3,6 +3,9 @@
 #
 
 list(APPEND FLUTTER_PLUGIN_LIST
+  firebase_core
+  cloud_firestore
+  firebase_auth
   fullscreen_window
   url_launcher_windows
 )

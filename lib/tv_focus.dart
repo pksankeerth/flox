@@ -46,10 +46,60 @@ Future<T?> showFloxDialogWithFocusRestore<T>({
     return await showDialog<T>(
       context: context,
       barrierDismissible: barrierDismissible,
-      builder: builder,
+      builder: (dialogContext) => _FloxModalFocusTrap(
+        child: builder(dialogContext),
+      ),
     );
   } finally {
     restoreFloxFocusNode(previousFocus);
+  }
+}
+
+class _FloxModalFocusTrap extends StatefulWidget {
+  final Widget child;
+  const _FloxModalFocusTrap({required this.child});
+
+  @override
+  State<_FloxModalFocusTrap> createState() => _FloxModalFocusTrapState();
+}
+
+class _FloxModalFocusTrapState extends State<_FloxModalFocusTrap> {
+  final FocusScopeNode _scopeNode = FocusScopeNode(
+    debugLabel: 'flox_modal_focus_trap',
+    traversalEdgeBehavior: TraversalEdgeBehavior.closedLoop,
+  );
+
+  @override
+  void dispose() {
+    _scopeNode.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FocusScope(
+      node: _scopeNode,
+      autofocus: true,
+      child: FocusTraversalGroup(
+        policy: OrderedTraversalPolicy(),
+        child: Focus(
+          canRequestFocus: false,
+          onKeyEvent: (_, event) {
+            if (event is KeyDownEvent && isTvBackKey(event.logicalKey)) {
+              if (FloxTvBackCoordinator.tryDismissActiveTextInput(context)) {
+                return KeyEventResult.handled;
+              }
+              if (Navigator.of(context).canPop()) {
+                Navigator.of(context).pop();
+                return KeyEventResult.handled;
+              }
+            }
+            return KeyEventResult.ignored;
+          },
+          child: widget.child,
+        ),
+      ),
+    );
   }
 }
 

@@ -61,9 +61,9 @@ class FloxVersionService {
   static final FloxVersionService instance = FloxVersionService._();
 
   static const String appVersion = '1.2.6';
-  static const String appBuildNumber = '34';
+  static const String appBuildNumber = '35';
   static const String defaultReleaseApkUrl =
-      'https://github.com/pksankeerth/flox/releases/download/v1.2.6+34/app-release.apk';
+      'https://github.com/pksankeerth/flox/releases/download/v1.2.6+35/app-release.apk';
 
   static String get _fallbackSemver {
     final latest = FloxChangelogData.releases.isNotEmpty
@@ -349,6 +349,15 @@ class FloxVersionService {
     );
     if (outPath == null || outPath.isEmpty) {
       throw Exception('APK download unsupported on this platform');
+    }
+
+    if (!await canRequestPackageInstalls()) {
+      final openedSettings = await requestInstallPackagesPermission();
+      throw Exception(
+        openedSettings
+            ? 'Enable "Install unknown apps" for FLOX, then tap Download & Install again.'
+            : 'Enable "Install unknown apps" for FLOX in Device Settings > My Fire TV > Developer Options, then retry.',
+      );
     }
 
     onProgress?.call(1.0, 'Launching Android package installer...');

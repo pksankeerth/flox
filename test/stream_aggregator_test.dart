@@ -610,9 +610,9 @@ void main() {
       expect(savedCfg.password, 'app-password');
     });
 
-    test('all 4 version locations are synced to 1.2.6+34', () {
+    test('all 4 version locations are synced to 1.2.6+35', () {
       expect(FloxVersionService.appVersion, '1.2.6');
-      expect(FloxVersionService.appBuildNumber, '34');
+      expect(FloxVersionService.appBuildNumber, '35');
       expect(FloxChangelogData.releases.first.version, 'v1.2.6');
       expect(
         FloxChangelogData.releases.map((r) => r.version).take(5).toList(),
@@ -620,19 +620,19 @@ void main() {
       );
 
       final pubspecText = File('pubspec.yaml').readAsStringSync();
-      expect(pubspecText, contains('version: 1.2.6+34'));
+      expect(pubspecText, contains('version: 1.2.6+35'));
 
       final rootVer = jsonDecode(File('version.json').readAsStringSync())
           as Map<String, dynamic>;
       expect(rootVer['version'], '1.2.6');
-      expect(rootVer['build_number'], '34');
-      expect(rootVer['buildNumber'], 34);
+      expect(rootVer['build_number'], '35');
+      expect(rootVer['buildNumber'], 35);
 
       final webVer = jsonDecode(File('web/version.json').readAsStringSync())
           as Map<String, dynamic>;
       expect(webVer['version'], '1.2.6');
-      expect(webVer['build_number'], '34');
-      expect(webVer['buildNumber'], 34);
+      expect(webVer['build_number'], '35');
+      expect(webVer['buildNumber'], 35);
     });
   });
 }

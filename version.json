@@ -1,11 +1,11 @@
 {
   "app_name": "FLOX",
   "version": "1.2.6",
-  "build_number": "34",
-  "buildNumber": 34,
+  "build_number": "35",
+  "buildNumber": 35,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.6+34/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.6+34/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.6+34/app-release.apk",
-  "notes": "v1.2.6+34: Hardened Android release signingConfig, upgraded CI to Java 21 with safe runner heap limits, and added full keyPassword verification in GitHub Actions."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.6+35/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.6+35/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.6+35/app-release.apk",
+  "notes": "v1.2.6+35: Shared Firebase Cloud Sync Vault, My Media compact 2:3 poster UI + filters + cache-first sync, Settings modal D-pad focus trap & high-contrast tabs, and Startup Update Banner Later + Fire TV install permission fix."
 }

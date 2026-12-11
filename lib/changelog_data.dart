@@ -14,10 +14,12 @@ class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
       version: 'v1.2.6',
-      title: 'Android Release Build & CI Signing Hardening',
+      title: 'Shared Firebase Cloud Vault, My Media 2:3 UI & Cache-First Sync, Modal Focus Trap & Update Banner Fix',
       changes: [
-        'Guarded release signingConfig creation in android/app/build.gradle.kts so missing key.properties never creates an empty signingConfig',
-        'Upgraded CI build-apk to Java 21 (matching Gradle 9.5 / AGP 9.3.1), capped CI Gradle JVM heap to prevent runner OOM, and added keyPassword verification in Decode Android Release Keystore',
+        'Added Shared Firebase Cloud Auth & Firestore Vault (users/{uid}/shared_connections/default & users/{uid}/apps/flox) for cross-app sync across FLOX, OmniStreamTV, and FluxHub with safe offline fallback, auto-pull on sign-in, debounced background push, and Link to TV QR pre-population',
+        'Overhauled My Media with a compact 2-row TV-safe toolbar, standard 2:3 portrait poster cards, in-library keyword search, Media Type / Source / Genre / Year / Sort filters, and strict cache-first filesDir + SQLite sync for Emby, Jellyfin, Sillo & WebDAV',
+        'Trapped D-pad focus inside all Settings modals via FocusScope(traversalEdgeBehavior: TraversalEdgeBehavior.closedLoop) with Back-key dismissal and focus restore, and fixed active cyan pill text/icon contrast (#0A111F) in Add IPTV Playlist (All 5 Modes)',
+        'Made Startup Update Banner Later button always focusable/dismissible (including Back key) and hardened Fire TV / Android REQUEST_INSTALL_PACKAGES permission check & fallback toast so download never freezes at 100%',
       ],
     ),
     FloxChangelogRelease(

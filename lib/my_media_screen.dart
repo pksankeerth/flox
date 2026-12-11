@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+import 'flox_platform_io.dart' as flox_io;
 import 'flox_typography.dart';
 import 'iptv_ingestion.dart';
 import 'iptv_service.dart';
@@ -13,9 +14,11 @@ import 'profile_storage.dart';
 import 'settings_screen.dart';
 import 'tv_focus.dart';
 
-enum _MyMediaSource { iptvVod, emby, jellyfin, sillo, webdav }
+enum _MyMediaSource { all, iptvVod, emby, jellyfin, sillo, webdav }
 
 enum _MyMediaKindFilter { all, movies, series }
+
+enum _MyMediaSort { recentlyAdded, titleAsc, titleDesc, yearDesc, ratingDesc }
 
 class MyMediaItem {
   final String id;
@@ -37,6 +40,7 @@ class MyMediaItem {
   final String serverBaseUrl;
   final String serverUserId;
   final String accessToken;
+  final String sourceTag;
 
   const MyMediaItem({
     required this.id,
@@ -58,7 +62,66 @@ class MyMediaItem {
     this.serverBaseUrl = '',
     this.serverUserId = '',
     this.accessToken = '',
+    this.sourceTag = '',
   });
+
+  int get extractedYear {
+    final m = RegExp(r'\b(19\d{2}|20\d{2})\b').firstMatch('$title $subtitle');
+    return int.tryParse(m?.group(1) ?? '') ?? 0;
+  }
+
+  double get extractedRating {
+    final m = RegExp(r'(?:★|⭐|rating[:\s]*)(\d(?:\.\d)?)', caseSensitive: false)
+        .firstMatch(subtitle);
+    return double.tryParse(m?.group(1) ?? '') ?? 0.0;
+  }
+
+  String get extractedGenre {
+    final parts = subtitle.split('•').map((s) => s.trim()).toList();
+    for (final p in parts.skip(1)) {
+      if (p.isEmpty) continue;
+      if (RegExp(r'^\d{4}$').hasMatch(p)) continue;
+      if (p.toLowerCase() == 'movie' || p.toLowerCase() == 'series') continue;
+      return p;
+    }
+    return '';
+  }
+
+  Map<String, dynamic> toCacheJson() => {
+        'id': id,
+        'title': title,
+        'subtitle': subtitle,
+        'streamUrl': streamUrl,
+        'posterUrl': posterUrl,
+        'mediaKind': mediaKind,
+        'isFolder': isFolder,
+        'folderPath': folderPath,
+        'mediaSourceId': mediaSourceId,
+        'container': container,
+        'imdbId': imdbId,
+        'serverBaseUrl': serverBaseUrl,
+        'serverUserId': serverUserId,
+        'accessToken': accessToken,
+        'sourceTag': sourceTag,
+      };
+
+  factory MyMediaItem.fromCacheJson(Map<String, dynamic> j) => MyMediaItem(
+        id: (j['id'] ?? '').toString(),
+        title: (j['title'] ?? '').toString(),
+        subtitle: (j['subtitle'] ?? '').toString(),
+        streamUrl: (j['streamUrl'] ?? '').toString(),
+        posterUrl: (j['posterUrl'] ?? '').toString(),
+        mediaKind: (j['mediaKind'] ?? 'movie').toString(),
+        isFolder: j['isFolder'] == true,
+        folderPath: (j['folderPath'] ?? '').toString(),
+        mediaSourceId: (j['mediaSourceId'] ?? '').toString(),
+        container: (j['container'] ?? '').toString(),
+        imdbId: (j['imdbId'] ?? '').toString(),
+        serverBaseUrl: (j['serverBaseUrl'] ?? '').toString(),
+        serverUserId: (j['serverUserId'] ?? '').toString(),
+        accessToken: (j['accessToken'] ?? '').toString(),
+        sourceTag: (j['sourceTag'] ?? '').toString(),
+      );
 }
 
 class FloxMyMediaScreen extends StatefulWidget {
@@ -79,13 +142,18 @@ class _FloxMyMediaScreenState extends State<FloxMyMediaScreen> {
   static const Color _tvFocusFill = Color(0xFF162032);
   static const Color _tvBg = Color(0xFF090B10);
 
-  _MyMediaSource _selectedSource = _MyMediaSource.iptvVod;
+  _MyMediaSource _selectedSource = _MyMediaSource.all;
   _MyMediaKindFilter _selectedKind = _MyMediaKindFilter.all;
+  _MyMediaSort _selectedSort = _MyMediaSort.recentlyAdded;
+  String _searchQuery = '';
+  String _selectedGenre = 'All';
+  String _selectedYear = 'All';
+  final TextEditingController _searchController = TextEditingController();
+  final FocusNode _searchFocusNode = FocusNode(debugLabel: 'mymedia_search');
   bool _isLoading = false;
   String _statusMessage = '';
   String _currentSubPath = '';
   String _activeFolderTitle = '';
-  String _activeFolderKind = 'movie';
   final List<String> _subPathStack = [];
   final List<String> _subFolderTitleStack = [];
   List<MyMediaItem> _items = [];
@@ -128,6 +196,8 @@ class _FloxMyMediaScreenState extends State<FloxMyMediaScreen> {
   void dispose() {
     FloxTvBackCoordinator.unregister(_handleMyMediaBack);
     FloxSettingsStore.syncRevision.removeListener(_onSettingsSyncChanged);
+    _searchController.dispose();
+    _searchFocusNode.dispose();
     _firstSourceNode.dispose();
     super.dispose();
   }
@@ -135,27 +205,17 @@ class _FloxMyMediaScreenState extends State<FloxMyMediaScreen> {
   void _onSettingsSyncChanged() {
     if (!mounted) return;
     setState(() {});
-    _loadContent(subPath: _currentSubPath);
+    _loadContent(subPath: _currentSubPath, forceRefresh: false);
   }
 
   void _pickInitialSourceAndLoad() {
-    if (FloxIptvIngestionService.hasConfiguredPlaylist() ||
-        FloxIptvIngestionStore.entries.isNotEmpty) {
-      _selectedSource = _MyMediaSource.iptvVod;
-    } else if (_isSourceConnected(_MyMediaSource.emby)) {
-      _selectedSource = _MyMediaSource.emby;
-    } else if (_isSourceConnected(_MyMediaSource.jellyfin)) {
-      _selectedSource = _MyMediaSource.jellyfin;
-    } else if (_isSourceConnected(_MyMediaSource.sillo)) {
-      _selectedSource = _MyMediaSource.sillo;
-    } else if (_isSourceConnected(_MyMediaSource.webdav)) {
-      _selectedSource = _MyMediaSource.webdav;
-    }
-    _loadContent();
+    _selectedSource = _MyMediaSource.all;
+    _loadContent(forceRefresh: false);
   }
 
   ServiceConnectionItem _resolveServerForSource(_MyMediaSource source) {
     final directId = switch (source) {
+      _MyMediaSource.all => 'iptv',
       _MyMediaSource.iptvVod => 'iptv',
       _MyMediaSource.emby => 'emby',
       _MyMediaSource.jellyfin => 'jellyfin',
@@ -185,6 +245,7 @@ class _FloxMyMediaScreenState extends State<FloxMyMediaScreen> {
   }
 
   String _sourceLabel(_MyMediaSource src) => switch (src) {
+        _MyMediaSource.all => 'All',
         _MyMediaSource.iptvVod => 'IPTV VOD',
         _MyMediaSource.emby => 'Emby',
         _MyMediaSource.jellyfin => 'Jellyfin',
@@ -193,6 +254,7 @@ class _FloxMyMediaScreenState extends State<FloxMyMediaScreen> {
       };
 
   IconData _sourceIcon(_MyMediaSource src) => switch (src) {
+        _MyMediaSource.all => Icons.grid_view_rounded,
         _MyMediaSource.iptvVod => Icons.live_tv_rounded,
         _MyMediaSource.emby => Icons.dns_rounded,
         _MyMediaSource.jellyfin => Icons.video_library_rounded,
@@ -201,6 +263,13 @@ class _FloxMyMediaScreenState extends State<FloxMyMediaScreen> {
       };
 
   bool _isSourceConnected(_MyMediaSource src) {
+    if (src == _MyMediaSource.all) {
+      return _isSourceConnected(_MyMediaSource.iptvVod) ||
+          _isSourceConnected(_MyMediaSource.emby) ||
+          _isSourceConnected(_MyMediaSource.jellyfin) ||
+          _isSourceConnected(_MyMediaSource.sillo) ||
+          _isSourceConnected(_MyMediaSource.webdav);
+    }
     if (src == _MyMediaSource.iptvVod) {
       return FloxIptvIngestionService.hasConfiguredPlaylist() ||
           FloxIptvIngestionStore.entries.isNotEmpty;
@@ -210,6 +279,36 @@ class _FloxMyMediaScreenState extends State<FloxMyMediaScreen> {
         (srv.isConnected ||
             srv.apiKey.trim().isNotEmpty ||
             srv.username.trim().isNotEmpty);
+  }
+
+  String _diskCacheFileFor(String sourceKind) =>
+      'flox_mymedia_cache_${FloxProfileStorage.activeProfileId}_$sourceKind.json';
+
+  Future<void> _saveDiskCache(String sourceKind, List<MyMediaItem> items) async {
+    try {
+      final payload = jsonEncode(items.map((e) => e.toCacheJson()).toList());
+      await flox_io.writePersistentAppConfigFile(
+        _diskCacheFileFor(sourceKind),
+        payload,
+      );
+    } catch (_) {}
+  }
+
+  Future<List<MyMediaItem>> _readDiskCache(String sourceKind) async {
+    try {
+      final raw = await flox_io.readPersistentAppConfigFile(
+        _diskCacheFileFor(sourceKind),
+      );
+      if (raw == null || raw.isEmpty) return const [];
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return const [];
+      return decoded
+          .whereType<Map>()
+          .map((m) => MyMediaItem.fromCacheJson(Map<String, dynamic>.from(m)))
+          .toList();
+    } catch (_) {
+      return const [];
+    }
   }
 
   String _cleanBaseUrl(String raw) =>
@@ -230,6 +329,9 @@ class _FloxMyMediaScreenState extends State<FloxMyMediaScreen> {
 
     try {
       switch (_selectedSource) {
+        case _MyMediaSource.all:
+          await _loadAllCachedSources(forceRefresh: forceRefresh);
+          break;
         case _MyMediaSource.iptvVod:
           await _loadIptvVodItems(forceRefresh: forceRefresh);
           break;
@@ -277,12 +379,96 @@ class _FloxMyMediaScreenState extends State<FloxMyMediaScreen> {
     }
   }
 
-  Future<void> _loadIptvVodItems({bool forceRefresh = false}) async {
-    if ((forceRefresh || FloxIptvIngestionStore.entries.isEmpty) &&
-        FloxIptvIngestionService.hasConfiguredPlaylist()) {
-      await FloxIptvIngestionService.syncAllConfiguredProviders(
-        force: forceRefresh,
+  Future<void> _loadAllCachedSources({bool forceRefresh = false}) async {
+    final combined = <MyMediaItem>[];
+
+    // 1. IPTV VOD (cache-first; only re-syncs if user pressed Refresh)
+    if (forceRefresh && FloxIptvIngestionService.hasConfiguredPlaylist()) {
+      await FloxIptvIngestionService.syncAllConfiguredProviders(force: true);
+    }
+    combined.addAll(
+      FloxIptvIngestionStore.entries
+          .where((e) => e.mediaKind == 'movie' || e.mediaKind == 'series')
+          .map(
+            (e) => MyMediaItem(
+              id: e.id,
+              title: e.name,
+              subtitle:
+                  '${e.mediaKind == 'series' ? 'Series' : 'Movie'} • ${e.group}',
+              streamUrl: e.streamUrl,
+              posterUrl: e.backdropUrl,
+              mediaKind: e.mediaKind,
+              isFolder: e.mediaKind == 'series',
+              folderPath: e.id,
+              xtreamBaseUrl: e.xtreamBaseUrl,
+              xtreamUsername: e.xtreamUsername,
+              xtreamPassword: e.xtreamPassword,
+              xtreamSeriesId: e.xtreamSeriesId,
+              customHeader: e.customHeader,
+              sourceTag: 'IPTV VOD',
+            ),
+          ),
+    );
+
+    // 2. Emby, Jellyfin, Sillo, WebDAV (strictly from local SQLite / filesDir cache unless Refresh pressed)
+    for (final entry in const [
+      (_MyMediaSource.emby, 'emby', 'Emby'),
+      (_MyMediaSource.jellyfin, 'jellyfin', 'Jellyfin'),
+      (_MyMediaSource.sillo, 'silo', 'Sillo'),
+      (_MyMediaSource.webdav, 'webdav', 'WebDAV'),
+    ]) {
+      if (!_isSourceConnected(entry.$1)) continue;
+      if (forceRefresh) {
+        final srv = _resolveServerForSource(entry.$1);
+        if (entry.$1 == _MyMediaSource.emby ||
+            entry.$1 == _MyMediaSource.jellyfin) {
+          await FloxMediaServerService.instance.syncEmbyOrJellyfinFullLibrary(
+            sourceKind: entry.$2,
+            server: srv,
+            sourceLabel: entry.$3,
+          );
+        } else {
+          await FloxMediaServerService.instance.syncWebDavOrSiloFullLibrary(
+            sourceKind: entry.$2,
+            server: srv,
+            sourceLabel: entry.$3,
+          );
+        }
+      }
+      final rows = await FloxIptvDatabase.instance.queryMyMediaItems(
+        sourceKind: entry.$2,
+        limit: 25000,
       );
+      if (rows.isNotEmpty) {
+        final mapped = rows
+            .map((r) => _recordToMyMediaItem(
+                  FloxMediaServerItemRecord.fromSqlRow(r),
+                  sourceTag: entry.$3,
+                ))
+            .toList();
+        combined.addAll(mapped);
+        if (forceRefresh) {
+          await _saveDiskCache(entry.$2, mapped);
+        }
+      } else {
+        final diskItems = await _readDiskCache(entry.$2);
+        combined.addAll(diskItems);
+      }
+    }
+
+    if (!mounted) return;
+    setState(() {
+      _items = combined;
+      if (combined.isEmpty) {
+        _statusMessage =
+            'No cached media items yet. Press Refresh to sync connected servers.';
+      }
+    });
+  }
+
+  Future<void> _loadIptvVodItems({bool forceRefresh = false}) async {
+    if (forceRefresh && FloxIptvIngestionService.hasConfiguredPlaylist()) {
+      await FloxIptvIngestionService.syncAllConfiguredProviders(force: true);
     }
 
     final vodItems = FloxIptvIngestionStore.entries
@@ -303,6 +489,7 @@ class _FloxMyMediaScreenState extends State<FloxMyMediaScreen> {
             xtreamPassword: e.xtreamPassword,
             xtreamSeriesId: e.xtreamSeriesId,
             customHeader: e.customHeader,
+            sourceTag: 'IPTV VOD',
           ),
         )
         .toList();
@@ -313,12 +500,15 @@ class _FloxMyMediaScreenState extends State<FloxMyMediaScreen> {
       if (vodItems.isEmpty) {
         _statusMessage = FloxIptvIngestionStore.lastError.isNotEmpty
             ? 'IPTV VOD sync issue: ${FloxIptvIngestionStore.lastError}'
-            : 'No IPTV VOD Movies or Series ingested yet. Sync an IPTV playlist with VOD support.';
+            : 'No cached IPTV VOD items yet. Press Refresh to sync your IPTV playlist.';
       }
     });
   }
 
-  MyMediaItem _recordToMyMediaItem(FloxMediaServerItemRecord r) {
+  MyMediaItem _recordToMyMediaItem(
+    FloxMediaServerItemRecord r, {
+    String sourceTag = '',
+  }) {
     return MyMediaItem(
       id: r.folderPath.isNotEmpty ? r.folderPath : r.id,
       title: r.name,
@@ -334,6 +524,7 @@ class _FloxMyMediaScreenState extends State<FloxMyMediaScreen> {
       serverBaseUrl: r.serverUrl,
       serverUserId: r.serverUserId,
       accessToken: r.accessToken,
+      sourceTag: sourceTag.isNotEmpty ? sourceTag : _sourceLabel(_selectedSource),
     );
   }
 
@@ -359,7 +550,9 @@ class _FloxMyMediaScreenState extends State<FloxMyMediaScreen> {
       );
       if (!mounted) return;
       setState(() {
-        _items = children.map(_recordToMyMediaItem).toList();
+        _items = children
+            .map((r) => _recordToMyMediaItem(r, sourceTag: sourceLabel))
+            .toList();
         if (_items.isEmpty) {
           _statusMessage = 'No episodes or folders found inside this item.';
         }
@@ -367,60 +560,76 @@ class _FloxMyMediaScreenState extends State<FloxMyMediaScreen> {
       return;
     }
 
-    // 1. Show cached full-library SQLite items immediately if present
-    final cachedRows = await FloxIptvDatabase.instance.queryMyMediaItems(
-      sourceKind: sourceKind,
-      limit: 25000,
-    );
-    if (cachedRows.isNotEmpty && mounted) {
-      final cachedParsed = cachedRows
-          .map((r) => _recordToMyMediaItem(FloxMediaServerItemRecord.fromSqlRow(r)))
-          .toList();
-      setState(() {
-        _items = cachedParsed;
-      });
-    }
-
-    // 2. If SQLite cache is empty or user clicked Refresh, paginate all /Views
-    if (cachedRows.isEmpty || forceRefresh) {
-      await svc.syncEmbyOrJellyfinFullLibrary(
-        sourceKind: sourceKind,
-        server: server,
-        sourceLabel: sourceLabel,
-        onChunkFlushed: () async {
-          if (!mounted ||
-              (_selectedSource != _MyMediaSource.emby &&
-                  _selectedSource != _MyMediaSource.jellyfin)) {
-            return;
-          }
-          final chunkRows = await FloxIptvDatabase.instance.queryMyMediaItems(
-            sourceKind: sourceKind,
-            limit: 25000,
-          );
-          if (!mounted) return;
-          setState(() {
-            _items = chunkRows
-                .map((r) =>
-                    _recordToMyMediaItem(FloxMediaServerItemRecord.fromSqlRow(r)))
-                .toList();
-          });
-        },
-      );
-      final freshRows = await FloxIptvDatabase.instance.queryMyMediaItems(
+    // 1. Cache-first: read local SQLite or filesDir disk cache immediately
+    if (!forceRefresh) {
+      final cachedRows = await FloxIptvDatabase.instance.queryMyMediaItems(
         sourceKind: sourceKind,
         limit: 25000,
       );
+      List<MyMediaItem> cachedItems = cachedRows
+          .map((r) => _recordToMyMediaItem(
+                FloxMediaServerItemRecord.fromSqlRow(r),
+                sourceTag: sourceLabel,
+              ))
+          .toList();
+      if (cachedItems.isEmpty) {
+        cachedItems = await _readDiskCache(sourceKind);
+      }
       if (!mounted) return;
       setState(() {
-        _items = freshRows
-            .map((r) =>
-                _recordToMyMediaItem(FloxMediaServerItemRecord.fromSqlRow(r)))
-            .toList();
+        _items = cachedItems;
         if (_items.isEmpty) {
-          _statusMessage = 'No Movies or Series found on $sourceLabel.';
+          _statusMessage =
+              'No cached $sourceLabel catalog yet. Press Refresh to sync.';
         }
       });
+      return;
     }
+
+    // 2. Explicit Refresh / initial connect: paginate all /Views and persist to SQLite + filesDir
+    await svc.syncEmbyOrJellyfinFullLibrary(
+      sourceKind: sourceKind,
+      server: server,
+      sourceLabel: sourceLabel,
+      onChunkFlushed: () async {
+        if (!mounted ||
+            (_selectedSource != _MyMediaSource.emby &&
+                _selectedSource != _MyMediaSource.jellyfin)) {
+          return;
+        }
+        final chunkRows = await FloxIptvDatabase.instance.queryMyMediaItems(
+          sourceKind: sourceKind,
+          limit: 25000,
+        );
+        if (!mounted) return;
+        setState(() {
+          _items = chunkRows
+              .map((r) => _recordToMyMediaItem(
+                    FloxMediaServerItemRecord.fromSqlRow(r),
+                    sourceTag: sourceLabel,
+                  ))
+              .toList();
+        });
+      },
+    );
+    final freshRows = await FloxIptvDatabase.instance.queryMyMediaItems(
+      sourceKind: sourceKind,
+      limit: 25000,
+    );
+    final freshItems = freshRows
+        .map((r) => _recordToMyMediaItem(
+              FloxMediaServerItemRecord.fromSqlRow(r),
+              sourceTag: sourceLabel,
+            ))
+        .toList();
+    await _saveDiskCache(sourceKind, freshItems);
+    if (!mounted) return;
+    setState(() {
+      _items = freshItems;
+      if (_items.isEmpty) {
+        _statusMessage = 'No Movies or Series found on $sourceLabel.';
+      }
+    });
   }
 
   Future<void> _fetchWebDavOrSilloItems(
@@ -434,40 +643,54 @@ class _FloxMyMediaScreenState extends State<FloxMyMediaScreen> {
     final svc = FloxMediaServerService.instance;
 
     if (subPath.isEmpty) {
-      final cachedRows = await FloxIptvDatabase.instance.queryMyMediaItems(
-        sourceKind: sourceKind,
-        limit: 25000,
-      );
-      if (cachedRows.isNotEmpty && mounted) {
-        setState(() {
-          _items = cachedRows
-              .map((r) =>
-                  _recordToMyMediaItem(FloxMediaServerItemRecord.fromSqlRow(r)))
-              .toList();
-        });
-      }
-
-      if (cachedRows.isEmpty || forceRefresh) {
-        await svc.syncWebDavOrSiloFullLibrary(
-          sourceKind: sourceKind,
-          server: server,
-          sourceLabel: sourceLabel,
-        );
-        final freshRows = await FloxIptvDatabase.instance.queryMyMediaItems(
+      if (!forceRefresh) {
+        final cachedRows = await FloxIptvDatabase.instance.queryMyMediaItems(
           sourceKind: sourceKind,
           limit: 25000,
         );
+        List<MyMediaItem> cachedItems = cachedRows
+            .map((r) => _recordToMyMediaItem(
+                  FloxMediaServerItemRecord.fromSqlRow(r),
+                  sourceTag: sourceLabel,
+                ))
+            .toList();
+        if (cachedItems.isEmpty) {
+          cachedItems = await _readDiskCache(sourceKind);
+        }
         if (!mounted) return;
         setState(() {
-          _items = freshRows
-              .map((r) =>
-                  _recordToMyMediaItem(FloxMediaServerItemRecord.fromSqlRow(r)))
-              .toList();
+          _items = cachedItems;
           if (_items.isEmpty) {
-            _statusMessage = 'No media files found on $sourceLabel.';
+            _statusMessage =
+                'No cached $sourceLabel catalog yet. Press Refresh to sync.';
           }
         });
+        return;
       }
+
+      await svc.syncWebDavOrSiloFullLibrary(
+        sourceKind: sourceKind,
+        server: server,
+        sourceLabel: sourceLabel,
+      );
+      final freshRows = await FloxIptvDatabase.instance.queryMyMediaItems(
+        sourceKind: sourceKind,
+        limit: 25000,
+      );
+      final freshItems = freshRows
+          .map((r) => _recordToMyMediaItem(
+                FloxMediaServerItemRecord.fromSqlRow(r),
+                sourceTag: sourceLabel,
+              ))
+          .toList();
+      await _saveDiskCache(sourceKind, freshItems);
+      if (!mounted) return;
+      setState(() {
+        _items = freshItems;
+        if (_items.isEmpty) {
+          _statusMessage = 'No media files found on $sourceLabel.';
+        }
+      });
       return;
     }
 
@@ -809,7 +1032,7 @@ class _FloxMyMediaScreenState extends State<FloxMyMediaScreen> {
                     Navigator.pop(ctx);
                     _subPathStack.clear();
                     setState(() => _selectedSource = selectedSource);
-                    _loadContent();
+                    _loadContent(forceRefresh: true);
                   },
                   builder: (c, f) => Container(
                     padding: const EdgeInsets.symmetric(
@@ -1169,20 +1392,22 @@ class _FloxMyMediaScreenState extends State<FloxMyMediaScreen> {
   }
 
   Future<void> _handleItemActivate(MyMediaItem item) async {
-    if (_selectedSource == _MyMediaSource.iptvVod &&
+    final isIptvItem = _selectedSource == _MyMediaSource.iptvVod ||
+        item.sourceTag == 'IPTV VOD' ||
+        item.xtreamSeriesId.isNotEmpty;
+    if (isIptvItem &&
         item.mediaKind == 'series' &&
         (item.xtreamSeriesId.isNotEmpty || item.id.contains('-series-'))) {
       await _openXtreamSeriesEpisodes(item);
       return;
     }
-    if (item.isFolder && _selectedSource != _MyMediaSource.iptvVod) {
+    if (item.isFolder && !isIptvItem) {
       _subPathStack.add(_currentSubPath);
       _subFolderTitleStack.add(_activeFolderTitle);
       _activeFolderTitle = item.title;
-      _activeFolderKind = item.mediaKind;
       await _loadContent(subPath: item.folderPath);
       if (!mounted) return;
-      if (_items.isEmpty && _selectedSource != _MyMediaSource.iptvVod) {
+      if (_items.isEmpty && !isIptvItem) {
         await _playWithDirectVerificationAndDebridFallback(
           title: item.title,
           mediaKind: item.mediaKind,
@@ -1193,7 +1418,7 @@ class _FloxMyMediaScreenState extends State<FloxMyMediaScreen> {
       }
       return;
     }
-    if (_selectedSource != _MyMediaSource.iptvVod && !item.isFolder) {
+    if (!isIptvItem && !item.isFolder) {
       await _showPersonalMediaItemActions(item);
       return;
     }
@@ -1373,20 +1598,127 @@ class _FloxMyMediaScreenState extends State<FloxMyMediaScreen> {
     }
   }
 
+  String _sortLabel(_MyMediaSort sort) => switch (sort) {
+        _MyMediaSort.recentlyAdded => 'Recently Added',
+        _MyMediaSort.titleAsc => 'Title A–Z',
+        _MyMediaSort.titleDesc => 'Title Z–A',
+        _MyMediaSort.yearDesc => 'Year (Newest)',
+        _MyMediaSort.ratingDesc => 'Rating',
+      };
+
+  Future<void> _pickGenreFilter(List<String> genres) async {
+    final chosen = await showFloxTvPickerModal<String>(
+      context: context,
+      title: 'Filter by Genre / Category',
+      currentValue: _selectedGenre,
+      options: [
+        const FloxTvOption(value: 'All', label: 'All Genres'),
+        for (final g in genres) FloxTvOption(value: g, label: g),
+      ],
+    );
+    if (chosen != null && mounted) {
+      setState(() => _selectedGenre = chosen);
+    }
+  }
+
+  Future<void> _pickYearFilter(List<String> years) async {
+    final chosen = await showFloxTvPickerModal<String>(
+      context: context,
+      title: 'Filter by Release Year',
+      currentValue: _selectedYear,
+      options: [
+        const FloxTvOption(value: 'All', label: 'All Years'),
+        for (final y in years) FloxTvOption(value: y, label: y),
+      ],
+    );
+    if (chosen != null && mounted) {
+      setState(() => _selectedYear = chosen);
+    }
+  }
+
+  Future<void> _pickSortMode() async {
+    final chosen = await showFloxTvPickerModal<_MyMediaSort>(
+      context: context,
+      title: 'Sort My Media',
+      currentValue: _selectedSort,
+      options: [
+        for (final s in _MyMediaSort.values)
+          FloxTvOption(value: s, label: _sortLabel(s)),
+      ],
+    );
+    if (chosen != null && mounted) {
+      setState(() => _selectedSort = chosen);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final moviesCount = _items.where((i) => i.mediaKind == 'movie').length;
     final seriesCount = _items.where((i) => i.mediaKind == 'series').length;
+
+    final availableGenres = _items
+        .map((i) => i.extractedGenre)
+        .where((g) => g.isNotEmpty)
+        .toSet()
+        .toList()
+      ..sort();
+    final availableYears = _items
+        .map((i) => i.extractedYear)
+        .where((y) => y >= 1950)
+        .map((y) => '$y')
+        .toSet()
+        .toList()
+      ..sort((a, b) => b.compareTo(a));
+
+    final queryLower = _searchQuery.trim().toLowerCase();
     final visibleItems = _items.where((i) {
       switch (_selectedKind) {
         case _MyMediaKindFilter.all:
-          return true;
+          break;
         case _MyMediaKindFilter.movies:
-          return i.mediaKind == 'movie';
+          if (i.mediaKind != 'movie') return false;
+          break;
         case _MyMediaKindFilter.series:
-          return i.mediaKind == 'series';
+          if (i.mediaKind != 'series') return false;
+          break;
       }
+      if (queryLower.isNotEmpty &&
+          !i.title.toLowerCase().contains(queryLower) &&
+          !i.subtitle.toLowerCase().contains(queryLower)) {
+        return false;
+      }
+      if (_selectedGenre != 'All' &&
+          i.extractedGenre.toLowerCase() != _selectedGenre.toLowerCase()) {
+        return false;
+      }
+      if (_selectedYear != 'All' && '${i.extractedYear}' != _selectedYear) {
+        return false;
+      }
+      return true;
     }).toList();
+
+    switch (_selectedSort) {
+      case _MyMediaSort.recentlyAdded:
+        break;
+      case _MyMediaSort.titleAsc:
+        visibleItems.sort(
+          (a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()),
+        );
+        break;
+      case _MyMediaSort.titleDesc:
+        visibleItems.sort(
+          (a, b) => b.title.toLowerCase().compareTo(a.title.toLowerCase()),
+        );
+        break;
+      case _MyMediaSort.yearDesc:
+        visibleItems.sort((a, b) => b.extractedYear.compareTo(a.extractedYear));
+        break;
+      case _MyMediaSort.ratingDesc:
+        visibleItems.sort(
+          (a, b) => b.extractedRating.compareTo(a.extractedRating),
+        );
+        break;
+    }
 
     final sourceConnected = _isSourceConnected(_selectedSource);
 
@@ -1402,310 +1734,388 @@ class _FloxMyMediaScreenState extends State<FloxMyMediaScreen> {
       },
       child: Scaffold(
         backgroundColor: _tvBg,
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(36, 78, 36, 20),
-          child: FocusTraversalGroup(
-            policy: OrderedTraversalPolicy(),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    const Icon(
-                      Icons.cloud_outlined,
-                      color: _tvAccent,
-                      size: 18,
-                    ),
-                    const SizedBox(width: 10),
-                    const Text(
-                      'My Media',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: FloxTypography.screenTitleSize,
-                        fontWeight: FontWeight.w800,
+        body: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(28, 66, 28, 14),
+            child: FocusTraversalGroup(
+              policy: OrderedTraversalPolicy(),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // Row 1: Compact Single-Line Header Toolbar
+                  Row(
+                    children: [
+                      const Icon(
+                        Icons.video_library_rounded,
+                        color: _tvAccent,
+                        size: 18,
                       ),
-                    ),
-                    const SizedBox(width: 14),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: _tvFocusFill,
-                        borderRadius: BorderRadius.circular(18),
-                        border:
-                            Border.all(color: _tvAccent.withValues(alpha: 0.35)),
-                      ),
-                      child: const Text(
-                        'IPTV VOD • Emby • Jellyfin • Sillo • WebDAV',
+                      const SizedBox(width: 8),
+                      const Text(
+                        'My Media',
                         style: TextStyle(
-                          color: _tvAccent,
-                          fontSize: FloxTypography.subtitleSize,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                    const Spacer(),
-                    if (_currentSubPath.isNotEmpty) ...[
-                      _TvFocusButton(
-                        icon: Icons.arrow_upward_rounded,
-                        label: 'Back Folder',
-                        onTap: () {
-                          final prev = _subPathStack.isNotEmpty
-                              ? _subPathStack.removeLast()
-                              : '';
-                          _activeFolderTitle = _subFolderTitleStack.isNotEmpty
-                              ? _subFolderTitleStack.removeLast()
-                              : '';
-                          _loadContent(subPath: prev);
-                        },
-                      ),
-                      const SizedBox(width: 12),
-                    ],
-                    if (_currentSubPath.isNotEmpty &&
-                        _activeFolderTitle.isNotEmpty) ...[
-                      _TvFocusButton(
-                        icon: Icons.layers_rounded,
-                        label: 'More Sources (Addons / Debrid)',
-                        onTap: () => _openMoreSourcesPickerForItem(
-                          title: _activeFolderTitle,
-                          mediaKind: _activeFolderKind,
+                          color: Colors.white,
+                          fontSize: FloxTypography.sectionHeaderSize,
+                          fontWeight: FontWeight.w800,
                         ),
                       ),
                       const SizedBox(width: 12),
-                    ],
-                    _TvFocusButton(
-                      icon: Icons.refresh_rounded,
-                      label: 'Refresh',
-                      onTap: () => _loadContent(
-                        subPath: _currentSubPath,
-                        forceRefresh: true,
+                      Expanded(
+                        child: SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            children: [
+                              for (int i = 0;
+                                  i < _MyMediaSource.values.length;
+                                  i++) ...[
+                                Builder(
+                                  builder: (context) {
+                                    final src = _MyMediaSource.values[i];
+                                    final connected = _isSourceConnected(src);
+                                    return _CompactMediaPill(
+                                      focusNode: i == 0 ? _firstSourceNode : null,
+                                      autofocus: i == 0,
+                                      icon: _sourceIcon(src),
+                                      label: _sourceLabel(src),
+                                      selected: _selectedSource == src,
+                                      dotColor: connected
+                                          ? const Color(0xFF34D399)
+                                          : null,
+                                      onTap: () {
+                                        _subPathStack.clear();
+                                        setState(() {
+                                          _selectedSource = src;
+                                          _selectedGenre = 'All';
+                                          _selectedYear = 'All';
+                                        });
+                                        _loadContent(forceRefresh: false);
+                                      },
+                                    );
+                                  },
+                                ),
+                                const SizedBox(width: 6),
+                              ],
+                            ],
+                          ),
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 12),
-                    _TvFocusButton(
-                      icon: Icons.add_rounded,
-                      label: 'Connect Server',
-                      primary: true,
-                      onTap: _openConnectServerDialog,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                // Source Selector Row: IPTV VOD | Emby | Jellyfin | Sillo | WebDAV
-                Wrap(
-                  spacing: 14,
-                  runSpacing: 12,
-                  children: [
-                    for (int i = 0; i < _MyMediaSource.values.length; i++)
-                      Builder(
-                        builder: (context) {
-                          final src = _MyMediaSource.values[i];
-                          final connected = _isSourceConnected(src);
-                          return _TvFocusButton(
-                            focusNode: i == 0 ? _firstSourceNode : null,
-                            autofocus: i == 0,
-                            icon: _sourceIcon(src),
-                            label:
-                                '${_sourceLabel(src)} (${connected ? 'Connected' : 'Off'})',
-                            selected: _selectedSource == src,
-                            onTap: () {
-                              _subPathStack.clear();
-                              setState(() => _selectedSource = src);
-                              _loadContent();
-                            },
+                      const SizedBox(width: 8),
+                      if (_currentSubPath.isNotEmpty) ...[
+                        _CompactMediaPill(
+                          icon: Icons.arrow_upward_rounded,
+                          label: 'Up',
+                          onTap: () {
+                            final prev = _subPathStack.isNotEmpty
+                                ? _subPathStack.removeLast()
+                                : '';
+                            _activeFolderTitle =
+                                _subFolderTitleStack.isNotEmpty
+                                    ? _subFolderTitleStack.removeLast()
+                                    : '';
+                            _loadContent(subPath: prev);
+                          },
+                        ),
+                        const SizedBox(width: 6),
+                      ],
+                      _CompactMediaPill(
+                        icon: Icons.refresh_rounded,
+                        label: '',
+                        tooltip: 'Refresh Catalog',
+                        onTap: () => _loadContent(
+                          subPath: _currentSubPath,
+                          forceRefresh: true,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      _CompactMediaPill(
+                        icon: Icons.add_rounded,
+                        label: 'Connect Server',
+                        primary: true,
+                        onTap: _openConnectServerDialog,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  // Row 2: Compact Discovery / Search Filter & Sort Bar
+                  Row(
+                    children: [
+                      SizedBox(
+                        width: 210,
+                        height: 34,
+                        child: TextField(
+                          controller: _searchController,
+                          focusNode: _searchFocusNode,
+                          onChanged: (v) => setState(() => _searchQuery = v),
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: FloxTypography.subtitleSize,
+                          ),
+                          decoration: InputDecoration(
+                            hintText: 'Search library...',
+                            hintStyle: const TextStyle(
+                              color: Colors.white38,
+                              fontSize: FloxTypography.subtitleSize,
+                            ),
+                            prefixIcon: const Icon(
+                              Icons.search_rounded,
+                              size: 16,
+                              color: _tvAccent,
+                            ),
+                            suffixIcon: _searchQuery.isNotEmpty
+                                ? IconButton(
+                                    padding: EdgeInsets.zero,
+                                    icon: const Icon(
+                                      Icons.close_rounded,
+                                      size: 15,
+                                      color: Colors.white54,
+                                    ),
+                                    onPressed: () {
+                                      _searchController.clear();
+                                      setState(() => _searchQuery = '');
+                                    },
+                                  )
+                                : null,
+                            filled: true,
+                            fillColor: const Color(0xEB141923),
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 6,
+                            ),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(9),
+                              borderSide:
+                                  const BorderSide(color: Colors.white24),
+                            ),
+                            focusedBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(9),
+                              borderSide: const BorderSide(
+                                color: _tvAccent,
+                                width: 1.8,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            children: [
+                              _CompactMediaPill(
+                                icon: Icons.apps_rounded,
+                                label: 'All (${_items.length})',
+                                selected:
+                                    _selectedKind == _MyMediaKindFilter.all,
+                                onTap: () => setState(
+                                  () => _selectedKind = _MyMediaKindFilter.all,
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              _CompactMediaPill(
+                                icon: Icons.movie_outlined,
+                                label: 'Movies ($moviesCount)',
+                                selected:
+                                    _selectedKind == _MyMediaKindFilter.movies,
+                                onTap: () => setState(
+                                  () =>
+                                      _selectedKind = _MyMediaKindFilter.movies,
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              _CompactMediaPill(
+                                icon: Icons.tv_rounded,
+                                label: 'Series ($seriesCount)',
+                                selected:
+                                    _selectedKind == _MyMediaKindFilter.series,
+                                onTap: () => setState(
+                                  () =>
+                                      _selectedKind = _MyMediaKindFilter.series,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              _CompactMediaPill(
+                                icon: Icons.category_outlined,
+                                label: _selectedGenre == 'All'
+                                    ? 'Genre'
+                                    : _selectedGenre,
+                                selected: _selectedGenre != 'All',
+                                onTap: () => _pickGenreFilter(availableGenres),
+                              ),
+                              const SizedBox(width: 6),
+                              _CompactMediaPill(
+                                icon: Icons.calendar_today_rounded,
+                                label: _selectedYear == 'All'
+                                    ? 'Year'
+                                    : _selectedYear,
+                                selected: _selectedYear != 'All',
+                                onTap: () => _pickYearFilter(availableYears),
+                              ),
+                              const SizedBox(width: 6),
+                              _CompactMediaPill(
+                                icon: Icons.sort_rounded,
+                                label: _sortLabel(_selectedSort),
+                                selected: _selectedSort !=
+                                    _MyMediaSort.recentlyAdded,
+                                onTap: _pickSortMode,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      ValueListenableBuilder<String>(
+                        valueListenable:
+                            FloxMediaServerService.instance.syncProgressText,
+                        builder: (context, progText, _) {
+                          if (progText.isEmpty) {
+                            return const SizedBox.shrink();
+                          }
+                          return Padding(
+                            padding: const EdgeInsets.only(left: 8),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: const Color(0xEB141923),
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(
+                                  color: const Color(0xFF00E5FF)
+                                      .withValues(alpha: 0.45),
+                                ),
+                              ),
+                              child: Text(
+                                progText,
+                                style: const TextStyle(
+                                  color: Color(0xFF00E5FF),
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
                           );
                         },
                       ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                // Media Type Filter Row: All | Movies | Series
-                Row(
-                  children: [
-                    _TvFocusButton(
-                      icon: Icons.apps_rounded,
-                      label: 'All (${_items.length})',
-                      selected: _selectedKind == _MyMediaKindFilter.all,
-                      onTap: () =>
-                          setState(() => _selectedKind = _MyMediaKindFilter.all),
-                    ),
-                    const SizedBox(width: 10),
-                    _TvFocusButton(
-                      icon: Icons.movie_outlined,
-                      label: 'Movies ($moviesCount)',
-                      selected: _selectedKind == _MyMediaKindFilter.movies,
-                      onTap: () => setState(
-                          () => _selectedKind = _MyMediaKindFilter.movies),
-                    ),
-                    const SizedBox(width: 10),
-                    _TvFocusButton(
-                      icon: Icons.live_tv_rounded,
-                      label: 'Series ($seriesCount)',
-                      selected: _selectedKind == _MyMediaKindFilter.series,
-                      onTap: () => setState(
-                          () => _selectedKind = _MyMediaKindFilter.series),
-                    ),
-                    const Spacer(),
-                    ValueListenableBuilder<String>(
-                      valueListenable:
-                          FloxMediaServerService.instance.syncProgressText,
-                      builder: (context, progText, _) {
-                        if (progText.isEmpty ||
-                            _selectedSource == _MyMediaSource.iptvVod) {
-                          return const SizedBox.shrink();
-                        }
-                        return Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 6,
-                          ),
-                          decoration: BoxDecoration(
-                            color: const Color(0xEB141923),
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(
-                              color: const Color(0xFF00E5FF)
-                                  .withValues(alpha: 0.45),
-                            ),
-                          ),
-                          child: Text(
-                            progText,
-                            style: const TextStyle(
-                              color: Color(0xFF00E5FF),
-                              fontSize: 12,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                if (_isLoading)
-                  const LinearProgressIndicator(
-                    color: _tvAccent,
-                    backgroundColor: Colors.white10,
+                    ],
                   ),
-                Expanded(
-                  child: !sourceConnected
-                      ? Center(
-                          child: Container(
-                            constraints: const BoxConstraints(maxWidth: 460),
-                            padding: const EdgeInsets.all(24),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF111520),
-                              borderRadius: BorderRadius.circular(16),
-                              border: Border.all(
-                                color: _tvAccent.withValues(alpha: 0.35),
+                  const SizedBox(height: 10),
+                  if (_isLoading)
+                    const LinearProgressIndicator(
+                      color: _tvAccent,
+                      backgroundColor: Colors.white10,
+                    ),
+                  Expanded(
+                    child: !sourceConnected
+                        ? Center(
+                            child: Container(
+                              constraints: const BoxConstraints(maxWidth: 460),
+                              padding: const EdgeInsets.all(24),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF111520),
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(
+                                  color: _tvAccent.withValues(alpha: 0.35),
+                                ),
                               ),
-                            ),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Icon(
-                                  Icons.video_library_rounded,
-                                  color: _tvAccent,
-                                  size: 32,
-                                ),
-                                const SizedBox(height: 10),
-                                Text(
-                                  'No ${_sourceLabel(_selectedSource)} connected',
-                                  textAlign: TextAlign.center,
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: FloxTypography.sectionHeaderSize,
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                                ),
-                                const SizedBox(height: 6),
-                                Text(
-                                  _selectedSource == _MyMediaSource.iptvVod
-                                      ? 'Sync an IPTV playlist in Settings or Live TV to browse Movies & Series here.'
-                                      : 'Connect your ${_sourceLabel(_selectedSource)} server directly on Fire TV or via the FLOX mobile QR configurator.',
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(
-                                    color: Colors.white.withValues(alpha: 0.6),
-                                    fontSize: FloxTypography.bodyTitleSize,
-                                  ),
-                                ),
-                                if (_selectedSource !=
-                                    _MyMediaSource.iptvVod) ...[
-                                  const SizedBox(height: 16),
-                                  _TvFocusButton(
-                                    icon: Icons.add_rounded,
-                                    label: 'Connect Server Now',
-                                    primary: true,
-                                    onTap: _openConnectServerDialog,
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                        )
-                      : visibleItems.isEmpty
-                          ? Center(
                               child: Column(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
+                                  const Icon(
+                                    Icons.video_library_rounded,
+                                    color: _tvAccent,
+                                    size: 32,
+                                  ),
+                                  const SizedBox(height: 10),
                                   Text(
-                                    _statusMessage.isNotEmpty
-                                        ? _statusMessage
-                                        : 'Loading ${_sourceLabel(_selectedSource)}...',
+                                    'No ${_sourceLabel(_selectedSource)} connected',
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: FloxTypography.sectionHeaderSize,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    _selectedSource == _MyMediaSource.iptvVod
+                                        ? 'Sync an IPTV playlist in Settings or Live TV to browse Movies & Series here.'
+                                        : 'Connect your ${_sourceLabel(_selectedSource)} server directly on Fire TV or via Cloud Sync.',
                                     textAlign: TextAlign.center,
                                     style: TextStyle(
-                                      color: Colors.white.withValues(alpha: 0.65),
+                                      color:
+                                          Colors.white.withValues(alpha: 0.6),
                                       fontSize: FloxTypography.bodyTitleSize,
                                     ),
                                   ),
-                                  if (_currentSubPath.isNotEmpty &&
-                                      _activeFolderTitle.isNotEmpty &&
-                                      _selectedSource !=
-                                          _MyMediaSource.iptvVod) ...[
-                                    const SizedBox(height: 14),
-                                    _TvFocusButton(
-                                      icon: Icons.bolt_rounded,
-                                      label:
-                                          'Stream "$_activeFolderTitle" via Debrid',
+                                  if (_selectedSource !=
+                                      _MyMediaSource.iptvVod) ...[
+                                    const SizedBox(height: 16),
+                                    _CompactMediaPill(
+                                      icon: Icons.add_rounded,
+                                      label: 'Connect Server Now',
                                       primary: true,
-                                      onTap: () =>
-                                          _playWithDirectVerificationAndDebridFallback(
-                                        title: _activeFolderTitle,
-                                        mediaKind: _activeFolderKind,
-                                        directUrl: '',
-                                      ),
+                                      onTap: _openConnectServerDialog,
                                     ),
                                   ],
                                 ],
                               ),
-                            )
-                          : GridView.builder(
-                              clipBehavior: Clip.none,
-                              padding: const EdgeInsets.all(6),
-                              gridDelegate:
-                                  const SliverGridDelegateWithMaxCrossAxisExtent(
-                                maxCrossAxisExtent: 260,
-                                mainAxisExtent: 160,
-                                crossAxisSpacing: 16,
-                                mainAxisSpacing: 16,
-                              ),
-                              itemCount: visibleItems.length,
-                              itemBuilder: (context, index) {
-                                final item = visibleItems[index];
-                                return _MyMediaCard(
-                                  item: item,
-                                  onTap: () => _handleItemActivate(item),
-                                );
-                              },
                             ),
-                ),
-              ],
+                          )
+                        : visibleItems.isEmpty
+                            ? Center(
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      _statusMessage.isNotEmpty
+                                          ? _statusMessage
+                                          : 'No matching items in ${_sourceLabel(_selectedSource)}.',
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        color: Colors.white
+                                            .withValues(alpha: 0.65),
+                                        fontSize: FloxTypography.bodyTitleSize,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 12),
+                                    _CompactMediaPill(
+                                      icon: Icons.refresh_rounded,
+                                      label: 'Refresh Catalog',
+                                      primary: true,
+                                      onTap: () => _loadContent(
+                                        subPath: _currentSubPath,
+                                        forceRefresh: true,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              )
+                            : GridView.builder(
+                                clipBehavior: Clip.none,
+                                padding: const EdgeInsets.all(6),
+                                gridDelegate:
+                                    const SliverGridDelegateWithMaxCrossAxisExtent(
+                                  maxCrossAxisExtent: 168,
+                                  childAspectRatio: 0.56,
+                                  crossAxisSpacing: 14,
+                                  mainAxisSpacing: 14,
+                                ),
+                                itemCount: visibleItems.length,
+                                itemBuilder: (context, index) {
+                                  final item = visibleItems[index];
+                                  return _MyMediaCard(
+                                    item: item,
+                                    onTap: () => _handleItemActivate(item),
+                                  );
+                                },
+                              ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
-      ),
       ),
     );
   }
@@ -1724,80 +2134,145 @@ class _MyMediaCard extends StatelessWidget {
   Widget build(BuildContext context) {
     const accent = Color(0xFF38BDF8);
     const focusFill = Color(0xFF162032);
+    final year = item.extractedYear;
+    final badgeText = item.sourceTag.isNotEmpty
+        ? item.sourceTag
+        : (item.mediaKind == 'series' ? 'SERIES' : 'MOVIE');
 
     return FloxTvFocusable(
-      borderRadius: BorderRadius.circular(14),
-      scaleOnFocus: 1.07,
+      borderRadius: BorderRadius.circular(12),
+      scaleOnFocus: 1.05,
       onTap: onTap,
       builder: (context, focused) => AnimatedContainer(
         duration: const Duration(milliseconds: 70),
         decoration: BoxDecoration(
           color: focused ? focusFill : const Color(0xFF111520),
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(12),
           border: Border.all(
-            color: focused ? accent : Colors.white.withValues(alpha: 0.08),
-            width: focused ? 2.0 : 1.0,
+            color: focused ? accent : Colors.white.withValues(alpha: 0.1),
+            width: focused ? 2.2 : 1.0,
           ),
+          boxShadow: focused
+              ? [
+                  BoxShadow(
+                    color: accent.withValues(alpha: 0.35),
+                    blurRadius: 14,
+                  ),
+                ]
+              : null,
         ),
         clipBehavior: Clip.antiAlias,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Expanded(
-              child: item.posterUrl.isNotEmpty
-                  ? Image.network(
-                      item.posterUrl,
-                      cacheWidth: 320,
-                      width: double.infinity,
-                      fit: BoxFit.cover,
-                      errorBuilder: (context, error, stackTrace) => Center(
-                        child: Icon(
-                          item.isFolder
-                              ? Icons.folder_rounded
-                              : Icons.movie_rounded,
-                          color: accent,
-                          size: 32,
+            AspectRatio(
+              aspectRatio: 2 / 3,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  item.posterUrl.isNotEmpty
+                      ? Image.network(
+                          item.posterUrl,
+                          cacheWidth: 320,
+                          fit: BoxFit.cover,
+                          alignment: Alignment.topCenter,
+                          errorBuilder: (context, error, stackTrace) =>
+                              Container(
+                            color: const Color(0xFF141A29),
+                            child: Center(
+                              child: Icon(
+                                item.isFolder
+                                    ? Icons.folder_rounded
+                                    : Icons.movie_rounded,
+                                color: accent,
+                                size: 32,
+                              ),
+                            ),
+                          ),
+                        )
+                      : Container(
+                          color: const Color(0xFF141A29),
+                          child: Center(
+                            child: Icon(
+                              item.isFolder
+                                  ? Icons.folder_rounded
+                                  : Icons.play_circle_outline_rounded,
+                              color: accent,
+                              size: 32,
+                            ),
+                          ),
+                        ),
+                  Positioned(
+                    top: 6,
+                    left: 6,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xD9090B10),
+                        borderRadius: BorderRadius.circular(5),
+                        border: Border.all(
+                          color: accent.withValues(alpha: 0.45),
                         ),
                       ),
-                    )
-                  : Container(
-                      width: double.infinity,
-                      color: const Color(0xFF141A29),
-                      child: Icon(
-                        item.isFolder
-                            ? Icons.folder_rounded
-                            : Icons.play_circle_outline_rounded,
-                        color: accent,
-                        size: 32,
+                      child: Text(
+                        badgeText,
+                        style: const TextStyle(
+                          color: accent,
+                          fontSize: 9,
+                          fontWeight: FontWeight.w800,
+                        ),
                       ),
                     ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    item.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: FloxTypography.bodyTitleSize,
-                      fontWeight: FontWeight.w700,
-                    ),
                   ),
-                  const SizedBox(height: 2),
-                  Text(
-                    item.subtitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: Colors.white.withValues(alpha: 0.55),
-                      fontSize: FloxTypography.subtitleSize,
+                  if (year >= 1950)
+                    Positioned(
+                      top: 6,
+                      right: 6,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 5,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xD9090B10),
+                          borderRadius: BorderRadius.circular(5),
+                        ),
+                        child: Text(
+                          '$year',
+                          style: const TextStyle(
+                            color: Colors.white70,
+                            fontSize: 9,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
                     ),
-                  ),
                 ],
+              ),
+            ),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(
+                      item.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: FloxTypography.subtitleSize,
+                        fontWeight: FontWeight.w800,
+                        height: 1.2,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ],
@@ -1807,22 +2282,116 @@ class _MyMediaCard extends StatelessWidget {
   }
 }
 
-class _TvFocusButton extends StatelessWidget {
+class _CompactMediaPill extends StatelessWidget {
   final FocusNode? focusNode;
   final IconData icon;
   final String label;
+  final String? tooltip;
   final VoidCallback onTap;
   final bool primary;
   final bool selected;
   final bool autofocus;
+  final Color? dotColor;
+
+  const _CompactMediaPill({
+    this.focusNode,
+    required this.icon,
+    required this.label,
+    this.tooltip,
+    required this.onTap,
+    this.primary = false,
+    this.selected = false,
+    this.autofocus = false,
+    this.dotColor,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    const accent = Color(0xFF38BDF8);
+    const darkText = Color(0xFF0A111F);
+
+    final pill = FloxTvFocusable(
+      focusNode: focusNode,
+      autofocus: autofocus,
+      scaleOnFocus: 1.04,
+      borderRadius: BorderRadius.circular(9),
+      onTap: onTap,
+      builder: (context, focused) {
+        final isBrightBg = primary || selected;
+        final bg = primary
+            ? accent
+            : (selected
+                ? accent
+                : (focused
+                    ? const Color(0xFF1A2639)
+                    : const Color(0xEB141923)));
+        final fg = isBrightBg ? darkText : Colors.white;
+        return Container(
+          padding: EdgeInsets.symmetric(
+            horizontal: label.isEmpty ? 9 : 10,
+            vertical: 6,
+          ),
+          decoration: BoxDecoration(
+            color: bg,
+            borderRadius: BorderRadius.circular(9),
+            border: Border.all(
+              color: focused
+                  ? Colors.white
+                  : (isBrightBg ? accent : Colors.white24),
+              width: focused ? 2.2 : 1.1,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 14, color: fg),
+              if (label.isNotEmpty) ...[
+                const SizedBox(width: 5),
+                Text(
+                  label,
+                  style: TextStyle(
+                    color: fg,
+                    fontSize: FloxTypography.subtitleSize,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ],
+              if (dotColor != null) ...[
+                const SizedBox(width: 5),
+                Container(
+                  width: 6,
+                  height: 6,
+                  decoration: BoxDecoration(
+                    color: isBrightBg ? darkText : dotColor,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        );
+      },
+    );
+
+    if (tooltip != null && tooltip!.isNotEmpty) {
+      return Tooltip(message: tooltip!, child: pill);
+    }
+    return pill;
+  }
+}
+
+class _TvFocusButton extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  final bool primary;
+  final bool autofocus;
 
   const _TvFocusButton({
-    this.focusNode,
     required this.icon,
     required this.label,
     required this.onTap,
     this.primary = false,
-    this.selected = false,
     this.autofocus = false,
   });
 
@@ -1833,7 +2402,6 @@ class _TvFocusButton extends StatelessWidget {
     const bg = Color(0xFF090B10);
 
     return FloxTvFocusable(
-      focusNode: focusNode,
       autofocus: autofocus,
       scaleOnFocus: 1.05,
       borderRadius: BorderRadius.circular(10),
@@ -1844,16 +2412,12 @@ class _TvFocusButton extends StatelessWidget {
           decoration: BoxDecoration(
             color: primary
                 ? accent
-                : (focused
-                    ? focusFill
-                    : selected
-                        ? const Color(0xFF192434)
-                        : const Color(0xEB141923)),
+                : (focused ? focusFill : const Color(0xEB141923)),
             borderRadius: BorderRadius.circular(10),
             border: Border.all(
               color: focused
                   ? accent
-                  : (primary || selected)
+                  : primary
                       ? accent.withValues(alpha: 0.75)
                       : Colors.white24,
               width: focused ? 2.5 : 1.5,

@@ -2750,15 +2750,39 @@ class _HomeUpdateBanner extends StatelessWidget {
                                     : 'Download & Install'),
                             isPrimary: true,
                             enabled: !isDownloading,
-                            onTap: () {
+                            onTap: () async {
                               if (kIsWeb) {
-                                unawaited(updater.reloadWebNewVersion());
+                                await updater.reloadWebNewVersion();
                               } else {
-                                unawaited(updater.installAvailableUpdate());
+                                final res =
+                                    await updater.installAvailableUpdate();
+                                if (!res.launched && context.mounted) {
+                                  ScaffoldMessenger.of(context)
+                                    ..hideCurrentSnackBar()
+                                    ..showSnackBar(
+                                      SnackBar(
+                                        behavior: SnackBarBehavior.floating,
+                                        backgroundColor:
+                                            const Color(0xFF1E293B),
+                                        duration: const Duration(seconds: 5),
+                                        content: Text(
+                                          res.message,
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ),
+                                    );
+                                }
                               }
                             },
                             onMoveUp: onMoveUp,
                             onMoveDown: onMoveDown,
+                            onBack: () {
+                              updater.dismissBanner();
+                              onMoveDown();
+                            },
                           ),
                         ),
                         if (kIsWeb && updater.latestApkUrl.isNotEmpty)
@@ -2773,6 +2797,10 @@ class _HomeUpdateBanner extends StatelessWidget {
                                   unawaited(updater.openAndroidApkDownload()),
                               onMoveUp: onMoveUp,
                               onMoveDown: onMoveDown,
+                              onBack: () {
+                                updater.dismissBanner();
+                                onMoveDown();
+                              },
                             ),
                           ),
                         FocusTraversalOrder(
@@ -2781,10 +2809,17 @@ class _HomeUpdateBanner extends StatelessWidget {
                             icon: Icons.close_rounded,
                             label: 'Later',
                             isPrimary: false,
-                            enabled: !isDownloading,
-                            onTap: updater.dismissBanner,
+                            enabled: true,
+                            onTap: () {
+                              updater.dismissBanner();
+                              onMoveDown();
+                            },
                             onMoveUp: onMoveUp,
                             onMoveDown: onMoveDown,
+                            onBack: () {
+                              updater.dismissBanner();
+                              onMoveDown();
+                            },
                           ),
                         ),
                       ],
@@ -2821,6 +2856,7 @@ class _BannerActionPill extends StatelessWidget {
   final VoidCallback onTap;
   final VoidCallback onMoveUp;
   final VoidCallback onMoveDown;
+  final VoidCallback? onBack;
 
   const _BannerActionPill({
     this.focusNode,
@@ -2831,6 +2867,7 @@ class _BannerActionPill extends StatelessWidget {
     required this.onTap,
     required this.onMoveUp,
     required this.onMoveDown,
+    this.onBack,
   });
 
   @override
@@ -2841,6 +2878,10 @@ class _BannerActionPill extends StatelessWidget {
       onTap: enabled ? onTap : null,
       onKeyEvent: (_, event) {
         if (event is! KeyDownEvent) return KeyEventResult.ignored;
+        if (isTvBackKey(event.logicalKey) && onBack != null) {
+          onBack!();
+          return KeyEventResult.handled;
+        }
         if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
           onMoveUp();
           return KeyEventResult.handled;

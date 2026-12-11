@@ -9,6 +9,7 @@ import 'flox_platform_io.dart' as flox_io;
 import 'flox_typography.dart';
 import 'profile_screen.dart';
 import 'profile_storage.dart';
+import 'services/firebase_vault_service.dart';
 import 'services/update_service.dart';
 import 'settings_theme_store.dart';
 import 'tv_focus.dart';
@@ -38,6 +39,7 @@ void main() {
     if (kIsWeb) {
       flox_io.initWebSqliteDatabaseFactory();
     }
+    unawaited(FloxFirebaseVaultService.instance.initSafely());
 
     FlutterError.onError = (FlutterErrorDetails details) {
       FlutterError.presentError(details);

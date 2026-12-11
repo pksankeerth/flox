@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'addons_screen.dart';
 import 'flox_platform_io.dart' as flox_io;
 import 'iptv_ingestion.dart';
+import 'services/firebase_vault_service.dart';
 import 'settings_screen.dart';
 import 'settings_theme_store.dart';
 
@@ -281,6 +282,7 @@ class FloxProfileStorage {
       jsonEncode(profiles.map((p) => p.toJson()).toList()),
     );
     _emitActiveProfile();
+    FloxFirebaseVaultService.instance.scheduleBackgroundPush();
   }
 
   static Future<FloxProfile?> getActiveProfile() async {
@@ -593,6 +595,7 @@ class FloxProfileStorage {
       _persistentConfigFileName,
       const JsonEncoder.withIndent('  ').convert(out),
     );
+    FloxFirebaseVaultService.instance.scheduleBackgroundPush();
   }
 
   static Future<void> saveAddons() async {
@@ -628,6 +631,7 @@ class FloxProfileStorage {
       _extendedKey,
       jsonEncode(FloxExtendedSettingsStore.toJson()),
     );
+    FloxFirebaseVaultService.instance.scheduleBackgroundPush();
   }
 
   /// Reloads saved Connections (RD, TB, AD, Emby, Jellyfin, Silo, WebDAV, TMDB)

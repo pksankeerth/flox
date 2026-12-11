@@ -66,8 +66,9 @@ class UpdateService extends ChangeNotifier {
   }
 
   void dismissBanner() {
-    if (_isDismissed) return;
     _isDismissed = true;
+    _isDownloading = false;
+    _downloadProgress = null;
     _dismissedVersionKey = _availableRelease?.displayVersion ?? '';
     notifyListeners();
   }
@@ -147,9 +148,13 @@ class UpdateService extends ChangeNotifier {
     if (defaultTargetPlatform == TargetPlatform.android) {
       final canInstall = await FloxVersionService.canRequestPackageInstalls();
       if (!canInstall) {
-        await FloxVersionService.requestInstallPackagesPermission();
-        const msg =
-            'Allow "Install unknown apps" for FLOX, then tap Download & Install again.';
+        final openedSettings =
+            await FloxVersionService.requestInstallPackagesPermission();
+        final msg = openedSettings
+            ? 'Enable "Install unknown apps" for FLOX, then tap Download & Install again.'
+            : 'Enable "Install unknown apps" for FLOX in Fire TV / Android Settings, then tap Download & Install again.';
+        _isDownloading = false;
+        _downloadProgress = null;
         _statusMessage = msg;
         notifyListeners();
         return (launched: false, message: msg);
@@ -173,11 +178,14 @@ class UpdateService extends ChangeNotifier {
       _statusMessage = result.message;
       return result;
     } catch (e) {
-      final msg = 'Update failed: $e';
+      final cleaned = e.toString().replaceFirst('Exception: ', '').trim();
+      final msg = cleaned.isNotEmpty ? cleaned : 'Update failed: $e';
+      _downloadProgress = null;
       _statusMessage = msg;
       return (launched: false, message: msg);
     } finally {
       _isDownloading = false;
+      _downloadProgress = null;
       notifyListeners();
     }
   }
