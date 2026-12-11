@@ -744,6 +744,7 @@ class FloxWebStreamHandle {
   void Function(bool buffering)? onBufferingChanged;
   void Function(Duration position, Duration duration)? onProgressChanged;
   void Function(String errorMessage)? onError;
+  void Function(List<Map<String, dynamic>> tracks)? onSubtitleTracksChanged;
 
   bool get isPlaying => false;
 
@@ -759,6 +760,7 @@ class FloxWebStreamHandle {
   void setVolume(double percent) {}
   void setMuted(bool muted) {}
   void setPlaybackSpeed(double speed) {}
+  void selectSubtitleTrack(int trackIndex) {}
   void setBoxFit(BoxFit fit) {}
   void dispose() {}
 }

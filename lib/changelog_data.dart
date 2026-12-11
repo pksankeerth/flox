@@ -13,6 +13,16 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.2.1',
+      title: 'SportsHub Cricket/EPG Bridge, Default Subtitles & Web Channel Zapping Fixes',
+      changes: [
+        'Added FloxSportsService integrating ESPN Cricket Header, ESPNcricinfo Current Matches, multi-day Test match inclusion in Live Now & Today, and local IPTV epg_programs sports merging with exact channelId tuning',
+        'Fixed SportsHub Watch Live black-screen hang with a 6s-capped focusable Back overlay, View Channels label on completed matches, and FHD/HD channel preference over RAW on Web',
+        'Auto-enabled saved default subtitle language (Settings -> Playback) on ExoPlayer and Web hls.js/HTML5 textTracks unless explicitly set Off in session',
+        'Fixed Next Ch / Prev Ch videoElementNotMounted on Web by clearing errors, stopping old hls.js instances, deferring openStream post-frame, normalizing Xtream .ts to .m3u8, and falling back from failing RAW/50FPS streams to sibling FHD/HD channels',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.2.0',
       title: 'Discovery Top-Level Genre/Country Filters & Split-Pane Federated Multi-Source Search',
       changes: [

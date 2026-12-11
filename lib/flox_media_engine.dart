@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:video_player/video_player.dart';
 import 'flox_platform_io.dart' as flox_io;
 import 'iptv_ingestion.dart';
+import 'settings_theme_store.dart';
 
 /// Playback buffering and latency profile for [FloxPlayerService].
 enum FloxPlaybackProfile {
@@ -164,6 +165,7 @@ class FloxPlayerService {
   int _openToken = 0;
   bool _bridgeInitialized = false;
   bool _isLiveStream = false;
+  bool _userDisabledSubtitles = false;
   String _activeRawUrl = '';
   Map<String, String> _activeHeaders = const {};
 
@@ -310,7 +312,7 @@ class FloxPlayerService {
           }).toList(growable: false);
         }
         if (rawSubs is List) {
-          subtitleTracks.value = rawSubs.whereType<Map>().map((m) {
+          final parsedSubs = rawSubs.whereType<Map>().map((m) {
             return FloxSubtitleTrack(
               groupIndex: (m['groupIndex'] as num?)?.toInt() ?? 0,
               trackIndex: (m['trackIndex'] as num?)?.toInt() ?? 0,
@@ -321,6 +323,8 @@ class FloxPlayerService {
               selected: m['selected'] == true,
             );
           }).toList(growable: false);
+          subtitleTracks.value = parsedSubs;
+          _autoEnableDefaultSubtitleIfNeeded(parsedSubs);
         }
         break;
       case 'cues':
@@ -384,6 +388,7 @@ class FloxPlayerService {
       if (token != _openToken) return FloxMediaOpenResult.cancelled();
 
       _isLiveStream = effectiveLive;
+      _userDisabledSubtitles = false;
       isCompleted.value = false;
       errorMessage.value = null;
       reconnectingStatus.value = null;
@@ -488,10 +493,30 @@ class FloxPlayerService {
           isPlaying.value = false;
           errorMessage.value = err;
         };
+        handle.onSubtitleTracksChanged = (rawList) {
+          final parsedSubs = rawList.map((m) {
+            final idx = (m['index'] as num?)?.toInt() ?? 0;
+            return FloxSubtitleTrack(
+              groupIndex: 0,
+              trackIndex: idx,
+              id: 'web_sub_$idx',
+              label: (m['label'] ?? 'Subtitle ${idx + 1}').toString(),
+              language: (m['language'] ?? '').toString(),
+              mimeType: 'text/vtt',
+              selected: m['selected'] == true,
+            );
+          }).toList(growable: false);
+          subtitleTracks.value = parsedSubs;
+          _autoEnableDefaultSubtitleIfNeeded(parsedSubs);
+        };
         _webHandle = handle;
         _webHandleMirror.value = handle;
         webHandleRevision.value++;
-        final webSrc = FloxIptvIngestionService.proxiedUri(resolvedUrl).toString();
+        final normalizedWebUrl = effectiveLive
+            ? _normalizeLiveUrlForWeb(resolvedUrl)
+            : resolvedUrl;
+        final webSrc =
+            FloxIptvIngestionService.proxiedUri(normalizedWebUrl).toString();
         await handle.open(
           webSrc,
           isLiveIptv: effectiveLive,
@@ -657,8 +682,73 @@ class FloxPlayerService {
         });
       });
 
+  String _normalizeLiveUrlForWeb(String url) {
+    final trimmed = url.trim();
+    if (trimmed.isEmpty) return trimmed;
+    final lower = trimmed.toLowerCase();
+    if (lower.endsWith('.ts')) {
+      return '${trimmed.substring(0, trimmed.length - 3)}.m3u8';
+    }
+    if (lower.contains('.ts?')) {
+      return trimmed.replaceFirst(RegExp(r'\.ts\?', caseSensitive: false), '.m3u8?');
+    }
+    if (lower.contains('output=ts')) {
+      return trimmed.replaceAll(RegExp(r'output=ts', caseSensitive: false), 'output=m3u8');
+    }
+    return trimmed;
+  }
+
+  List<String> _languageMatchTokens(String pref) {
+    final p = pref.trim().toLowerCase();
+    if (p.isEmpty || p == 'off' || p == 'none') return const [];
+    return switch (p) {
+      'english' => const ['en', 'eng', 'english'],
+      'spanish' => const ['es', 'spa', 'spanish', 'español'],
+      'french' => const ['fr', 'fra', 'fre', 'french', 'français'],
+      'german' => const ['de', 'deu', 'ger', 'german', 'deutsch'],
+      'hindi' => const ['hi', 'hin', 'hindi'],
+      'tamil' => const ['ta', 'tam', 'tamil'],
+      'telugu' => const ['te', 'tel', 'telugu'],
+      'korean' => const ['ko', 'kor', 'korean'],
+      'japanese' => const ['ja', 'jpn', 'japanese'],
+      'portuguese' => const ['pt', 'por', 'portuguese'],
+      'arabic' => const ['ar', 'ara', 'arabic'],
+      _ => [p],
+    };
+  }
+
+  void _autoEnableDefaultSubtitleIfNeeded(List<FloxSubtitleTrack> tracks) {
+    if (_userDisabledSubtitles || tracks.isEmpty) return;
+    if (!FloxExtendedSettingsStore.autoSelectSubtitles) return;
+    final pref = FloxExtendedSettingsStore.preferredSubLang.trim();
+    final tokens = _languageMatchTokens(pref);
+    if (tokens.isEmpty) return;
+    if (tracks.any((t) => t.selected)) return;
+
+    for (final t in tracks) {
+      final langL = t.language.trim().toLowerCase();
+      final labelL = t.label.trim().toLowerCase();
+      final matches = tokens.any(
+        (tok) =>
+            langL == tok ||
+            langL.startsWith('$tok-') ||
+            langL.startsWith('${tok}_') ||
+            labelL.contains(tok),
+      );
+      if (matches) {
+        unawaited(selectSubtitleTrack(t.groupIndex, t.trackIndex));
+        return;
+      }
+    }
+  }
+
   Future<void> selectSubtitleTrack(int groupIndex, int trackIndex) =>
       _serialize(() async {
+        _userDisabledSubtitles = groupIndex < 0;
+        if (kIsWeb) {
+          _webHandle?.selectSubtitleTrack(groupIndex < 0 ? -1 : trackIndex);
+          return;
+        }
         if (!isAndroidNative) return;
         await _methodChannel.invokeMethod('selectSubtitleTrack', {
           'groupIndex': groupIndex,

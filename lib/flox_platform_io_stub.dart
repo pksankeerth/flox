@@ -175,6 +175,7 @@ class FloxWebStreamHandle {
   void Function(bool buffering)? onBufferingChanged;
   void Function(Duration position, Duration duration)? onProgressChanged;
   void Function(String errorMessage)? onError;
+  void Function(List<Map<String, dynamic>> tracks)? onSubtitleTracksChanged;
 
   FloxWebStreamHandle._(this.viewType, this._video) {
     ui_web.platformViewRegistry.registerViewFactory(
@@ -226,6 +227,15 @@ class FloxWebStreamHandle {
         final t = (data['type'] ?? '').toString();
         if (t == 'buffering') {
           onBufferingChanged?.call(data['value'] == true);
+        } else if (t == 'subtitleTracks') {
+          final rawTracks = data['tracks'];
+          if (rawTracks is List) {
+            final parsedTracks = rawTracks
+                .whereType<Map>()
+                .map((m) => Map<String, dynamic>.from(m))
+                .toList();
+            onSubtitleTracksChanged?.call(parsedTracks);
+          }
         } else if (t == 'error') {
           _hlsActive = false;
           onBufferingChanged?.call(false);
@@ -361,6 +371,15 @@ class FloxWebStreamHandle {
     try {
       _video.playbackRate = speed.clamp(0.25, 4.0);
     } catch (_) {}
+  }
+
+  void selectSubtitleTrack(int trackIndex) {
+    if (_disposed) return;
+    _dispatchCmd({
+      'viewType': viewType,
+      'action': 'selectSubtitleTrack',
+      'trackIndex': trackIndex,
+    });
   }
 
   void setBoxFit(BoxFit fit) {

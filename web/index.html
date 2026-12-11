@@ -155,9 +155,54 @@
           delete _floxMpegtsInstances[viewType];
         }
       }
+      function _emitWebSubTracks(vt, video, hls) {
+        try {
+          var list = [];
+          if (hls && Array.isArray(hls.subtitleTracks) && hls.subtitleTracks.length > 0) {
+            for (var i = 0; i < hls.subtitleTracks.length; i++) {
+              var t = hls.subtitleTracks[i];
+              list.push({
+                index: i,
+                label: String(t.name || t.lang || ('Subtitle ' + (i + 1))),
+                language: String(t.lang || ''),
+                selected: hls.subtitleTrack === i
+              });
+            }
+          } else if (video && video.textTracks && video.textTracks.length > 0) {
+            for (var j = 0; j < video.textTracks.length; j++) {
+              var tt = video.textTracks[j];
+              list.push({
+                index: j,
+                label: String(tt.label || tt.language || ('Subtitle ' + (j + 1))),
+                language: String(tt.language || ''),
+                selected: tt.mode === 'showing'
+              });
+            }
+          }
+          if (list.length > 0) {
+            _emitHlsEvent(vt, { type: 'subtitleTracks', tracks: list });
+          }
+        } catch (_) {}
+      }
       function _executeHlsCmd(cmd, attempt) {
         var vt = cmd.viewType;
         var video = document.getElementById(vt);
+        if (cmd.action === 'selectSubtitleTrack') {
+          var trackIdx = typeof cmd.trackIndex === 'number' ? cmd.trackIndex : -1;
+          var activeHls = _floxHlsInstances[vt];
+          if (activeHls) {
+            try { activeHls.subtitleTrack = trackIdx; } catch (_) {}
+          }
+          if (video && video.textTracks) {
+            for (var ti = 0; ti < video.textTracks.length; ti++) {
+              try {
+                video.textTracks[ti].mode = (ti === trackIdx ? 'showing' : 'disabled');
+              } catch (_) {}
+            }
+          }
+          _emitWebSubTracks(vt, video, activeHls);
+          return;
+        }
         if (cmd.action === 'destroy') {
           _destroyHlsInstance(vt);
           if (video) {
@@ -166,8 +211,8 @@
           return;
         }
         if (cmd.action !== 'open') return;
-        if (!video) {
-          if (attempt < 24) {
+        if (!video || !video.isConnected) {
+          if (attempt < 45) {
             _cancelPendingOpen(vt);
             _floxHlsPendingTimers[vt] = requestAnimationFrame(function () {
               delete _floxHlsPendingTimers[vt];
@@ -251,8 +296,22 @@
           hls.on(window.Hls.Events.MANIFEST_PARSED, function () {
             if (_floxHlsInstances[vt] !== hls) return;
             _emitHlsEvent(vt, { type: 'buffering', value: false });
+            _emitWebSubTracks(vt, video, hls);
             if (autoPlay) safePlay();
           });
+          if (window.Hls.Events.SUBTITLE_TRACKS_UPDATED) {
+            hls.on(window.Hls.Events.SUBTITLE_TRACKS_UPDATED, function () {
+              if (_floxHlsInstances[vt] !== hls) return;
+              _emitWebSubTracks(vt, video, hls);
+            });
+          }
+          if (video && video.textTracks) {
+            try {
+              video.textTracks.onaddtrack = function () {
+                _emitWebSubTracks(vt, video, _floxHlsInstances[vt]);
+              };
+            } catch (_) {}
+          }
           hls.on(window.Hls.Events.ERROR, function (_, data) {
             if (_floxHlsInstances[vt] !== hls || !data || !data.fatal) return;
             if (data.type === window.Hls.ErrorTypes.NETWORK_ERROR && netRetries < 2) {
@@ -277,6 +336,13 @@
           video.load();
           if (autoPlay) safePlay();
           return;
+        }
+        if (video && video.textTracks) {
+          try {
+            video.textTracks.onaddtrack = function () {
+              _emitWebSubTracks(vt, video, null);
+            };
+          } catch (_) {}
         }
         video.src = url;
         video.load();

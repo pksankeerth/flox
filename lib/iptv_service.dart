@@ -2895,6 +2895,17 @@ class FloxIptvDatabase {
         if (nameL.contains(tok)) score += 8;
         if (groupL.contains(tok)) score += 4;
       }
+      if (kIsWeb && score > 0) {
+        final isRaw = nameL.contains('raw') ||
+            nameL.contains('50fps') ||
+            nameL.contains('hevc') ||
+            nameL.contains('h265');
+        final isFhdHd = nameL.contains('fhd') ||
+            nameL.contains('1080') ||
+            RegExp(r'\bhd\b').hasMatch(nameL);
+        if (isFhdHd && !isRaw) score += 18;
+        if (isRaw) score -= 24;
+      }
       if (score > 0) {
         scored.add((score: score, row: row));
       }
@@ -2904,6 +2915,233 @@ class FloxIptvDatabase {
       for (final item in scored.take(limit))
         _mapLiveRowToEntry(item.row, const {}, nowUtc),
     ];
+  }
+
+  /// Looks up a single live channel by exact ID (`id`).
+  Future<IptvChannelEntry?> getLiveChannelById(String channelId) async {
+    final clean = channelId.trim();
+    if (clean.isEmpty) return null;
+    final nowUtc = DateTime.now().toUtc();
+    final db = await _getDb();
+    if (db == null) {
+      for (final r in _memLive) {
+        if ((r['id'] ?? '').toString() == clean) {
+          return _mapLiveRowToEntry(r, const {}, nowUtc);
+        }
+      }
+      return null;
+    }
+    final rows = await db.query(
+      'live_channels',
+      where: 'id = ?',
+      whereArgs: [clean],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    return _mapLiveRowToEntry(rows.first, const {}, nowUtc);
+  }
+
+  /// Finds a browser-friendly sibling `FHD` / `HD` channel in the same group
+  /// when a `RAW` / `50FPS` channel fails with `fragParsingError` on Flutter Web.
+  Future<IptvChannelEntry?> findSiblingHdFallback({
+    required String channelId,
+    required String channelName,
+    String groupName = '',
+  }) async {
+    final nowUtc = DateTime.now().toUtc();
+    String cleanBase(String s) => s
+        .toLowerCase()
+        .replaceAll(RegExp(r'\b(raw|50fps|60fps|hevc|h265|4k|uhd|fhd|hd|sd)\b'), ' ')
+        .replaceAll(RegExp(r'[^a-z0-9]+'), ' ')
+        .trim();
+
+    final targetBase = cleanBase(channelName);
+    if (targetBase.isEmpty) return null;
+
+    final db = await _getDb();
+    List<Map<String, Object?>> rows;
+    if (db == null) {
+      rows = _memLive.where((r) {
+        if ((r['id'] ?? '').toString() == channelId) return false;
+        if (groupName.isNotEmpty &&
+            (r['group_lower'] ?? '').toString() != groupName.toLowerCase()) {
+          return false;
+        }
+        return true;
+      }).toList();
+    } else if (groupName.trim().isNotEmpty) {
+      rows = await db.query(
+        'live_channels',
+        where: 'group_lower = ? AND id != ?',
+        whereArgs: [groupName.trim().toLowerCase(), channelId],
+        limit: 200,
+      );
+    } else {
+      final firstTok = targetBase.split(' ').first;
+      rows = await db.query(
+        'live_channels',
+        where: 'name_lower LIKE ? AND id != ?',
+        whereArgs: ['%$firstTok%', channelId],
+        limit: 120,
+      );
+    }
+
+    int bestScore = -999;
+    Map<String, Object?>? bestRow;
+    for (final r in rows) {
+      final nameL = (r['name_lower'] ?? '').toString();
+      if (nameL.contains('raw') ||
+          nameL.contains('50fps') ||
+          nameL.contains('hevc')) {
+        continue;
+      }
+      final candBase = cleanBase(nameL);
+      int score = 0;
+      if (candBase == targetBase) {
+        score += 50;
+      } else if (candBase.contains(targetBase) || targetBase.contains(candBase)) {
+        score += 30;
+      } else {
+        final words = targetBase.split(' ').where((w) => w.length >= 3);
+        for (final w in words) {
+          if (candBase.contains(w)) score += 10;
+        }
+      }
+      if (score <= 0) continue;
+      if (nameL.contains('fhd') || nameL.contains('1080')) score += 14;
+      if (RegExp(r'\bhd\b').hasMatch(nameL)) score += 10;
+      if (score > bestScore) {
+        bestScore = score;
+        bestRow = r;
+      }
+    }
+    return bestRow == null ? null : _mapLiveRowToEntry(bestRow, const {}, nowUtc);
+  }
+
+  /// Queries active & upcoming sports programs from local `epg_programs`
+  /// (`Cricket`, `Test Cricket`, `ODI`, `T20`, `IPL`, `Football`,
+  /// `Premier League`, `NBA`, `NFL`, `Tennis`, `F1`) with exact matched `channelId`.
+  Future<
+      List<
+          ({
+            String id,
+            String sport,
+            String league,
+            String title,
+            String description,
+            String channelId,
+            String channelName,
+            int startMs,
+            int stopMs,
+          })>> querySportsEpgEvents({int limit = 60}) async {
+    final nowMs = DateTime.now().toUtc().millisecondsSinceEpoch;
+    final horizonMs = nowMs + const Duration(hours: 72).inMilliseconds;
+    const sportKeywords = <({String keyword, String sport, String league})>[
+      (keyword: 'test cricket', sport: 'Cricket', league: 'Test Cricket'),
+      (keyword: 'cricket', sport: 'Cricket', league: 'Cricket'),
+      (keyword: 'ipl', sport: 'Cricket', league: 'IPL'),
+      (keyword: 't20', sport: 'Cricket', league: 'T20 Cricket'),
+      (keyword: 'odi', sport: 'Cricket', league: 'ODI Cricket'),
+      (keyword: 'premier league', sport: 'Football', league: 'Premier League'),
+      (keyword: 'champions league', sport: 'Football', league: 'UEFA Champions League'),
+      (keyword: 'football', sport: 'Football', league: 'Football'),
+      (keyword: 'nba', sport: 'NBA', league: 'NBA'),
+      (keyword: 'nfl', sport: 'NFL', league: 'NFL'),
+      (keyword: 'tennis', sport: 'Tennis', league: 'Tennis'),
+      (keyword: 'formula 1', sport: 'Motorsport', league: 'Formula 1'),
+      (keyword: 'f1 ', sport: 'Motorsport', league: 'Formula 1'),
+    ];
+
+    final db = await _getDb();
+    List<Map<String, Object?>> progRows;
+    Map<String, ({String id, String name})> chanByKey = {};
+
+    if (db == null) {
+      for (final c in _memLive) {
+        final cid = (c['id'] ?? '').toString();
+        final cname = (c['name'] ?? '').toString();
+        final epgKey = (c['epg_channel_id'] ?? '').toString().trim().toLowerCase();
+        final nameKey = (c['name_lower'] ?? '').toString().trim();
+        if (epgKey.isNotEmpty) chanByKey[epgKey] = (id: cid, name: cname);
+        if (nameKey.isNotEmpty) chanByKey[nameKey] = (id: cid, name: cname);
+      }
+      progRows = _memEpg.where((r) {
+        final start = (r['start_ms'] as int?) ?? 0;
+        final stop = (r['stop_ms'] as int?) ?? 0;
+        return stop >= nowMs && start <= horizonMs;
+      }).toList();
+    } else {
+      final likeSql = sportKeywords.map((_) => 'LOWER(title) LIKE ?').join(' OR ');
+      final likeArgs = sportKeywords.map((k) => '%${k.keyword}%').toList();
+      progRows = await db.rawQuery(
+        'SELECT * FROM epg_programs WHERE stop_ms >= ? AND start_ms <= ? AND ($likeSql) ORDER BY start_ms ASC LIMIT ?',
+        [nowMs, horizonMs, ...likeArgs, limit * 2],
+      );
+      final liveRows = await db.rawQuery(
+        'SELECT id, name, name_lower, epg_channel_id FROM live_channels WHERE sports_tags LIKE \'%SPORTS%\' LIMIT 2000',
+      );
+      for (final c in liveRows) {
+        final cid = (c['id'] ?? '').toString();
+        final cname = (c['name'] ?? '').toString();
+        final epgKey = (c['epg_channel_id'] ?? '').toString().trim().toLowerCase();
+        final nameKey = (c['name_lower'] ?? '').toString().trim();
+        if (epgKey.isNotEmpty) chanByKey[epgKey] = (id: cid, name: cname);
+        if (nameKey.isNotEmpty) chanByKey[nameKey] = (id: cid, name: cname);
+      }
+    }
+
+    final out = <({
+      String id,
+      String sport,
+      String league,
+      String title,
+      String description,
+      String channelId,
+      String channelName,
+      int startMs,
+      int stopMs,
+    })>[];
+    final seen = <String>{};
+
+    for (final r in progRows) {
+      final title = (r['title'] ?? '').toString().trim();
+      final desc = (r['description'] ?? '').toString().trim();
+      if (title.isEmpty) continue;
+      final tLow = '$title $desc'.toLowerCase();
+
+      String matchedSport = '';
+      String matchedLeague = '';
+      for (final kw in sportKeywords) {
+        if (tLow.contains(kw.keyword)) {
+          matchedSport = kw.sport;
+          matchedLeague = kw.league;
+          break;
+        }
+      }
+      if (matchedSport.isEmpty) continue;
+
+      final chanKey = (r['channel_key_lower'] ?? '').toString().trim().toLowerCase();
+      final rawChanId = (r['channel_id'] ?? '').toString().trim();
+      final resolvedChan = chanByKey[chanKey] ?? chanByKey[rawChanId.toLowerCase()];
+      final startMs = (r['start_ms'] as int?) ?? 0;
+      final stopMs = (r['stop_ms'] as int?) ?? 0;
+      final dedupeKey = '${title.toLowerCase()}_$startMs';
+      if (!seen.add(dedupeKey)) continue;
+
+      out.add((
+        id: 'epg_${r['id'] ?? dedupeKey.hashCode}',
+        sport: matchedSport,
+        league: matchedLeague,
+        title: title,
+        description: desc,
+        channelId: resolvedChan?.id ?? '',
+        channelName: resolvedChan?.name ?? rawChanId,
+        startMs: startMs,
+        stopMs: stopMs,
+      ));
+      if (out.length >= limit) break;
+    }
+    return out;
   }
 }
 

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'flox_media_engine.dart';
@@ -137,6 +138,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
   FloxVideoAspectMode _aspectMode = FloxVideoAspectMode.fit;
   String? _selectedExternalSubUrl;
   bool _triedFallbackUrl = false;
+  bool _triedHdSiblingFallback = false;
   bool _upNextTriggered = false;
   bool _exiting = false;
   String _clockText = '';
@@ -355,6 +357,52 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
       );
       return;
     }
+
+    // Web-only RAW / 50FPS fragParsingError recovery -> auto-switch to sibling FHD/HD channel
+    if (kIsWeb && _isLiveMode && !_triedHdSiblingFallback) {
+      final errLow = err.toLowerCase();
+      final titleLow = _activeTitle.toLowerCase();
+      final isFragOrCodecErr = errLow.contains('fragparsingerror') ||
+          errLow.contains('bufferaddcodecerror') ||
+          errLow.contains('media_element_error') ||
+          titleLow.contains('raw') ||
+          titleLow.contains('50fps');
+      if (isFragOrCodecErr) {
+        _triedHdSiblingFallback = true;
+        final currentChId = _channelIdx < widget.channelIds.length
+            ? widget.channelIds[_channelIdx]
+            : widget.mediaId;
+        unawaited(() async {
+          final sibling = await FloxIptvDatabase.instance.findSiblingHdFallback(
+            channelId: currentChId,
+            channelName: _activeTitle,
+            groupName: _activeSubtitle,
+          );
+          if (!mounted || sibling == null) return;
+          _player.errorMessage.value = null;
+          setState(() {
+            _activeTitle = sibling.name;
+            _activeSubtitle = sibling.group;
+            _activeUrl = sibling.streamUrl;
+          });
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted) return;
+            unawaited(
+              _player.openStream(
+                rawUrl: sibling.streamUrl,
+                ownerId: _ownerId,
+                channelId: sibling.id,
+                isLive: true,
+                headers: _mergedHeaders,
+                customHeader: sibling.customHeader,
+              ),
+            );
+          });
+        }());
+        return;
+      }
+    }
+
     if (mounted) {
       setState(() => _showOsd = true);
     }
@@ -387,6 +435,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
   }
 
   Future<void> _zapChannel(int delta) async {
+    _player.errorMessage.value = null;
     if (widget.onChannelZap != null) {
       _revealOsd(requestControlsFocus: true);
       await widget.onChannelZap!(delta);
@@ -406,9 +455,30 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
           ? widget.channelSubtitles[nextIdx]
           : _activeSubtitle;
       _triedFallbackUrl = false;
+      _triedHdSiblingFallback = false;
     });
     widget.onChannelIndexChanged?.call(nextIdx);
     _revealOsd(requestControlsFocus: true);
+    if (kIsWeb) {
+      await _player.stop(ifOwnerId: _ownerId);
+      if (!mounted) return;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        unawaited(
+          _player.openStream(
+            rawUrl: _activeUrl,
+            ownerId: _ownerId,
+            channelId: nextIdx < widget.channelIds.length
+                ? widget.channelIds[nextIdx]
+                : '',
+            isLive: true,
+            headers: _mergedHeaders,
+            customHeader: widget.customHeader,
+          ),
+        );
+      });
+      return;
+    }
     await _player.openStream(
       rawUrl: _activeUrl,
       ownerId: _ownerId,

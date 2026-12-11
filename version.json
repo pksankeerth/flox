@@ -1,11 +1,11 @@
 {
   "app_name": "FLOX",
-  "version": "1.2.0",
-  "build_number": "28",
-  "buildNumber": 28,
+  "version": "1.2.1",
+  "build_number": "29",
+  "buildNumber": 29,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.0/flox-v1.2.0.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.0/flox-v1.2.0.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.0/flox-v1.2.0.apk",
-  "notes": "v1.2.0+28: Discovery top-level Genre & Country filters across global, Indian OTT, and Stremio catalogs; Split-Pane TV Keyboard + wide federated multi-source Search across TMDB Pages 1-3, Stremio addons, IPTV VOD, Emby, Jellyfin, Silo, and WebDAV."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.1/flox-v1.2.1.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.1/flox-v1.2.1.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.1/flox-v1.2.1.apk",
+  "notes": "v1.2.1+29: Fix SportsHub Cricket feeds & IPTV EPG bridge, 6s-capped Watch Live overlay with Back button & FHD/HD Web channel preference, auto-enable saved default subtitles on ExoPlayer/Web, fix Next/Prev Ch videoElementNotMounted, and automatic Web RAW->HD fallback."
 }

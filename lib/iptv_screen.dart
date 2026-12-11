@@ -83,12 +83,14 @@ class FloxIptvScreen extends StatefulWidget {
   final VoidCallback? onBackToChannels;
   final int initialTabIndex; // 0 = Live TV, 1 = Sports Hub
   final ValueChanged<String>? onNavigateAppSection;
+  final IptvChannelEntry? initialChannel;
 
   const FloxIptvScreen({
     super.key,
     this.onBackToChannels,
     this.initialTabIndex = 0,
     this.onNavigateAppSection,
+    this.initialChannel,
   });
 
   @override
@@ -263,6 +265,18 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
       }
     } else {
       await _reloadGroupsAndChannels(resetScroll: true);
+    }
+
+    if (widget.initialChannel != null && mounted) {
+      final target = widget.initialChannel!;
+      setState(() {
+        _focusedChannel = target;
+        if (!_channels.any((c) => c.id == target.id)) {
+          _channels = [target, ..._channels];
+        }
+      });
+      await _playChannelInPreview(target);
+      return;
     }
 
     // Optional resume last channel ONLY when user enabled it in Settings (default OFF)
