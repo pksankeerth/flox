@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
@@ -474,8 +475,10 @@ class _FloxMyMediaScreenState extends State<FloxMyMediaScreen> {
     final headers = <String, String>{
       'Depth': '1',
       'Accept': '*/*',
-      'User-Agent': FloxIptvIngestionService.buildRequestHeaders()['User-Agent'] ??
-          FloxIptvIngestionService.defaultStreamUserAgent,
+      if (!kIsWeb)
+        'User-Agent':
+            FloxIptvIngestionService.buildRequestHeaders()['User-Agent'] ??
+                FloxIptvIngestionService.defaultStreamUserAgent,
     };
     if (server.username.trim().isNotEmpty) {
       final creds = base64Encode(
@@ -487,7 +490,12 @@ class _FloxMyMediaScreenState extends State<FloxMyMediaScreen> {
           'Bearer ${FloxIptvIngestionService.stripBearerPrefix(server.apiKey)}';
     }
 
-    final req = http.Request('PROPFIND', Uri.parse(targetUrl));
+    final req = http.Request(
+      'PROPFIND',
+      kIsWeb
+          ? FloxIptvIngestionService.proxiedUri(targetUrl)
+          : Uri.parse(targetUrl),
+    );
     req.headers.addAll(headers);
     final client = FloxIptvIngestionService.createClient(
       connectionTimeout: const Duration(seconds: 10),

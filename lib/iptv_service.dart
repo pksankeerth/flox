@@ -774,10 +774,10 @@ class FloxIptvDatabase {
   bool hasActiveConfiguredPlaylist() => resolveActivePlaylists().isNotEmpty;
 
   bool get _supportsSqflite =>
-      !kIsWeb &&
-      (defaultTargetPlatform == TargetPlatform.android ||
-          defaultTargetPlatform == TargetPlatform.iOS ||
-          defaultTargetPlatform == TargetPlatform.macOS);
+      kIsWeb ||
+      defaultTargetPlatform == TargetPlatform.android ||
+      defaultTargetPlatform == TargetPlatform.iOS ||
+      defaultTargetPlatform == TargetPlatform.macOS;
 
   Future<Database?> _getDb() async {
     if (!_supportsSqflite) return null;
@@ -787,14 +787,22 @@ class FloxIptvDatabase {
     try {
       _db = await _openFuture;
       return _db;
+    } catch (e) {
+      debugPrint('[FloxIptvDatabase] SQLite init fallback to RAM: $e');
+      return null;
     } finally {
       _openFuture = null;
     }
   }
 
   Future<Database> _openDatabaseImpl() async {
-    final dbDir = await getDatabasesPath();
-    final dbPath = p.join(dbDir, _dbName);
+    final String dbPath;
+    if (kIsWeb) {
+      dbPath = _dbName;
+    } else {
+      final dbDir = await getDatabasesPath();
+      dbPath = p.join(dbDir, _dbName);
+    }
     return openDatabase(
       dbPath,
       version: _dbVersion,

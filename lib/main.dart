@@ -5,6 +5,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'flox_logo.dart';
+import 'flox_platform_io.dart' as flox_io;
 import 'flox_typography.dart';
 import 'flox_version_service.dart';
 import 'profile_screen.dart';
@@ -34,6 +35,9 @@ Future<void> _startupBootstrap() async {
 void main() {
   runZonedGuarded(() {
     WidgetsFlutterBinding.ensureInitialized();
+    if (kIsWeb) {
+      flox_io.initWebSqliteDatabaseFactory();
+    }
 
     FlutterError.onError = (FlutterErrorDetails details) {
       FlutterError.presentError(details);

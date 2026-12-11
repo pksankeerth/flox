@@ -6,6 +6,12 @@ import 'dart:html' as html;
 import 'dart:ui_web' as ui_web;
 import 'package:flutter/widgets.dart';
 import 'package:http/http.dart' as http;
+import 'package:sqflite/sqflite.dart';
+import 'package:sqflite_common_ffi_web/sqflite_ffi_web.dart';
+
+void initWebSqliteDatabaseFactory() {
+  databaseFactory = databaseFactoryFfiWeb;
+}
 
 http.Client createFloxHttpClient({
   Duration connectionTimeout = const Duration(seconds: 60),
@@ -289,19 +295,38 @@ class FloxWebStreamHandle {
     _destroyHls();
 
     final cleanUrl = streamUrl.trim();
+    final uri = Uri.tryParse(cleanUrl);
+    final innerUrl = (uri?.queryParameters['url'] ?? cleanUrl).toLowerCase();
     final lower = cleanUrl.toLowerCase();
-    final isHls = lower.contains('.m3u8') ||
-        lower.contains('output=m3u8') ||
-        lower.contains('type=m3u8') ||
-        (isLiveIptv && !lower.endsWith('.mp4') && !lower.endsWith('.webm'));
+    final probe = '$lower $innerUrl';
 
-    _hlsActive = isHls;
+    final isHls = probe.contains('.m3u8') ||
+        probe.contains('output=m3u8') ||
+        probe.contains('type=m3u8');
+    final isNativeVod = probe.contains('.mp4') ||
+        probe.contains('.webm') ||
+        probe.contains('.m4v') ||
+        probe.contains('.ogg');
+    final isMpegTs = !isHls &&
+        !isNativeVod &&
+        (probe.contains('.ts') ||
+            probe.contains('output=ts') ||
+            probe.contains('type=ts') ||
+            isLiveIptv);
+
+    final engine = isHls
+        ? 'hls'
+        : (isMpegTs ? 'mpegts' : 'native');
+
+    _hlsActive = isHls || isMpegTs;
     onBufferingChanged?.call(true);
     _dispatchCmd({
       'viewType': viewType,
       'action': 'open',
       'url': cleanUrl,
+      'engine': engine,
       'isHls': isHls,
+      'isLive': isLiveIptv,
       'play': play,
     });
   }

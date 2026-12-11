@@ -770,3 +770,5 @@ Widget buildWebHlsVideoWidget(
   BoxFit fit = BoxFit.contain,
 }) =>
     const SizedBox.shrink();
+
+void initWebSqliteDatabaseFactory() {}

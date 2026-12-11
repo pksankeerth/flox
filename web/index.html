@@ -21,6 +21,7 @@
   <title>FLOX</title>
   <link rel="manifest" href="manifest.json">
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.7.4/dist/hls.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/mpegts.js@1.8.0/dist/mpegts.js"></script>
   <style>
     html, body {
       margin: 0;
@@ -120,6 +121,7 @@
       });
 
       var _floxHlsInstances = {};
+      var _floxMpegtsInstances = {};
       var _floxHlsPendingTimers = {};
       function _emitHlsEvent(viewType, payload) {
         try {
@@ -141,6 +143,16 @@
         if (inst) {
           try { inst.destroy(); } catch (_) {}
           delete _floxHlsInstances[viewType];
+        }
+        var tsInst = _floxMpegtsInstances[viewType];
+        if (tsInst) {
+          try {
+            tsInst.pause();
+            tsInst.unload();
+            tsInst.detachMediaElement();
+            tsInst.destroy();
+          } catch (_) {}
+          delete _floxMpegtsInstances[viewType];
         }
       }
       function _executeHlsCmd(cmd, attempt) {
@@ -168,7 +180,10 @@
         }
         _destroyHlsInstance(vt);
         var url = (cmd.url || '').trim();
-        var isHls = !!cmd.isHls;
+        var engine = cmd.engine || (cmd.isHls ? 'hls' : 'native');
+        var isHls = engine === 'hls' || !!cmd.isHls;
+        var isMpegTs = engine === 'mpegts';
+        var isLive = !!cmd.isLive;
         var autoPlay = cmd.play !== false;
         var netRetries = 0;
         var mediaRetries = 0;
@@ -188,6 +203,42 @@
             }
           } catch (_) {}
         };
+        if (isMpegTs && window.mpegts && typeof window.mpegts.isSupported === 'function' && window.mpegts.isSupported()) {
+          try {
+            var tsPlayer = window.mpegts.createPlayer({
+              type: 'mpegts',
+              isLive: isLive,
+              url: url,
+              cors: true
+            }, {
+              enableWorker: true,
+              enableStashBuffer: true,
+              stashInitialSize: 128,
+              liveBufferLatencyChasing: isLive
+            });
+            _floxMpegtsInstances[vt] = tsPlayer;
+            tsPlayer.on(window.mpegts.Events.ERROR, function (errType, errDetail, errInfo) {
+              if (_floxMpegtsInstances[vt] !== tsPlayer) return;
+              _destroyHlsInstance(vt);
+              var code = (errInfo && errInfo.code) ? errInfo.code : null;
+              _emitHlsEvent(vt, {
+                type: 'error',
+                code: code,
+                details: String(errDetail || errType || 'mpegtsError'),
+                url: url
+              });
+            });
+            tsPlayer.attachMediaElement(video);
+            tsPlayer.load();
+            _emitHlsEvent(vt, { type: 'buffering', value: false });
+            if (autoPlay) safePlay();
+            return;
+          } catch (tsErr) {
+            _destroyHlsInstance(vt);
+            _emitHlsEvent(vt, { type: 'error', code: null, details: String(tsErr), url: url });
+            return;
+          }
+        }
         if (isHls && window.Hls && typeof window.Hls.isSupported === 'function' && window.Hls.isSupported()) {
           var hls = new window.Hls({
             enableWorker: true,
