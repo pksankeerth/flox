@@ -18,8 +18,10 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build_and_release:
+  build-apk:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -30,20 +32,15 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
           channel: 'master'
           cache: true
-
-      - name: Read version from pubspec.yaml
-        id: meta
-        run: |
-          FULL_VER=$(grep -E '^version:' pubspec.yaml | head -n1 | awk '{print $2}' | tr -d '\r')
-          TAG="v${FULL_VER}"
-          echo "full_version=${FULL_VER}" >> "$GITHUB_OUTPUT"
-          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
-          echo "Detected FLOX release tag: ${TAG}"
+          pub-cache: true
 
       - name: Fetch dependencies
         run: flutter pub get
@@ -54,43 +51,89 @@ jobs:
       - name: Build Android Release APK
         run: flutter build apk --release --no-pub
 
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: flox-release-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+
+  build-web:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'master'
+          cache: true
+          pub-cache: true
+
+      - name: Fetch dependencies
+        run: flutter pub get
+
       - name: Build Flutter Web for GitHub Pages
         run: flutter build web --release --no-pub --base-href "/flox/"
 
       - name: Sync version.json into Web build
-        run: |
-          cp -f web/version.json build/web/version.json
-
-      - name: Create or update GitHub Release with APK asset
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
-          FULL_VER: ${{ steps.meta.outputs.full_version }}
-        run: |
-          APK_PATH="build/app/outputs/flutter-apk/app-release.apk"
-          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            gh release upload "$RELEASE_TAG" "$APK_PATH" --clobber
-          else
-            gh release create "$RELEASE_TAG" "$APK_PATH" \
-              --title "FLOX ${RELEASE_TAG}" \
-              --notes "Automated FLOX release ${FULL_VER} (Android / Fire TV APK + GitHub Pages Web build)."
-          fi
+        run: cp -f web/version.json build/web/version.json
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
+        with:
+          enablement: true
 
       - name: Upload GitHub Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
           path: build/web
 
-  deploy_pages:
-    needs: build_and_release
+  publish-release:
+    needs: [build-apk, build-web]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Read version from pubspec.yaml
+        id: meta
+        run: |
+          FULL_VER=$(grep -E '^version:' pubspec.yaml | head -n1 | awk '{print $2}' | tr -d '\r')
+          TAG="v${FULL_VER}"
+          echo "full_version=${FULL_VER}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "Detected FLOX release tag: ${TAG}"
+
+      - name: Download APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: flox-release-apk
+          path: .
+
+      - name: Publish GitHub Release with APK
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: FLOX ${{ steps.meta.outputs.tag }}
+          files: app-release.apk
+          fail_on_unmatched_files: true
+          overwrite_files: true
+          generate_release_notes: true
+          token: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
