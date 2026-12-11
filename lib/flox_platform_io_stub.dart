@@ -1,13 +1,12 @@
-// ignore: avoid_web_libraries_in_flutter
 import 'dart:async';
 import 'dart:convert';
-// ignore: avoid_web_libraries_in_flutter
-import 'dart:html' as html;
+import 'dart:js_interop';
 import 'dart:ui_web' as ui_web;
 import 'package:flutter/widgets.dart';
 import 'package:http/http.dart' as http;
 import 'package:sqflite/sqflite.dart';
 import 'package:sqflite_common_ffi_web/sqflite_ffi_web.dart';
+import 'package:web/web.dart' as web;
 
 void initWebSqliteDatabaseFactory() {
   databaseFactory = databaseFactoryFfiWeb;
@@ -54,7 +53,7 @@ void _ensurePointerInterceptorRegistered() {
   _pointerInterceptorRegistered = true;
   ui_web.platformViewRegistry.registerViewFactory(
     _pointerInterceptorViewType,
-    (int viewId) => html.DivElement()
+    (int viewId) => web.HTMLDivElement()
       ..style.width = '100%'
       ..style.height = '100%'
       ..style.backgroundColor = 'transparent'
@@ -125,11 +124,11 @@ Future<String?> downloadStreamToApkFile({
 
 Future<void> clearWebCachesAndReload() async {
   try {
-    html.window.dispatchEvent(html.CustomEvent('flox-web-hard-reload'));
+    web.window.dispatchEvent(web.CustomEvent('flox-web-hard-reload'));
     await Future<void>.delayed(const Duration(milliseconds: 600));
   } catch (_) {}
   try {
-    html.window.location.reload();
+    web.window.location.reload();
   } catch (_) {}
 }
 
@@ -142,7 +141,6 @@ Future<String?> downloadDesktopReleaseToDownloads({
 
 Future<bool> launchLocalInstallerFile(String filePath) async => false;
 
-
 void downloadWebM3uPlaylist(String title, String url) {
   final safeTitle = title.trim().isEmpty ? 'FLOX Stream' : title.trim();
   final fileBase = safeTitle
@@ -151,23 +149,27 @@ void downloadWebM3uPlaylist(String title, String url) {
       .replaceAll(RegExp(r'\s+'), '_');
   final fileName = '${fileBase.isEmpty ? 'flox_stream' : fileBase}.m3u';
   final m3u = '#EXTM3U\n#EXTINF:-1,$safeTitle\n$url\n';
-  final blob = html.Blob([m3u], 'audio/x-mpegurl');
-  final objectUrl = html.Url.createObjectUrlFromBlob(blob);
-  final anchor = html.AnchorElement(href: objectUrl)
+  final blob = web.Blob(
+    <JSAny>[m3u.toJS].toJS,
+    web.BlobPropertyBag(type: 'audio/x-mpegurl'),
+  );
+  final objectUrl = web.URL.createObjectURL(blob);
+  final anchor = web.HTMLAnchorElement()
+    ..href = objectUrl
     ..setAttribute('download', fileName)
     ..style.display = 'none';
-  html.document.body?.children.add(anchor);
+  web.document.body?.appendChild(anchor);
   anchor.click();
   anchor.remove();
-  html.Url.revokeObjectUrl(objectUrl);
+  web.URL.revokeObjectURL(objectUrl);
 }
 
 int _webHlsViewSeq = 0;
 
 class FloxWebStreamHandle {
   final String viewType;
-  final html.VideoElement _video;
-  final List<StreamSubscription<dynamic>> _domSubs = [];
+  final web.HTMLVideoElement _video;
+  final List<void Function()> _cleanups = [];
   bool _hlsActive = false;
   bool _disposed = false;
 
@@ -177,29 +179,39 @@ class FloxWebStreamHandle {
   void Function(String errorMessage)? onError;
   void Function(List<Map<String, dynamic>> tracks)? onSubtitleTracksChanged;
 
+  void _listen(
+    web.EventTarget target,
+    String type,
+    void Function(web.Event event) handler,
+  ) {
+    final jsListener = handler.toJS;
+    target.addEventListener(type, jsListener);
+    _cleanups.add(() => target.removeEventListener(type, jsListener));
+  }
+
   FloxWebStreamHandle._(this.viewType, this._video) {
     ui_web.platformViewRegistry.registerViewFactory(
       viewType,
       (int _) => _video,
     );
-    _domSubs.add(_video.onPlaying.listen((_) {
+    _listen(_video, 'playing', (_) {
       if (_disposed) return;
       onBufferingChanged?.call(false);
       onPlayingChanged?.call(true);
-    }));
-    _domSubs.add(_video.onPause.listen((_) {
+    });
+    _listen(_video, 'pause', (_) {
       if (_disposed) return;
       onPlayingChanged?.call(false);
-    }));
-    _domSubs.add(_video.onWaiting.listen((_) {
+    });
+    _listen(_video, 'waiting', (_) {
       if (_disposed) return;
       onBufferingChanged?.call(true);
-    }));
-    _domSubs.add(_video.onCanPlay.listen((_) {
+    });
+    _listen(_video, 'canplay', (_) {
       if (_disposed) return;
       onBufferingChanged?.call(false);
-    }));
-    _domSubs.add(_video.onTimeUpdate.listen((_) {
+    });
+    _listen(_video, 'timeupdate', (_) {
       if (_disposed) return;
       final cur = _video.currentTime;
       final dur = _video.duration;
@@ -210,16 +222,18 @@ class FloxWebStreamHandle {
           ? Duration(milliseconds: (dur * 1000).round())
           : Duration.zero;
       onProgressChanged?.call(posDur, totDur);
-    }));
-    _domSubs.add(_video.onError.listen((_) {
+    });
+    _listen(_video, 'error', (_) {
       if (_disposed || _hlsActive) return;
       onBufferingChanged?.call(false);
       onError?.call(_diagnoseWebStreamError(_video.src, 'MEDIA_ELEMENT_ERROR'));
-    }));
-    _domSubs.add(html.window.on['flox-hls-state'].listen((ev) {
-      if (_disposed || ev is! html.CustomEvent) return;
+    });
+    _listen(web.window, 'flox-hls-state', (web.Event ev) {
+      if (_disposed) return;
       try {
-        final raw = ev.detail;
+        final customEv = ev as web.CustomEvent;
+        final dynamic raw = customEv.detail.dartify();
+        if (raw == null) return;
         final Map<String, dynamic> data = raw is String
             ? Map<String, dynamic>.from(jsonDecode(raw) as Map)
             : Map<String, dynamic>.from(raw as Map);
@@ -248,12 +262,12 @@ class FloxWebStreamHandle {
           );
         }
       } catch (_) {}
-    }));
+    });
   }
 
   factory FloxWebStreamHandle.create() {
     final vt = 'flox-web-hls-${++_webHlsViewSeq}';
-    final video = html.VideoElement()
+    final video = web.HTMLVideoElement()
       ..id = vt
       ..controls = false
       ..autoplay = false
@@ -272,7 +286,7 @@ class FloxWebStreamHandle {
 
   String _diagnoseWebStreamError(String streamUrl, String detail) {
     final lower = streamUrl.trim().toLowerCase();
-    final pageIsHttps = html.window.location.protocol.toLowerCase() == 'https:';
+    final pageIsHttps = web.window.location.protocol.toLowerCase() == 'https:';
     if (pageIsHttps && lower.startsWith('http://')) {
       return 'Browser blocked insecure HTTP stream on HTTPS page. Copy stream URL to play externally.';
     }
@@ -280,8 +294,11 @@ class FloxWebStreamHandle {
   }
 
   void _dispatchCmd(Map<String, dynamic> payload) {
-    html.window.dispatchEvent(
-      html.CustomEvent('flox-hls-cmd', detail: jsonEncode(payload)),
+    web.window.dispatchEvent(
+      web.CustomEvent(
+        'flox-hls-cmd',
+        web.CustomEventInit(detail: jsonEncode(payload).toJS),
+      ),
     );
   }
 
@@ -292,7 +309,7 @@ class FloxWebStreamHandle {
 
   void _safePlayVideo() {
     try {
-      _video.play().catchError((_) {});
+      _video.play().toDart.catchError((_) => null);
     } catch (_) {}
   }
 
@@ -393,10 +410,10 @@ class FloxWebStreamHandle {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
-    for (final s in _domSubs) {
-      s.cancel();
+    for (final cleanup in _cleanups) {
+      cleanup();
     }
-    _domSubs.clear();
+    _cleanups.clear();
     _destroyHls();
     try {
       _video.pause();
