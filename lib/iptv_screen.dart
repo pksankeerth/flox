@@ -112,6 +112,7 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
   int _drawerStep = 0; // 0 = Closed, 1 = Groups Drawer, 2 = Main App Rail
 
   // Filter state
+  String _selectedProvider = 'All';
   String _selectedGroup = 'All';
   bool _favoritesOnly = false;
   bool _recentlyWatchedOnly = false;
@@ -122,6 +123,7 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
   bool _showSearchInput = false;
 
   // Paginated SQLite data
+  List<({String providerName, int count})> _providers = const [];
   List<FloxGroupCount> _groups = const [];
   List<IptvChannelEntry> _channels = const [];
   int _totalChannels = 0;
@@ -298,10 +300,11 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
 
   Future<void> _reloadGroupsAndChannels({bool resetScroll = true}) async {
     final results = await Future.wait([
-      _db.queryLiveGroups(),
+      _db.queryLiveGroups(providerName: _selectedProvider),
       _db.getFavoriteIds('live'),
       _db.queryLiveChannels(
         group: _selectedGroup,
+        providerName: _selectedProvider,
         favoritesOnly: _favoritesOnly,
         recentlyWatchedOnly: _recentlyWatchedOnly,
         sportsOnly: _sportsOnly,
@@ -311,13 +314,20 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
         limit: 120,
         offset: 0,
       ),
+      _db.queryLiveProviders(),
     ]);
     if (!mounted) return;
     final grp = results[0] as List<FloxGroupCount>;
     final favs = results[1] as Set<String>;
     final page = results[2] as ({List<IptvChannelEntry> channels, int total});
+    final provs = results[3] as List<({String providerName, int count})>;
 
     setState(() {
+      _providers = provs;
+      if (_selectedProvider != 'All' &&
+          !provs.any((p) => p.providerName == _selectedProvider)) {
+        _selectedProvider = 'All';
+      }
       _groups = grp;
       _favoriteIds = favs;
       _channels = page.channels;
@@ -343,6 +353,7 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
     setState(() => _loadingMore = true);
     final page = await _db.queryLiveChannels(
       group: _selectedGroup,
+      providerName: _selectedProvider,
       favoritesOnly: _favoritesOnly,
       recentlyWatchedOnly: _recentlyWatchedOnly,
       sportsOnly: _sportsOnly,
@@ -654,7 +665,51 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
     );
   }
 
+  Future<void> _openProviderPicker() async {
+    final allTotal =
+        _providers.fold<int>(0, (sum, p) => sum + p.count);
+    final options = <FloxTvOption<String>>[
+      FloxTvOption<String>(
+        value: 'All',
+        label: 'All Providers ($allTotal)',
+        subtitle: 'Show channels from every synced IPTV playlist',
+      ),
+      for (final p in _providers)
+        FloxTvOption<String>(
+          value: p.providerName,
+          label: '${p.providerName} (${p.count})',
+          subtitle: 'Filter Live TV & Groups to ${p.providerName}',
+        ),
+    ];
+    final chosen = await showFloxTvPickerModal<String>(
+      context: context,
+      title: 'Select IPTV Provider',
+      currentValue: _selectedProvider,
+      options: options,
+    );
+    if (chosen != null && chosen != _selectedProvider && mounted) {
+      setState(() {
+        _selectedProvider = chosen;
+        _selectedGroup = 'All';
+      });
+      await _reloadGroupsAndChannels(resetScroll: true);
+    }
+  }
+
   Widget _buildTopBarAndSportsFilters(List<FloxGroupCount> topGroups) {
+    final allProviderTotal =
+        _providers.fold<int>(0, (sum, p) => sum + p.count);
+    final activeProviderCount = _selectedProvider == 'All'
+        ? allProviderTotal
+        : _providers
+            .where((p) => p.providerName == _selectedProvider)
+            .map((p) => p.count)
+            .firstOrNull ??
+            _totalChannels;
+    final providerPillLabel = _selectedProvider == 'All'
+        ? 'All Providers ($allProviderTotal)'
+        : '$_selectedProvider ($activeProviderCount)';
+
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
       decoration: BoxDecoration(
@@ -666,7 +721,7 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Header strip: Brand + Drawer Hint + Active Category Count + Clock/Sync
+          // Header strip: Brand + Drawer Hint + Provider Dropdown + Active Category Count + Clock/Sync
           Row(
             children: [
               _LiveChipPill(
@@ -674,6 +729,13 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
                 label: 'Groups',
                 selected: _drawerStep > 0,
                 onPressed: _stepDrawerOut,
+              ),
+              const SizedBox(width: 8),
+              _LiveChipPill(
+                icon: Icons.dns_outlined,
+                label: providerPillLabel,
+                selected: _selectedProvider != 'All',
+                onPressed: _openProviderPicker,
               ),
               const SizedBox(width: 10),
               Text(
@@ -1120,7 +1182,9 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
                       borderRadius: BorderRadius.circular(6),
                     ),
                     child: Text(
-                      '${_previewChannel!.number}  ${_previewChannel!.name}',
+                      _previewChannel!.sourceName.trim().isNotEmpty
+                          ? '${_previewChannel!.number}  ${_previewChannel!.name}  •  ${_previewChannel!.sourceName}'
+                          : '${_previewChannel!.number}  ${_previewChannel!.name}',
                       style: const TextStyle(
                         color: Colors.white,
                         fontSize: 12,
@@ -1934,6 +1998,31 @@ class _LiveChannelRowState extends State<_LiveChannelRow> {
                           ),
                         ),
                       ),
+                      if (ch.sourceName.trim().isNotEmpty)
+                        Container(
+                          margin: const EdgeInsets.only(left: 6),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.08),
+                            borderRadius: BorderRadius.circular(5),
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.14),
+                            ),
+                          ),
+                          child: Text(
+                            ch.sourceName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: Colors.white.withValues(alpha: 0.72),
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
                       if (widget.isFavorite)
                         const Padding(
                           padding: EdgeInsets.only(left: 6),

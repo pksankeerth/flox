@@ -1575,14 +1575,53 @@ class FloxIptvDatabase {
     return (live: l, movies: m, series: s, epg: e);
   }
 
+  /// Queries distinct synced IPTV providers (`source_name`) with live channel counts.
+  Future<List<({String providerName, int count})>> queryLiveProviders() async {
+    final db = await _getDb();
+    if (db == null) {
+      final counts = <String, int>{};
+      for (final row in _memLive) {
+        final src = (row['source_name'] ?? 'FLOX IPTV').toString().trim();
+        final label = src.isEmpty ? 'FLOX IPTV' : src;
+        counts[label] = (counts[label] ?? 0) + 1;
+      }
+      final list = [
+        for (final e in counts.entries) (providerName: e.key, count: e.value),
+      ];
+      list.sort((a, b) => b.count.compareTo(a.count));
+      return list;
+    }
+
+    final rows = await db.rawQuery('''
+      SELECT source_name, COUNT(*) AS cnt
+      FROM live_channels
+      GROUP BY source_name
+      ORDER BY cnt DESC
+    ''');
+    return rows.map((r) {
+      final src = (r['source_name'] ?? 'FLOX IPTV').toString().trim();
+      return (
+        providerName: src.isEmpty ? 'FLOX IPTV' : src,
+        count: (r['cnt'] as num?)?.toInt() ?? 0,
+      );
+    }).toList();
+  }
+
   /// Queries distinct Live TV category groups with channel counts, pinned-first.
-  Future<List<FloxGroupCount>> queryLiveGroups() async {
+  Future<List<FloxGroupCount>> queryLiveGroups({String providerName = ''}) async {
     final pinned = await getPinnedGroups('live');
+    final normProvider = providerName.trim();
+    final filterProvider =
+        normProvider.isNotEmpty && normProvider != 'All';
     final db = await _getDb();
     if (db == null) {
       final counts = <String, int>{};
       final display = <String, String>{};
       for (final row in _memLive) {
+        if (filterProvider &&
+            (row['source_name'] ?? '').toString().trim() != normProvider) {
+          continue;
+        }
         final g = (row['group_name'] ?? 'Live TV').toString();
         final gl = g.toLowerCase();
         display[gl] = g;
@@ -1603,12 +1642,20 @@ class FloxIptvDatabase {
       return list;
     }
 
-    final rows = await db.rawQuery('''
-      SELECT group_name, group_lower, COUNT(*) AS cnt
-      FROM live_channels
-      GROUP BY group_lower
-      ORDER BY cnt DESC
-    ''');
+    final rows = filterProvider
+        ? await db.rawQuery('''
+            SELECT group_name, group_lower, COUNT(*) AS cnt
+            FROM live_channels
+            WHERE source_name = ?
+            GROUP BY group_lower
+            ORDER BY cnt DESC
+          ''', [normProvider])
+        : await db.rawQuery('''
+            SELECT group_name, group_lower, COUNT(*) AS cnt
+            FROM live_channels
+            GROUP BY group_lower
+            ORDER BY cnt DESC
+          ''');
     final list = rows.map((r) {
       final gl = (r['group_lower'] ?? '').toString();
       return FloxGroupCount(
@@ -1628,6 +1675,7 @@ class FloxIptvDatabase {
   /// Recently Watched, search, and 3-tier cascading Sports filter (`Region` -> `League`).
   Future<({List<IptvChannelEntry> channels, int total})> queryLiveChannels({
     String group = 'All',
+    String providerName = '',
     bool favoritesOnly = false,
     bool recentlyWatchedOnly = false,
     bool sportsOnly = false,
@@ -1641,6 +1689,9 @@ class FloxIptvDatabase {
     final nowUtc = DateTime.now().toUtc();
     final nowMs = nowUtc.millisecondsSinceEpoch;
     final normSearch = search.trim().toLowerCase();
+    final normProvider = providerName.trim();
+    final filterProvider =
+        normProvider.isNotEmpty && normProvider != 'All';
 
     String leagueToken = '';
     if (sportsOnly && sportsLeague != 'All Sports') {
@@ -1671,6 +1722,11 @@ class FloxIptvDatabase {
 
     if (db == null) {
       var list = List<Map<String, Object?>>.from(_memLive);
+      if (filterProvider) {
+        list = list
+            .where((r) => (r['source_name'] ?? '').toString().trim() == normProvider)
+            .toList();
+      }
       if (favoritesOnly) {
         list = list.where((r) => _memFavorites.containsKey(r['id'])).toList();
       }
@@ -1713,6 +1769,10 @@ class FloxIptvDatabase {
     final whereParts = <String>[];
     final args = <Object?>[];
 
+    if (filterProvider) {
+      whereParts.add('source_name = ?');
+      args.add(normProvider);
+    }
     if (favoritesOnly) {
       whereParts.add("id IN (SELECT item_id FROM favorites WHERE kind = 'live')");
     }

@@ -1,11 +1,11 @@
 {
   "app_name": "FLOX",
-  "version": "1.2.1",
-  "build_number": "29",
-  "buildNumber": 29,
+  "version": "1.2.2",
+  "build_number": "30",
+  "buildNumber": 30,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.1/flox-v1.2.1.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.1/flox-v1.2.1.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.1/flox-v1.2.1.apk",
-  "notes": "v1.2.1+29: Fix SportsHub Cricket feeds & IPTV EPG bridge, 6s-capped Watch Live overlay with Back button & FHD/HD Web channel preference, auto-enable saved default subtitles on ExoPlayer/Web, fix Next/Prev Ch videoElementNotMounted, and automatic Web RAW->HD fallback."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.2/flox-v1.2.2.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.2/flox-v1.2.2.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.2/flox-v1.2.2.apk",
+  "notes": "v1.2.2+30: Live TV Provider dropdown & channel tagging, Fire TV 1-6 Player Deck D-pad traversal across Spacer & Back, default subtitle auto-selection, and SportsHub HTTP Date NetworkTime clock-drift sync."
 }

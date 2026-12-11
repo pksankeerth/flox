@@ -152,6 +152,11 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
 
   final FocusNode _rootFocus = FocusNode();
   final FocusNode _osdPlayFocusNode = FocusNode(debugLabel: 'OsdPlayButton');
+  final FocusNode _osdPrevFocusNode = FocusNode(debugLabel: 'OsdPrevButton');
+  final FocusNode _osdNextFocusNode = FocusNode(debugLabel: 'OsdNextButton');
+  final FocusNode _osdAudioFocusNode = FocusNode(debugLabel: 'OsdAudioButton');
+  final FocusNode _osdSubFocusNode = FocusNode(debugLabel: 'OsdSubButton');
+  final FocusNode _osdAspectFocusNode = FocusNode(debugLabel: 'OsdAspectButton');
   final FocusNode _osdBackFocusNode = FocusNode(debugLabel: 'OsdBackButton');
 
   bool get _isLiveMode =>
@@ -208,6 +213,11 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
     _player.errorMessage.removeListener(_onPlayerError);
     _rootFocus.dispose();
     _osdPlayFocusNode.dispose();
+    _osdPrevFocusNode.dispose();
+    _osdNextFocusNode.dispose();
+    _osdAudioFocusNode.dispose();
+    _osdSubFocusNode.dispose();
+    _osdAspectFocusNode.dispose();
     _osdBackFocusNode.dispose();
     super.dispose();
   }
@@ -436,6 +446,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
 
   Future<void> _zapChannel(int delta) async {
     _player.errorMessage.value = null;
+    _player.isBuffering.value = true;
     if (widget.onChannelZap != null) {
       _revealOsd(requestControlsFocus: true);
       await widget.onChannelZap!(delta);
@@ -1091,6 +1102,15 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
                       focusNode: _osdBackFocusNode,
                       icon: Icons.arrow_back,
                       label: 'Back',
+                      onKeyEvent: (_, event) {
+                        if (event is! KeyDownEvent) return KeyEventResult.ignored;
+                        _scheduleOsdHide();
+                        if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
+                          _osdPlayFocusNode.requestFocus();
+                          return KeyEventResult.handled;
+                        }
+                        return KeyEventResult.ignored;
+                      },
                       onPressed: _exitPlayer,
                     ),
                   ),
@@ -1181,110 +1201,174 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
                     },
                   ),
                 const SizedBox(height: 6),
-                FocusTraversalGroup(
-                  policy: OrderedTraversalPolicy(),
-                  child: Row(
-                    children: [
-                      FocusTraversalOrder(
-                        order: const NumericFocusOrder(1),
-                        child: ValueListenableBuilder<bool>(
-                          valueListenable: _player.isPlaying,
-                          builder: (context, playing, _) => _OsdChipButton(
-                            focusNode: _osdPlayFocusNode,
-                            autofocus: true,
-                            icon: playing ? Icons.pause : Icons.play_arrow,
-                            label: playing ? 'Pause' : 'Play',
-                            highlight: true,
-                            onPressed: () {
-                              if (playing) {
-                                _player.pause();
-                              } else {
-                                _player.play();
-                              }
-                              _scheduleOsdHide();
-                            },
+                Builder(
+                  builder: (context) {
+                    final showLiveZap = _isLiveMode &&
+                        (widget.channelQueue.length > 1 ||
+                            widget.onChannelZap != null);
+                    final showVodSeek = !_isLiveMode;
+                    final hasMidButtons = showLiveZap || showVodSeek;
+                    final deckOrder = <FocusNode>[
+                      _osdPlayFocusNode,
+                      if (hasMidButtons) _osdPrevFocusNode,
+                      if (hasMidButtons) _osdNextFocusNode,
+                      _osdAudioFocusNode,
+                      _osdSubFocusNode,
+                      _osdAspectFocusNode,
+                    ];
+
+                    KeyEventResult handleDeckKey(int idx, KeyEvent event) {
+                      if (event is! KeyDownEvent) return KeyEventResult.ignored;
+                      _scheduleOsdHide();
+                      final key = event.logicalKey;
+                      if (key == LogicalKeyboardKey.arrowRight) {
+                        if (idx + 1 < deckOrder.length &&
+                            deckOrder[idx + 1].canRequestFocus) {
+                          deckOrder[idx + 1].requestFocus();
+                        }
+                        return KeyEventResult.handled;
+                      }
+                      if (key == LogicalKeyboardKey.arrowLeft) {
+                        if (idx - 1 >= 0 &&
+                            deckOrder[idx - 1].canRequestFocus) {
+                          deckOrder[idx - 1].requestFocus();
+                        }
+                        return KeyEventResult.handled;
+                      }
+                      if (key == LogicalKeyboardKey.arrowUp) {
+                        if (_osdBackFocusNode.canRequestFocus) {
+                          _osdBackFocusNode.requestFocus();
+                        }
+                        return KeyEventResult.handled;
+                      }
+                      return KeyEventResult.ignored;
+                    }
+
+                    final audioIdx = hasMidButtons ? 3 : 1;
+                    final subIdx = hasMidButtons ? 4 : 2;
+                    final aspectIdx = hasMidButtons ? 5 : 3;
+
+                    return FocusTraversalGroup(
+                      policy: OrderedTraversalPolicy(),
+                      child: Row(
+                        children: [
+                          FocusTraversalOrder(
+                            order: const NumericFocusOrder(1),
+                            child: ValueListenableBuilder<bool>(
+                              valueListenable: _player.isPlaying,
+                              builder: (context, playing, _) => _OsdChipButton(
+                                focusNode: _osdPlayFocusNode,
+                                autofocus: true,
+                                icon: playing ? Icons.pause : Icons.play_arrow,
+                                label: playing ? 'Pause' : 'Play',
+                                highlight: true,
+                                onKeyEvent: (_, ev) => handleDeckKey(0, ev),
+                                onPressed: () {
+                                  if (playing) {
+                                    _player.pause();
+                                  } else {
+                                    _player.play();
+                                  }
+                                  _scheduleOsdHide();
+                                },
+                              ),
+                            ),
                           ),
-                        ),
+                          const SizedBox(width: 8),
+                          if (showLiveZap) ...[
+                            FocusTraversalOrder(
+                              order: const NumericFocusOrder(2),
+                              child: _OsdChipButton(
+                                focusNode: _osdPrevFocusNode,
+                                icon: Icons.skip_previous,
+                                label: 'Prev Ch',
+                                onKeyEvent: (_, ev) => handleDeckKey(1, ev),
+                                onPressed: () => _zapChannel(-1),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            FocusTraversalOrder(
+                              order: const NumericFocusOrder(3),
+                              child: _OsdChipButton(
+                                focusNode: _osdNextFocusNode,
+                                icon: Icons.skip_next,
+                                label: 'Next Ch',
+                                onKeyEvent: (_, ev) => handleDeckKey(2, ev),
+                                onPressed: () => _zapChannel(1),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                          ] else if (showVodSeek) ...[
+                            FocusTraversalOrder(
+                              order: const NumericFocusOrder(2),
+                              child: _OsdChipButton(
+                                focusNode: _osdPrevFocusNode,
+                                icon: Icons.replay_10,
+                                label: '-10s',
+                                onKeyEvent: (_, ev) => handleDeckKey(1, ev),
+                                onPressed: () {
+                                  _player.seekTo(_player.position.value -
+                                      const Duration(seconds: 10));
+                                  _scheduleOsdHide();
+                                },
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            FocusTraversalOrder(
+                              order: const NumericFocusOrder(3),
+                              child: _OsdChipButton(
+                                focusNode: _osdNextFocusNode,
+                                icon: Icons.forward_10,
+                                label: '+10s',
+                                onKeyEvent: (_, ev) => handleDeckKey(2, ev),
+                                onPressed: () {
+                                  _player.seekTo(_player.position.value +
+                                      const Duration(seconds: 10));
+                                  _scheduleOsdHide();
+                                },
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                          ],
+                          const Spacer(),
+                          FocusTraversalOrder(
+                            order: const NumericFocusOrder(4),
+                            child: _OsdChipButton(
+                              focusNode: _osdAudioFocusNode,
+                              icon: Icons.audiotrack,
+                              label: 'Audio',
+                              onKeyEvent: (_, ev) =>
+                                  handleDeckKey(audioIdx, ev),
+                              onPressed: _openAudioTrackPicker,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          FocusTraversalOrder(
+                            order: const NumericFocusOrder(5),
+                            child: _OsdChipButton(
+                              focusNode: _osdSubFocusNode,
+                              icon: Icons.subtitles,
+                              label: 'Subtitles',
+                              onKeyEvent: (_, ev) => handleDeckKey(subIdx, ev),
+                              onPressed: _openSubtitlePicker,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          FocusTraversalOrder(
+                            order: const NumericFocusOrder(6),
+                            child: _OsdChipButton(
+                              focusNode: _osdAspectFocusNode,
+                              icon: Icons.aspect_ratio,
+                              label: 'Aspect: $aspectLabel',
+                              onKeyEvent: (_, ev) =>
+                                  handleDeckKey(aspectIdx, ev),
+                              onPressed: _cycleAspectMode,
+                            ),
+                          ),
+                        ],
                       ),
-                      const SizedBox(width: 8),
-                      if (_isLiveMode &&
-                          (widget.channelQueue.length > 1 ||
-                              widget.onChannelZap != null)) ...[
-                        FocusTraversalOrder(
-                          order: const NumericFocusOrder(2),
-                          child: _OsdChipButton(
-                            icon: Icons.skip_previous,
-                            label: 'Prev Ch',
-                            onPressed: () => _zapChannel(-1),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        FocusTraversalOrder(
-                          order: const NumericFocusOrder(3),
-                          child: _OsdChipButton(
-                            icon: Icons.skip_next,
-                            label: 'Next Ch',
-                            onPressed: () => _zapChannel(1),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                      ] else if (!_isLiveMode) ...[
-                        FocusTraversalOrder(
-                          order: const NumericFocusOrder(2),
-                          child: _OsdChipButton(
-                            icon: Icons.replay_10,
-                            label: '-10s',
-                            onPressed: () {
-                              _player.seekTo(_player.position.value -
-                                  const Duration(seconds: 10));
-                              _scheduleOsdHide();
-                            },
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        FocusTraversalOrder(
-                          order: const NumericFocusOrder(3),
-                          child: _OsdChipButton(
-                            icon: Icons.forward_10,
-                            label: '+10s',
-                            onPressed: () {
-                              _player.seekTo(_player.position.value +
-                                  const Duration(seconds: 10));
-                              _scheduleOsdHide();
-                            },
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                      ],
-                      const Spacer(),
-                      FocusTraversalOrder(
-                        order: const NumericFocusOrder(4),
-                        child: _OsdChipButton(
-                          icon: Icons.audiotrack,
-                          label: 'Audio',
-                          onPressed: _openAudioTrackPicker,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      FocusTraversalOrder(
-                        order: const NumericFocusOrder(5),
-                        child: _OsdChipButton(
-                          icon: Icons.subtitles,
-                          label: 'Subtitles',
-                          onPressed: _openSubtitlePicker,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      FocusTraversalOrder(
-                        order: const NumericFocusOrder(6),
-                        child: _OsdChipButton(
-                          icon: Icons.aspect_ratio,
-                          label: 'Aspect: $aspectLabel',
-                          onPressed: _cycleAspectMode,
-                        ),
-                      ),
-                    ],
-                  ),
+                    );
+                  },
                 ),
               ],
             ),
@@ -1302,6 +1386,7 @@ class _OsdChipButton extends StatefulWidget {
   final IconData? icon;
   final String label;
   final bool highlight;
+  final KeyEventResult Function(FocusNode, KeyEvent)? onKeyEvent;
   final VoidCallback onPressed;
 
   const _OsdChipButton({
@@ -1310,6 +1395,7 @@ class _OsdChipButton extends StatefulWidget {
     this.icon,
     required this.label,
     this.highlight = false,
+    this.onKeyEvent,
     required this.onPressed,
   });
 
@@ -1326,6 +1412,7 @@ class _OsdChipButtonState extends State<_OsdChipButton> {
       focusNode: widget.focusNode,
       autofocus: widget.autofocus,
       onFocusChange: (f) => setState(() => _focused = f),
+      onKeyEvent: widget.onKeyEvent,
       onTap: widget.onPressed,
       child: AnimatedScale(
         duration: const Duration(milliseconds: 110),

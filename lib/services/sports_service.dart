@@ -96,6 +96,54 @@ class SportsFixture {
       };
 }
 
+class FloxNetworkTime {
+  FloxNetworkTime._();
+
+  static Duration _utcOffset = Duration.zero;
+  static bool _syncedOnce = false;
+
+  static DateTime get nowUtc => DateTime.now().toUtc().add(_utcOffset);
+  static DateTime get nowLocal => nowUtc.toLocal();
+
+  /// Updates the UTC clock offset from an HTTP `Date` response header
+  /// (RFC 1123, e.g. `Thu, 11 Dec 2026 09:45:00 GMT`) without requiring `dart:io`.
+  static void syncFromHttpDateHeader(String? rawHeader) {
+    if (rawHeader == null || rawHeader.trim().isEmpty) return;
+    final parsedUtc = _parseRfc1123Utc(rawHeader.trim());
+    if (parsedUtc == null) return;
+    _utcOffset = parsedUtc.difference(DateTime.now().toUtc());
+    _syncedOnce = true;
+  }
+
+  static bool get isSynced => _syncedOnce;
+
+  static DateTime? _parseRfc1123Utc(String s) {
+    final m = RegExp(
+      r'^[A-Za-z]{3},\s+(\d{1,2})\s+([A-Za-z]{3})\s+(\d{4})\s+(\d{2}):(\d{2}):(\d{2})\s+GMT$',
+    ).firstMatch(s);
+    if (m == null) return null;
+    const months = {
+      'jan': 1, 'feb': 2, 'mar': 3, 'apr': 4, 'may': 5, 'jun': 6,
+      'jul': 7, 'aug': 8, 'sep': 9, 'oct': 10, 'nov': 11, 'dec': 12,
+    };
+    final day = int.tryParse(m.group(1) ?? '');
+    final month = months[(m.group(2) ?? '').toLowerCase()];
+    final year = int.tryParse(m.group(3) ?? '');
+    final hour = int.tryParse(m.group(4) ?? '');
+    final min = int.tryParse(m.group(5) ?? '');
+    final sec = int.tryParse(m.group(6) ?? '');
+    if (day == null ||
+        month == null ||
+        year == null ||
+        hour == null ||
+        min == null ||
+        sec == null) {
+      return null;
+    }
+    return DateTime.utc(year, month, day, hour, min, sec);
+  }
+}
+
 class FloxSportsService {
   FloxSportsService._();
 
@@ -145,7 +193,7 @@ class FloxSportsService {
   /// Refreshes all global sports scoreboards + ESPN Cricket Header +
   /// ESPNcricinfo Current Matches + local IPTV EPG sports programs into SQLite.
   Future<int> refreshAllFixtures() async {
-    final now = DateTime.now();
+    final now = FloxNetworkTime.nowLocal;
     final todayStr = _fmtDateParam(now);
     final tomorrowStr = _fmtDateParam(now.add(const Duration(days: 1)));
     final day2Str = _fmtDateParam(now.add(const Duration(days: 2)));
@@ -238,6 +286,7 @@ class FloxSportsService {
                 },
               ).timeout(const Duration(seconds: 8));
         if (res.statusCode != 200 || res.bodyBytes.isEmpty) return null;
+        FloxNetworkTime.syncFromHttpDateHeader(res.headers['date']);
         return utf8.decode(res.bodyBytes, allowMalformed: true);
       } catch (_) {
         return null;
@@ -286,8 +335,10 @@ class FloxSportsService {
         () async {
           final epgEvents =
               await FloxIptvDatabase.instance.querySportsEpgEvents(limit: 50);
-          final nowMs = now.millisecondsSinceEpoch;
-          final todayStart = DateTime(now.year, now.month, now.day);
+          final accurateNow = FloxNetworkTime.nowLocal;
+          final nowMs = FloxNetworkTime.nowUtc.millisecondsSinceEpoch;
+          final todayStart =
+              DateTime(accurateNow.year, accurateNow.month, accurateNow.day);
           final tomorrowStart = todayStart.add(const Duration(days: 1));
           final dayAfterTomorrow = todayStart.add(const Duration(days: 2));
 

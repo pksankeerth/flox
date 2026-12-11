@@ -13,6 +13,15 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.2.2',
+      title: 'Live TV Provider Filter, Fire TV 1-6 Player Deck D-Pad & SportsHub NetworkTime Sync',
+      changes: [
+        'Added D-pad-focusable IPTV Provider dropdown next to Groups filtering channels, category counts, and Groups drawer per provider, plus subtle provider tags on channel rows and preview header',
+        'Wired sequential 1..6 Fire TV D-pad traversal across the full-screen Player Deck (Play/Pause -> Prev Ch -> Next Ch -> Audio -> Subtitles -> Aspect) jumping cleanly across the Spacer, Up to Back, Down to Play/Pause, and resetting the auto-hide timer on every key',
+        'Added HTTP Date header NetworkTime UTC offset synchronization in FloxSportsService so drifted device clocks never break Live Now / Today / Tomorrow / Upcoming buckets',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.2.1',
       title: 'SportsHub Cricket/EPG Bridge, Default Subtitles & Web Channel Zapping Fixes',
       changes: [
