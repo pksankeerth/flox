@@ -3001,12 +3001,14 @@ class FloxIptvDatabase {
     return _mapLiveRowToEntry(rows.first, const {}, nowUtc);
   }
 
-  /// Finds a browser-friendly sibling `FHD` / `HD` channel in the same group
-  /// when a `RAW` / `50FPS` channel fails with `fragParsingError` on Flutter Web.
+  /// Finds a browser-friendly sibling `FHD` / `HD` channel in the same
+  /// provider/group when a `RAW` / `50FPS` channel fails with
+  /// `fragParsingError` on Flutter Web.
   Future<IptvChannelEntry?> findSiblingHdFallback({
     required String channelId,
     required String channelName,
     String groupName = '',
+    String providerName = '',
   }) async {
     final nowUtc = DateTime.now().toUtc();
     String cleanBase(String s) => s
@@ -3018,22 +3020,32 @@ class FloxIptvDatabase {
     final targetBase = cleanBase(channelName);
     if (targetBase.isEmpty) return null;
 
+    var resolvedProvider = providerName.trim();
+    var resolvedGroup = groupName.trim();
+    if (resolvedProvider.isEmpty && channelId.trim().isNotEmpty) {
+      final orig = await getLiveChannelById(channelId);
+      if (orig != null) {
+        resolvedProvider = orig.sourceName.trim();
+        if (resolvedGroup.isEmpty) resolvedGroup = orig.group.trim();
+      }
+    }
+
     final db = await _getDb();
     List<Map<String, Object?>> rows;
     if (db == null) {
       rows = _memLive.where((r) {
         if ((r['id'] ?? '').toString() == channelId) return false;
-        if (groupName.isNotEmpty &&
-            (r['group_lower'] ?? '').toString() != groupName.toLowerCase()) {
+        if (resolvedGroup.isNotEmpty &&
+            (r['group_lower'] ?? '').toString() != resolvedGroup.toLowerCase()) {
           return false;
         }
         return true;
       }).toList();
-    } else if (groupName.trim().isNotEmpty) {
+    } else if (resolvedGroup.isNotEmpty) {
       rows = await db.query(
         'live_channels',
         where: 'group_lower = ? AND id != ?',
-        whereArgs: [groupName.trim().toLowerCase(), channelId],
+        whereArgs: [resolvedGroup.toLowerCase(), channelId],
         limit: 200,
       );
     } else {
@@ -3068,6 +3080,10 @@ class FloxIptvDatabase {
         }
       }
       if (score <= 0) continue;
+      if (resolvedProvider.isNotEmpty &&
+          (r['source_name'] ?? '').toString().trim() == resolvedProvider) {
+        score += 20;
+      }
       if (nameL.contains('fhd') || nameL.contains('1080')) score += 14;
       if (RegExp(r'\bhd\b').hasMatch(nameL)) score += 10;
       if (score > bestScore) {

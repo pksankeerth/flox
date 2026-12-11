@@ -1038,13 +1038,40 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
                                   _OsdChipButton(
                                     label: 'Retry Stream',
                                     highlight: true,
-                                    onPressed: () => _player.openStream(
-                                      rawUrl: _activeUrl,
-                                      ownerId: _ownerId,
-                                      isLive: _isLiveMode,
-                                      headers: _mergedHeaders,
-                                      customHeader: widget.customHeader,
-                                    ),
+                                    onPressed: () {
+                                      _player.errorMessage.value = null;
+                                      _player.isBuffering.value = true;
+                                      if (kIsWeb) {
+                                        unawaited(() async {
+                                          await _player.stop(ifOwnerId: _ownerId);
+                                          if (!mounted) return;
+                                          WidgetsBinding.instance
+                                              .addPostFrameCallback((_) {
+                                            if (!mounted) return;
+                                            unawaited(
+                                              _player.openStream(
+                                                rawUrl: _activeUrl,
+                                                ownerId: _ownerId,
+                                                isLive: _isLiveMode,
+                                                headers: _mergedHeaders,
+                                                customHeader:
+                                                    widget.customHeader,
+                                              ),
+                                            );
+                                          });
+                                        }());
+                                        return;
+                                      }
+                                      unawaited(
+                                        _player.openStream(
+                                          rawUrl: _activeUrl,
+                                          ownerId: _ownerId,
+                                          isLive: _isLiveMode,
+                                          headers: _mergedHeaders,
+                                          customHeader: widget.customHeader,
+                                        ),
+                                      );
+                                    },
                                   ),
                                   const SizedBox(width: 10),
                                   _OsdChipButton(
