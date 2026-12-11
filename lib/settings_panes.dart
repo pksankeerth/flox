@@ -11,6 +11,7 @@ import 'flox_platform_io.dart' as flox_io;
 import 'flox_typography.dart';
 import 'flox_version_service.dart';
 import 'profile_storage.dart';
+import 'services/update_service.dart';
 import 'settings_screen.dart';
 import 'settings_theme_store.dart';
 import 'tv_focus.dart';
@@ -4354,14 +4355,6 @@ class _FloxAboutPaneState extends State<FloxAboutPane> {
   final ScrollController _scrollController = ScrollController();
   String _currentVersion = FloxVersionService.instance.current.version;
   String _buildNumber = FloxVersionService.instance.current.buildNumber;
-  bool _isCheckingUpdate = false;
-  bool _isDownloadingUpdate = false;
-  double? _downloadFraction;
-  String _updaterStatus =
-      'FLOX • Press Check & Install New Version to verify OTA releases.';
-  String _latestVersion = '';
-  String _latestApkUrl = '';
-  String _releaseNotes = '';
 
   String get _displayVersion =>
       _buildNumber.isNotEmpty ? '$_currentVersion+$_buildNumber' : _currentVersion;
@@ -4384,13 +4377,6 @@ class _FloxAboutPaneState extends State<FloxAboutPane> {
       setState(() {
         _currentVersion = info.version;
         _buildNumber = info.buildNumber;
-        if (!_isCheckingUpdate &&
-            !_isDownloadingUpdate &&
-            _latestApkUrl.isEmpty) {
-          _latestVersion = _displayVersion;
-          _updaterStatus =
-              '$_versionName • Press Check & Install New Version to verify OTA releases.';
-        }
       });
     } catch (_) {}
   }
@@ -4402,96 +4388,15 @@ class _FloxAboutPaneState extends State<FloxAboutPane> {
   }
 
   Future<void> _checkAndInstallUpdate() async {
-    if (_isCheckingUpdate || _isDownloadingUpdate) return;
-    setState(() {
-      _isCheckingUpdate = true;
-      _downloadFraction = null;
-      _updaterStatus = 'Checking FLOX release channel...';
-    });
-
-    try {
-      final release = await FloxVersionService.instance.checkForOtaUpdate();
-      if (!mounted) return;
-      if (release == null) {
-        setState(() {
-          _isCheckingUpdate = false;
-          _updaterStatus =
-              'You are on FLOX v$_displayVersion (no newer OTA package published).';
-        });
-        return;
-      }
-
-      setState(() {
-        _isCheckingUpdate = false;
-        _latestVersion = release.version.isNotEmpty
-            ? release.version
-            : _displayVersion;
-        _latestApkUrl = release.apkUrl.isNotEmpty
-            ? release.apkUrl
-            : (release.desktopUrl.isNotEmpty
-                ? release.desktopUrl
-                : release.releasePageUrl);
-        if (release.notes.isNotEmpty) _releaseNotes = release.notes;
-        if (release.hasNewer) {
-          _updaterStatus = kIsWeb
-              ? 'New Web build v$_latestVersion ready — reloading...'
-              : (defaultTargetPlatform == TargetPlatform.android
-                  ? 'New version v$_latestVersion ready — downloading APK...'
-                  : 'New version v$_latestVersion ready — downloading Desktop package...');
-        } else {
-          _updaterStatus =
-              'FLOX v$_displayVersion is up to date (${_latestVersion.isNotEmpty ? 'latest v$_latestVersion' : 'verified'}).';
-        }
-      });
-
-      if (release.hasNewer) {
-        await _downloadAndLaunchPlatformUpdate(release);
-      }
-    } finally {
-      if (mounted && _isCheckingUpdate) {
-        setState(() => _isCheckingUpdate = false);
-      }
+    final updater = UpdateService.instance;
+    if (updater.isChecking || updater.isDownloading) return;
+    if (updater.hasUpdate) {
+      await updater.installAvailableUpdate();
+      return;
     }
-  }
-
-  Future<void> _downloadAndLaunchPlatformUpdate(
-    FloxOtaReleaseInfo release,
-  ) async {
-    setState(() {
-      _isDownloadingUpdate = true;
-      _downloadFraction = kIsWeb ? null : 0.0;
-      _updaterStatus = kIsWeb
-          ? 'Clearing Web caches and reloading v$_latestVersion...'
-          : 'Downloading FLOX v$_latestVersion update...';
-    });
-
-    try {
-      final result = await FloxVersionService.downloadAndInstallPlatformUpdate(
-        release: release,
-        onProgress: (frac, msg) {
-          if (mounted) {
-            setState(() {
-              _downloadFraction = frac;
-              _updaterStatus = msg;
-            });
-          }
-        },
-      );
-      if (mounted) {
-        setState(() {
-          _updaterStatus = result.message;
-        });
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _updaterStatus = 'OTA update could not complete: $e';
-        });
-      }
-    } finally {
-      if (mounted) {
-        setState(() => _isDownloadingUpdate = false);
-      }
+    final release = await updater.checkForUpdate(force: true);
+    if (release != null && release.hasNewer) {
+      await updater.installAvailableUpdate();
     }
   }
 
@@ -4595,114 +4500,218 @@ class _FloxAboutPaneState extends State<FloxAboutPane> {
                 borderRadius: BorderRadius.circular(14),
                 border: Border.all(color: Colors.white12),
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
+              child: ListenableBuilder(
+                listenable: UpdateService.instance,
+                builder: (context, _) {
+                  final updater = UpdateService.instance;
+                  final isChecking = updater.isChecking;
+                  final isDownloading = updater.isDownloading;
+                  final progress = updater.downloadProgress;
+                  final hasUpdate = updater.hasUpdate;
+                  final latestTag = updater.latestVersionTag;
+                  final apkUrl = updater.latestApkUrl;
+                  final statusText = updater.statusMessage.isNotEmpty
+                      ? updater.statusMessage
+                      : '$_versionName • Press Check & Install New Version to verify OTA releases.';
+
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Icon(
-                        Icons.system_update_rounded,
-                        size: 19,
-                        color: kFloxTvAccent,
-                      ),
-                      const SizedBox(width: 9),
-                      const Text(
-                        'In-App Version Updater (OTA)',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: FloxTypography.sectionHeaderSize,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                      const Spacer(),
-                      if (_latestVersion.isNotEmpty)
-                        Text(
-                          'Latest: v$_latestVersion',
-                          style: const TextStyle(
-                            color: FloxBrandColors.mint,
-                            fontSize: FloxTypography.subtitleSize,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    _updaterStatus,
-                    style: TextStyle(
-                      color: Colors.white.withValues(alpha: 0.78),
-                      fontSize: FloxTypography.bodyTitleSize,
-                    ),
-                  ),
-                  if (_isCheckingUpdate || _isDownloadingUpdate) ...[
-                    const SizedBox(height: 10),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(4),
-                      child: LinearProgressIndicator(
-                        value: _downloadFraction,
-                        minHeight: 5,
-                        backgroundColor: Colors.white12,
-                        color: kFloxTvAccent,
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: 12),
-                  FloxTvFocusable(
-                    borderRadius: BorderRadius.circular(10),
-                    onTap: _checkAndInstallUpdate,
-                    builder: (_, focused) => Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 11,
-                      ),
-                      decoration: BoxDecoration(
-                        color: focused ? kFloxTvAccent : kFloxTvFocusFill,
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(
-                          color: focused ? Colors.white : kFloxTvAccent,
-                          width: focused ? 2.0 : 1.0,
-                        ),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
+                      Row(
                         children: [
-                          Icon(
-                            _isCheckingUpdate || _isDownloadingUpdate
-                                ? Icons.sync_rounded
-                                : Icons.download_for_offline_rounded,
-                            size: 17,
-                            color: focused ? Colors.black : kFloxTvAccent,
+                          const Icon(
+                            Icons.system_update_rounded,
+                            size: 19,
+                            color: kFloxTvAccent,
                           ),
-                          const SizedBox(width: 8),
-                          Text(
-                            _isDownloadingUpdate
-                                ? 'Downloading Update...'
-                                : (_isCheckingUpdate
-                                    ? 'Checking Releases...'
-                                    : 'Check & Install New Version'),
+                          const SizedBox(width: 9),
+                          const Text(
+                            'In-App Version Updater (OTA)',
                             style: TextStyle(
-                              color: focused ? Colors.black : Colors.white,
-                              fontSize: FloxTypography.bodyTitleSize,
+                              color: Colors.white,
+                              fontSize: FloxTypography.sectionHeaderSize,
                               fontWeight: FontWeight.w800,
                             ),
                           ),
+                          const Spacer(),
+                          if (latestTag.isNotEmpty)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 9,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: (hasUpdate
+                                        ? FloxBrandColors.mint
+                                        : kFloxTvAccent)
+                                    .withValues(alpha: 0.16),
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: (hasUpdate
+                                          ? FloxBrandColors.mint
+                                          : kFloxTvAccent)
+                                      .withValues(alpha: 0.5),
+                                ),
+                              ),
+                              child: Text(
+                                hasUpdate
+                                    ? 'Update Ready: $latestTag'
+                                    : 'Latest: $latestTag',
+                                style: const TextStyle(
+                                  color: FloxBrandColors.mint,
+                                  fontSize: FloxTypography.subtitleSize,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
                         ],
                       ),
-                    ),
-                  ),
-                  if (_latestApkUrl.isNotEmpty) ...[
-                    const SizedBox(height: 8),
-                    Text(
-                      'Package: $_latestApkUrl',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.5),
-                        fontSize: FloxTypography.badgeSize,
+                      const SizedBox(height: 8),
+                      Text(
+                        statusText,
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.82),
+                          fontSize: FloxTypography.bodyTitleSize,
+                        ),
                       ),
-                    ),
-                  ],
-                ],
+                      if (isChecking || isDownloading) ...[
+                        const SizedBox(height: 10),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(4),
+                          child: LinearProgressIndicator(
+                            value: progress,
+                            minHeight: 5,
+                            backgroundColor: Colors.white12,
+                            color: kFloxTvAccent,
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 12),
+                      Wrap(
+                        spacing: 10,
+                        runSpacing: 10,
+                        children: [
+                          FloxTvFocusable(
+                            borderRadius: BorderRadius.circular(10),
+                            onTap: _checkAndInstallUpdate,
+                            builder: (_, focused) => Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                                vertical: 11,
+                              ),
+                              decoration: BoxDecoration(
+                                color:
+                                    focused ? kFloxTvAccent : kFloxTvFocusFill,
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color:
+                                      focused ? Colors.white : kFloxTvAccent,
+                                  width: focused ? 2.0 : 1.0,
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    isChecking || isDownloading
+                                        ? Icons.sync_rounded
+                                        : (kIsWeb && hasUpdate
+                                            ? Icons.refresh_rounded
+                                            : Icons
+                                                .download_for_offline_rounded),
+                                    size: 17,
+                                    color: focused
+                                        ? Colors.black
+                                        : kFloxTvAccent,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    isDownloading
+                                        ? (kIsWeb
+                                            ? 'Reloading...'
+                                            : 'Downloading Update...')
+                                        : (isChecking
+                                            ? 'Checking Releases...'
+                                            : (hasUpdate
+                                                ? (kIsWeb
+                                                    ? 'Reload New Version'
+                                                    : 'Download & Install')
+                                                : 'Check & Install New Version')),
+                                    style: TextStyle(
+                                      color:
+                                          focused ? Colors.black : Colors.white,
+                                      fontSize: FloxTypography.bodyTitleSize,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          if (kIsWeb && apkUrl.isNotEmpty)
+                            FloxTvFocusable(
+                              borderRadius: BorderRadius.circular(10),
+                              onTap: () =>
+                                  unawaited(updater.openAndroidApkDownload()),
+                              builder: (_, focused) => Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 11,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: focused
+                                      ? const Color(0xFF1E293B)
+                                      : const Color(0xEB141923),
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                    color: focused
+                                        ? kFloxTvAccent
+                                        : Colors.white24,
+                                    width: focused ? 2.0 : 1.2,
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.android_rounded,
+                                      size: 17,
+                                      color: focused
+                                          ? kFloxTvAccent
+                                          : FloxBrandColors.mint,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Text(
+                                      'Download Android / Fire TV APK',
+                                      style: TextStyle(
+                                        color: focused
+                                            ? kFloxTvAccent
+                                            : Colors.white,
+                                        fontSize: FloxTypography.bodyTitleSize,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                      if (apkUrl.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          'Package: $apkUrl',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.5),
+                            fontSize: FloxTypography.badgeSize,
+                          ),
+                        ),
+                      ],
+                    ],
+                  );
+                },
               ),
             ),
             const SizedBox(height: 12),
@@ -4777,28 +4786,41 @@ class _FloxAboutPaneState extends State<FloxAboutPane> {
                       ),
                     ),
                   ],
-                  if (_latestApkUrl.isNotEmpty && _releaseNotes.trim().isNotEmpty) ...[
-                    const SizedBox(height: 10),
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: FloxBrandColors.softBlue.withValues(alpha: 0.10),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(
-                          color: FloxBrandColors.softBlue.withValues(alpha: 0.35),
+                  ListenableBuilder(
+                    listenable: UpdateService.instance,
+                    builder: (_, _) {
+                      final notes = UpdateService.instance.availableRelease?.notes
+                              .trim() ??
+                          '';
+                      if (!UpdateService.instance.hasUpdate || notes.isEmpty) {
+                        return const SizedBox.shrink();
+                      }
+                      return Padding(
+                        padding: const EdgeInsets.only(top: 10),
+                        child: Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color:
+                                FloxBrandColors.softBlue.withValues(alpha: 0.10),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: FloxBrandColors.softBlue
+                                  .withValues(alpha: 0.35),
+                            ),
+                          ),
+                          child: Text(
+                            notes,
+                            style: TextStyle(
+                              color: Colors.white.withValues(alpha: 0.86),
+                              fontSize: FloxTypography.subtitleSize,
+                              height: 1.45,
+                            ),
+                          ),
                         ),
-                      ),
-                      child: Text(
-                        _releaseNotes,
-                        style: TextStyle(
-                          color: Colors.white.withValues(alpha: 0.86),
-                          fontSize: FloxTypography.subtitleSize,
-                          height: 1.45,
-                        ),
-                      ),
-                    ),
-                  ],
+                      );
+                    },
+                  ),
                   const SizedBox(height: 14),
                   SizedBox(
                     height: 310,

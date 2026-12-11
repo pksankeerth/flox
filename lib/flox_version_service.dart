@@ -60,10 +60,10 @@ class FloxVersionService {
   FloxVersionService._();
   static final FloxVersionService instance = FloxVersionService._();
 
-  static const String appVersion = '1.2.2';
-  static const String appBuildNumber = '30';
+  static const String appVersion = '1.2.3';
+  static const String appBuildNumber = '31';
   static const String defaultReleaseApkUrl =
-      'https://github.com/pksankeerth/flox/releases/download/v1.2.2/flox-v1.2.2.apk';
+      'https://github.com/pksankeerth/flox/releases/download/v1.2.3+31/app-release.apk';
 
   static String get _fallbackSemver {
     final latest = FloxChangelogData.releases.isNotEmpty
@@ -154,14 +154,18 @@ class FloxVersionService {
         base.endsWith('/') ? base.substring(0, base.length - 1) : base;
     final ts = DateTime.now().millisecondsSinceEpoch;
     final endpoints = <String>[
-      if (kIsWeb)
+      if (kIsWeb) ...[
         Uri.base.resolve('version.json').replace(
           queryParameters: {'t': '$ts'},
         ).toString(),
-      if (cleanBase.isNotEmpty) '$cleanBase/version.json?t=$ts',
-      if (cleanBase.isNotEmpty) '$cleanBase/api/release?t=$ts',
-      'https://api.github.com/repos/pksankeerth/flox/releases/latest',
-      'https://raw.githubusercontent.com/pksankeerth/flox/main/version.json?t=$ts',
+        'https://api.github.com/repos/pksankeerth/flox/releases/latest',
+        'https://raw.githubusercontent.com/pksankeerth/flox/main/version.json?t=$ts',
+      ] else ...[
+        'https://api.github.com/repos/pksankeerth/flox/releases/latest',
+        'https://raw.githubusercontent.com/pksankeerth/flox/main/version.json?t=$ts',
+        if (cleanBase.isNotEmpty) '$cleanBase/version.json?t=$ts',
+        if (cleanBase.isNotEmpty) '$cleanBase/api/release?t=$ts',
+      ],
     ];
 
     String foundVersion = '';
@@ -254,7 +258,7 @@ class FloxVersionService {
             foundDesktopUrl = rawDesktopUrl;
           }
           final satisfiedForPlatform = kIsWeb
-              ? foundVersion.isNotEmpty
+              ? (foundVersion.isNotEmpty && foundApkUrl.isNotEmpty)
               : (defaultTargetPlatform == TargetPlatform.android
                   ? (foundVersion.isNotEmpty && foundApkUrl.isNotEmpty)
                   : (foundVersion.isNotEmpty && foundDesktopUrl.isNotEmpty));
@@ -296,6 +300,28 @@ class FloxVersionService {
       notes: foundNotes,
       hasNewer: hasNewer,
     );
+  }
+
+  static Future<bool> canRequestPackageInstalls() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return true;
+    try {
+      final allowed =
+          await _nativeChannel.invokeMethod<bool>('canRequestPackageInstalls');
+      return allowed ?? true;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  static Future<bool> requestInstallPackagesPermission() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return false;
+    try {
+      final opened = await _nativeChannel
+          .invokeMethod<bool>('requestInstallPackagesPermission');
+      return opened ?? false;
+    } catch (_) {
+      return false;
+    }
   }
 
   static Future<bool> downloadAndLaunchApkUpdate({

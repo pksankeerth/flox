@@ -1,11 +1,11 @@
 {
   "app_name": "FLOX",
-  "version": "1.2.2",
-  "build_number": "30",
-  "buildNumber": 30,
+  "version": "1.2.3",
+  "build_number": "31",
+  "buildNumber": 31,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.2/flox-v1.2.2.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.2/flox-v1.2.2.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.2/flox-v1.2.2.apk",
-  "notes": "v1.2.2+30: Live TV Provider dropdown & channel tagging, Fire TV 1-6 Player Deck D-pad traversal across Spacer & Back, default subtitle auto-selection, and SportsHub HTTP Date NetworkTime clock-drift sync."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.3+31/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.3+31/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.3+31/app-release.apk",
+  "notes": "v1.2.3+31: Universal cross-platform startup update banner & Settings badge, 1-click Android/Fire TV APK installer (with REQUEST_INSTALL_PACKAGES + FileProvider) & Web cache-busting reloader, plus automated GitHub Release + GitHub Pages CI pipeline."
 }

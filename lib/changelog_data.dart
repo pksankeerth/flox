@@ -13,6 +13,16 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.2.3',
+      title: 'Universal Startup Update Banner, 1-Click APK/Web Installer & Automated Release Pipeline',
+      changes: [
+        'Added UpdateService checking GitHub Releases (and cache-busted version.json on Web) on app launch and resume against PackageInfo.fromPlatform()',
+        'Added a high-contrast, D-pad/touch/keyboard-focusable Update Available notification banner on the Home screen and an update badge on Settings synced with Settings -> About',
+        'Added 1-click Download & Install with live progress, REQUEST_INSTALL_PACKAGES permission check, and FileProvider APK installation on Android / Fire TV, plus Reload New Version & Download Android / Fire TV APK actions on Web',
+        'Added .github/workflows/release.yml to analyze, build APK + GitHub Pages Web (/flox/), publish GitHub Releases with app-release.apk, and deploy to GitHub Pages',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.2.2',
       title: 'Live TV Provider Filter, Fire TV 1-6 Player Deck D-Pad & SportsHub NetworkTime Sync',
       changes: [

@@ -7,9 +7,9 @@ import 'package:flutter/services.dart';
 import 'flox_logo.dart';
 import 'flox_platform_io.dart' as flox_io;
 import 'flox_typography.dart';
-import 'flox_version_service.dart';
 import 'profile_screen.dart';
 import 'profile_storage.dart';
+import 'services/update_service.dart';
 import 'settings_theme_store.dart';
 import 'tv_focus.dart';
 
@@ -289,12 +289,7 @@ class _FloxSplashScreenState extends State<FloxSplashScreen>
       ),
     );
     Future<void>.delayed(const Duration(milliseconds: 650), () {
-      final navCtx = floxRootNavigatorKey.currentContext;
-      if (navCtx != null && navCtx.mounted) {
-        unawaited(
-          FloxVersionService.instance.checkAndPromptStartupUpdate(navCtx),
-        );
-      }
+      unawaited(UpdateService.instance.checkForUpdate());
     });
   }
 

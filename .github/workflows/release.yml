@@ -1,0 +1,96 @@
+name: FLOX Release & Pages
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: flox-release-pages
+  cancel-in-progress: false
+
+jobs:
+  build_and_release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'master'
+          cache: true
+
+      - name: Read version from pubspec.yaml
+        id: meta
+        run: |
+          FULL_VER=$(grep -E '^version:' pubspec.yaml | head -n1 | awk '{print $2}' | tr -d '\r')
+          TAG="v${FULL_VER}"
+          echo "full_version=${FULL_VER}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "Detected FLOX release tag: ${TAG}"
+
+      - name: Fetch dependencies
+        run: flutter pub get
+
+      - name: Analyze codebase
+        run: flutter analyze --no-fatal-infos
+
+      - name: Build Android Release APK
+        run: flutter build apk --release --no-pub
+
+      - name: Build Flutter Web for GitHub Pages
+        run: flutter build web --release --no-pub --base-href "/flox/"
+
+      - name: Sync version.json into Web build
+        run: |
+          cp -f web/version.json build/web/version.json
+
+      - name: Create or update GitHub Release with APK asset
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+          FULL_VER: ${{ steps.meta.outputs.full_version }}
+        run: |
+          APK_PATH="build/app/outputs/flutter-apk/app-release.apk"
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" "$APK_PATH" --clobber
+          else
+            gh release create "$RELEASE_TAG" "$APK_PATH" \
+              --title "FLOX ${RELEASE_TAG}" \
+              --notes "Automated FLOX release ${FULL_VER} (Android / Fire TV APK + GitHub Pages Web build)."
+          fi
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload GitHub Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: build/web
+
+  deploy_pages:
+    needs: build_and_release
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
