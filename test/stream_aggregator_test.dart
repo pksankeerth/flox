@@ -12,6 +12,7 @@ import 'package:flox/iptv_screen.dart';
 import 'package:flox/iptv_service.dart';
 import 'package:flox/playback_provider_service.dart';
 import 'package:flox/profile_storage.dart';
+import 'package:flox/services/home_layout_store.dart';
 import 'package:flox/services/webdav_sync_manager.dart';
 import 'package:flox/settings_screen.dart';
 import 'package:http/testing.dart';
@@ -610,9 +611,56 @@ void main() {
       expect(savedCfg.password, 'app-password');
     });
 
-    test('Wave 2 catalog includes Indian OTT, Rest of World OTT, and Reality/Romance/History genres', () {
-      expect(FloxWatchProviderCatalog.indianOttServices.length, 11);
+    test('Wave 2.1 Indian OTT catalog, ZEE5 logo fix, JioHotstar dedup & TMDB v3/v4 auth', () {
+      expect(FloxWatchProviderCatalog.indianOttServices.length, 21);
       expect(FloxWatchProviderCatalog.restOfWorldOttServices.length, 12);
+
+      // Single merged JioHotstar entry (122 | 220) — no duplicate disney_hotstar_in
+      final hotstarEntries = FloxWatchProviderCatalog.indianOttServices
+          .where((s) => s.name.toLowerCase().contains('hotstar'))
+          .toList();
+      expect(hotstarEntries.length, 1);
+      expect(hotstarEntries.first.id, 'jiohotstar');
+      expect(hotstarEntries.first.defaultProviderIds, [122, 220]);
+
+      // Saved-order migration collapses legacy duplicates into one jiohotstar
+      expect(
+        FloxHomeLayoutStore.migrateIndianOttOrder(
+          ['disney_hotstar_in', 'zee5', 'jiohotstar', 'aha'],
+        ),
+        ['jiohotstar', 'zee5', 'aha'],
+      );
+
+      // ZEE5 uses provider_id 232 and never the Microsoft Store clapperboard hash
+      final zee5Logo = FloxWatchProviderCatalog.verifiedFallbackLogos[232] ?? '';
+      expect(zee5Logo, isNot(contains('5vfrJQgNe9UnHVgVNAwZTy0Jo9o')));
+
+      // TMDB v3 vs v4 JWT request routing
+      final v3Req = FloxIptvIngestionService.buildTmdbRequest(
+        '/3/discover/movie',
+        apiKeyOrToken: '  abcd1234efgh5678ijkl9012mnop3456 \n',
+      );
+      expect(v3Req.uri.queryParameters['api_key'], 'abcd1234efgh5678ijkl9012mnop3456');
+      expect(v3Req.headers.containsKey('Authorization'), isFalse);
+
+      final v4Req = FloxIptvIngestionService.buildTmdbRequest(
+        '/3/discover/movie',
+        apiKeyOrToken: 'eyJhbGciOiJIUzI1NiJ9.payload.signature1234567890',
+      );
+      expect(v4Req.uri.queryParameters.containsKey('api_key'), isFalse);
+      expect(
+        v4Req.headers['Authorization'],
+        'Bearer eyJhbGciOiJIUzI1NiJ9.payload.signature1234567890',
+      );
+
+      // Firestore metadata.tmdbApiKey extraction
+      expect(
+        FloxProfileStorage.extractTmdbKeyFromMap({
+          'metadata': {'tmdbApiKey': '  my_vault_key_999 \n'},
+        }),
+        'my_vault_key_999',
+      );
+
       final genreIds = FloxWatchProviderCatalog.genres.map((g) => g.id).toSet();
       expect(genreIds, containsAll(['reality', 'romance', 'history']));
       final reality = FloxWatchProviderCatalog.genres.firstWhere((g) => g.id == 'reality');
@@ -623,29 +671,29 @@ void main() {
       expect(history.tmdbMovieGenreId, 36);
     });
 
-    test('all 4 version locations are synced to 1.2.8+37', () {
-      expect(FloxVersionService.appVersion, '1.2.8');
-      expect(FloxVersionService.appBuildNumber, '37');
-      expect(FloxChangelogData.releases.first.version, 'v1.2.8');
+    test('all 4 version locations are synced to 1.2.9+38', () {
+      expect(FloxVersionService.appVersion, '1.2.9');
+      expect(FloxVersionService.appBuildNumber, '38');
+      expect(FloxChangelogData.releases.first.version, 'v1.2.9');
       expect(
         FloxChangelogData.releases.map((r) => r.version).take(5).toList(),
-        ['v1.2.8', 'v1.2.7', 'v1.2.6', 'v1.2.5', 'v1.2.4'],
+        ['v1.2.9', 'v1.2.8', 'v1.2.7', 'v1.2.6', 'v1.2.5'],
       );
 
       final pubspecText = File('pubspec.yaml').readAsStringSync();
-      expect(pubspecText, contains('version: 1.2.8+37'));
+      expect(pubspecText, contains('version: 1.2.9+38'));
 
       final rootVer = jsonDecode(File('version.json').readAsStringSync())
           as Map<String, dynamic>;
-      expect(rootVer['version'], '1.2.8');
-      expect(rootVer['build_number'], '37');
-      expect(rootVer['buildNumber'], 37);
+      expect(rootVer['version'], '1.2.9');
+      expect(rootVer['build_number'], '38');
+      expect(rootVer['buildNumber'], 38);
 
       final webVer = jsonDecode(File('web/version.json').readAsStringSync())
           as Map<String, dynamic>;
-      expect(webVer['version'], '1.2.8');
-      expect(webVer['build_number'], '37');
-      expect(webVer['buildNumber'], 37);
+      expect(webVer['version'], '1.2.9');
+      expect(webVer['build_number'], '38');
+      expect(webVer['buildNumber'], 38);
     });
   });
 }

@@ -440,6 +440,102 @@ class FloxProfileStorage {
     }
   }
 
+  static const List<String> _tmdbPrefsKeys = [
+    'tmdb_api_key',
+    'tmdbApiKey',
+    'settings_tmdb_api_key',
+  ];
+
+  /// Trims whitespace/newlines and optional leading `Bearer ` from a saved TMDB
+  /// v3 API key or v4 JWT bearer token.
+  static String normalizeTmdbCredential(String raw) {
+    var v = raw.trim();
+    if (v.toLowerCase().startsWith('bearer ')) {
+      v = v.substring(7).trim();
+    }
+    return v.replaceAll(RegExp(r'[\r\n\t ]+'), '').trim();
+  }
+
+  /// Extracts a TMDB API key / v4 token from any supported map layout
+  /// (`_tmdb_api_key`, `tmdbApiKey`, `tmdb_api_key`, or `metadata.tmdbApiKey`).
+  static String extractTmdbKeyFromMap(Map<String, dynamic> map) {
+    final candidates = <Object?>[
+      map['_tmdb_api_key'],
+      map['tmdbApiKey'],
+      map['tmdb_api_key'],
+      map['settings_tmdb_api_key'],
+      if (map['metadata'] is Map) ...[
+        (map['metadata'] as Map)['tmdbApiKey'],
+        (map['metadata'] as Map)['tmdb_api_key'],
+      ],
+    ];
+    for (final c in candidates) {
+      if (c == null) continue;
+      final clean = normalizeTmdbCredential(c.toString());
+      if (clean.isNotEmpty) return clean;
+    }
+    return '';
+  }
+
+  /// Resolves the active TMDB key across in-memory `FloxSettingsStore`,
+  /// `SharedPreferences` (`tmdb_api_key`, `tmdbApiKey`, `settings_tmdb_api_key`),
+  /// and persisted profile connections JSON, synchronizing it into memory.
+  static Future<String> hydrateTmdbApiKeyFromPrefs({
+    SharedPreferences? prefs,
+  }) async {
+    final current = normalizeTmdbCredential(FloxSettingsStore.tmdbApiKey);
+    if (current.isNotEmpty) {
+      FloxSettingsStore.tmdbApiKey = current;
+      return current;
+    }
+    try {
+      final p = prefs ?? await SharedPreferences.getInstance();
+      for (final k in _tmdbPrefsKeys) {
+        final raw = p.getString(k);
+        if (raw != null && raw.trim().isNotEmpty) {
+          final clean = normalizeTmdbCredential(raw);
+          if (clean.isNotEmpty) {
+            FloxSettingsStore.tmdbApiKey = clean;
+            await mirrorTmdbKeyToPrefs(clean, prefs: p);
+            return clean;
+          }
+        }
+      }
+      // Also scan profile connection blobs in SharedPreferences if present
+      final connRaw = p.getString(_connectionsKey);
+      if (connRaw != null && connRaw.isNotEmpty) {
+        final dec = jsonDecode(connRaw);
+        if (dec is Map) {
+          final found = extractTmdbKeyFromMap(Map<String, dynamic>.from(dec));
+          if (found.isNotEmpty) {
+            FloxSettingsStore.tmdbApiKey = found;
+            await mirrorTmdbKeyToPrefs(found, prefs: p);
+            return found;
+          }
+        }
+      }
+    } catch (_) {}
+    return '';
+  }
+
+  static Future<void> mirrorTmdbKeyToPrefs(
+    String rawKey, {
+    SharedPreferences? prefs,
+  }) async {
+    final clean = normalizeTmdbCredential(rawKey);
+    FloxSettingsStore.tmdbApiKey = clean;
+    try {
+      final p = prefs ?? await SharedPreferences.getInstance();
+      for (final k in _tmdbPrefsKeys) {
+        if (clean.isNotEmpty) {
+          await p.setString(k, clean);
+        } else {
+          await p.remove(k);
+        }
+      }
+    } catch (_) {}
+  }
+
   static Map<String, dynamic> exportMasterConnectionsConfig() {
     final Map<String, dynamic> out = {
       '_schema': 'flox_connections_v1',
@@ -459,7 +555,12 @@ class FloxProfileStorage {
     }
     out['_iptv_sources'] =
         FloxSettingsStore.iptvSources.map((s) => s.toJson()).toList();
-    out['_tmdb_api_key'] = FloxSettingsStore.tmdbApiKey;
+    final cleanTmdb = normalizeTmdbCredential(FloxSettingsStore.tmdbApiKey);
+    out['_tmdb_api_key'] = cleanTmdb;
+    out['tmdbApiKey'] = cleanTmdb;
+    out['metadata'] = <String, dynamic>{
+      'tmdbApiKey': cleanTmdb,
+    };
     out['_linked_account_email'] = FloxSettingsStore.linkedAccountEmail;
     out['_linked_device_label'] = FloxSettingsStore.linkedDeviceLabel;
     out['_last_synced_at'] = FloxSettingsStore.lastSyncedAt;
@@ -554,9 +655,12 @@ class FloxProfileStorage {
       }
     }
 
-    if (decoded.containsKey('_tmdb_api_key')) {
+    final extractedTmdb = extractTmdbKeyFromMap(decoded);
+    if (extractedTmdb.isNotEmpty) {
+      FloxSettingsStore.tmdbApiKey = extractedTmdb;
+    } else if (decoded.containsKey('_tmdb_api_key')) {
       FloxSettingsStore.tmdbApiKey =
-          (decoded['_tmdb_api_key'] ?? '').toString();
+          normalizeTmdbCredential((decoded['_tmdb_api_key'] ?? '').toString());
     }
     if (decoded.containsKey('_linked_account_email')) {
       FloxSettingsStore.linkedAccountEmail =
@@ -588,6 +692,7 @@ class FloxProfileStorage {
 
   static Future<void> saveConnections() async {
     final prefs = await SharedPreferences.getInstance();
+    await mirrorTmdbKeyToPrefs(FloxSettingsStore.tmdbApiKey, prefs: prefs);
     final out = exportMasterConnectionsConfig();
     final encoded = jsonEncode(out);
     await prefs.setString(_connectionsKey, encoded);
@@ -670,11 +775,20 @@ class FloxProfileStorage {
             conn.statusText = (map['statusText'] ?? 'Not connected').toString();
           }
         }
-        final savedTmdb = (decoded['_tmdb_api_key'] ?? '').toString().trim();
+        final savedTmdb = extractTmdbKeyFromMap(decoded);
         if (savedTmdb.isNotEmpty) {
           FloxSettingsStore.tmdbApiKey = savedTmdb;
         }
       } catch (_) {}
+    }
+
+    if (normalizeTmdbCredential(FloxSettingsStore.tmdbApiKey).isEmpty) {
+      await hydrateTmdbApiKeyFromPrefs(prefs: prefs);
+    } else {
+      await mirrorTmdbKeyToPrefs(
+        FloxSettingsStore.tmdbApiKey,
+        prefs: prefs,
+      );
     }
 
     List<FloxExtensionItem>? decodeList(String? raw) {

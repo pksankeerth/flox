@@ -13,6 +13,17 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.2.9',
+      title: 'Wave 2.1: Unified TMDB v3/v4 Key Resolver, ZEE5 Logo Fix, Single JioHotstar & 21 Regional Indian OTTs',
+      changes: [
+        'Unified TMDB credential resolution across SharedPreferences (tmdb_api_key, tmdbApiKey, settings_tmdb_api_key) and Firestore Vault (metadata.tmdbApiKey) with automatic whitespace trimming and v3 api_key / v4 eyJ... Bearer token support',
+        'Fixed OTT catalog error handling: distinguishes HTTP 401 ("TMDB API key rejected (401) — check key in Settings") with D-pad-focusable Open Settings & Retry buttons, and falls back to Cinemeta when no TMDB key is saved',
+        'Fixed ZEE5 provider logo (removed wrong Microsoft Store clapperboard hash, refreshed dynamically from TMDB watch/providers IN by exact provider_id 232)',
+        'Merged JioHotstar / JioCinema and Disney+ Hotstar into a single JioHotstar tile (provider IDs 122 | 220) with automatic saved-order deduplication migration and a dark #111827 logo surface',
+        'Expanded Indian OTT row to 21 Pan-India & regional platforms (including Amazon MX Player, Lionsgate Play, Discovery+ India, ShemarooMe, Tentkotta, ManoramaMAX, Saina Play, Addatimes, NammaFlix, Planet Marathi, Chaupal) with branded typographic cards, language badges, and regional-language hybrid TMDB discovery',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.2.8',
       title: 'Wave 2: Dynamic Hero Slideshow, Indian & World OTT Rows, Overhauled Genres, Live TV Home Row & Launcher Reordering',
       changes: [

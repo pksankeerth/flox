@@ -22,6 +22,10 @@ class FloxStreamingServiceSpec {
   final List<String> supportedRegions;
   final List<int> defaultProviderIds;
   final Map<String, List<int>> regionalProviderIds;
+  final String languageTag;
+  final String? originalLanguageCode;
+  final bool useDarkLogoSurface;
+  final bool useTypographicCard;
 
   const FloxStreamingServiceSpec({
     required this.id,
@@ -32,6 +36,10 @@ class FloxStreamingServiceSpec {
     this.supportedRegions = const ['US'],
     required this.defaultProviderIds,
     this.regionalProviderIds = const {},
+    this.languageTag = '',
+    this.originalLanguageCode,
+    this.useDarkLogoSurface = false,
+    this.useTypographicCard = false,
   });
 
   List<int> providerIdsForRegion(String region) {
@@ -71,8 +79,8 @@ class FloxGenrePreset {
 class FloxWatchProviderCatalog {
   FloxWatchProviderCatalog._();
 
-  static const String _logoCacheKey = 'flox_tmdb_watch_provider_logos_v1';
-  static const String _logoCacheTsKey = 'flox_tmdb_watch_provider_logos_ts_v1';
+  static const String _logoCacheKey = 'flox_tmdb_watch_provider_logos_v2';
+  static const String _logoCacheTsKey = 'flox_tmdb_watch_provider_logos_ts_v2';
   static const Duration _cacheTtl = Duration(hours: 24);
 
   static const List<FloxStreamingServiceSpec> services = [
@@ -105,7 +113,9 @@ class FloxWatchProviderCatalog {
       accentColor: Color(0xFF1476FF),
       defaultRegion: 'IN',
       supportedRegions: ['IN'],
-      defaultProviderIds: [2336, 122],
+      defaultProviderIds: [122, 220],
+      languageTag: 'Pan-India',
+      useDarkLogoSurface: true,
     ),
     FloxStreamingServiceSpec(
       id: 'disney_plus',
@@ -431,61 +441,19 @@ class FloxWatchProviderCatalog {
     'history': 'https://image.tmdb.org/t/p/w780/fm6KqXpk3M2HVveHwCrBSSBaO0V.jpg',
   };
 
-  /// Dedicated Indian OTT row (11 services).
+  /// Dedicated Indian OTT row (Pan-India, Hindi & Regional platforms).
   static const List<FloxStreamingServiceSpec> indianOttServices = [
+    // Pan-India & Hindi
     FloxStreamingServiceSpec(
       id: 'jiohotstar',
-      name: 'JioHotstar / JioCinema',
-      shortCode: 'JIO',
+      name: 'JioHotstar',
+      shortCode: 'JHS',
       accentColor: Color(0xFF1476FF),
       defaultRegion: 'IN',
       supportedRegions: ['IN'],
-      defaultProviderIds: [2336, 220],
-    ),
-    FloxStreamingServiceSpec(
-      id: 'disney_hotstar_in',
-      name: 'Disney+ Hotstar',
-      shortCode: 'HSTR',
-      accentColor: Color(0xFF1D4ED8),
-      defaultRegion: 'IN',
-      supportedRegions: ['IN'],
-      defaultProviderIds: [122],
-    ),
-    FloxStreamingServiceSpec(
-      id: 'sonyliv',
-      name: 'SonyLIV',
-      shortCode: 'SLIV',
-      accentColor: Color(0xFF2563EB),
-      defaultRegion: 'IN',
-      supportedRegions: ['IN'],
-      defaultProviderIds: [237],
-    ),
-    FloxStreamingServiceSpec(
-      id: 'zee5',
-      name: 'ZEE5',
-      shortCode: 'ZEE5',
-      accentColor: Color(0xFF8B5CF6),
-      defaultRegion: 'IN',
-      supportedRegions: ['IN'],
-      defaultProviderIds: [232],
-    ),
-    FloxStreamingServiceSpec(
-      id: 'sun_nxt',
-      name: 'Sun NXT',
-      shortCode: 'SUN',
-      accentColor: Color(0xFFF59E0B),
-      defaultRegion: 'IN',
-      supportedRegions: ['IN'],
-      defaultProviderIds: [309],
-    ),
-    FloxStreamingServiceSpec(
-      id: 'aha',
-      name: 'Aha',
-      shortCode: 'AHA',
-      accentColor: Color(0xFFF97316),
-      defaultRegion: 'IN',
-      supportedRegions: ['IN'],
-      defaultProviderIds: [532],
+      defaultProviderIds: [122, 220],
+      languageTag: 'Pan-India',
+      useDarkLogoSurface: true,
     ),
     FloxStreamingServiceSpec(
       id: 'prime_video_in',
@@ -495,6 +463,7 @@ class FloxWatchProviderCatalog {
       defaultRegion: 'IN',
       supportedRegions: ['IN'],
       defaultProviderIds: [119],
+      languageTag: 'Pan-India',
     ),
     FloxStreamingServiceSpec(
       id: 'netflix_in',
@@ -504,6 +473,69 @@ class FloxWatchProviderCatalog {
       defaultRegion: 'IN',
       supportedRegions: ['IN'],
       defaultProviderIds: [8],
+      languageTag: 'Pan-India',
+    ),
+    FloxStreamingServiceSpec(
+      id: 'zee5',
+      name: 'ZEE5',
+      shortCode: 'ZEE5',
+      accentColor: Color(0xFFA855F7),
+      defaultRegion: 'IN',
+      supportedRegions: ['IN'],
+      defaultProviderIds: [232],
+      languageTag: 'Hindi · Regional',
+    ),
+    FloxStreamingServiceSpec(
+      id: 'sonyliv',
+      name: 'SonyLIV',
+      shortCode: 'SLIV',
+      accentColor: Color(0xFF2563EB),
+      defaultRegion: 'IN',
+      supportedRegions: ['IN'],
+      defaultProviderIds: [237],
+      languageTag: 'Hindi · Sports',
+    ),
+    FloxStreamingServiceSpec(
+      id: 'amazon_mx_player',
+      name: 'Amazon MX Player',
+      shortCode: 'MX',
+      accentColor: Color(0xFF38BDF8),
+      defaultRegion: 'IN',
+      supportedRegions: ['IN'],
+      defaultProviderIds: [219, 515, 1898],
+      languageTag: 'Hindi · Free',
+    ),
+    FloxStreamingServiceSpec(
+      id: 'lionsgate_play',
+      name: 'Lionsgate Play',
+      shortCode: 'LGP',
+      accentColor: Color(0xFF22D3EE),
+      defaultRegion: 'IN',
+      supportedRegions: ['IN'],
+      defaultProviderIds: [561],
+      languageTag: 'English · Hindi',
+    ),
+    FloxStreamingServiceSpec(
+      id: 'discovery_plus_in',
+      name: 'Discovery+ India',
+      shortCode: 'DISC+',
+      accentColor: Color(0xFF0284C7),
+      defaultRegion: 'IN',
+      supportedRegions: ['IN'],
+      defaultProviderIds: [510],
+      languageTag: 'Docs · Hindi',
+      originalLanguageCode: 'hi',
+    ),
+    FloxStreamingServiceSpec(
+      id: 'shemaroome',
+      name: 'ShemarooMe',
+      shortCode: 'SHM',
+      accentColor: Color(0xFFF59E0B),
+      defaultRegion: 'IN',
+      supportedRegions: ['IN'],
+      defaultProviderIds: [474],
+      languageTag: 'Hindi · Gujarati',
+      originalLanguageCode: 'hi',
     ),
     FloxStreamingServiceSpec(
       id: 'fancode',
@@ -513,15 +545,31 @@ class FloxWatchProviderCatalog {
       defaultRegion: 'IN',
       supportedRegions: ['IN'],
       defaultProviderIds: [2337],
+      languageTag: 'Live Sports',
+      useTypographicCard: true,
     ),
+    // Telugu & Tamil
     FloxStreamingServiceSpec(
-      id: 'hoichoi',
-      name: 'Hoichoi',
-      shortCode: 'HOI',
-      accentColor: Color(0xFFDC2626),
+      id: 'aha',
+      name: 'Aha',
+      shortCode: 'AHA',
+      accentColor: Color(0xFFF97316),
       defaultRegion: 'IN',
       supportedRegions: ['IN'],
-      defaultProviderIds: [315],
+      defaultProviderIds: [532],
+      languageTag: 'Telugu · Tamil',
+      originalLanguageCode: 'te',
+    ),
+    FloxStreamingServiceSpec(
+      id: 'sun_nxt',
+      name: 'Sun NXT',
+      shortCode: 'SUN',
+      accentColor: Color(0xFFEF4444),
+      defaultRegion: 'IN',
+      supportedRegions: ['IN'],
+      defaultProviderIds: [309],
+      languageTag: 'Tamil · Telugu · ML · KN',
+      originalLanguageCode: 'ta',
     ),
     FloxStreamingServiceSpec(
       id: 'etv_win',
@@ -531,6 +579,106 @@ class FloxWatchProviderCatalog {
       defaultRegion: 'IN',
       supportedRegions: ['IN'],
       defaultProviderIds: [2338],
+      languageTag: 'Telugu',
+      originalLanguageCode: 'te',
+      useTypographicCard: true,
+    ),
+    FloxStreamingServiceSpec(
+      id: 'tentkotta',
+      name: 'Tentkotta',
+      shortCode: 'TK',
+      accentColor: Color(0xFF10B981),
+      defaultRegion: 'IN',
+      supportedRegions: ['IN'],
+      defaultProviderIds: [2339],
+      languageTag: 'Tamil',
+      originalLanguageCode: 'ta',
+      useTypographicCard: true,
+    ),
+    // Malayalam
+    FloxStreamingServiceSpec(
+      id: 'manoramamax',
+      name: 'ManoramaMAX',
+      shortCode: 'MMAX',
+      accentColor: Color(0xFFEAB308),
+      defaultRegion: 'IN',
+      supportedRegions: ['IN'],
+      defaultProviderIds: [482],
+      languageTag: 'Malayalam',
+      originalLanguageCode: 'ml',
+    ),
+    FloxStreamingServiceSpec(
+      id: 'saina_play',
+      name: 'Saina Play',
+      shortCode: 'SAINA',
+      accentColor: Color(0xFFEC4899),
+      defaultRegion: 'IN',
+      supportedRegions: ['IN'],
+      defaultProviderIds: [2340],
+      languageTag: 'Malayalam',
+      originalLanguageCode: 'ml',
+      useTypographicCard: true,
+    ),
+    // Bengali
+    FloxStreamingServiceSpec(
+      id: 'hoichoi',
+      name: 'Hoichoi',
+      shortCode: 'HOI',
+      accentColor: Color(0xFFDC2626),
+      defaultRegion: 'IN',
+      supportedRegions: ['IN'],
+      defaultProviderIds: [315],
+      languageTag: 'Bengali',
+      originalLanguageCode: 'bn',
+    ),
+    FloxStreamingServiceSpec(
+      id: 'addatimes',
+      name: 'Addatimes',
+      shortCode: 'ADDA',
+      accentColor: Color(0xFFF43F5E),
+      defaultRegion: 'IN',
+      supportedRegions: ['IN'],
+      defaultProviderIds: [2341],
+      languageTag: 'Bengali',
+      originalLanguageCode: 'bn',
+      useTypographicCard: true,
+    ),
+    // Kannada, Marathi & Punjabi
+    FloxStreamingServiceSpec(
+      id: 'nammaflix',
+      name: 'NammaFlix',
+      shortCode: 'NFLX',
+      accentColor: Color(0xFFE11D48),
+      defaultRegion: 'IN',
+      supportedRegions: ['IN'],
+      defaultProviderIds: [2342],
+      languageTag: 'Kannada',
+      originalLanguageCode: 'kn',
+      useTypographicCard: true,
+    ),
+    FloxStreamingServiceSpec(
+      id: 'planet_marathi',
+      name: 'Planet Marathi',
+      shortCode: 'PM',
+      accentColor: Color(0xFFF97316),
+      defaultRegion: 'IN',
+      supportedRegions: ['IN'],
+      defaultProviderIds: [2343],
+      languageTag: 'Marathi',
+      originalLanguageCode: 'mr',
+      useTypographicCard: true,
+    ),
+    FloxStreamingServiceSpec(
+      id: 'chaupal',
+      name: 'Chaupal',
+      shortCode: 'CHPL',
+      accentColor: Color(0xFF8B5CF6),
+      defaultRegion: 'IN',
+      supportedRegions: ['IN'],
+      defaultProviderIds: [2344],
+      languageTag: 'Punjabi · Bhojpuri',
+      originalLanguageCode: 'pa',
+      useTypographicCard: true,
     ),
   ];
 
@@ -678,21 +826,23 @@ class FloxWatchProviderCatalog {
     73: 'https://image.tmdb.org/t/p/w185/zLYr7OPvpskMA4S79E3vlCi71iC.jpg', // Tubi
     11: 'https://image.tmdb.org/t/p/w185/fj9Y8iIMFUC6952HwxbGixTQPb7.jpg', // MUBI
     237: 'https://www.google.com/s2/favicons?domain=sonyliv.com&sz=256', // SonyLIV
-    232: 'https://image.tmdb.org/t/p/w185/5vfrJQgNe9UnHVgVNAwZTy0Jo9o.jpg', // ZEE5
+    232: 'https://www.google.com/s2/favicons?domain=zee5.com&sz=256', // ZEE5 (exact provider_id 232; refreshed from TMDB IN)
     386: 'https://image.tmdb.org/t/p/w185/2aGrp1xw3qhwCYvNGAJZPdjfeeX.jpg', // Peacock
     300: 'https://image.tmdb.org/t/p/w185/dB8G41Q6tSL5NBisrIeqByfepBc.jpg', // Pluto TV
     207: 'https://www.google.com/s2/favicons?domain=therokuchannel.roku.com&sz=256', // The Roku Channel
     538: 'https://image.tmdb.org/t/p/w185/vLZKlXUNDcZR7ilvfY9Wr9k80FZ.jpg', // Plex
     561: 'https://www.google.com/s2/favicons?domain=lionsgateplay.com&sz=256', // Lionsgate Play
+    219: 'https://image.tmdb.org/t/p/w185/9A1JSVmSxsyaBK4SUFsYVqbAYfW.jpg', // Amazon MX Player
     1898: 'https://image.tmdb.org/t/p/w185/68MNrwlkpF7WnmNPXLah69CR5cb.jpg', // Amazon MX Player
     515: 'https://image.tmdb.org/t/p/w185/9A1JSVmSxsyaBK4SUFsYVqbAYfW.jpg', // MX Player
     43: 'https://image.tmdb.org/t/p/w185/eWp5LdR4p4uKL0wACBBXapDV2lB.jpg', // Starz
     309: 'https://image.tmdb.org/t/p/w185/uW4dPCcbXaaFTyfL5HwhuDt5akK.jpg', // Sun NXT
     532: 'https://www.google.com/s2/favicons?domain=aha.video&sz=256', // Aha
     315: 'https://www.google.com/s2/favicons?domain=hoichoi.tv&sz=256', // Hoichoi
-    220: 'https://image.tmdb.org/t/p/w185/7Fl8ylPDclt3ZYgNbW2t7rbZE9I.jpg', // JioCinema
-    2337: 'https://www.google.com/s2/favicons?domain=fancode.com&sz=256', // FanCode
-    2338: 'https://www.google.com/s2/favicons?domain=etvwin.com&sz=256', // ETV Win
+    482: 'https://www.google.com/s2/favicons?domain=manoramamax.com&sz=256', // ManoramaMAX
+    510: 'https://www.google.com/s2/favicons?domain=discoveryplus.in&sz=256', // Discovery+ India
+    474: 'https://www.google.com/s2/favicons?domain=shemaroome.com&sz=256', // ShemarooMe
+    220: 'https://image.tmdb.org/t/p/w185/7Fl8ylPDclt3ZYgNbW2t7rbZE9I.jpg', // JioHotstar
     38: 'https://www.google.com/s2/favicons?domain=bbc.co.uk&sz=256', // BBC iPlayer
     344: 'https://www.google.com/s2/favicons?domain=viki.com&sz=256', // Rakuten Viki
     283: 'https://image.tmdb.org/t/p/w185/mXeC4TrcgdU6ltE9bCBCEORwSQR.jpg', // Crunchyroll
@@ -708,6 +858,7 @@ class FloxWatchProviderCatalog {
     FloxStreamingServiceSpec service,
     Map<int, String> logoMap,
   ) {
+    if (service.useTypographicCard) return null;
     for (final id in service.defaultProviderIds) {
       final url = logoMap[id];
       if (url != null && url.isNotEmpty) return url;
@@ -761,11 +912,14 @@ class FloxWatchProviderCatalog {
       cacheFresh = true;
     }
 
-    final apiKey = FloxSettingsStore.tmdbApiKey.trim();
+    final apiKey = await FloxProfileStorage.hydrateTmdbApiKeyFromPrefs();
     if (cacheFresh || apiKey.isEmpty) return;
 
     final wantedIds = <int>{
       for (final s in services) ...s.defaultProviderIds,
+      for (final s in indianOttServices)
+        if (!s.useTypographicCard) ...s.defaultProviderIds,
+      for (final s in restOfWorldOttServices) ...s.defaultProviderIds,
     };
 
     try {
@@ -1021,7 +1175,7 @@ class _FloxServicesRailSectionState extends State<FloxServicesRailSection> {
                 ),
                 const SizedBox(height: 6),
                 SizedBox(
-                  height: 106,
+                  height: 112,
                   child: ValueListenableBuilder<Map<int, String>>(
                     valueListenable: FloxWatchProviderCatalog.logoUrlsNotifier,
                     builder: (_, logoMap, _) => ListView.separated(
@@ -1131,8 +1285,8 @@ class _ServiceBrandCard extends StatelessWidget {
         message: service.name,
         waitDuration: const Duration(milliseconds: 500),
         child: SizedBox(
-          width: 126,
-          height: 86,
+          width: 132,
+          height: 92,
           child: FloxTvFocusable(
             focusNode: focusNode,
             borderRadius: BorderRadius.circular(16),
@@ -1182,11 +1336,16 @@ class _ServiceBrandCard extends StatelessWidget {
                   AnimatedContainer(
                     duration: const Duration(milliseconds: 110),
                     curve: Curves.easeOut,
-                    padding: const EdgeInsets.all(10),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 8,
+                    ),
                     decoration: BoxDecoration(
-                      color: focused
-                          ? const Color(0xFF1A202D)
-                          : const Color(0xFF14161D),
+                      color: service.useDarkLogoSurface
+                          ? const Color(0xFF111827)
+                          : (focused
+                              ? const Color(0xFF1A202D)
+                              : const Color(0xFF14161D)),
                       borderRadius: BorderRadius.circular(16),
                       border: Border.all(
                         color: borderCol,
@@ -1203,22 +1362,50 @@ class _ServiceBrandCard extends StatelessWidget {
                           : null,
                     ),
                     alignment: Alignment.center,
-                    child: (logoUrl != null && logoUrl!.isNotEmpty)
-                        ? ClipRRect(
-                            borderRadius: BorderRadius.circular(10),
-                            child: Image.network(
-                              logoUrl!,
-                              width: 60,
-                              height: 60,
-                              fit: BoxFit.contain,
-                              filterQuality: FilterQuality.medium,
-                              webHtmlElementStrategy:
-                                  WebHtmlElementStrategy.prefer,
-                              errorBuilder: (_, _, _) =>
-                                  _ServiceFallbackWordmark(
-                                service: service,
+                    child: (!service.useTypographicCard &&
+                            logoUrl != null &&
+                            logoUrl!.isNotEmpty)
+                        ? Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(10),
+                                child: Image.network(
+                                  logoUrl!,
+                                  width: service.languageTag.isNotEmpty
+                                      ? 50
+                                      : 60,
+                                  height: service.languageTag.isNotEmpty
+                                      ? 50
+                                      : 60,
+                                  fit: BoxFit.contain,
+                                  filterQuality: FilterQuality.medium,
+                                  webHtmlElementStrategy:
+                                      WebHtmlElementStrategy.prefer,
+                                  errorBuilder: (_, _, _) =>
+                                      _ServiceFallbackWordmark(
+                                    service: service,
+                                  ),
+                                ),
                               ),
-                            ),
+                              if (service.languageTag.isNotEmpty) ...[
+                                const SizedBox(height: 5),
+                                Text(
+                                  service.languageTag,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    color: focused
+                                        ? const Color(0xFF7DD3FC)
+                                        : Colors.white60,
+                                    fontSize: 9.5,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: 0.2,
+                                  ),
+                                ),
+                              ],
+                            ],
                           )
                         : _ServiceFallbackWordmark(service: service),
                   ),
@@ -1265,17 +1452,63 @@ class _ServiceFallbackWordmark extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Text(
-      service.name,
-      maxLines: 2,
-      textAlign: TextAlign.center,
-      overflow: TextOverflow.ellipsis,
-      style: TextStyle(
-        color: Colors.white.withValues(alpha: 0.92),
-        fontSize: FloxTypography.subtitleSize,
-        fontWeight: FontWeight.w900,
-        letterSpacing: 0.2,
-        height: 1.15,
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(10),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            service.accentColor.withValues(alpha: 0.24),
+            const Color(0xFF0E131F),
+          ],
+        ),
+        border: Border.all(
+          color: service.accentColor.withValues(alpha: 0.42),
+          width: 1.0,
+        ),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Text(
+            service.name,
+            maxLines: 2,
+            textAlign: TextAlign.center,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: FloxTypography.subtitleSize,
+              fontWeight: FontWeight.w900,
+              letterSpacing: 0.2,
+              height: 1.12,
+            ),
+          ),
+          if (service.languageTag.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+              decoration: BoxDecoration(
+                color: service.accentColor.withValues(alpha: 0.22),
+                borderRadius: BorderRadius.circular(5),
+              ),
+              child: Text(
+                service.languageTag,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.9),
+                  fontSize: 9.0,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.2,
+                ),
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }
@@ -1864,19 +2097,14 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
       setState(() => _isLoadingMore = true);
     }
 
-    final apiKey = FloxSettingsStore.tmdbApiKey.trim();
+    final apiKey = await FloxProfileStorage.hydrateTmdbApiKeyFromPrefs();
+    if (!mounted || targetKey != _cacheKey) return;
     if (apiKey.isEmpty) {
       if (widget.genre != null) {
         await _loadCinemetaGenreFallback(widget.genre!, targetKey: targetKey);
         return;
       }
-      if (!mounted || targetKey != _cacheKey) return;
-      setState(() {
-        _isLoading = false;
-        _isLoadingMore = false;
-        _errorText =
-            'Configure your TMDB API key in Settings > Metadata to browse live $_headerTitle catalogs.';
-      });
+      await _loadCinemetaServiceFallback(targetKey: targetKey);
       return;
     }
 
@@ -1969,13 +2197,77 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
         setState(() {
           _isLoading = false;
           _isLoadingMore = false;
-          _errorText =
-              'TMDB returned HTTP ${fetchResult.statusCode} for $_headerTitle.';
+          _errorText = fetchResult.statusCode == 401
+              ? 'TMDB API key rejected (401) — check key in Settings'
+              : 'TMDB returned HTTP ${fetchResult.statusCode} for $_headerTitle.';
         });
         return;
       }
 
-      final results = fetchResult.results;
+      final combinedRaw = <dynamic>[...fetchResult.results];
+      final seenRawIds = <String>{
+        for (final r in combinedRaw)
+          if (r is Map && r['id'] != null) r['id'].toString(),
+      };
+
+      // Regional Language Hybrid Discovery: if a regional Indian OTT returns
+      // fewer than 10 titles via `with_watch_providers`, supplement with TMDB
+      // discover filtered by `region=IN` + `with_original_language`.
+      final regionalLang = widget.service?.originalLanguageCode;
+      if (regionalLang != null &&
+          regionalLang.isNotEmpty &&
+          combinedRaw.length < 10) {
+        try {
+          final langQp = <String, String>{
+            'language': 'en-US',
+            'region': 'IN',
+            'with_original_language': regionalLang,
+            'sort_by': 'popularity.desc',
+            'include_adult': _allowRestricted ? 'true' : 'false',
+            'page': '$nextPage',
+          };
+          final activeGenre = widget.genre ?? widget.filterGenre;
+          if (activeGenre != null) {
+            final genreId = _isTvTab
+                ? (activeGenre.tmdbTvGenreId > 0
+                    ? activeGenre.tmdbTvGenreId
+                    : FloxWatchProviderCatalog.tvGenreIdForMovieGenre(
+                        activeGenre.tmdbMovieGenreId,
+                      ))
+                : activeGenre.tmdbMovieGenreId;
+            langQp['with_genres'] = genreId.toString();
+          }
+          final langReq = FloxIptvIngestionService.buildTmdbRequest(
+            path,
+            queryParameters: langQp,
+            apiKeyOrToken: apiKey,
+          );
+          final langRes = await FloxIptvIngestionService.resilientGet(
+            langReq.uri.toString(),
+            extraHeaders: langReq.headers,
+            timeout: const Duration(seconds: 8),
+          );
+          if (langRes.statusCode == 200) {
+            final dec = jsonDecode(
+              utf8.decode(langRes.bodyBytes, allowMalformed: true),
+            );
+            final extra = (dec is Map ? dec['results'] as List? : null) ??
+                const [];
+            for (final r in extra) {
+              if (r is Map && r['id'] != null) {
+                final rid = r['id'].toString();
+                if (seenRawIds.add(rid)) {
+                  combinedRaw.add(r);
+                }
+              }
+            }
+          }
+        } catch (_) {}
+      }
+
+      if (!mounted || targetKey != _cacheKey) return;
+
+      final results = combinedRaw;
       final totalPages = fetchResult.totalPages;
 
       final parsed = <_TmdbDiscoverTitle>[];
@@ -2044,6 +2336,80 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
           items: List<_TmdbDiscoverTitle>.from(_items),
           page: _page,
           totalPages: _totalPages,
+        );
+      });
+    } catch (e) {
+      if (!mounted || targetKey != _cacheKey) return;
+      setState(() {
+        _isLoading = false;
+        _isLoadingMore = false;
+        _errorText = 'Could not load $_headerTitle catalog: $e';
+      });
+    }
+  }
+
+  Future<void> _loadCinemetaServiceFallback({
+    required String targetKey,
+  }) async {
+    try {
+      final type = _isTvTab ? 'series' : 'movie';
+      final uri = Uri.https(
+        'v3-cinemeta.strem.io',
+        '/catalog/$type/top.json',
+      );
+      final res = await FloxIptvIngestionService.resilientGet(
+        uri.toString(),
+        timeout: const Duration(seconds: 7),
+      );
+      if (!mounted || targetKey != _cacheKey) return;
+      if (res.statusCode != 200) {
+        setState(() {
+          _isLoading = false;
+          _isLoadingMore = false;
+          _errorText =
+              'Unable to load $_headerTitle catalog (HTTP ${res.statusCode}). Add a TMDB API key in Settings for full provider filtering.';
+        });
+        return;
+      }
+      final dec = jsonDecode(utf8.decode(res.bodyBytes, allowMalformed: true));
+      final metas = (dec is Map ? dec['metas'] as List? : null) ?? const [];
+      final parsed = <_TmdbDiscoverTitle>[];
+      for (final raw in metas.take(36)) {
+        if (raw is! Map) continue;
+        final id = (raw['id'] ?? '').toString().trim();
+        final name = (raw['name'] ?? '').toString().trim();
+        if (id.isEmpty || name.isEmpty) continue;
+        final poster = (raw['poster'] ?? '').toString().trim();
+        final bg = (raw['background'] ?? poster).toString().trim();
+        parsed.add(
+          _TmdbDiscoverTitle(
+            tmdbId: id,
+            mediaType: type,
+            title: name,
+            rating: (raw['imdbRating'] ?? '').toString().trim(),
+            meta: [
+              _isTvTab ? 'Series' : 'Movie',
+              if (widget.service != null) widget.service!.name,
+              (raw['releaseInfo'] ?? '').toString().trim(),
+            ].where((s) => s.isNotEmpty).join(' • '),
+            synopsis: (raw['description'] ?? '').toString().trim(),
+            posterUrl: poster,
+            backdropUrl: bg,
+          ),
+        );
+      }
+      setState(() {
+        _isLoading = false;
+        _isLoadingMore = false;
+        _items
+          ..clear()
+          ..addAll(parsed);
+        _page = 1;
+        _totalPages = 1;
+        _tabCache[targetKey] = (
+          items: List<_TmdbDiscoverTitle>.from(_items),
+          page: 1,
+          totalPages: 1,
         );
       });
     } catch (e) {
@@ -2310,31 +2676,86 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
                                     ),
                                   ),
                                   const SizedBox(height: 16),
-                                  FloxTvFocusable(
-                                    autofocus: true,
-                                    borderRadius: BorderRadius.circular(12),
-                                    onTap: () => _loadPage(reset: true),
-                                    builder: (_, focused) => Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 18,
-                                        vertical: 10,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: focused
-                                            ? const Color(0xFF38BDF8)
-                                            : const Color(0xFF1F2430),
+                                  Wrap(
+                                    spacing: 12,
+                                    runSpacing: 10,
+                                    alignment: WrapAlignment.center,
+                                    children: [
+                                      FloxTvFocusable(
+                                        autofocus: true,
                                         borderRadius: BorderRadius.circular(12),
-                                      ),
-                                      child: Text(
-                                        'Retry',
-                                        style: TextStyle(
-                                          color: focused
-                                              ? Colors.black
-                                              : Colors.white,
-                                          fontWeight: FontWeight.w800,
+                                        onTap: () => _loadPage(reset: true),
+                                        builder: (_, focused) => Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 18,
+                                            vertical: 10,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: focused
+                                                ? const Color(0xFF38BDF8)
+                                                : const Color(0xFF1F2430),
+                                            borderRadius:
+                                                BorderRadius.circular(12),
+                                            border: Border.all(
+                                              color: focused
+                                                  ? Colors.white
+                                                  : Colors.white24,
+                                            ),
+                                          ),
+                                          child: Text(
+                                            'Retry',
+                                            style: TextStyle(
+                                              color: focused
+                                                  ? Colors.black
+                                                  : Colors.white,
+                                              fontWeight: FontWeight.w800,
+                                            ),
+                                          ),
                                         ),
                                       ),
-                                    ),
+                                      FloxTvFocusable(
+                                        borderRadius: BorderRadius.circular(12),
+                                        onTap: () async {
+                                          await Navigator.of(context).push(
+                                            MaterialPageRoute(
+                                              builder: (_) =>
+                                                  const FloxSettingsScreen(),
+                                            ),
+                                          );
+                                          if (mounted) {
+                                            unawaited(_loadPage(reset: true));
+                                          }
+                                        },
+                                        builder: (_, focused) => Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 18,
+                                            vertical: 10,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: focused
+                                                ? const Color(0xFF34D399)
+                                                : const Color(0xFF141923),
+                                            borderRadius:
+                                                BorderRadius.circular(12),
+                                            border: Border.all(
+                                              color: focused
+                                                  ? Colors.white
+                                                  : const Color(0xFF38BDF8)
+                                                      .withValues(alpha: 0.55),
+                                            ),
+                                          ),
+                                          child: Text(
+                                            'Open Settings',
+                                            style: TextStyle(
+                                              color: focused
+                                                  ? Colors.black
+                                                  : const Color(0xFF7DD3FC),
+                                              fontWeight: FontWeight.w800,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ],
                               ),

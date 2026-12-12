@@ -1480,8 +1480,10 @@ class FloxIptvIngestionService {
     Map<String, String> queryParameters = const {},
     required String apiKeyOrToken,
   }) {
-    final cleanKey = stripBearerPrefix(apiKeyOrToken);
-    final isV4Token = cleanKey.contains('.') && cleanKey.length > 40;
+    final cleanKey = stripBearerPrefix(apiKeyOrToken)
+        .replaceAll(RegExp(r'[\r\n\t ]+'), '')
+        .trim();
+    final isV4Token = cleanKey.startsWith('eyJ') || cleanKey.length > 40;
     final qp = <String, String>{
       ...queryParameters,
       if (!isV4Token && cleanKey.isNotEmpty) 'api_key': cleanKey,

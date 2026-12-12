@@ -1,11 +1,11 @@
 {
   "app_name": "FLOX",
-  "version": "1.2.8",
-  "build_number": "37",
-  "buildNumber": 37,
+  "version": "1.2.9",
+  "build_number": "38",
+  "buildNumber": 38,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.8+37/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.8+37/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.8+37/app-release.apk",
-  "notes": "v1.2.8+37: Wave 2 — Dynamic auto-advancing Hero Banner slideshow with dates, Indian OTT & Rest of the World OTT rows, overhauled Genre posters (+ Reality, Romance, History), Live TV Home row, and launcher-style Hold-Select-Move row & tile reordering."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.9+38/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.9+38/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.9+38/app-release.apk",
+  "notes": "v1.2.9+38: Wave 2.1 — Unified TMDB v3/v4 key resolution & Vault sync, ZEE5 logo fix (provider 232), deduplicated single JioHotstar tile, and expanded 21-service Indian & regional OTT row with hybrid language discovery."
 }

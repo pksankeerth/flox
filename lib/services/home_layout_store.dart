@@ -81,6 +81,20 @@ class FloxHomeLayoutStore extends ChangeNotifier {
     } catch (_) {}
   }
 
+  /// Collapses legacy duplicate Hotstar IDs (`disney_hotstar_in`, `hotstar`,
+  /// `jiocinema`) into a single `jiohotstar` entry while preserving order.
+  static List<String> migrateIndianOttOrder(List<String> raw) {
+    const legacyHotstarIds = {'disney_hotstar_in', 'hotstar', 'jiocinema'};
+    final out = <String>[];
+    for (final id in raw) {
+      final normalized = legacyHotstarIds.contains(id) ? 'jiohotstar' : id;
+      if (!out.contains(normalized)) {
+        out.add(normalized);
+      }
+    }
+    return out;
+  }
+
   void _applyFromMap(Map<String, dynamic> map) {
     if (map['homeRowOrder'] is List) {
       _homeRowOrder = _normalizeRowOrder(
@@ -88,8 +102,9 @@ class FloxHomeLayoutStore extends ChangeNotifier {
       );
     }
     if (map['indianOttOrder'] is List) {
-      _indianOttOrder =
-          (map['indianOttOrder'] as List).map((e) => e.toString()).toList();
+      _indianOttOrder = migrateIndianOttOrder(
+        (map['indianOttOrder'] as List).map((e) => e.toString()).toList(),
+      );
     }
     if (map['worldOttOrder'] is List) {
       _worldOttOrder =
@@ -130,7 +145,7 @@ class FloxHomeLayoutStore extends ChangeNotifier {
   }
 
   Future<void> setIndianOttOrder(List<String> ids) async {
-    _indianOttOrder = List<String>.from(ids);
+    _indianOttOrder = migrateIndianOttOrder(ids);
     await _persist();
   }
 
