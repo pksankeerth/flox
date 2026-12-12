@@ -13,6 +13,17 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.2.8',
+      title: 'Wave 2: Dynamic Hero Slideshow, Indian & World OTT Rows, Overhauled Genres, Live TV Home Row & Launcher Reordering',
+      changes: [
+        'Upgraded the Home Hero Banner to a dynamic 6.5s auto-advancing slideshow (pauses while focused, with Left/Right slide controls and indicator dots) pulling New & Upcoming Movies, New & Upcoming Series, and Live/Upcoming Sports with prominent Category + Date/Time badges',
+        'Split OTT Services into two dedicated Home rows: Indian OTT (JioHotstar, Disney+ Hotstar, SonyLIV, ZEE5, Sun NXT, Aha, Prime Video India, Netflix India, FanCode, Hoichoi, ETV Win) and Rest of the World OTT (Netflix, Apple TV+, Max, Hulu, Peacock, Paramount+, Disney+, BBC iPlayer, Rakuten Viki, Crunchyroll, Tubi, Pluto TV)',
+        'Overhauled Genre tiles with curated TMDB backdrop artwork, multi-stop dark-glass gradients, custom icons, and glowing focus borders, adding Reality (10764), Romance (10749), and History (36)',
+        'Added a Live TV Channels 16:9 widescreen row to the Home Screen fed by synced IPTV playlists with channel logos, current EPG titles, glowing LIVE focus badges, and 1-click playback',
+        'Added Home Screen Row Sorting (Reorder Rows modal + section header long-press) and Launcher-style Hold, Select & Move reordering inside both OTT rows and Genres, persisted locally and synced to Firestore (users/{uid}/apps/flox)',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.2.7',
       title: 'Wave 1: Glowing 2:3 Expanding Posters, Smart Row D-Pad Nav & Context-Aware Back Rule',
       changes: [

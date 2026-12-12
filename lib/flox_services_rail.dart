@@ -7,6 +7,7 @@ import 'details_screen.dart';
 import 'flox_typography.dart';
 import 'iptv_ingestion.dart';
 import 'profile_storage.dart';
+import 'services/home_layout_store.dart';
 import 'settings_screen.dart';
 import 'tv_focus.dart';
 
@@ -52,6 +53,7 @@ class FloxGenrePreset {
   final int tmdbTvGenreId;
   final IconData icon;
   final Color accentColor;
+  final String backdropUrl;
 
   const FloxGenrePreset({
     required this.id,
@@ -60,6 +62,7 @@ class FloxGenrePreset {
     required this.tmdbTvGenreId,
     required this.icon,
     required this.accentColor,
+    this.backdropUrl = '',
   });
 }
 
@@ -383,6 +386,264 @@ class FloxWatchProviderCatalog {
       icon: Icons.shield_rounded,
       accentColor: Color(0xFF94A3B8),
     ),
+    FloxGenrePreset(
+      id: 'reality',
+      name: 'Reality',
+      tmdbMovieGenreId: 10764,
+      tmdbTvGenreId: 10764,
+      icon: Icons.live_tv_rounded,
+      accentColor: Color(0xFFF472B6),
+    ),
+    FloxGenrePreset(
+      id: 'romance',
+      name: 'Romance',
+      tmdbMovieGenreId: 10749,
+      tmdbTvGenreId: 10749,
+      icon: Icons.favorite_rounded,
+      accentColor: Color(0xFFFB7185),
+    ),
+    FloxGenrePreset(
+      id: 'history',
+      name: 'History',
+      tmdbMovieGenreId: 36,
+      tmdbTvGenreId: 36,
+      icon: Icons.account_balance_rounded,
+      accentColor: Color(0xFFD97706),
+    ),
+  ];
+
+  static const Map<String, String> genreBackdrops = {
+    'action': 'https://image.tmdb.org/t/p/w780/8ZTVqvKDQ8emSGUEMjsS4yHAwrp.jpg',
+    'adventure': 'https://image.tmdb.org/t/p/w780/xOMo8BRK7PfcJv9JCnx7s5hj0PX.jpg',
+    'comedy': 'https://image.tmdb.org/t/p/w780/nHf61UzkfFno5X1ofIhugCPus2R.jpg',
+    'drama': 'https://image.tmdb.org/t/p/w780/rSPw7tgCH9c6NqICZef4kZjFOQ5.jpg',
+    'sci_fi': 'https://image.tmdb.org/t/p/w780/rAiYTfKGqDCRIIqo664sY9XZIvQ.jpg',
+    'thriller': 'https://image.tmdb.org/t/p/w780/dqK9Hag1054tghRQSqLSfrkvQnA.jpg',
+    'crime': 'https://image.tmdb.org/t/p/w780/tmU7GeKVybMWFButWEGl2M4GeiP.jpg',
+    'horror': 'https://image.tmdb.org/t/p/w780/h3X1YabnxCfZBbytes1j9W5z7u9.jpg',
+    'animation': 'https://image.tmdb.org/t/p/w780/4HodYYKEIsGOdinkGi2Ucz6X9i0.jpg',
+    'family': 'https://image.tmdb.org/t/p/w780/askg3SMvhqEl4OL52YuvdtY40Yb.jpg',
+    'documentary': 'https://image.tmdb.org/t/p/w780/7WsyChQLEftFiDOVTGkv3hFpyyt.jpg',
+    'fantasy': 'https://image.tmdb.org/t/p/w780/2u7zbn8EudG6kLlBzUYqP8RyFU4.jpg',
+    'war': 'https://image.tmdb.org/t/p/w780/2lBOQK06tltt8SQaswgb8d657Mv.jpg',
+    'reality': 'https://image.tmdb.org/t/p/w780/56v2KjBlU4XaOv9rVYEQypROD7P.jpg',
+    'romance': 'https://image.tmdb.org/t/p/w780/yDHYTfA3R0jFYba16jBB1ef8oIt.jpg',
+    'history': 'https://image.tmdb.org/t/p/w780/fm6KqXpk3M2HVveHwCrBSSBaO0V.jpg',
+  };
+
+  /// Dedicated Indian OTT row (11 services).
+  static const List<FloxStreamingServiceSpec> indianOttServices = [
+    FloxStreamingServiceSpec(
+      id: 'jiohotstar',
+      name: 'JioHotstar / JioCinema',
+      shortCode: 'JIO',
+      accentColor: Color(0xFF1476FF),
+      defaultRegion: 'IN',
+      supportedRegions: ['IN'],
+      defaultProviderIds: [2336, 220],
+    ),
+    FloxStreamingServiceSpec(
+      id: 'disney_hotstar_in',
+      name: 'Disney+ Hotstar',
+      shortCode: 'HSTR',
+      accentColor: Color(0xFF1D4ED8),
+      defaultRegion: 'IN',
+      supportedRegions: ['IN'],
+      defaultProviderIds: [122],
+    ),
+    FloxStreamingServiceSpec(
+      id: 'sonyliv',
+      name: 'SonyLIV',
+      shortCode: 'SLIV',
+      accentColor: Color(0xFF2563EB),
+      defaultRegion: 'IN',
+      supportedRegions: ['IN'],
+      defaultProviderIds: [237],
+    ),
+    FloxStreamingServiceSpec(
+      id: 'zee5',
+      name: 'ZEE5',
+      shortCode: 'ZEE5',
+      accentColor: Color(0xFF8B5CF6),
+      defaultRegion: 'IN',
+      supportedRegions: ['IN'],
+      defaultProviderIds: [232],
+    ),
+    FloxStreamingServiceSpec(
+      id: 'sun_nxt',
+      name: 'Sun NXT',
+      shortCode: 'SUN',
+      accentColor: Color(0xFFF59E0B),
+      defaultRegion: 'IN',
+      supportedRegions: ['IN'],
+      defaultProviderIds: [309],
+    ),
+    FloxStreamingServiceSpec(
+      id: 'aha',
+      name: 'Aha',
+      shortCode: 'AHA',
+      accentColor: Color(0xFFF97316),
+      defaultRegion: 'IN',
+      supportedRegions: ['IN'],
+      defaultProviderIds: [532],
+    ),
+    FloxStreamingServiceSpec(
+      id: 'prime_video_in',
+      name: 'Prime Video India',
+      shortCode: 'PRIME',
+      accentColor: Color(0xFF00A8E1),
+      defaultRegion: 'IN',
+      supportedRegions: ['IN'],
+      defaultProviderIds: [119],
+    ),
+    FloxStreamingServiceSpec(
+      id: 'netflix_in',
+      name: 'Netflix India',
+      shortCode: 'NFX',
+      accentColor: Color(0xFFE50914),
+      defaultRegion: 'IN',
+      supportedRegions: ['IN'],
+      defaultProviderIds: [8],
+    ),
+    FloxStreamingServiceSpec(
+      id: 'fancode',
+      name: 'FanCode',
+      shortCode: 'FC',
+      accentColor: Color(0xFFEF4444),
+      defaultRegion: 'IN',
+      supportedRegions: ['IN'],
+      defaultProviderIds: [2337],
+    ),
+    FloxStreamingServiceSpec(
+      id: 'hoichoi',
+      name: 'Hoichoi',
+      shortCode: 'HOI',
+      accentColor: Color(0xFFDC2626),
+      defaultRegion: 'IN',
+      supportedRegions: ['IN'],
+      defaultProviderIds: [315],
+    ),
+    FloxStreamingServiceSpec(
+      id: 'etv_win',
+      name: 'ETV Win',
+      shortCode: 'ETV',
+      accentColor: Color(0xFFFB923C),
+      defaultRegion: 'IN',
+      supportedRegions: ['IN'],
+      defaultProviderIds: [2338],
+    ),
+  ];
+
+  /// Dedicated Rest of the World OTT row (12 services).
+  static const List<FloxStreamingServiceSpec> restOfWorldOttServices = [
+    FloxStreamingServiceSpec(
+      id: 'netflix',
+      name: 'Netflix',
+      shortCode: 'NFX',
+      accentColor: Color(0xFFE50914),
+      defaultRegion: 'US',
+      supportedRegions: ['US'],
+      defaultProviderIds: [8],
+    ),
+    FloxStreamingServiceSpec(
+      id: 'apple_tv_plus',
+      name: 'Apple TV+',
+      shortCode: 'ATV+',
+      accentColor: Color(0xFFE2E8F0),
+      defaultRegion: 'US',
+      supportedRegions: ['US'],
+      defaultProviderIds: [350],
+    ),
+    FloxStreamingServiceSpec(
+      id: 'max',
+      name: 'Max',
+      shortCode: 'MAX',
+      accentColor: Color(0xFF3B82F6),
+      defaultRegion: 'US',
+      supportedRegions: ['US'],
+      defaultProviderIds: [1899, 384],
+    ),
+    FloxStreamingServiceSpec(
+      id: 'hulu',
+      name: 'Hulu',
+      shortCode: 'HULU',
+      accentColor: Color(0xFF1CE783),
+      defaultRegion: 'US',
+      supportedRegions: ['US'],
+      defaultProviderIds: [15],
+    ),
+    FloxStreamingServiceSpec(
+      id: 'peacock',
+      name: 'Peacock',
+      shortCode: 'PCK',
+      accentColor: Color(0xFFFACC15),
+      defaultRegion: 'US',
+      supportedRegions: ['US'],
+      defaultProviderIds: [386],
+    ),
+    FloxStreamingServiceSpec(
+      id: 'paramount_plus',
+      name: 'Paramount+',
+      shortCode: 'P+',
+      accentColor: Color(0xFF0064FF),
+      defaultRegion: 'US',
+      supportedRegions: ['US'],
+      defaultProviderIds: [531],
+    ),
+    FloxStreamingServiceSpec(
+      id: 'disney_plus',
+      name: 'Disney+',
+      shortCode: 'D+',
+      accentColor: Color(0xFF113CCF),
+      defaultRegion: 'US',
+      supportedRegions: ['US'],
+      defaultProviderIds: [337],
+    ),
+    FloxStreamingServiceSpec(
+      id: 'bbc_iplayer',
+      name: 'BBC iPlayer',
+      shortCode: 'BBC',
+      accentColor: Color(0xFFEC4899),
+      defaultRegion: 'GB',
+      supportedRegions: ['GB'],
+      defaultProviderIds: [38],
+    ),
+    FloxStreamingServiceSpec(
+      id: 'rakuten_viki',
+      name: 'Rakuten Viki',
+      shortCode: 'VIKI',
+      accentColor: Color(0xFF0EA5E9),
+      defaultRegion: 'US',
+      supportedRegions: ['US'],
+      defaultProviderIds: [344],
+    ),
+    FloxStreamingServiceSpec(
+      id: 'crunchyroll',
+      name: 'Crunchyroll',
+      shortCode: 'CR',
+      accentColor: Color(0xFFF97316),
+      defaultRegion: 'US',
+      supportedRegions: ['US'],
+      defaultProviderIds: [283],
+    ),
+    FloxStreamingServiceSpec(
+      id: 'tubi',
+      name: 'Tubi',
+      shortCode: 'TUBI',
+      accentColor: Color(0xFFFA382F),
+      defaultRegion: 'US',
+      supportedRegions: ['US'],
+      defaultProviderIds: [73],
+    ),
+    FloxStreamingServiceSpec(
+      id: 'pluto_tv',
+      name: 'Pluto TV',
+      shortCode: 'PLUTO',
+      accentColor: Color(0xFFFFD600),
+      defaultRegion: 'US',
+      supportedRegions: ['US'],
+      defaultProviderIds: [300],
+    ),
   ];
 
   /// Maps TMDB Movie genre IDs to their official TMDB TV Show equivalents
@@ -429,6 +690,12 @@ class FloxWatchProviderCatalog {
     309: 'https://image.tmdb.org/t/p/w185/uW4dPCcbXaaFTyfL5HwhuDt5akK.jpg', // Sun NXT
     532: 'https://www.google.com/s2/favicons?domain=aha.video&sz=256', // Aha
     315: 'https://www.google.com/s2/favicons?domain=hoichoi.tv&sz=256', // Hoichoi
+    220: 'https://image.tmdb.org/t/p/w185/7Fl8ylPDclt3ZYgNbW2t7rbZE9I.jpg', // JioCinema
+    2337: 'https://www.google.com/s2/favicons?domain=fancode.com&sz=256', // FanCode
+    2338: 'https://www.google.com/s2/favicons?domain=etvwin.com&sz=256', // ETV Win
+    38: 'https://www.google.com/s2/favicons?domain=bbc.co.uk&sz=256', // BBC iPlayer
+    344: 'https://www.google.com/s2/favicons?domain=viki.com&sz=256', // Rakuten Viki
+    283: 'https://image.tmdb.org/t/p/w185/mXeC4TrcgdU6ltE9bCBCEORwSQR.jpg', // Crunchyroll
   };
 
   static final ValueNotifier<Map<int, String>> logoUrlsNotifier =
@@ -559,20 +826,30 @@ class FloxWatchProviderCatalog {
 /// Horizontal dark rounded brand rail displaying the 23 streaming services
 /// right above the Genres rail on Home and Discover.
 class FloxServicesRailSection extends StatefulWidget {
+  final String title;
+  final List<FloxStreamingServiceSpec>? customServices;
+  final String? orderStorageKey; // 'indian_ott' or 'world_ott'
   final EdgeInsetsGeometry headerPadding;
   final EdgeInsetsGeometry listPadding;
   final VoidCallback? onMoveLeftFromFirst;
   final VoidCallback? onMoveUp;
   final VoidCallback? onMoveDown;
+  final ValueChanged<int>? onItemFocused;
+  final VoidCallback? onHeaderReorderRequested;
   final FocusNode? firstCardFocusNode;
 
   const FloxServicesRailSection({
     super.key,
+    this.title = 'Services',
+    this.customServices,
+    this.orderStorageKey,
     this.headerPadding = const EdgeInsets.symmetric(horizontal: 44),
-    this.listPadding = const EdgeInsets.symmetric(horizontal: 44, vertical: 8),
+    this.listPadding = const EdgeInsets.symmetric(horizontal: 44, vertical: 10),
     this.onMoveLeftFromFirst,
     this.onMoveUp,
     this.onMoveDown,
+    this.onItemFocused,
+    this.onHeaderReorderRequested,
     this.firstCardFocusNode,
   });
 
@@ -582,10 +859,68 @@ class FloxServicesRailSection extends StatefulWidget {
 }
 
 class _FloxServicesRailSectionState extends State<FloxServicesRailSection> {
+  String? _movingServiceId;
+  final Map<String, FocusNode> _tileNodes = {};
+
   @override
   void initState() {
     super.initState();
     unawaited(FloxWatchProviderCatalog.ensureProviderLogosLoaded());
+  }
+
+  @override
+  void dispose() {
+    for (final n in _tileNodes.values) {
+      if (n != widget.firstCardFocusNode) n.dispose();
+    }
+    _tileNodes.clear();
+    super.dispose();
+  }
+
+  List<FloxStreamingServiceSpec> _orderedServices() {
+    final base = widget.customServices ?? FloxWatchProviderCatalog.services;
+    final store = FloxHomeLayoutStore.instance;
+    final savedIds = widget.orderStorageKey == 'indian_ott'
+        ? store.indianOttOrder
+        : (widget.orderStorageKey == 'world_ott'
+            ? store.worldOttOrder
+            : const <String>[]);
+    if (savedIds.isEmpty) return base;
+    final byId = {for (final s in base) s.id: s};
+    final out = <FloxStreamingServiceSpec>[];
+    for (final id in savedIds) {
+      final s = byId.remove(id);
+      if (s != null) out.add(s);
+    }
+    out.addAll(byId.values);
+    return out;
+  }
+
+  Future<void> _swapMoving(int delta) async {
+    final movingId = _movingServiceId;
+    if (movingId == null) return;
+    final list = List<FloxStreamingServiceSpec>.from(_orderedServices());
+    final idx = list.indexWhere((s) => s.id == movingId);
+    if (idx < 0) return;
+    final nextIdx = (idx + delta).clamp(0, list.length - 1);
+    if (nextIdx == idx) return;
+    final item = list.removeAt(idx);
+    list.insert(nextIdx, item);
+    final ids = list.map((s) => s.id).toList();
+    if (widget.orderStorageKey == 'indian_ott') {
+      await FloxHomeLayoutStore.instance.setIndianOttOrder(ids);
+    } else if (widget.orderStorageKey == 'world_ott') {
+      await FloxHomeLayoutStore.instance.setWorldOttOrder(ids);
+    }
+    if (mounted) {
+      setState(() {});
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final node = _tileNodes[movingId];
+        if (mounted && node != null && node.canRequestFocus) {
+          node.requestFocus();
+        }
+      });
+    }
   }
 
   void _openServiceCatalog(FloxStreamingServiceSpec service) {
@@ -598,76 +933,162 @@ class _FloxServicesRailSectionState extends State<FloxServicesRailSection> {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(top: 22),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: widget.headerPadding,
-            child: Row(
+    return ListenableBuilder(
+      listenable: FloxHomeLayoutStore.instance,
+      builder: (context, _) {
+        final services = _orderedServices();
+        final isMovingAny = _movingServiceId != null;
+
+        return Padding(
+          padding: const EdgeInsets.only(top: 18),
+          child: FocusTraversalGroup(
+            policy: OrderedTraversalPolicy(),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'Services',
-                  style: TextStyle(
-                    fontSize: FloxTypography.sectionHeaderSize,
-                    fontWeight: FontWeight.w700,
-                    color: Colors.white,
+                Padding(
+                  padding: widget.headerPadding,
+                  child: Row(
+                    children: [
+                      GestureDetector(
+                        onLongPress: widget.onHeaderReorderRequested,
+                        child: Text(
+                          widget.title,
+                          style: const TextStyle(
+                            fontSize: FloxTypography.sectionHeaderSize,
+                            fontWeight: FontWeight.w800,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 2.5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF14161D),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: const Color(0xFF262A36)),
+                        ),
+                        child: Text(
+                          '${services.length}',
+                          style: const TextStyle(
+                            color: Color(0xFF38BDF8),
+                            fontSize: FloxTypography.badgeSize,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                      if (isMovingAny) ...[
+                        const SizedBox(width: 12),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF59E0B)
+                                .withValues(alpha: 0.18),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: const Color(0xFFF59E0B),
+                            ),
+                          ),
+                          child: const Text(
+                            '◄ MOVE MODE ► Press Left/Right to move • Select to place',
+                            style: TextStyle(
+                              color: Color(0xFFFDE68A),
+                              fontSize: FloxTypography.badgeSize,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                      ] else if (widget.orderStorageKey != null) ...[
+                        const SizedBox(width: 10),
+                        Text(
+                          'Hold Select to reorder',
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.36),
+                            fontSize: FloxTypography.badgeSize,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
                 ),
-                const SizedBox(width: 10),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 2.5,
-                  ),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF14161D),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: const Color(0xFF262A36)),
-                  ),
-                  child: const Text(
-                    '23',
-                    style: TextStyle(
-                      color: Color(0xFF38BDF8),
-                      fontSize: FloxTypography.badgeSize,
-                      fontWeight: FontWeight.w800,
+                const SizedBox(height: 6),
+                SizedBox(
+                  height: 106,
+                  child: ValueListenableBuilder<Map<int, String>>(
+                    valueListenable: FloxWatchProviderCatalog.logoUrlsNotifier,
+                    builder: (_, logoMap, _) => ListView.separated(
+                      clipBehavior: Clip.none,
+                      padding: widget.listPadding,
+                      scrollDirection: Axis.horizontal,
+                      itemCount: services.length,
+                      separatorBuilder: (_, _) => const SizedBox(width: 14),
+                      itemBuilder: (context, index) {
+                        final svc = services[index];
+                        final logoUrl =
+                            FloxWatchProviderCatalog.logoUrlForService(
+                          svc,
+                          logoMap,
+                        );
+                        final node = index == 0 &&
+                                widget.firstCardFocusNode != null
+                            ? widget.firstCardFocusNode!
+                            : _tileNodes.putIfAbsent(
+                                svc.id,
+                                () => FocusNode(
+                                  debugLabel: 'ott_${svc.id}',
+                                ),
+                              );
+                        final isMovingThis = _movingServiceId == svc.id;
+                        return _ServiceBrandCard(
+                          focusNode: node,
+                          service: svc,
+                          logoUrl: logoUrl,
+                          isMoving: isMovingThis,
+                          onFocusChange: (f) {
+                            if (f) widget.onItemFocused?.call(index);
+                          },
+                          onMoveLeft: isMovingThis
+                              ? () => unawaited(_swapMoving(-1))
+                              : (index == 0 ? widget.onMoveLeftFromFirst : null),
+                          onMoveRight: isMovingThis
+                              ? () => unawaited(_swapMoving(1))
+                              : null,
+                          onMoveUp: isMovingThis ? () {} : widget.onMoveUp,
+                          onMoveDown: isMovingThis ? () {} : widget.onMoveDown,
+                          onBack: isMovingThis
+                              ? () => setState(() => _movingServiceId = null)
+                              : null,
+                          onLongPress: widget.orderStorageKey != null
+                              ? () => setState(() {
+                                    _movingServiceId =
+                                        isMovingThis ? null : svc.id;
+                                  })
+                              : null,
+                          onTap: () {
+                            if (isMovingThis) {
+                              setState(() => _movingServiceId = null);
+                              return;
+                            }
+                            _openServiceCatalog(svc);
+                          },
+                        );
+                      },
                     ),
                   ),
                 ),
               ],
             ),
           ),
-          const SizedBox(height: 6),
-          SizedBox(
-            height: 98,
-            child: ValueListenableBuilder<Map<int, String>>(
-              valueListenable: FloxWatchProviderCatalog.logoUrlsNotifier,
-              builder: (_, logoMap, _) => ListView.separated(
-                clipBehavior: Clip.none,
-                padding: widget.listPadding,
-                scrollDirection: Axis.horizontal,
-                itemCount: FloxWatchProviderCatalog.services.length,
-                separatorBuilder: (_, _) => const SizedBox(width: 14),
-                itemBuilder: (context, index) {
-                  final svc = FloxWatchProviderCatalog.services[index];
-                  final logoUrl =
-                      FloxWatchProviderCatalog.logoUrlForService(svc, logoMap);
-                  return _ServiceBrandCard(
-                    focusNode: index == 0 ? widget.firstCardFocusNode : null,
-                    service: svc,
-                    logoUrl: logoUrl,
-                    onMoveLeft: index == 0 ? widget.onMoveLeftFromFirst : null,
-                    onMoveUp: widget.onMoveUp,
-                    onMoveDown: widget.onMoveDown,
-                    onTap: () => _openServiceCatalog(svc),
-                  );
-                },
-              ),
-            ),
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 }
@@ -676,18 +1097,28 @@ class _ServiceBrandCard extends StatelessWidget {
   final FocusNode? focusNode;
   final FloxStreamingServiceSpec service;
   final String? logoUrl;
+  final bool isMoving;
+  final ValueChanged<bool>? onFocusChange;
   final VoidCallback? onMoveLeft;
+  final VoidCallback? onMoveRight;
   final VoidCallback? onMoveUp;
   final VoidCallback? onMoveDown;
+  final VoidCallback? onBack;
+  final VoidCallback? onLongPress;
   final VoidCallback onTap;
 
   const _ServiceBrandCard({
     this.focusNode,
     required this.service,
     this.logoUrl,
+    this.isMoving = false,
+    this.onFocusChange,
     this.onMoveLeft,
+    this.onMoveRight,
     this.onMoveUp,
     this.onMoveDown,
+    this.onBack,
+    this.onLongPress,
     required this.onTap,
   });
 
@@ -700,19 +1131,30 @@ class _ServiceBrandCard extends StatelessWidget {
         message: service.name,
         waitDuration: const Duration(milliseconds: 500),
         child: SizedBox(
-          width: 120,
-          height: 82,
+          width: 126,
+          height: 86,
           child: FloxTvFocusable(
             focusNode: focusNode,
             borderRadius: BorderRadius.circular(16),
-            scaleOnFocus: 1.05,
+            scaleOnFocus: isMoving ? 1.09 : 1.06,
+            onFocusChange: onFocusChange,
+            onLongPress: onLongPress,
             onKeyEvent: (_, event) {
               if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
                 return KeyEventResult.ignored;
               }
+              if (isTvBackKey(event.logicalKey) && onBack != null) {
+                onBack!();
+                return KeyEventResult.handled;
+              }
               if (event.logicalKey == LogicalKeyboardKey.arrowLeft &&
                   onMoveLeft != null) {
                 onMoveLeft!();
+                return KeyEventResult.handled;
+              }
+              if (event.logicalKey == LogicalKeyboardKey.arrowRight &&
+                  onMoveRight != null) {
+                onMoveRight!();
                 return KeyEventResult.handled;
               }
               if (event.logicalKey == LogicalKeyboardKey.arrowUp &&
@@ -728,53 +1170,87 @@ class _ServiceBrandCard extends StatelessWidget {
               return KeyEventResult.ignored;
             },
             onTap: onTap,
-            builder: (_, focused) => AnimatedContainer(
-              duration: const Duration(milliseconds: 110),
-              curve: Curves.easeOut,
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: focused
-                    ? const Color(0xFF1A202D)
-                    : const Color(0xFF14161D),
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(
-                  color: focused
+            builder: (_, focused) {
+              final borderCol = isMoving
+                  ? const Color(0xFFF59E0B)
+                  : (focused
                       ? const Color(0xFF38BDF8)
-                      : const Color(0xFF262A36),
-                  width: focused ? 2.5 : 1.5,
-                ),
-                boxShadow: focused
-                    ? [
-                        BoxShadow(
-                          color: const Color(0xFF38BDF8).withValues(alpha: 0.42),
-                          blurRadius: 14,
-                          spreadRadius: 0.5,
-                        ),
-                        BoxShadow(
-                          color: Colors.white.withValues(alpha: 0.18),
-                          blurRadius: 4,
-                        ),
-                      ]
-                    : null,
-              ),
-              alignment: Alignment.center,
-              child: (logoUrl != null && logoUrl!.isNotEmpty)
-                  ? ClipRRect(
-                      borderRadius: BorderRadius.circular(10),
-                      child: Image.network(
-                        logoUrl!,
-                        width: 60,
-                        height: 60,
-                        fit: BoxFit.contain,
-                        filterQuality: FilterQuality.medium,
-                        webHtmlElementStrategy: WebHtmlElementStrategy.prefer,
-                        errorBuilder: (_, _, _) => _ServiceFallbackWordmark(
-                          service: service,
+                      : const Color(0xFF262A36));
+              return Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 110),
+                    curve: Curves.easeOut,
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: focused
+                          ? const Color(0xFF1A202D)
+                          : const Color(0xFF14161D),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(
+                        color: borderCol,
+                        width: (focused || isMoving) ? 2.5 : 1.4,
+                      ),
+                      boxShadow: (focused || isMoving)
+                          ? [
+                              BoxShadow(
+                                color: borderCol.withValues(alpha: 0.45),
+                                blurRadius: 16,
+                                spreadRadius: 0.8,
+                              ),
+                            ]
+                          : null,
+                    ),
+                    alignment: Alignment.center,
+                    child: (logoUrl != null && logoUrl!.isNotEmpty)
+                        ? ClipRRect(
+                            borderRadius: BorderRadius.circular(10),
+                            child: Image.network(
+                              logoUrl!,
+                              width: 60,
+                              height: 60,
+                              fit: BoxFit.contain,
+                              filterQuality: FilterQuality.medium,
+                              webHtmlElementStrategy:
+                                  WebHtmlElementStrategy.prefer,
+                              errorBuilder: (_, _, _) =>
+                                  _ServiceFallbackWordmark(
+                                service: service,
+                              ),
+                            ),
+                          )
+                        : _ServiceFallbackWordmark(service: service),
+                  ),
+                  if (isMoving)
+                    Positioned(
+                      top: -10,
+                      left: 0,
+                      right: 0,
+                      child: Center(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF59E0B),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: const Text(
+                            '◄ MOVE ►',
+                            style: TextStyle(
+                              color: Color(0xFF0A111F),
+                              fontSize: 9,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
                         ),
                       ),
-                    )
-                  : _ServiceFallbackWordmark(service: service),
-            ),
+                    ),
+                ],
+              );
+            },
           ),
         ),
       ),
@@ -805,133 +1281,392 @@ class _ServiceFallbackWordmark extends StatelessWidget {
   }
 }
 
-/// Horizontal Genres rail placed directly below the Services rail on Home.
-class FloxGenresRailSection extends StatelessWidget {
+/// Horizontal Genres rail with curated TMDB backdrop poster cards and
+/// Launcher-style Hold, Select & Move reordering.
+class FloxGenresRailSection extends StatefulWidget {
   final EdgeInsetsGeometry headerPadding;
   final EdgeInsetsGeometry listPadding;
   final VoidCallback? onMoveLeftFromFirst;
   final VoidCallback? onMoveUp;
   final VoidCallback? onMoveDown;
+  final ValueChanged<int>? onItemFocused;
+  final VoidCallback? onHeaderReorderRequested;
+  final FocusNode? firstCardFocusNode;
 
   const FloxGenresRailSection({
     super.key,
     this.headerPadding = const EdgeInsets.symmetric(horizontal: 44),
-    this.listPadding = const EdgeInsets.symmetric(horizontal: 44, vertical: 8),
+    this.listPadding = const EdgeInsets.symmetric(horizontal: 44, vertical: 12),
     this.onMoveLeftFromFirst,
     this.onMoveUp,
     this.onMoveDown,
+    this.onItemFocused,
+    this.onHeaderReorderRequested,
+    this.firstCardFocusNode,
   });
 
   @override
+  State<FloxGenresRailSection> createState() => _FloxGenresRailSectionState();
+}
+
+class _FloxGenresRailSectionState extends State<FloxGenresRailSection> {
+  String? _movingGenreId;
+  final Map<String, FocusNode> _tileNodes = {};
+
+  @override
+  void dispose() {
+    for (final n in _tileNodes.values) {
+      if (n != widget.firstCardFocusNode) n.dispose();
+    }
+    _tileNodes.clear();
+    super.dispose();
+  }
+
+  List<FloxGenrePreset> _orderedGenres() {
+    final base = FloxWatchProviderCatalog.genres;
+    final savedIds = FloxHomeLayoutStore.instance.genreOrder;
+    if (savedIds.isEmpty) return base;
+    final byId = {for (final g in base) g.id: g};
+    final out = <FloxGenrePreset>[];
+    for (final id in savedIds) {
+      final g = byId.remove(id);
+      if (g != null) out.add(g);
+    }
+    out.addAll(byId.values);
+    return out;
+  }
+
+  Future<void> _swapMoving(int delta) async {
+    final movingId = _movingGenreId;
+    if (movingId == null) return;
+    final list = List<FloxGenrePreset>.from(_orderedGenres());
+    final idx = list.indexWhere((g) => g.id == movingId);
+    if (idx < 0) return;
+    final nextIdx = (idx + delta).clamp(0, list.length - 1);
+    if (nextIdx == idx) return;
+    final item = list.removeAt(idx);
+    list.insert(nextIdx, item);
+    await FloxHomeLayoutStore.instance.setGenreOrder(
+      list.map((g) => g.id).toList(),
+    );
+    if (mounted) {
+      setState(() {});
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final node = _tileNodes[movingId];
+        if (mounted && node != null && node.canRequestFocus) {
+          node.requestFocus();
+        }
+      });
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(top: 18),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: headerPadding,
-            child: const Text(
-              'Genres',
-              style: TextStyle(
-                fontSize: FloxTypography.sectionHeaderSize,
-                fontWeight: FontWeight.w700,
-                color: Colors.white,
-              ),
-            ),
-          ),
-          const SizedBox(height: 6),
-          SizedBox(
-            height: 76,
-            child: ListView.separated(
-              clipBehavior: Clip.none,
-              padding: listPadding,
-              scrollDirection: Axis.horizontal,
-              itemCount: FloxWatchProviderCatalog.genres.length,
-              separatorBuilder: (_, _) => const SizedBox(width: 12),
-              itemBuilder: (context, index) {
-                final genre = FloxWatchProviderCatalog.genres[index];
-                return FloxTvFocusable(
-                  borderRadius: BorderRadius.circular(14),
-                  scaleOnFocus: 1.04,
-                  onKeyEvent: (_, event) {
-                    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
-                      return KeyEventResult.ignored;
-                    }
-                    if (event.logicalKey == LogicalKeyboardKey.arrowLeft &&
-                        index == 0 &&
-                        onMoveLeftFromFirst != null) {
-                      onMoveLeftFromFirst!();
-                      return KeyEventResult.handled;
-                    }
-                    if (event.logicalKey == LogicalKeyboardKey.arrowUp &&
-                        onMoveUp != null) {
-                      onMoveUp!();
-                      return KeyEventResult.handled;
-                    }
-                    if (event.logicalKey == LogicalKeyboardKey.arrowDown &&
-                        onMoveDown != null) {
-                      onMoveDown!();
-                      return KeyEventResult.handled;
-                    }
-                    return KeyEventResult.ignored;
-                  },
-                  onTap: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) =>
-                            FloxServiceCatalogScreen.forGenre(genre),
-                      ),
-                    );
-                  },
-                  builder: (_, focused) => AnimatedContainer(
-                    duration: const Duration(milliseconds: 110),
-                    width: 148,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 10,
-                    ),
-                    decoration: BoxDecoration(
-                      color: focused
-                          ? const Color(0xFF1A202D)
-                          : const Color(0xFF14161D),
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(
-                        color: focused
-                            ? const Color(0xFF38BDF8)
-                            : const Color(0xFF262A36),
-                        width: focused ? 2.2 : 1.5,
-                      ),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(
-                          genre.icon,
-                          size: 20,
-                          color: genre.accentColor,
+    return ListenableBuilder(
+      listenable: FloxHomeLayoutStore.instance,
+      builder: (context, _) {
+        final genres = _orderedGenres();
+        final isMovingAny = _movingGenreId != null;
+
+        return Padding(
+          padding: const EdgeInsets.only(top: 18),
+          child: FocusTraversalGroup(
+            policy: OrderedTraversalPolicy(),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: widget.headerPadding,
+                  child: Row(
+                    children: [
+                      GestureDetector(
+                        onLongPress: widget.onHeaderReorderRequested,
+                        child: const Text(
+                          'Genres',
+                          style: TextStyle(
+                            fontSize: FloxTypography.sectionHeaderSize,
+                            fontWeight: FontWeight.w800,
+                            color: Colors.white,
+                          ),
                         ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            genre.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: FloxTypography.bodyTitleSize,
+                      ),
+                      if (isMovingAny) ...[
+                        const SizedBox(width: 12),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF59E0B)
+                                .withValues(alpha: 0.18),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: const Color(0xFFF59E0B),
+                            ),
+                          ),
+                          child: const Text(
+                            '◄ MOVE MODE ► Press Left/Right to move • Select to place',
+                            style: TextStyle(
+                              color: Color(0xFFFDE68A),
+                              fontSize: FloxTypography.badgeSize,
                               fontWeight: FontWeight.w800,
                             ),
                           ),
                         ),
+                      ] else ...[
+                        const SizedBox(width: 10),
+                        Text(
+                          'Hold Select to reorder',
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.36),
+                            fontSize: FloxTypography.badgeSize,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
                       ],
-                    ),
+                    ],
                   ),
-                );
-              },
+                ),
+                const SizedBox(height: 6),
+                SizedBox(
+                  height: 132,
+                  child: ListView.separated(
+                    clipBehavior: Clip.none,
+                    padding: widget.listPadding,
+                    scrollDirection: Axis.horizontal,
+                    itemCount: genres.length,
+                    separatorBuilder: (_, _) => const SizedBox(width: 14),
+                    itemBuilder: (context, index) {
+                      final genre = genres[index];
+                      final backdropUrl = genre.backdropUrl.isNotEmpty
+                          ? genre.backdropUrl
+                          : (FloxWatchProviderCatalog.genreBackdrops[genre.id] ??
+                              '');
+                      final isMovingThis = _movingGenreId == genre.id;
+                      final node =
+                          index == 0 && widget.firstCardFocusNode != null
+                              ? widget.firstCardFocusNode!
+                              : _tileNodes.putIfAbsent(
+                                  genre.id,
+                                  () => FocusNode(
+                                    debugLabel: 'genre_${genre.id}',
+                                  ),
+                                );
+
+                      return FloxTvFocusable(
+                        focusNode: node,
+                        borderRadius: BorderRadius.circular(14),
+                        scaleOnFocus: isMovingThis ? 1.09 : 1.07,
+                        onFocusChange: (f) {
+                          if (f) widget.onItemFocused?.call(index);
+                        },
+                        onLongPress: () => setState(() {
+                          _movingGenreId = isMovingThis ? null : genre.id;
+                        }),
+                        onKeyEvent: (_, event) {
+                          if (event is! KeyDownEvent &&
+                              event is! KeyRepeatEvent) {
+                            return KeyEventResult.ignored;
+                          }
+                          if (isTvBackKey(event.logicalKey) && isMovingThis) {
+                            setState(() => _movingGenreId = null);
+                            return KeyEventResult.handled;
+                          }
+                          if (event.logicalKey ==
+                              LogicalKeyboardKey.arrowLeft) {
+                            if (isMovingThis) {
+                              unawaited(_swapMoving(-1));
+                              return KeyEventResult.handled;
+                            }
+                            if (index == 0 &&
+                                widget.onMoveLeftFromFirst != null) {
+                              widget.onMoveLeftFromFirst!();
+                              return KeyEventResult.handled;
+                            }
+                          }
+                          if (event.logicalKey ==
+                                  LogicalKeyboardKey.arrowRight &&
+                              isMovingThis) {
+                            unawaited(_swapMoving(1));
+                            return KeyEventResult.handled;
+                          }
+                          if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
+                            if (isMovingThis) return KeyEventResult.handled;
+                            if (widget.onMoveUp != null) {
+                              widget.onMoveUp!();
+                              return KeyEventResult.handled;
+                            }
+                          }
+                          if (event.logicalKey ==
+                              LogicalKeyboardKey.arrowDown) {
+                            if (isMovingThis) return KeyEventResult.handled;
+                            if (widget.onMoveDown != null) {
+                              widget.onMoveDown!();
+                              return KeyEventResult.handled;
+                            }
+                          }
+                          return KeyEventResult.ignored;
+                        },
+                        onTap: () {
+                          if (isMovingThis) {
+                            setState(() => _movingGenreId = null);
+                            return;
+                          }
+                          Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) =>
+                                  FloxServiceCatalogScreen.forGenre(genre),
+                            ),
+                          );
+                        },
+                        builder: (_, focused) {
+                          final glowColor = isMovingThis
+                              ? const Color(0xFFF59E0B)
+                              : (focused
+                                  ? genre.accentColor
+                                  : const Color(0xFF262A36));
+                          return Stack(
+                            clipBehavior: Clip.none,
+                            children: [
+                              AnimatedContainer(
+                                duration: const Duration(milliseconds: 120),
+                                width: 186,
+                                height: 106,
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(
+                                    color: glowColor,
+                                    width: (focused || isMovingThis) ? 2.5 : 1.2,
+                                  ),
+                                  boxShadow: (focused || isMovingThis)
+                                      ? [
+                                          BoxShadow(
+                                            color:
+                                                glowColor.withValues(alpha: 0.5),
+                                            blurRadius: 18,
+                                            spreadRadius: 1.0,
+                                          ),
+                                        ]
+                                      : null,
+                                ),
+                                child: ClipRRect(
+                                  borderRadius: BorderRadius.circular(12),
+                                  child: Stack(
+                                    fit: StackFit.expand,
+                                    children: [
+                                      if (backdropUrl.isNotEmpty)
+                                        Image.network(
+                                          backdropUrl,
+                                          fit: BoxFit.cover,
+                                          webHtmlElementStrategy:
+                                              WebHtmlElementStrategy.prefer,
+                                          errorBuilder: (_, _, _) => Container(
+                                            color: const Color(0xFF141824),
+                                          ),
+                                        )
+                                      else
+                                        Container(
+                                          color: const Color(0xFF141824),
+                                        ),
+                                      Container(
+                                        decoration: BoxDecoration(
+                                          gradient: LinearGradient(
+                                            begin: Alignment.topRight,
+                                            end: Alignment.bottomLeft,
+                                            stops: const [0.0, 0.45, 1.0],
+                                            colors: [
+                                              genre.accentColor.withValues(
+                                                alpha: focused ? 0.38 : 0.22,
+                                              ),
+                                              const Color(0x88090B10),
+                                              const Color(0xE8090B10),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                      Padding(
+                                        padding: const EdgeInsets.all(12),
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.spaceBetween,
+                                          children: [
+                                            Container(
+                                              padding: const EdgeInsets.all(6),
+                                              decoration: BoxDecoration(
+                                                color: const Color(0xCC090B10),
+                                                borderRadius:
+                                                    BorderRadius.circular(8),
+                                                border: Border.all(
+                                                  color: genre.accentColor
+                                                      .withValues(alpha: 0.65),
+                                                ),
+                                              ),
+                                              child: Icon(
+                                                genre.icon,
+                                                size: 16,
+                                                color: genre.accentColor,
+                                              ),
+                                            ),
+                                            Text(
+                                              genre.name,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                color: Colors.white,
+                                                fontSize:
+                                                    FloxTypography.bodyTitleSize,
+                                                fontWeight: FontWeight.w900,
+                                                letterSpacing: 0.2,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                              if (isMovingThis)
+                                Positioned(
+                                  top: -10,
+                                  left: 0,
+                                  right: 0,
+                                  child: Center(
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 7,
+                                        vertical: 2,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFFF59E0B),
+                                        borderRadius: BorderRadius.circular(6),
+                                      ),
+                                      child: const Text(
+                                        '◄ MOVE ►',
+                                        style: TextStyle(
+                                          color: Color(0xFF0A111F),
+                                          fontSize: 9,
+                                          fontWeight: FontWeight.w900,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          );
+                        },
+                      );
+                    },
+                  ),
+                ),
+              ],
             ),
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 }

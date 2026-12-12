@@ -7,6 +7,7 @@ import '../firebase_options.dart';
 import '../profile_storage.dart';
 import '../settings_screen.dart';
 import '../settings_theme_store.dart';
+import 'home_layout_store.dart';
 
 class FirebaseVaultResult {
   final bool ok;
@@ -252,6 +253,7 @@ class FloxFirebaseVaultService extends ChangeNotifier {
               DefaultPlayerMode.values[playerModeIdx];
           await FloxProfileStorage.savePlayerMode();
         }
+        await FloxHomeLayoutStore.instance.loadFromJson(appData);
       }
 
       _lastSyncedAt = DateTime.now().toIso8601String();
@@ -305,6 +307,7 @@ class FloxFirebaseVaultService extends ChangeNotifier {
         'defaultPlayerModeIndex': FloxSettingsStore.defaultPlayer.index,
         'hardwareDecoding': FloxSettingsStore.hardwareDecoding,
         'extendedSettings': FloxExtendedSettingsStore.toJson(),
+        ...FloxHomeLayoutStore.instance.toJson(),
         'updatedAtServer': FieldValue.serverTimestamp(),
       };
 

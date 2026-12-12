@@ -610,29 +610,42 @@ void main() {
       expect(savedCfg.password, 'app-password');
     });
 
-    test('all 4 version locations are synced to 1.2.7+36', () {
-      expect(FloxVersionService.appVersion, '1.2.7');
-      expect(FloxVersionService.appBuildNumber, '36');
-      expect(FloxChangelogData.releases.first.version, 'v1.2.7');
+    test('Wave 2 catalog includes Indian OTT, Rest of World OTT, and Reality/Romance/History genres', () {
+      expect(FloxWatchProviderCatalog.indianOttServices.length, 11);
+      expect(FloxWatchProviderCatalog.restOfWorldOttServices.length, 12);
+      final genreIds = FloxWatchProviderCatalog.genres.map((g) => g.id).toSet();
+      expect(genreIds, containsAll(['reality', 'romance', 'history']));
+      final reality = FloxWatchProviderCatalog.genres.firstWhere((g) => g.id == 'reality');
+      final romance = FloxWatchProviderCatalog.genres.firstWhere((g) => g.id == 'romance');
+      final history = FloxWatchProviderCatalog.genres.firstWhere((g) => g.id == 'history');
+      expect(reality.tmdbTvGenreId, 10764);
+      expect(romance.tmdbMovieGenreId, 10749);
+      expect(history.tmdbMovieGenreId, 36);
+    });
+
+    test('all 4 version locations are synced to 1.2.8+37', () {
+      expect(FloxVersionService.appVersion, '1.2.8');
+      expect(FloxVersionService.appBuildNumber, '37');
+      expect(FloxChangelogData.releases.first.version, 'v1.2.8');
       expect(
         FloxChangelogData.releases.map((r) => r.version).take(5).toList(),
-        ['v1.2.7', 'v1.2.6', 'v1.2.5', 'v1.2.4', 'v1.2.3'],
+        ['v1.2.8', 'v1.2.7', 'v1.2.6', 'v1.2.5', 'v1.2.4'],
       );
 
       final pubspecText = File('pubspec.yaml').readAsStringSync();
-      expect(pubspecText, contains('version: 1.2.7+36'));
+      expect(pubspecText, contains('version: 1.2.8+37'));
 
       final rootVer = jsonDecode(File('version.json').readAsStringSync())
           as Map<String, dynamic>;
-      expect(rootVer['version'], '1.2.7');
-      expect(rootVer['build_number'], '36');
-      expect(rootVer['buildNumber'], 36);
+      expect(rootVer['version'], '1.2.8');
+      expect(rootVer['build_number'], '37');
+      expect(rootVer['buildNumber'], 37);
 
       final webVer = jsonDecode(File('web/version.json').readAsStringSync())
           as Map<String, dynamic>;
-      expect(webVer['version'], '1.2.7');
-      expect(webVer['build_number'], '36');
-      expect(webVer['buildNumber'], 36);
+      expect(webVer['version'], '1.2.8');
+      expect(webVer['build_number'], '37');
+      expect(webVer['buildNumber'], 37);
     });
   });
 }
