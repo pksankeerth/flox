@@ -12,6 +12,7 @@ import 'package:flox/iptv_screen.dart';
 import 'package:flox/iptv_service.dart';
 import 'package:flox/playback_provider_service.dart';
 import 'package:flox/profile_storage.dart';
+import 'package:flox/services/content_rating_service.dart';
 import 'package:flox/services/home_layout_store.dart';
 import 'package:flox/services/webdav_sync_manager.dart';
 import 'package:flox/settings_screen.dart';
@@ -671,29 +672,93 @@ void main() {
       expect(history.tmdbMovieGenreId, 36);
     });
 
-    test('all 4 version locations are synced to 1.2.9+38', () {
-      expect(FloxVersionService.appVersion, '1.2.9');
-      expect(FloxVersionService.appBuildNumber, '38');
-      expect(FloxChangelogData.releases.first.version, 'v1.2.9');
+    test('Wave 2.2 ContentRatingService parses IN -> US -> fallback ratings and maps badge colors', () {
+      // Movie release_dates: IN prioritized over US
+      expect(
+        FloxContentRatingService.parseMovieReleaseDates({
+          'results': [
+            {
+              'iso_3166_1': 'US',
+              'release_dates': [
+                {'certification': 'R'},
+              ],
+            },
+            {
+              'iso_3166_1': 'IN',
+              'release_dates': [
+                {'certification': 'U/A 16+'},
+              ],
+            },
+          ],
+        }),
+        'UA 16+',
+      );
+
+      // TV content_ratings: falls back to US when IN missing, then first non-empty
+      expect(
+        FloxContentRatingService.parseTvContentRatings({
+          'results': [
+            {'iso_3166_1': 'DE', 'rating': '18'},
+            {'iso_3166_1': 'US', 'rating': 'TV-MA'},
+          ],
+        }),
+        'TV-MA',
+      );
+      expect(
+        FloxContentRatingService.parseTvContentRatings({
+          'results': [
+            {'iso_3166_1': 'SG', 'rating': '21'},
+          ],
+        }),
+        '21',
+      );
+
+      // Color palette verification
+      expect(
+        FloxContentRatingService.badgeColorForRating('TV-MA').toARGB32(),
+        0xFFDC2626,
+      );
+      expect(
+        FloxContentRatingService.badgeColorForRating('21').toARGB32(),
+        0xFFDC2626,
+      );
+      expect(
+        FloxContentRatingService.badgeColorForRating('UA 16+').toARGB32(),
+        0xFFD97706,
+      );
+      expect(
+        FloxContentRatingService.badgeColorForRating('PG').toARGB32(),
+        0xFF2563EB,
+      );
+      expect(
+        FloxContentRatingService.badgeColorForRating('U').toARGB32(),
+        0xFF059669,
+      );
+    });
+
+    test('all 4 version locations are synced to 1.2.10+39', () {
+      expect(FloxVersionService.appVersion, '1.2.10');
+      expect(FloxVersionService.appBuildNumber, '39');
+      expect(FloxChangelogData.releases.first.version, 'v1.2.10');
       expect(
         FloxChangelogData.releases.map((r) => r.version).take(5).toList(),
-        ['v1.2.9', 'v1.2.8', 'v1.2.7', 'v1.2.6', 'v1.2.5'],
+        ['v1.2.10', 'v1.2.9', 'v1.2.8', 'v1.2.7', 'v1.2.6'],
       );
 
       final pubspecText = File('pubspec.yaml').readAsStringSync();
-      expect(pubspecText, contains('version: 1.2.9+38'));
+      expect(pubspecText, contains('version: 1.2.10+39'));
 
       final rootVer = jsonDecode(File('version.json').readAsStringSync())
           as Map<String, dynamic>;
-      expect(rootVer['version'], '1.2.9');
-      expect(rootVer['build_number'], '38');
-      expect(rootVer['buildNumber'], 38);
+      expect(rootVer['version'], '1.2.10');
+      expect(rootVer['build_number'], '39');
+      expect(rootVer['buildNumber'], 39);
 
       final webVer = jsonDecode(File('web/version.json').readAsStringSync())
           as Map<String, dynamic>;
-      expect(webVer['version'], '1.2.9');
-      expect(webVer['build_number'], '38');
-      expect(webVer['buildNumber'], 38);
+      expect(webVer['version'], '1.2.10');
+      expect(webVer['build_number'], '39');
+      expect(webVer['buildNumber'], 39);
     });
   });
 }

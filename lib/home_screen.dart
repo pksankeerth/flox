@@ -21,6 +21,7 @@ import 'flox_services_rail.dart';
 import 'flox_version_service.dart';
 import 'my_media_screen.dart';
 import 'player_screen.dart';
+import 'services/content_rating_service.dart';
 import 'services/home_layout_store.dart';
 import 'services/update_service.dart';
 import 'sports_hub_screen.dart';
@@ -127,6 +128,7 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
   final FocusNode _genresFirstNode =
       FocusNode(debugLabel: 'home_genres_first');
   final Map<String, Map<int, FocusNode>> _rowCardNodes = {};
+  final Map<String, GlobalKey> _rowContainerKeys = {};
   final Map<String, int> _lastColByRow = {};
   int _activeHomeRowIndex = 0;
   int _activeHomeItemIndex = 0;
@@ -293,14 +295,25 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
       return;
     }
     _scrollHomeToTop();
-    if (_heroPlayNode.canRequestFocus) {
+    if (_heroPlayNode.context != null && _heroPlayNode.canRequestFocus) {
       _heroPlayNode.requestFocus();
     } else {
-      _moveUpToTopNav();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || isMenuOpen || selectedMenuIndex != 1) return;
+        if (_heroPlayNode.canRequestFocus) {
+          _heroPlayNode.requestFocus();
+        } else {
+          _moveUpToTopNav();
+        }
+      });
     }
   }
 
   void _moveDownFromHeroActions() {
+    final visible = _visibleHomeRowIds();
+    if (visible.isNotEmpty && _focusHomeRowById(visible.first)) {
+      return;
+    }
     if (_firstCatalogCardNode.canRequestFocus) {
       _firstCatalogCardNode.requestFocus();
     } else {
@@ -711,6 +724,42 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
         _ => 1,
       };
 
+  GlobalKey _rowKeyFor(String rowId) =>
+      _rowContainerKeys.putIfAbsent(rowId, () => GlobalKey(debugLabel: 'row_$rowId'));
+
+  bool _isNodeAttached(FocusNode node) =>
+      node.context != null && node.canRequestFocus;
+
+  FocusNode? _pickBestAttachedNodeForRow(
+    String rowId, {
+    required bool isFirst,
+    required int preferredCol,
+    required int itemCount,
+  }) {
+    final targetCol = preferredCol.clamp(0, itemCount - 1);
+    final exact = _getRowCardNode(rowId, targetCol, isVeryFirstRow: isFirst);
+    if (_isNodeAttached(exact)) return exact;
+
+    // Pick the nearest mounted column in this row's horizontal ListView
+    final rowMap = _rowCardNodes[rowId];
+    if (rowMap != null && rowMap.isNotEmpty) {
+      FocusNode? best;
+      int bestDist = 1 << 30;
+      for (final entry in rowMap.entries) {
+        if (!_isNodeAttached(entry.value)) continue;
+        final dist = (entry.key - targetCol).abs();
+        if (dist < bestDist) {
+          bestDist = dist;
+          best = entry.value;
+        }
+      }
+      if (best != null) return best;
+    }
+
+    final fallbackZero = _getRowCardNode(rowId, 0, isVeryFirstRow: isFirst);
+    return fallbackZero.canRequestFocus ? fallbackZero : null;
+  }
+
   bool _focusHomeRowById(String rowId, {int? preferredCol}) {
     if (!mounted || isMenuOpen) return false;
     final visible = _visibleHomeRowIds();
@@ -718,12 +767,37 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
     if (visualRowIdx < 0) return false;
     final isFirst = visualRowIdx == 0;
 
+    // Ensure the target row is scrolled into view before requesting focus
+    final rowCtx = _rowContainerKeys[rowId]?.currentContext;
+    if (rowCtx != null) {
+      Scrollable.ensureVisible(
+        rowCtx,
+        alignment: 0.32,
+        duration: const Duration(milliseconds: 120),
+        curve: Curves.easeOut,
+      );
+    }
+
+    void requestNodeSafely(FocusNode node, int col) {
+      _activeHomeRowIndex = visualRowIdx;
+      _activeHomeItemIndex = col;
+      _lastColByRow[rowId] = col;
+      if (_isNodeAttached(node)) {
+        node.requestFocus();
+      } else {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || isMenuOpen || selectedMenuIndex != 1) return;
+          if (node.canRequestFocus) {
+            node.requestFocus();
+          }
+        });
+      }
+    }
+
     if (rowId == 'indian_ott') {
       final node = isFirst ? _firstCatalogCardNode : _indianOttFirstNode;
       if (node.canRequestFocus) {
-        _activeHomeRowIndex = visualRowIdx;
-        _activeHomeItemIndex = 0;
-        node.requestFocus();
+        requestNodeSafely(node, 0);
         return true;
       }
       return false;
@@ -731,9 +805,7 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
     if (rowId == 'world_ott') {
       final node = isFirst ? _firstCatalogCardNode : _worldOttFirstNode;
       if (node.canRequestFocus) {
-        _activeHomeRowIndex = visualRowIdx;
-        _activeHomeItemIndex = 0;
-        node.requestFocus();
+        requestNodeSafely(node, 0);
         return true;
       }
       return false;
@@ -741,9 +813,7 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
     if (rowId == 'genres') {
       final node = isFirst ? _firstCatalogCardNode : _genresFirstNode;
       if (node.canRequestFocus) {
-        _activeHomeRowIndex = visualRowIdx;
-        _activeHomeItemIndex = 0;
-        node.requestFocus();
+        requestNodeSafely(node, 0);
         return true;
       }
       return false;
@@ -751,13 +821,16 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
 
     final count = _itemCountForRow(rowId);
     if (count <= 0) return false;
-    final col = (preferredCol ?? _lastColByRow[rowId] ?? 0).clamp(0, count - 1);
-    final node = _getRowCardNode(rowId, col, isVeryFirstRow: isFirst);
-    if (node.canRequestFocus) {
-      _activeHomeRowIndex = visualRowIdx;
-      _activeHomeItemIndex = col;
-      _lastColByRow[rowId] = col;
-      node.requestFocus();
+    final desiredCol =
+        (_lastColByRow[rowId] ?? preferredCol ?? 0).clamp(0, count - 1);
+    final node = _pickBestAttachedNodeForRow(
+      rowId,
+      isFirst: isFirst,
+      preferredCol: desiredCol,
+      itemCount: count,
+    );
+    if (node != null) {
+      requestNodeSafely(node, desiredCol);
       return true;
     }
     return false;
@@ -2008,12 +2081,16 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   for (int i = 0; i < visibleRows.length; i++)
-                    _buildOrderedHomeRow(
-                      rowId: visibleRows[i],
-                      visualIndex: i,
-                      prevRowId: i > 0 ? visibleRows[i - 1] : null,
-                      nextRowId:
-                          i + 1 < visibleRows.length ? visibleRows[i + 1] : null,
+                    KeyedSubtree(
+                      key: _rowKeyFor(visibleRows[i]),
+                      child: _buildOrderedHomeRow(
+                        rowId: visibleRows[i],
+                        visualIndex: i,
+                        prevRowId: i > 0 ? visibleRows[i - 1] : null,
+                        nextRowId: i + 1 < visibleRows.length
+                            ? visibleRows[i + 1]
+                            : null,
+                      ),
                     ),
                 ],
               );
@@ -3229,6 +3306,7 @@ class _HomePosterCardState extends State<_HomePosterCard> {
       onExit: (_) => _setActiveState(false),
       child: Focus(
         focusNode: widget.focusNode,
+        descendantsAreFocusable: false,
         onFocusChange: _setActiveState,
         onKeyEvent: (node, event) {
           if (event is KeyDownEvent || event is KeyRepeatEvent) {
@@ -3346,6 +3424,15 @@ class _HomePosterCardState extends State<_HomePosterCard> {
                               ),
                             ],
                           ),
+                        ),
+                      ),
+                      Positioned(
+                        top: 7,
+                        right: 7,
+                        child: FloxPosterMaturityOverlay(
+                          mediaId: widget.item.id,
+                          isTv: widget.item.mediaType == 'series',
+                          fallbackRating: widget.item.maturity,
                         ),
                       ),
                       if (active)

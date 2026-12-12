@@ -1,11 +1,11 @@
 {
   "app_name": "FLOX",
-  "version": "1.2.9",
-  "build_number": "38",
-  "buildNumber": 38,
+  "version": "1.2.10",
+  "build_number": "39",
+  "buildNumber": 39,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.9+38/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.9+38/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.9+38/app-release.apk",
-  "notes": "v1.2.9+38: Wave 2.1 — Unified TMDB v3/v4 key resolution & Vault sync, ZEE5 logo fix (provider 232), deduplicated single JioHotstar tile, and expanded 21-service Indian & regional OTT row with hybrid language discovery."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.10+39/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.10+39/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.10+39/app-release.apk",
+  "notes": "v1.2.10+39: Wave 2.2 — Color-coded age/maturity rating pills (TV-MA, 18+, 21, PG, U/A) on 2:3 posters via cached rate-safe ContentRatingService, and restored full 4-way Home Screen D-pad navigation with scroll-before-focus."
 }

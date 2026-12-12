@@ -7,6 +7,7 @@ import 'details_screen.dart';
 import 'flox_typography.dart';
 import 'iptv_ingestion.dart';
 import 'profile_storage.dart';
+import 'services/content_rating_service.dart';
 import 'services/home_layout_store.dart';
 import 'settings_screen.dart';
 import 'tv_focus.dart';
@@ -2971,38 +2972,50 @@ class _ServicePosterCard extends StatelessWidget {
             if (item.rating.isNotEmpty)
               Positioned(
                 top: 8,
-                right: 8,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.78),
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(color: Colors.white12),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(
-                        Icons.star_rounded,
-                        color: Color(0xFFFBBF24),
-                        size: 12,
+                left: 8,
+                child: ExcludeFocus(
+                  child: IgnorePointer(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 3,
                       ),
-                      const SizedBox(width: 3),
-                      Text(
-                        item.rating,
-                        style: const TextStyle(
-                          color: Color(0xFFFDE68A),
-                          fontSize: 11,
-                          fontWeight: FontWeight.w800,
-                        ),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.78),
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(color: Colors.white12),
                       ),
-                    ],
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.star_rounded,
+                            color: Color(0xFFFBBF24),
+                            size: 12,
+                          ),
+                          const SizedBox(width: 3),
+                          Text(
+                            item.rating,
+                            style: const TextStyle(
+                              color: Color(0xFFFDE68A),
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
               ),
+            Positioned(
+              top: 8,
+              right: 8,
+              child: FloxPosterMaturityOverlay(
+                mediaId: item.tmdbId,
+                isTv: item.mediaType == 'series',
+              ),
+            ),
             Padding(
               padding: const EdgeInsets.all(10),
               child: Column(

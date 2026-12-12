@@ -13,6 +13,15 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.2.10',
+      title: 'Wave 2.2: Poster Maturity Rating Badges (TV-MA, 18+, PG, UA) & Full 4-Way Home D-Pad Navigation',
+      changes: [
+        'Added cached, rate-safe FloxContentRatingService (max 4 concurrent lookups, 14-day valid TTL / 3-day empty TTL in SharedPreferences) resolving TMDB movie release_dates and TV content_ratings with IN -> US -> first non-empty priority',
+        'Added color-coded top-right maturity rating pills (Crimson for TV-MA/R/A/18+/21, Amber for TV-14/PG-13/UA 13+/16+, Royal Blue for PG/TV-PG/UA/12, Emerald for G/TV-G/U) on 2:3 poster cards across Home and OTT/Genre catalogs using ExcludeFocus + IgnorePointer',
+        'Restored full 4-way (Up/Down/Left/Right) Home Screen D-pad traversal: scrolls target row into view and picks the nearest attached FocusNode before calling requestFocus(), moves Up cleanly from any column in row 0 to the Hero Banner primary CTA, and uses descendantsAreFocusable: false on poster cards',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.2.9',
       title: 'Wave 2.1: Unified TMDB v3/v4 Key Resolver, ZEE5 Logo Fix, Single JioHotstar & 21 Regional Indian OTTs',
       changes: [
