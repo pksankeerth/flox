@@ -21,3 +21,11 @@
      - **Web (`build/web`):** Rebuild the web bundle (`flutter build web`) and ensure `version.json` and web assets are updated/deployed so web users receive the new version immediately.
      - **Android / Fire TV (`192.168.88.4:5555`):** Build the updated Android APK (`flutter build apk`) and update `version.json` so the in-app startup OTA updater detects the new release. When running on the local Windows host, deploy non-destructively via `adb install -r` (never run continuous `logcat` commands that hang sessions).
      - **Windows:** Keep Windows build targets compatible so desktop builds reflect the same version.
+
+4. **Safe-Release & Rollback Policy:**
+   - Tag every user-verified release as `baseline-vX.Y.Z+N` (and keep a local backup APK in `D:\flox_backups\`) before starting new work.
+   - Deliver new features in small incremental waves rather than large rewrites.
+   - Leave verified modules (Firebase Cloud Sync, My Media `2:3` grid & Discovery filters, Settings modal focus trap, and startup update banner `Later` button) untouched unless explicitly targeted.
+   - Run `flutter analyze --no-fatal-infos` and `flutter test` before every push to `origin/main`.
+   - If a release fails verification, restore cleanly with `git revert --no-commit <last_good_tag>..HEAD` and bump the version forward so GitHub Releases stays monotonic.
+

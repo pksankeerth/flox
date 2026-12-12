@@ -13,6 +13,16 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.2.7',
+      title: 'Wave 1: Glowing 2:3 Expanding Posters, Smart Row D-Pad Nav & Context-Aware Back Rule',
+      changes: [
+        'Upgraded Home Screen Movie & Series cards to 2:3 portrait posters that expand smoothly (1.08x) on D-pad focus/hover with an elevated ambient glow, animated gradient border, and crisp on-focus rating/year/quality badges',
+        'Wired explicit per-row FocusNodes and column memory across Popular Movies, Popular Series, Services, Genres, and New Releases so D-pad Up/Down navigation never drops focus',
+        'Implemented context-aware Home Back button behavior: pressing Back on any poster or row past row 0 item 0 scrolls smoothly to the top and focuses the first poster; pressing Back while already on the first poster opens Settings',
+        'Removed the redundant standalone Action & Adventure row from Home Screen (Action & Adventure remain under Genres)',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.2.6',
       title: 'Shared Firebase Cloud Vault, My Media 2:3 UI & Cache-First Sync, Modal Focus Trap & Update Banner Fix',
       changes: [

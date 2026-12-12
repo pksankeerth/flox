@@ -1,11 +1,11 @@
 {
   "app_name": "FLOX",
-  "version": "1.2.6",
-  "build_number": "35",
-  "buildNumber": 35,
+  "version": "1.2.7",
+  "build_number": "36",
+  "buildNumber": 36,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.6+35/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.6+35/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.6+35/app-release.apk",
-  "notes": "v1.2.6+35: Shared Firebase Cloud Sync Vault, My Media compact 2:3 poster UI + filters + cache-first sync, Settings modal D-pad focus trap & high-contrast tabs, and Startup Update Banner Later + Fire TV install permission fix."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.7+36/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.7+36/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.7+36/app-release.apk",
+  "notes": "v1.2.7+36: Wave 1 — Dynamic glowing expanding 2:3 posters on focus/hover, deterministic D-pad row traversal with column memory (Popular Movies <-> Popular Series), context-aware Home Back button rule, and removal of redundant Action & Adventure row."
 }
