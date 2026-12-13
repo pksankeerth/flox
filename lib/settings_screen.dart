@@ -3313,13 +3313,6 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
     }
   }
 
-  Future<void> _openGeminiKeyDialog() => showFloxGeminiKeyDialog(
-        context,
-        onSaved: () {
-          if (mounted) setState(() {});
-        },
-      );
-
   @override
   Widget build(BuildContext context) {
     final activeCategory = navEntries[selectedCategoryIndex];

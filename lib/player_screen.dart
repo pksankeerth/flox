@@ -539,7 +539,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
     try {
       final res = await FloxIptvIngestionService.resilientGet(
         uri,
-        headers: isV4 ? {'Authorization': 'Bearer $tmdbKey'} : null,
+        extraHeaders: isV4 ? {'Authorization': 'Bearer $tmdbKey'} : null,
         retryOnAuthFailure: false,
         timeout: const Duration(seconds: 6),
       );
@@ -569,7 +569,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
     try {
       final res = await FloxIptvIngestionService.resilientGet(
         uri,
-        headers: isV4 ? {'Authorization': 'Bearer $tmdbKey'} : null,
+        extraHeaders: isV4 ? {'Authorization': 'Bearer $tmdbKey'} : null,
         retryOnAuthFailure: false,
         timeout: const Duration(seconds: 7),
       );
@@ -638,7 +638,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
               : 'https://api.themoviedb.org/3/tv/$tmdbId?api_key=$tmdbKey';
           final res = await FloxIptvIngestionService.resilientGet(
             showUri,
-            headers: isV4 ? {'Authorization': 'Bearer $tmdbKey'} : null,
+            extraHeaders: isV4 ? {'Authorization': 'Bearer $tmdbKey'} : null,
             retryOnAuthFailure: false,
             timeout: const Duration(seconds: 6),
           );

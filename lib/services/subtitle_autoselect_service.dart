@@ -342,7 +342,7 @@ class FloxSubtitleAutoSelect {
               .timeout(const Duration(seconds: 6))
           : await FloxIptvIngestionService.resilientGet(
               uri.toString(),
-              headers: headers,
+              extraHeaders: headers,
               retryOnAuthFailure: false,
               timeout: const Duration(seconds: 6),
             );
