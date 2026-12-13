@@ -2377,6 +2377,7 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
         return FloxServicesRailSection(
           title: 'Indian OTT',
           customServices: FloxWatchProviderCatalog.indianOttServices,
+          allOttService: FloxWatchProviderCatalog.allIndianOttSpec,
           orderStorageKey: 'indian_ott',
           firstCardFocusNode:
               isFirst ? _firstCatalogCardNode : _indianOttFirstNode,
@@ -2393,6 +2394,7 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
         return FloxServicesRailSection(
           title: 'Rest of the World OTT',
           customServices: FloxWatchProviderCatalog.restOfWorldOttServices,
+          allOttService: FloxWatchProviderCatalog.allWorldOttSpec,
           orderStorageKey: 'world_ott',
           firstCardFocusNode:
               isFirst ? _firstCatalogCardNode : _worldOttFirstNode,

@@ -9,6 +9,7 @@ import 'iptv_ingestion.dart';
 import 'profile_storage.dart';
 import 'services/content_rating_service.dart';
 import 'services/home_layout_store.dart';
+import 'services/ott_catalog_repository.dart';
 import 'settings_screen.dart';
 import 'tv_focus.dart';
 
@@ -27,6 +28,8 @@ class FloxStreamingServiceSpec {
   final String? originalLanguageCode;
   final bool useDarkLogoSurface;
   final bool useTypographicCard;
+  final String? localLogoAsset;
+  final List<int> networkIds;
 
   const FloxStreamingServiceSpec({
     required this.id,
@@ -41,6 +44,8 @@ class FloxStreamingServiceSpec {
     this.originalLanguageCode,
     this.useDarkLogoSurface = false,
     this.useTypographicCard = false,
+    this.localLogoAsset,
+    this.networkIds = const [],
   });
 
   List<int> providerIdsForRegion(String region) {
@@ -50,6 +55,8 @@ class FloxStreamingServiceSpec {
 
   String providerQueryForRegion(String region) =>
       providerIdsForRegion(region).join('|');
+
+  String networkQuery() => networkIds.join('|');
 
   int get primaryLogoProviderId => defaultProviderIds.first;
 }
@@ -117,6 +124,8 @@ class FloxWatchProviderCatalog {
       defaultProviderIds: [122, 220],
       languageTag: 'Pan-India',
       useDarkLogoSurface: true,
+      localLogoAsset: 'assets/images/ott/jiohotstar.png',
+      networkIds: [3919, 6703],
     ),
     FloxStreamingServiceSpec(
       id: 'disney_plus',
@@ -442,6 +451,65 @@ class FloxWatchProviderCatalog {
     'history': 'https://image.tmdb.org/t/p/w780/fm6KqXpk3M2HVveHwCrBSSBaO0V.jpg',
   };
 
+  /// Combined "All OTT" spec for Indian OTT row (OR-joined TMDB provider IDs).
+  static const FloxStreamingServiceSpec allIndianOttSpec =
+      FloxStreamingServiceSpec(
+    id: 'all_indian_ott',
+    name: 'All Indian OTT',
+    shortCode: 'ALL IN',
+    accentColor: Color(0xFF38BDF8),
+    defaultRegion: 'IN',
+    supportedRegions: ['IN'],
+    defaultProviderIds: [
+      122,
+      220,
+      119,
+      8,
+      232,
+      237,
+      219,
+      515,
+      1898,
+      561,
+      510,
+      474,
+      532,
+      309,
+      482,
+      315,
+    ],
+    languageTag: 'All Indian OTT',
+    useTypographicCard: true,
+  );
+
+  /// Combined "All OTT" spec for Rest of the World OTT row.
+  static const FloxStreamingServiceSpec allWorldOttSpec =
+      FloxStreamingServiceSpec(
+    id: 'all_world_ott',
+    name: 'All World OTT',
+    shortCode: 'ALL',
+    accentColor: Color(0xFF38BDF8),
+    defaultRegion: 'US',
+    supportedRegions: ['US', 'GB'],
+    defaultProviderIds: [
+      8,
+      350,
+      1899,
+      384,
+      15,
+      386,
+      531,
+      337,
+      38,
+      344,
+      283,
+      73,
+      300,
+    ],
+    languageTag: 'All Global OTT',
+    useTypographicCard: true,
+  );
+
   /// Dedicated Indian OTT row (Pan-India, Hindi & Regional platforms).
   static const List<FloxStreamingServiceSpec> indianOttServices = [
     // Pan-India & Hindi
@@ -455,6 +523,8 @@ class FloxWatchProviderCatalog {
       defaultProviderIds: [122, 220],
       languageTag: 'Pan-India',
       useDarkLogoSurface: true,
+      localLogoAsset: 'assets/images/ott/jiohotstar.png',
+      networkIds: [3919, 6703],
     ),
     FloxStreamingServiceSpec(
       id: 'prime_video_in',
@@ -465,6 +535,7 @@ class FloxWatchProviderCatalog {
       supportedRegions: ['IN'],
       defaultProviderIds: [119],
       languageTag: 'Pan-India',
+      networkIds: [1024],
     ),
     FloxStreamingServiceSpec(
       id: 'netflix_in',
@@ -475,6 +546,7 @@ class FloxWatchProviderCatalog {
       supportedRegions: ['IN'],
       defaultProviderIds: [8],
       languageTag: 'Pan-India',
+      networkIds: [213],
     ),
     FloxStreamingServiceSpec(
       id: 'zee5',
@@ -485,6 +557,7 @@ class FloxWatchProviderCatalog {
       supportedRegions: ['IN'],
       defaultProviderIds: [232],
       languageTag: 'Hindi · Regional',
+      networkIds: [3231],
     ),
     FloxStreamingServiceSpec(
       id: 'sonyliv',
@@ -495,6 +568,7 @@ class FloxWatchProviderCatalog {
       supportedRegions: ['IN'],
       defaultProviderIds: [237],
       languageTag: 'Hindi · Sports',
+      networkIds: [3738],
     ),
     FloxStreamingServiceSpec(
       id: 'amazon_mx_player',
@@ -693,6 +767,7 @@ class FloxWatchProviderCatalog {
       defaultRegion: 'US',
       supportedRegions: ['US'],
       defaultProviderIds: [8],
+      networkIds: [213],
     ),
     FloxStreamingServiceSpec(
       id: 'apple_tv_plus',
@@ -702,6 +777,7 @@ class FloxWatchProviderCatalog {
       defaultRegion: 'US',
       supportedRegions: ['US'],
       defaultProviderIds: [350],
+      networkIds: [2552],
     ),
     FloxStreamingServiceSpec(
       id: 'max',
@@ -711,6 +787,7 @@ class FloxWatchProviderCatalog {
       defaultRegion: 'US',
       supportedRegions: ['US'],
       defaultProviderIds: [1899, 384],
+      networkIds: [49, 3186],
     ),
     FloxStreamingServiceSpec(
       id: 'hulu',
@@ -720,6 +797,7 @@ class FloxWatchProviderCatalog {
       defaultRegion: 'US',
       supportedRegions: ['US'],
       defaultProviderIds: [15],
+      networkIds: [453],
     ),
     FloxStreamingServiceSpec(
       id: 'peacock',
@@ -729,6 +807,7 @@ class FloxWatchProviderCatalog {
       defaultRegion: 'US',
       supportedRegions: ['US'],
       defaultProviderIds: [386],
+      networkIds: [3353],
     ),
     FloxStreamingServiceSpec(
       id: 'paramount_plus',
@@ -738,6 +817,7 @@ class FloxWatchProviderCatalog {
       defaultRegion: 'US',
       supportedRegions: ['US'],
       defaultProviderIds: [531],
+      networkIds: [4330],
     ),
     FloxStreamingServiceSpec(
       id: 'disney_plus',
@@ -747,6 +827,7 @@ class FloxWatchProviderCatalog {
       defaultRegion: 'US',
       supportedRegions: ['US'],
       defaultProviderIds: [337],
+      networkIds: [2739],
     ),
     FloxStreamingServiceSpec(
       id: 'bbc_iplayer',
@@ -983,6 +1064,7 @@ class FloxWatchProviderCatalog {
 class FloxServicesRailSection extends StatefulWidget {
   final String title;
   final List<FloxStreamingServiceSpec>? customServices;
+  final FloxStreamingServiceSpec? allOttService;
   final String? orderStorageKey; // 'indian_ott' or 'world_ott'
   final EdgeInsetsGeometry headerPadding;
   final EdgeInsetsGeometry listPadding;
@@ -997,6 +1079,7 @@ class FloxServicesRailSection extends StatefulWidget {
     super.key,
     this.title = 'Services',
     this.customServices,
+    this.allOttService,
     this.orderStorageKey,
     this.headerPadding = const EdgeInsets.symmetric(horizontal: 44),
     this.listPadding = const EdgeInsets.symmetric(horizontal: 44, vertical: 10),
@@ -1040,15 +1123,23 @@ class _FloxServicesRailSectionState extends State<FloxServicesRailSection> {
         : (widget.orderStorageKey == 'world_ott'
             ? store.worldOttOrder
             : const <String>[]);
-    if (savedIds.isEmpty) return base;
-    final byId = {for (final s in base) s.id: s};
-    final out = <FloxStreamingServiceSpec>[];
-    for (final id in savedIds) {
-      final s = byId.remove(id);
-      if (s != null) out.add(s);
+    final List<FloxStreamingServiceSpec> ordered;
+    if (savedIds.isEmpty) {
+      ordered = base;
+    } else {
+      final byId = {for (final s in base) s.id: s};
+      final out = <FloxStreamingServiceSpec>[];
+      for (final id in savedIds) {
+        final s = byId.remove(id);
+        if (s != null) out.add(s);
+      }
+      out.addAll(byId.values);
+      ordered = out;
     }
-    out.addAll(byId.values);
-    return out;
+    if (widget.allOttService != null) {
+      return [widget.allOttService!, ...ordered];
+    }
+    return ordered;
   }
 
   Future<void> _swapMoving(int delta) async {
@@ -1364,30 +1455,48 @@ class _ServiceBrandCard extends StatelessWidget {
                     ),
                     alignment: Alignment.center,
                     child: (!service.useTypographicCard &&
-                            logoUrl != null &&
-                            logoUrl!.isNotEmpty)
+                            ((service.localLogoAsset != null &&
+                                    service.localLogoAsset!.isNotEmpty) ||
+                                (logoUrl != null && logoUrl!.isNotEmpty)))
                         ? Column(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
                               ClipRRect(
                                 borderRadius: BorderRadius.circular(10),
-                                child: Image.network(
-                                  logoUrl!,
-                                  width: service.languageTag.isNotEmpty
-                                      ? 50
-                                      : 60,
-                                  height: service.languageTag.isNotEmpty
-                                      ? 50
-                                      : 60,
-                                  fit: BoxFit.contain,
-                                  filterQuality: FilterQuality.medium,
-                                  webHtmlElementStrategy:
-                                      WebHtmlElementStrategy.prefer,
-                                  errorBuilder: (_, _, _) =>
-                                      _ServiceFallbackWordmark(
-                                    service: service,
-                                  ),
-                                ),
+                                child: (service.localLogoAsset != null &&
+                                        service.localLogoAsset!.isNotEmpty)
+                                    ? Image.asset(
+                                        service.localLogoAsset!,
+                                        width: service.languageTag.isNotEmpty
+                                            ? 50
+                                            : 60,
+                                        height: service.languageTag.isNotEmpty
+                                            ? 50
+                                            : 60,
+                                        fit: BoxFit.contain,
+                                        filterQuality: FilterQuality.medium,
+                                        errorBuilder: (_, _, _) =>
+                                            _ServiceFallbackWordmark(
+                                          service: service,
+                                        ),
+                                      )
+                                    : Image.network(
+                                        logoUrl!,
+                                        width: service.languageTag.isNotEmpty
+                                            ? 50
+                                            : 60,
+                                        height: service.languageTag.isNotEmpty
+                                            ? 50
+                                            : 60,
+                                        fit: BoxFit.contain,
+                                        filterQuality: FilterQuality.medium,
+                                        webHtmlElementStrategy:
+                                            WebHtmlElementStrategy.prefer,
+                                        errorBuilder: (_, _, _) =>
+                                            _ServiceFallbackWordmark(
+                                          service: service,
+                                        ),
+                                      ),
                               ),
                               if (service.languageTag.isNotEmpty) ...[
                                 const SizedBox(height: 5),
@@ -2006,8 +2115,37 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
       widget.genre?.accentColor ??
       const Color(0xFF38BDF8);
 
-  String get _cacheKey =>
-      '${_isTvTab ? 'tv' : 'movie'}_${_activeRegion}_${widget.filterGenre?.id ?? ''}_${widget.originCountry ?? ''}';
+  String get _cacheKey {
+    final providerId = widget.service?.id ?? widget.genre?.id ?? 'generic';
+    final providerIds = widget.service?.providerQueryForRegion(_activeRegion) ?? '';
+    return FloxOttCatalogRepository.buildCacheKey(
+      providerId: '${providerId}_$providerIds',
+      watchRegion: _activeRegion,
+      mediaType: _isTvTab ? 'tv' : 'movie',
+      genreId: widget.filterGenre?.id ?? '',
+      originCountry: widget.originCountry ?? '',
+    );
+  }
+
+  @override
+  void didUpdateWidget(covariant FloxServiceCatalogScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.service?.id != widget.service?.id ||
+        oldWidget.genre?.id != widget.genre?.id ||
+        oldWidget.filterGenre?.id != widget.filterGenre?.id ||
+        oldWidget.originCountry != widget.originCountry) {
+      _tabCache.clear();
+      final svc = widget.service;
+      if (svc != null) {
+        final configuredRegion =
+            FloxSettingsStore.watchRegion.trim().toUpperCase();
+        _activeRegion = svc.supportedRegions.contains(configuredRegion)
+            ? configuredRegion
+            : svc.defaultRegion;
+      }
+      unawaited(_loadPage(reset: true));
+    }
+  }
 
   @override
   void initState() {
@@ -2110,22 +2248,12 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
     }
 
     try {
-      final path = _isTvTab ? '/3/discover/tv' : '/3/discover/movie';
       Future<({int statusCode, List results, int totalPages})> fetchDiscover(
         String region,
         String providerQuery,
       ) async {
-        final qp = <String, String>{
-          'language': 'en-US',
-          'sort_by': 'popularity.desc',
-          'include_adult': _allowRestricted ? 'true' : 'false',
-          'page': '$nextPage',
-        };
-        if (widget.service != null) {
-          qp['with_watch_providers'] = providerQuery;
-          qp['watch_region'] = region;
-        }
         final activeGenre = widget.genre ?? widget.filterGenre;
+        String? genreStr;
         if (activeGenre != null) {
           final genreId = _isTvTab
               ? (activeGenre.tmdbTvGenreId > 0
@@ -2134,17 +2262,18 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
                       activeGenre.tmdbMovieGenreId,
                     ))
               : activeGenre.tmdbMovieGenreId;
-          qp['with_genres'] = genreId.toString();
+          genreStr = genreId.toString();
         }
-        final normOrigin = (widget.originCountry ?? '').trim().toUpperCase();
-        if (normOrigin.isNotEmpty && normOrigin != 'ALL') {
-          qp['with_origin_country'] = normOrigin;
-        }
-
-        final req = FloxIptvIngestionService.buildTmdbRequest(
-          path,
-          queryParameters: qp,
+        final req = FloxOttCatalogRepository.buildDiscoverRequest(
+          service: widget.service,
+          watchRegion: region,
+          isTv: _isTvTab,
           apiKeyOrToken: apiKey,
+          page: nextPage,
+          includeAdult: _allowRestricted,
+          genreId: genreStr,
+          originCountry: widget.originCountry,
+          providerOverride: providerQuery,
         );
         final res = await FloxIptvIngestionService.resilientGet(
           req.uri.toString(),
@@ -2211,6 +2340,41 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
           if (r is Map && r['id'] != null) r['id'].toString(),
       };
 
+      // Network-exclusive originals fallback (`with_networks`) for TV when
+      // watch-provider results are sparse.
+      if (_isTvTab &&
+          widget.service != null &&
+          widget.service!.networkIds.isNotEmpty &&
+          combinedRaw.length < 10) {
+        final activeGenre = widget.genre ?? widget.filterGenre;
+        final netReq = FloxOttCatalogRepository.buildNetworkFallbackRequest(
+          service: widget.service!,
+          apiKeyOrToken: apiKey,
+          page: nextPage,
+          includeAdult: _allowRestricted,
+          genreId: activeGenre?.tmdbTvGenreId.toString(),
+        );
+        if (netReq != null) {
+          try {
+            final netRes = await FloxIptvIngestionService.resilientGet(
+              netReq.uri.toString(),
+              extraHeaders: netReq.headers,
+              timeout: const Duration(seconds: 8),
+            );
+            if (netRes.statusCode == 200) {
+              final extra = FloxOttCatalogRepository.parseResultsList(
+                netRes.bodyBytes,
+              );
+              for (final r in extra) {
+                if (r['id'] != null && seenRawIds.add(r['id'].toString())) {
+                  combinedRaw.add(r);
+                }
+              }
+            }
+          } catch (_) {}
+        }
+      }
+
       // Regional Language Hybrid Discovery: if a regional Indian OTT returns
       // fewer than 10 titles via `with_watch_providers`, supplement with TMDB
       // discover filtered by `region=IN` + `with_original_language`.
@@ -2239,7 +2403,7 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
             langQp['with_genres'] = genreId.toString();
           }
           final langReq = FloxIptvIngestionService.buildTmdbRequest(
-            path,
+            _isTvTab ? '/3/discover/tv' : '/3/discover/movie',
             queryParameters: langQp,
             apiKeyOrToken: apiKey,
           );
@@ -2564,18 +2728,30 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
                               color: const Color(0xFF14161D),
                               padding: const EdgeInsets.all(4),
                               alignment: Alignment.center,
-                              child: (url != null && url.isNotEmpty)
-                                  ? Image.network(
-                                      url,
+                              child: (svc.localLogoAsset != null &&
+                                      svc.localLogoAsset!.isNotEmpty)
+                                  ? Image.asset(
+                                      svc.localLogoAsset!,
                                       width: 36,
                                       height: 36,
                                       fit: BoxFit.contain,
-                                      webHtmlElementStrategy:
-                                          WebHtmlElementStrategy.prefer,
                                       errorBuilder: (_, _, _) =>
                                           _ServiceFallbackWordmark(service: svc),
                                     )
-                                  : _ServiceFallbackWordmark(service: svc),
+                                  : (url != null && url.isNotEmpty)
+                                      ? Image.network(
+                                          url,
+                                          width: 36,
+                                          height: 36,
+                                          fit: BoxFit.contain,
+                                          webHtmlElementStrategy:
+                                              WebHtmlElementStrategy.prefer,
+                                          errorBuilder: (_, _, _) =>
+                                              _ServiceFallbackWordmark(
+                                            service: svc,
+                                          ),
+                                        )
+                                      : _ServiceFallbackWordmark(service: svc),
                             ),
                           );
                         },

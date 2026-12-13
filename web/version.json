@@ -1,11 +1,11 @@
 {
   "app_name": "FLOX",
-  "version": "1.2.11",
-  "build_number": "40",
-  "buildNumber": 40,
+  "version": "1.2.12",
+  "build_number": "41",
+  "buildNumber": 41,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.11+40/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.11+40/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.11+40/app-release.apk",
-  "notes": "v1.2.11+40: Wave 3 - Automatic English audio + embedded/OpenSubtitles English subtitle selection, and in-app trailer playback (Media3 direct stream with WebView fallback) replacing external YouTube redirects."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.12+41/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.12+41/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.12+41/app-release.apk",
+  "notes": "v1.2.12+41: Wave 11 — JioHotstar local logo asset (122|220 IN) and dynamic per-OTT TMDB catalog fetching with isolated (providerId, watchRegion, mediaType) state, All OTT category queries, and with_networks fallback."
 }

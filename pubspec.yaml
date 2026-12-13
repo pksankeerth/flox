@@ -2,7 +2,7 @@ name: flox
 description: "A new Flutter project."
 publish_to: 'none'
 
-version: 1.2.11+40
+version: 1.2.12+41
 
 environment:
   sdk: ^3.14.0
@@ -39,6 +39,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/icon/
+    - assets/images/ott/
 
 flutter_launcher_icons:
   android: true

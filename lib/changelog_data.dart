@@ -13,6 +13,15 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.2.12',
+      title: 'Wave 11: JioHotstar Local Logo Asset & Dynamic Per-OTT Catalog Fetching',
+      changes: [
+        'Added local JioHotstar brand logo asset (assets/images/ott/jiohotstar.png) bound directly to the JioHotstar tile and mapped to TMDB provider IDs 122|220 under watch_region=IN',
+        'Fixed per-OTT catalog isolation by keying OTT cache and provider queries strictly by (providerId, watchRegion, mediaType) with with_watch_providers + with_networks fallback for network-exclusive originals',
+        'Added All OTT tiles for Indian OTT and Rest of the World OTT rows querying each categorys combined OR-separated TMDB provider IDs',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.2.11',
       title: 'Wave 3: English Audio & OpenSubtitles Auto-Injection + In-App Trailer Playback',
       changes: [
