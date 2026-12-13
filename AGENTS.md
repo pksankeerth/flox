@@ -4,7 +4,7 @@
    - Resolve bugs or implement enhancements strictly ONE AT A TIME.
    - Never modify unrelated modules or move to the next task until the current change is tested and confirmed.
    - Always read target files from disk before editing.
-   - On Windows, wrap shell commands with `cmd /c` and skip local `dart analyze`, `flutter analyze` (including `> analyze.log 2>&1`), and `flutter test` (they stall the Windows terminal runner; let GitHub Actions run analyze, tests, and builds on push).
+   - On Windows, run `cmd /c flutter analyze --no-pub --no-fatal-infos > analyze.log 2>&1` (with `BypassSandbox: true`) before pushing to verify zero errors/warnings, then delete `analyze.log`; skip `flutter test` locally on Windows (let GitHub Actions run tests and builds on push).
 
 2. **Mandatory Version Bump Policy (Every Change):**
    - Every single bug fix, enhancement, or update MUST increment the app version (`MAJOR.MINOR.PATCH+BUILD`):
@@ -27,6 +27,6 @@
    - Tag every user-verified release as `baseline-vX.Y.Z+N` (and keep a local backup APK in `D:\flox_backups\`) before starting new work.
    - Deliver new features in small incremental waves rather than large rewrites.
    - Leave verified modules (Firebase Cloud Sync, My Media `2:3` grid & Discovery filters, Settings modal focus trap, and startup update banner `Later` button) untouched unless explicitly targeted.
-   - Wrap shell commands with `cmd /c` on Windows and skip local `flutter analyze --no-fatal-infos` and `flutter test`; push to `origin/main` so GitHub Actions runs analyze, tests, and builds.
+   - Wrap shell commands with `cmd /c` on Windows, run `cmd /c flutter analyze --no-pub --no-fatal-infos > analyze.log 2>&1` to verify zero errors/warnings (and delete `analyze.log`), skip `flutter test` locally, and push to `origin/main` so GitHub Actions runs tests and builds.
    - If a release fails verification, restore cleanly with `git revert --no-commit <last_good_tag>..HEAD` and bump the version forward so GitHub Releases stays monotonic.
 

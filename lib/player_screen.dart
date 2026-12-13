@@ -880,7 +880,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
     final targetEp = _activeEpisode > 1 ? _activeEpisode - 1 : 1;
     await _playEpisodeItem(
       FloxPlayerEpisodeItem(
-        historyId: '${_watchlistId}:$targetSeason:$targetEp',
+        historyId: '$_watchlistId:$targetSeason:$targetEp',
         title: '$_seriesShowBaseTitle • S${targetSeason}E$targetEp: Episode $targetEp',
         streamUrl: '',
         seasonNum: targetSeason,
@@ -919,7 +919,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
     }
     await _playEpisodeItem(
       FloxPlayerEpisodeItem(
-        historyId: '${_watchlistId}:$targetSeason:$targetEp',
+        historyId: '$_watchlistId:$targetSeason:$targetEp',
         title: '$_seriesShowBaseTitle • S${targetSeason}E$targetEp: Episode $targetEp',
         streamUrl: '',
         seasonNum: targetSeason,
@@ -1211,16 +1211,16 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
               width: 420,
               child: ValueListenableBuilder<List<FloxSubtitleTrack>>(
                 valueListenable: _player.subtitleTracks,
-                builder: (_, embedded, __) =>
+                builder: (_, embedded, _) =>
                     ValueListenableBuilder<List<FloxExternalSubtitleOption>>(
                   valueListenable: _player.externalSubtitles,
-                  builder: (_, externalOpts, __) =>
+                  builder: (_, externalOpts, _) =>
                       ValueListenableBuilder<String?>(
                     valueListenable: _player.selectedExternalSubtitleId,
-                    builder: (_, activeExtId, __) =>
+                    builder: (_, activeExtId, _) =>
                         ValueListenableBuilder<bool>(
                       valueListenable: _player.isLoadingExternalSubtitles,
-                      builder: (_, isLoadingSubs, __) {
+                      builder: (_, isLoadingSubs, _) {
                         final hasEnglish =
                             FloxSubtitleAutoSelect.hasEnglishSubtitle(
                                   embedded,

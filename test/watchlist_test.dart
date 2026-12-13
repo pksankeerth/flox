@@ -322,9 +322,12 @@ void main() {
 
       // Right-click (secondary tap) on Fight Club opens modal
       final center = tester.getCenter(find.text('Fight Club'));
-      final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      final gesture = await tester.createGesture(
+        kind: PointerDeviceKind.mouse,
+        buttons: kSecondaryMouseButton,
+      );
       await gesture.addPointer(location: center);
-      await gesture.down(center, buttons: kSecondaryMouseButton);
+      await gesture.down(center);
       await gesture.up();
       await tester.pump(const Duration(milliseconds: 250));
 
