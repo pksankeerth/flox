@@ -13,6 +13,15 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.2.15',
+      title: 'Wave 4A: Video Player Bottom Control Bar Enhancements',
+      changes: [
+        'Added series-only Prev Ep and Next Ep controls on the player bottom bar (automatically disabled on S1E1 and the final available episode)',
+        'Added in-player Sources stream switcher modal (RD+, TB+, Addon, and IPTV links), quick + Watchlist / In Watchlist toggle synced with Wave 12 Watchlist, and Mute / Vol - / Vol + audio pills',
+        'Added prominent Open in VLC pill launching external video players (ACTION_VIEW / vlc:// / intent:) while pausing internal playback, with responsive Wrap layout and full Fire TV D-pad traversal',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.2.14',
       title: 'Wave 12: Fire TV Watchlist Screen, 6-Column D-Pad Grid & Cloud Vault Sync',
       changes: [

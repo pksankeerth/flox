@@ -1,11 +1,11 @@
 {
   "app_name": "FLOX",
-  "version": "1.2.14",
-  "build_number": "43",
-  "buildNumber": 43,
+  "version": "1.2.15",
+  "build_number": "44",
+  "buildNumber": 44,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.14+43/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.14+43/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.14+43/app-release.apk",
-  "notes": "v1.2.14+43: Wave 12 — Fire TV Watchlist Screen with D-pad Filter/Sort header (All, Movies, TV Shows + Recently Added / Title A-Z / Release Year), 6-column 2:3 poster grid with 4-way D-pad traversal, long-press/Menu/Delete removal with 5s Undo toast, and persistent SharedPreferences + Backup + Cloud Vault sync."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.15+44/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.15+44/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.15+44/app-release.apk",
+  "notes": "v1.2.15+44: Wave 4A — Expanded Video Player bottom control bar with series-only Prev Ep / Next Ep controls, in-player Sources stream switcher, Watchlist toggle, Mute / Vol - / Vol + pills, and Open in VLC external player launch with full Fire TV D-pad traversal."
 }

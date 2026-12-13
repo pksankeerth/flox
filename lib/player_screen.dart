@@ -2,8 +2,10 @@ import 'dart:async';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'flox_media_engine.dart';
 import 'iptv_service.dart';
+import 'services/watchlist_repository.dart';
 import 'settings_theme_store.dart';
 import 'tv_focus.dart';
 
@@ -143,6 +145,9 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
   bool _exiting = false;
   String _clockText = '';
   int? _resumePromptMs;
+  double _volume = 1.0;
+  double _preMuteVolume = 1.0;
+  bool _isMuted = false;
 
   Timer? _osdTimer;
   Timer? _clockTimer;
@@ -154,13 +159,50 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
   final FocusNode _osdPlayFocusNode = FocusNode(debugLabel: 'OsdPlayButton');
   final FocusNode _osdPrevFocusNode = FocusNode(debugLabel: 'OsdPrevButton');
   final FocusNode _osdNextFocusNode = FocusNode(debugLabel: 'OsdNextButton');
+  final FocusNode _osdPrevEpFocusNode = FocusNode(debugLabel: 'OsdPrevEpButton');
+  final FocusNode _osdNextEpFocusNode = FocusNode(debugLabel: 'OsdNextEpButton');
+  final FocusNode _osdMuteFocusNode = FocusNode(debugLabel: 'OsdMuteButton');
+  final FocusNode _osdVolDownFocusNode = FocusNode(debugLabel: 'OsdVolDownButton');
+  final FocusNode _osdVolUpFocusNode = FocusNode(debugLabel: 'OsdVolUpButton');
+  final FocusNode _osdSourcesFocusNode = FocusNode(debugLabel: 'OsdSourcesButton');
+  final FocusNode _osdWatchlistFocusNode = FocusNode(debugLabel: 'OsdWatchlistButton');
   final FocusNode _osdAudioFocusNode = FocusNode(debugLabel: 'OsdAudioButton');
   final FocusNode _osdSubFocusNode = FocusNode(debugLabel: 'OsdSubButton');
   final FocusNode _osdAspectFocusNode = FocusNode(debugLabel: 'OsdAspectButton');
+  final FocusNode _osdVlcFocusNode = FocusNode(debugLabel: 'OsdVlcButton');
   final FocusNode _osdBackFocusNode = FocusNode(debugLabel: 'OsdBackButton');
 
   bool get _isLiveMode =>
       widget.isLive ?? (widget.mediaType.trim().toLowerCase() == 'iptv');
+
+  bool get _isSeriesContent {
+    if (_isLiveMode) return false;
+    final t = widget.mediaType.trim().toLowerCase();
+    return t == 'series' || t == 'tv' || widget.episodeQueue.isNotEmpty;
+  }
+
+  bool get _isFirstEpisode => _activeSeason == 1 && _activeEpisode == 1;
+
+  bool get _canPrevEpisode =>
+      _isSeriesContent &&
+      !_isFirstEpisode &&
+      widget.episodeQueue.isNotEmpty &&
+      _episodeQueueIdx > 0;
+
+  bool get _canNextEpisode =>
+      _isSeriesContent &&
+      widget.episodeQueue.isNotEmpty &&
+      _episodeQueueIdx + 1 < widget.episodeQueue.length;
+
+  String get _watchlistId {
+    final parent = widget.historyParentId.trim();
+    if (parent.isNotEmpty) return parent;
+    final media = widget.mediaId.trim().split(':').first.trim();
+    if (media.isNotEmpty) return media;
+    return widget.imdbId.trim();
+  }
+
+  String get _watchlistMediaType => _isSeriesContent ? 'series' : 'movie';
 
   Map<String, String> get _mergedHeaders => {
         ...widget.httpHeaders,
@@ -215,9 +257,17 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
     _osdPlayFocusNode.dispose();
     _osdPrevFocusNode.dispose();
     _osdNextFocusNode.dispose();
+    _osdPrevEpFocusNode.dispose();
+    _osdNextEpFocusNode.dispose();
+    _osdMuteFocusNode.dispose();
+    _osdVolDownFocusNode.dispose();
+    _osdVolUpFocusNode.dispose();
+    _osdSourcesFocusNode.dispose();
+    _osdWatchlistFocusNode.dispose();
     _osdAudioFocusNode.dispose();
     _osdSubFocusNode.dispose();
     _osdAspectFocusNode.dispose();
+    _osdVlcFocusNode.dispose();
     _osdBackFocusNode.dispose();
     super.dispose();
   }
@@ -420,6 +470,37 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
     if (mounted) {
       setState(() => _showOsd = true);
     }
+  }
+
+  Future<void> _playPrevInQueue() async {
+    _upNextCountdownTimer?.cancel();
+    if (!_canPrevEpisode) return;
+    final prevIdx = _episodeQueueIdx - 1;
+    final ep = widget.episodeQueue[prevIdx];
+    setState(() {
+      _upNextTriggered = false;
+      _upNextSecondsLeft = 0;
+      _episodeQueueIdx = prevIdx;
+      _activeTitle = ep.title;
+      _activeUrl = ep.streamUrl;
+      _activeHistoryId = ep.historyId;
+      _activeSeason = ep.seasonNum;
+      _activeEpisode = ep.episodeNum;
+      _triedFallbackUrl = false;
+      _resumePromptMs = null;
+    });
+    _scheduleOsdHide();
+    await _player.openStream(
+      rawUrl: ep.streamUrl,
+      ownerId: _ownerId,
+      isLive: false,
+      headers: _mergedHeaders,
+      customHeader: widget.customHeader,
+      imdbId: widget.imdbId,
+      isSeriesContent: true,
+      season: ep.seasonNum,
+      episode: ep.episodeNum,
+    );
   }
 
   Future<void> _playNextInQueue() async {
@@ -674,6 +755,230 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
         FloxVideoAspectMode.zoom => FloxVideoAspectMode.fit,
       };
     });
+    _scheduleOsdHide();
+  }
+
+  Future<void> _toggleMute() async {
+    if (_isMuted || _volume <= 0.0) {
+      final restored = _preMuteVolume > 0.05 ? _preMuteVolume : 1.0;
+      setState(() {
+        _isMuted = false;
+        _volume = restored;
+      });
+      await _player.setVolume(restored);
+    } else {
+      setState(() {
+        _preMuteVolume = _volume > 0.05 ? _volume : 1.0;
+        _isMuted = true;
+        _volume = 0.0;
+      });
+      await _player.setVolume(0.0);
+    }
+    _scheduleOsdHide();
+  }
+
+  Future<void> _adjustVolume(double delta) async {
+    final next = (_volume + delta).clamp(0.0, 1.0);
+    setState(() {
+      _volume = next;
+      _isMuted = next <= 0.001;
+      if (next > 0.05) {
+        _preMuteVolume = next;
+      }
+    });
+    await _player.setVolume(next);
+    _scheduleOsdHide();
+  }
+
+  List<String> _collectResolvedSources() {
+    final seen = <String>{};
+    final out = <String>[];
+    void addCandidate(String? raw) {
+      final u = (raw ?? '').trim();
+      if (u.isEmpty || seen.contains(u)) return;
+      seen.add(u);
+      out.add(u);
+    }
+
+    addCandidate(_activeUrl);
+    addCandidate(widget.streamUrl);
+    addCandidate(widget.fallbackStreamUrl);
+    for (final s in widget.sources) {
+      addCandidate(s);
+    }
+    return out;
+  }
+
+  String _classifySourceLabel(String url, int index) {
+    final lower = url.toLowerCase();
+    final provider = lower.contains('real-debrid') || lower.contains('rd.')
+        ? 'RD+'
+        : lower.contains('torbox') || lower.contains('tb.')
+            ? 'TB+'
+            : _isLiveMode
+                ? 'IPTV'
+                : 'Addon';
+    final quality = lower.contains('2160') || lower.contains('4k')
+        ? ' • 4K'
+        : lower.contains('1080')
+            ? ' • 1080p'
+            : lower.contains('720')
+                ? ' • 720p'
+                : '';
+    final host = Uri.tryParse(url)?.host ?? '';
+    final hostSuffix = host.isNotEmpty ? ' ($host)' : '';
+    return 'Source ${index + 1} • $provider$quality$hostSuffix';
+  }
+
+  Future<void> _openSourcesPicker() async {
+    final candidates = _collectResolvedSources();
+    if (!mounted) return;
+    setState(() => _showingModalSheet = true);
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF101726),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(color: _accentCyan.withValues(alpha: 0.45)),
+        ),
+        title: const Text(
+          'Select Stream Source',
+          style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800),
+        ),
+        content: SizedBox(
+          width: 440,
+          child: candidates.isEmpty
+              ? const Text(
+                  'No alternate streams available for this title.',
+                  style: TextStyle(color: Colors.white70),
+                )
+              : ListView.builder(
+                  shrinkWrap: true,
+                  itemCount: candidates.length,
+                  itemBuilder: (_, idx) {
+                    final url = candidates[idx];
+                    final isCurrent = url == _activeUrl;
+                    return ListTile(
+                      title: Text(
+                        _classifySourceLabel(url, idx),
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      subtitle: Text(
+                        url,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white54,
+                          fontSize: 11,
+                        ),
+                      ),
+                      trailing: isCurrent
+                          ? const Icon(Icons.check, color: _accentCyan)
+                          : null,
+                      onTap: () async {
+                        Navigator.pop(ctx);
+                        if (isCurrent) return;
+                        final resumePos =
+                            _isLiveMode ? null : _player.position.value;
+                        setState(() {
+                          _activeUrl = url;
+                          _triedFallbackUrl = false;
+                        });
+                        await _player.openStream(
+                          rawUrl: url,
+                          ownerId: _ownerId,
+                          isLive: _isLiveMode,
+                          headers: _mergedHeaders,
+                          customHeader: widget.customHeader,
+                          imdbId: widget.imdbId,
+                          isSeriesContent: _isSeriesContent,
+                          season: _activeSeason,
+                          episode: _activeEpisode,
+                          startPosition: resumePos,
+                        );
+                      },
+                    );
+                  },
+                ),
+        ),
+      ),
+    );
+    if (mounted) {
+      setState(() => _showingModalSheet = false);
+      _scheduleOsdHide();
+    }
+  }
+
+  Future<void> _toggleWatchlist() async {
+    final id = _watchlistId;
+    if (id.isEmpty) return;
+    final repo = FloxWatchlistRepository.instance;
+    final type = _watchlistMediaType;
+    if (repo.contains(id, type)) {
+      await repo.removeItem(id, type);
+    } else {
+      await repo.addItem(
+        FloxWatchlistItem(
+          tmdbId: id,
+          mediaType: type,
+          title: _activeTitle,
+          posterPath: widget.posterUrl,
+          releaseYear: '',
+          addedAt: DateTime.now().toUtc(),
+        ),
+      );
+    }
+    _scheduleOsdHide();
+  }
+
+  Future<void> _openInVlc() async {
+    final url = _activeUrl.trim();
+    if (url.isEmpty) return;
+    await _player.pause(ifOwnerId: _ownerId);
+
+    final parsed = Uri.tryParse(url);
+    final scheme = (parsed?.scheme ?? 'https').isNotEmpty ? parsed!.scheme : 'https';
+    final withoutScheme = url.replaceFirst(RegExp(r'^https?://'), '');
+    final encodedTitle = Uri.encodeComponent(_activeTitle);
+
+    final candidates = <Uri>[
+      if (kIsWeb) ...[
+        Uri.parse('vlc://$url'),
+        Uri.parse(
+          'intent://$withoutScheme#Intent;action=android.intent.action.VIEW;scheme=$scheme;type=video/*;S.title=$encodedTitle;end',
+        ),
+        if (parsed != null) parsed,
+      ] else ...[
+        Uri.parse('vlc://$url'),
+        Uri.parse(
+          'intent://$withoutScheme#Intent;action=android.intent.action.VIEW;scheme=$scheme;type=video/*;S.title=$encodedTitle;end',
+        ),
+        if (parsed != null) parsed,
+      ],
+    ];
+
+    var launched = false;
+    for (final uri in candidates) {
+      try {
+        if (await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+          launched = true;
+          break;
+        }
+      } catch (_) {}
+    }
+
+    if (!launched && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('No external player (VLC) found for this stream.'),
+          duration: Duration(seconds: 3),
+        ),
+      );
+    }
     _scheduleOsdHide();
   }
 
@@ -1280,174 +1585,79 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
                     },
                   ),
                 const SizedBox(height: 6),
-                Builder(
-                  builder: (context) {
-                    final showLiveZap = _isLiveMode &&
-                        (widget.channelQueue.length > 1 ||
-                            widget.onChannelZap != null);
-                    final showVodSeek = !_isLiveMode;
-                    final hasMidButtons = showLiveZap || showVodSeek;
-                    final deckOrder = <FocusNode>[
-                      _osdPlayFocusNode,
-                      if (hasMidButtons) _osdPrevFocusNode,
-                      if (hasMidButtons) _osdNextFocusNode,
-                      _osdAudioFocusNode,
-                      _osdSubFocusNode,
-                      _osdAspectFocusNode,
-                    ];
-
-                    KeyEventResult handleDeckKey(int idx, KeyEvent event) {
-                      if (event is! KeyDownEvent) return KeyEventResult.ignored;
-                      _scheduleOsdHide();
-                      final key = event.logicalKey;
-                      if (key == LogicalKeyboardKey.arrowRight) {
-                        if (idx + 1 < deckOrder.length &&
-                            deckOrder[idx + 1].canRequestFocus) {
-                          deckOrder[idx + 1].requestFocus();
-                        }
-                        return KeyEventResult.handled;
-                      }
-                      if (key == LogicalKeyboardKey.arrowLeft) {
-                        if (idx - 1 >= 0 &&
-                            deckOrder[idx - 1].canRequestFocus) {
-                          deckOrder[idx - 1].requestFocus();
-                        }
-                        return KeyEventResult.handled;
-                      }
-                      if (key == LogicalKeyboardKey.arrowUp) {
-                        if (_osdBackFocusNode.canRequestFocus) {
-                          _osdBackFocusNode.requestFocus();
-                        }
-                        return KeyEventResult.handled;
-                      }
-                      return KeyEventResult.ignored;
-                    }
-
-                    final audioIdx = hasMidButtons ? 3 : 1;
-                    final subIdx = hasMidButtons ? 4 : 2;
-                    final aspectIdx = hasMidButtons ? 5 : 3;
-
-                    return FocusTraversalGroup(
-                      policy: OrderedTraversalPolicy(),
-                      child: Row(
-                        children: [
-                          FocusTraversalOrder(
-                            order: const NumericFocusOrder(1),
-                            child: ValueListenableBuilder<bool>(
-                              valueListenable: _player.isPlaying,
-                              builder: (context, playing, _) => _OsdChipButton(
-                                focusNode: _osdPlayFocusNode,
-                                autofocus: true,
-                                icon: playing ? Icons.pause : Icons.play_arrow,
-                                label: playing ? 'Pause' : 'Play',
-                                highlight: true,
-                                onKeyEvent: (_, ev) => handleDeckKey(0, ev),
-                                onPressed: () {
-                                  if (playing) {
-                                    _player.pause();
-                                  } else {
-                                    _player.play();
-                                  }
-                                  _scheduleOsdHide();
-                                },
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          if (showLiveZap) ...[
-                            FocusTraversalOrder(
-                              order: const NumericFocusOrder(2),
-                              child: _OsdChipButton(
-                                focusNode: _osdPrevFocusNode,
-                                icon: Icons.skip_previous,
-                                label: 'Prev Ch',
-                                onKeyEvent: (_, ev) => handleDeckKey(1, ev),
-                                onPressed: () => _zapChannel(-1),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            FocusTraversalOrder(
-                              order: const NumericFocusOrder(3),
-                              child: _OsdChipButton(
-                                focusNode: _osdNextFocusNode,
-                                icon: Icons.skip_next,
-                                label: 'Next Ch',
-                                onKeyEvent: (_, ev) => handleDeckKey(2, ev),
-                                onPressed: () => _zapChannel(1),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                          ] else if (showVodSeek) ...[
-                            FocusTraversalOrder(
-                              order: const NumericFocusOrder(2),
-                              child: _OsdChipButton(
-                                focusNode: _osdPrevFocusNode,
-                                icon: Icons.replay_10,
-                                label: '-10s',
-                                onKeyEvent: (_, ev) => handleDeckKey(1, ev),
-                                onPressed: () {
-                                  _player.seekTo(_player.position.value -
-                                      const Duration(seconds: 10));
-                                  _scheduleOsdHide();
-                                },
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            FocusTraversalOrder(
-                              order: const NumericFocusOrder(3),
-                              child: _OsdChipButton(
-                                focusNode: _osdNextFocusNode,
-                                icon: Icons.forward_10,
-                                label: '+10s',
-                                onKeyEvent: (_, ev) => handleDeckKey(2, ev),
-                                onPressed: () {
-                                  _player.seekTo(_player.position.value +
-                                      const Duration(seconds: 10));
-                                  _scheduleOsdHide();
-                                },
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                          ],
-                          const Spacer(),
-                          FocusTraversalOrder(
-                            order: const NumericFocusOrder(4),
-                            child: _OsdChipButton(
-                              focusNode: _osdAudioFocusNode,
-                              icon: Icons.audiotrack,
-                              label: 'Audio',
-                              onKeyEvent: (_, ev) =>
-                                  handleDeckKey(audioIdx, ev),
-                              onPressed: _openAudioTrackPicker,
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          FocusTraversalOrder(
-                            order: const NumericFocusOrder(5),
-                            child: _OsdChipButton(
-                              focusNode: _osdSubFocusNode,
-                              icon: Icons.subtitles,
-                              label: 'Subtitles',
-                              onKeyEvent: (_, ev) => handleDeckKey(subIdx, ev),
-                              onPressed: _openSubtitlePicker,
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          FocusTraversalOrder(
-                            order: const NumericFocusOrder(6),
-                            child: _OsdChipButton(
-                              focusNode: _osdAspectFocusNode,
-                              icon: Icons.aspect_ratio,
-                              label: 'Aspect: $aspectLabel',
-                              onKeyEvent: (_, ev) =>
-                                  handleDeckKey(aspectIdx, ev),
-                              onPressed: _cycleAspectMode,
-                            ),
-                          ),
-                        ],
-                      ),
-                    );
-                  },
+                ValueListenableBuilder<bool>(
+                  valueListenable: _player.isPlaying,
+                  builder: (context, playing, _) => ListenableBuilder(
+                    listenable: FloxWatchlistRepository.instance,
+                    builder: (context, _) {
+                      final showWatchlist =
+                          !_isLiveMode && _watchlistId.isNotEmpty;
+                      final inWatchlist = showWatchlist &&
+                          FloxWatchlistRepository.instance
+                              .contains(_watchlistId, _watchlistMediaType);
+                      return FloxPlayerBottomControlBar(
+                        isLiveMode: _isLiveMode,
+                        showLiveZap: _isLiveMode &&
+                            (widget.channelQueue.length > 1 ||
+                                widget.onChannelZap != null),
+                        isSeriesContent: _isSeriesContent,
+                        canPrevEpisode: _canPrevEpisode,
+                        canNextEpisode: _canNextEpisode,
+                        isPlaying: playing,
+                        isMuted: _isMuted,
+                        showWatchlist: showWatchlist,
+                        inWatchlist: inWatchlist,
+                        aspectLabel: aspectLabel,
+                        playFocusNode: _osdPlayFocusNode,
+                        prevFocusNode: _osdPrevFocusNode,
+                        nextFocusNode: _osdNextFocusNode,
+                        prevEpFocusNode: _osdPrevEpFocusNode,
+                        nextEpFocusNode: _osdNextEpFocusNode,
+                        muteFocusNode: _osdMuteFocusNode,
+                        volDownFocusNode: _osdVolDownFocusNode,
+                        volUpFocusNode: _osdVolUpFocusNode,
+                        sourcesFocusNode: _osdSourcesFocusNode,
+                        watchlistFocusNode: _osdWatchlistFocusNode,
+                        audioFocusNode: _osdAudioFocusNode,
+                        subFocusNode: _osdSubFocusNode,
+                        aspectFocusNode: _osdAspectFocusNode,
+                        vlcFocusNode: _osdVlcFocusNode,
+                        backFocusNode: _osdBackFocusNode,
+                        onInteraction: _scheduleOsdHide,
+                        onPlayPause: () {
+                          if (playing) {
+                            _player.pause();
+                          } else {
+                            _player.play();
+                          }
+                          _scheduleOsdHide();
+                        },
+                        onPrevChannel: () => _zapChannel(-1),
+                        onNextChannel: () => _zapChannel(1),
+                        onSeekBackward: () {
+                          _player.seekTo(_player.position.value -
+                              const Duration(seconds: 10));
+                          _scheduleOsdHide();
+                        },
+                        onSeekForward: () {
+                          _player.seekTo(_player.position.value +
+                              const Duration(seconds: 10));
+                          _scheduleOsdHide();
+                        },
+                        onPrevEpisode: _playPrevInQueue,
+                        onNextEpisode: _playNextInQueue,
+                        onToggleMute: _toggleMute,
+                        onVolumeDown: () => _adjustVolume(-0.1),
+                        onVolumeUp: () => _adjustVolume(0.1),
+                        onOpenSources: _openSourcesPicker,
+                        onToggleWatchlist: _toggleWatchlist,
+                        onOpenAudio: _openAudioTrackPicker,
+                        onOpenSubtitles: _openSubtitlePicker,
+                        onCycleAspect: _cycleAspectMode,
+                        onOpenInVlc: _openInVlc,
+                      );
+                    },
+                  ),
                 ),
               ],
             ),
@@ -1459,12 +1669,335 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
   }
 }
 
+class FloxPlayerBottomControlBar extends StatelessWidget {
+  final bool isLiveMode;
+  final bool showLiveZap;
+  final bool isSeriesContent;
+  final bool canPrevEpisode;
+  final bool canNextEpisode;
+  final bool isPlaying;
+  final bool isMuted;
+  final bool showWatchlist;
+  final bool inWatchlist;
+  final String aspectLabel;
+
+  final FocusNode playFocusNode;
+  final FocusNode prevFocusNode;
+  final FocusNode nextFocusNode;
+  final FocusNode prevEpFocusNode;
+  final FocusNode nextEpFocusNode;
+  final FocusNode muteFocusNode;
+  final FocusNode volDownFocusNode;
+  final FocusNode volUpFocusNode;
+  final FocusNode sourcesFocusNode;
+  final FocusNode watchlistFocusNode;
+  final FocusNode audioFocusNode;
+  final FocusNode subFocusNode;
+  final FocusNode aspectFocusNode;
+  final FocusNode vlcFocusNode;
+  final FocusNode backFocusNode;
+
+  final VoidCallback onInteraction;
+  final VoidCallback onPlayPause;
+  final VoidCallback onPrevChannel;
+  final VoidCallback onNextChannel;
+  final VoidCallback onSeekBackward;
+  final VoidCallback onSeekForward;
+  final VoidCallback onPrevEpisode;
+  final VoidCallback onNextEpisode;
+  final VoidCallback onToggleMute;
+  final VoidCallback onVolumeDown;
+  final VoidCallback onVolumeUp;
+  final VoidCallback onOpenSources;
+  final VoidCallback onToggleWatchlist;
+  final VoidCallback onOpenAudio;
+  final VoidCallback onOpenSubtitles;
+  final VoidCallback onCycleAspect;
+  final VoidCallback onOpenInVlc;
+
+  const FloxPlayerBottomControlBar({
+    super.key,
+    required this.isLiveMode,
+    required this.showLiveZap,
+    required this.isSeriesContent,
+    required this.canPrevEpisode,
+    required this.canNextEpisode,
+    required this.isPlaying,
+    required this.isMuted,
+    required this.showWatchlist,
+    required this.inWatchlist,
+    required this.aspectLabel,
+    required this.playFocusNode,
+    required this.prevFocusNode,
+    required this.nextFocusNode,
+    required this.prevEpFocusNode,
+    required this.nextEpFocusNode,
+    required this.muteFocusNode,
+    required this.volDownFocusNode,
+    required this.volUpFocusNode,
+    required this.sourcesFocusNode,
+    required this.watchlistFocusNode,
+    required this.audioFocusNode,
+    required this.subFocusNode,
+    required this.aspectFocusNode,
+    required this.vlcFocusNode,
+    required this.backFocusNode,
+    required this.onInteraction,
+    required this.onPlayPause,
+    required this.onPrevChannel,
+    required this.onNextChannel,
+    required this.onSeekBackward,
+    required this.onSeekForward,
+    required this.onPrevEpisode,
+    required this.onNextEpisode,
+    required this.onToggleMute,
+    required this.onVolumeDown,
+    required this.onVolumeUp,
+    required this.onOpenSources,
+    required this.onToggleWatchlist,
+    required this.onOpenAudio,
+    required this.onOpenSubtitles,
+    required this.onCycleAspect,
+    required this.onOpenInVlc,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final showVodSeek = !isLiveMode;
+    final showSeriesEp = isSeriesContent;
+
+    final deckOrder = <FocusNode>[
+      playFocusNode,
+      if (showLiveZap || showVodSeek) prevFocusNode,
+      if (showLiveZap || showVodSeek) nextFocusNode,
+      if (showSeriesEp) prevEpFocusNode,
+      if (showSeriesEp) nextEpFocusNode,
+      muteFocusNode,
+      volDownFocusNode,
+      volUpFocusNode,
+      sourcesFocusNode,
+      if (showWatchlist) watchlistFocusNode,
+      audioFocusNode,
+      subFocusNode,
+      aspectFocusNode,
+      vlcFocusNode,
+    ];
+
+    KeyEventResult handleDeckKey(FocusNode node, KeyEvent event) {
+      if (event is! KeyDownEvent) return KeyEventResult.ignored;
+      onInteraction();
+      final idx = deckOrder.indexOf(node);
+      if (idx < 0) return KeyEventResult.ignored;
+      final key = event.logicalKey;
+      if (key == LogicalKeyboardKey.arrowRight) {
+        if (idx + 1 < deckOrder.length && deckOrder[idx + 1].canRequestFocus) {
+          deckOrder[idx + 1].requestFocus();
+        }
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.arrowLeft) {
+        if (idx - 1 >= 0 && deckOrder[idx - 1].canRequestFocus) {
+          deckOrder[idx - 1].requestFocus();
+        }
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.arrowUp) {
+        if (backFocusNode.canRequestFocus) {
+          backFocusNode.requestFocus();
+        }
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
+    }
+
+    int orderCounter = 1;
+    Widget wrapOrder(Widget child) => FocusTraversalOrder(
+          order: NumericFocusOrder((orderCounter++).toDouble()),
+          child: child,
+        );
+
+    return FocusTraversalGroup(
+      policy: OrderedTraversalPolicy(),
+      child: SizedBox(
+        width: double.infinity,
+        child: Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            wrapOrder(
+              _OsdChipButton(
+                focusNode: playFocusNode,
+                autofocus: true,
+                icon: isPlaying ? Icons.pause : Icons.play_arrow,
+                label: isPlaying ? 'Pause' : 'Play',
+                highlight: true,
+                onKeyEvent: (n, ev) => handleDeckKey(n, ev),
+                onPressed: onPlayPause,
+              ),
+            ),
+            if (showLiveZap) ...[
+              wrapOrder(
+                _OsdChipButton(
+                  focusNode: prevFocusNode,
+                  icon: Icons.skip_previous,
+                  label: 'Prev Ch',
+                  onKeyEvent: (n, ev) => handleDeckKey(n, ev),
+                  onPressed: onPrevChannel,
+                ),
+              ),
+              wrapOrder(
+                _OsdChipButton(
+                  focusNode: nextFocusNode,
+                  icon: Icons.skip_next,
+                  label: 'Next Ch',
+                  onKeyEvent: (n, ev) => handleDeckKey(n, ev),
+                  onPressed: onNextChannel,
+                ),
+              ),
+            ] else if (showVodSeek) ...[
+              wrapOrder(
+                _OsdChipButton(
+                  focusNode: prevFocusNode,
+                  icon: Icons.replay_10,
+                  label: '-10s',
+                  onKeyEvent: (n, ev) => handleDeckKey(n, ev),
+                  onPressed: onSeekBackward,
+                ),
+              ),
+              wrapOrder(
+                _OsdChipButton(
+                  focusNode: nextFocusNode,
+                  icon: Icons.forward_10,
+                  label: '+10s',
+                  onKeyEvent: (n, ev) => handleDeckKey(n, ev),
+                  onPressed: onSeekForward,
+                ),
+              ),
+            ],
+            if (showSeriesEp) ...[
+              wrapOrder(
+                _OsdChipButton(
+                  focusNode: prevEpFocusNode,
+                  icon: Icons.skip_previous_rounded,
+                  label: 'Prev Ep',
+                  enabled: canPrevEpisode,
+                  onKeyEvent: (n, ev) => handleDeckKey(n, ev),
+                  onPressed: onPrevEpisode,
+                ),
+              ),
+              wrapOrder(
+                _OsdChipButton(
+                  focusNode: nextEpFocusNode,
+                  icon: Icons.skip_next_rounded,
+                  label: 'Next Ep',
+                  enabled: canNextEpisode,
+                  onKeyEvent: (n, ev) => handleDeckKey(n, ev),
+                  onPressed: onNextEpisode,
+                ),
+              ),
+            ],
+            wrapOrder(
+              _OsdChipButton(
+                focusNode: muteFocusNode,
+                icon: isMuted ? Icons.volume_off : Icons.volume_up,
+                label: isMuted ? 'Unmute' : 'Mute',
+                highlight: isMuted,
+                onKeyEvent: (n, ev) => handleDeckKey(n, ev),
+                onPressed: onToggleMute,
+              ),
+            ),
+            wrapOrder(
+              _OsdChipButton(
+                focusNode: volDownFocusNode,
+                icon: Icons.volume_down,
+                label: 'Vol -',
+                onKeyEvent: (n, ev) => handleDeckKey(n, ev),
+                onPressed: onVolumeDown,
+              ),
+            ),
+            wrapOrder(
+              _OsdChipButton(
+                focusNode: volUpFocusNode,
+                icon: Icons.volume_up_rounded,
+                label: 'Vol +',
+                onKeyEvent: (n, ev) => handleDeckKey(n, ev),
+                onPressed: onVolumeUp,
+              ),
+            ),
+            wrapOrder(
+              _OsdChipButton(
+                focusNode: sourcesFocusNode,
+                icon: Icons.dns_outlined,
+                label: 'Sources',
+                onKeyEvent: (n, ev) => handleDeckKey(n, ev),
+                onPressed: onOpenSources,
+              ),
+            ),
+            if (showWatchlist)
+              wrapOrder(
+                _OsdChipButton(
+                  focusNode: watchlistFocusNode,
+                  icon: inWatchlist
+                      ? Icons.bookmark_added
+                      : Icons.bookmark_add_outlined,
+                  label: inWatchlist ? 'In Watchlist' : '+ Watchlist',
+                  highlight: inWatchlist,
+                  onKeyEvent: (n, ev) => handleDeckKey(n, ev),
+                  onPressed: onToggleWatchlist,
+                ),
+              ),
+            wrapOrder(
+              _OsdChipButton(
+                focusNode: audioFocusNode,
+                icon: Icons.audiotrack,
+                label: 'Audio',
+                onKeyEvent: (n, ev) => handleDeckKey(n, ev),
+                onPressed: onOpenAudio,
+              ),
+            ),
+            wrapOrder(
+              _OsdChipButton(
+                focusNode: subFocusNode,
+                icon: Icons.subtitles,
+                label: 'Subtitles',
+                onKeyEvent: (n, ev) => handleDeckKey(n, ev),
+                onPressed: onOpenSubtitles,
+              ),
+            ),
+            wrapOrder(
+              _OsdChipButton(
+                focusNode: aspectFocusNode,
+                icon: Icons.aspect_ratio,
+                label: 'Aspect: $aspectLabel',
+                onKeyEvent: (n, ev) => handleDeckKey(n, ev),
+                onPressed: onCycleAspect,
+              ),
+            ),
+            wrapOrder(
+              _OsdChipButton(
+                focusNode: vlcFocusNode,
+                icon: Icons.open_in_new,
+                label: 'Open in VLC',
+                highlight: true,
+                onKeyEvent: (n, ev) => handleDeckKey(n, ev),
+                onPressed: onOpenInVlc,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _OsdChipButton extends StatefulWidget {
   final FocusNode? focusNode;
   final bool autofocus;
   final IconData? icon;
   final String label;
   final bool highlight;
+  final bool enabled;
   final KeyEventResult Function(FocusNode, KeyEvent)? onKeyEvent;
   final VoidCallback onPressed;
 
@@ -1474,6 +2007,7 @@ class _OsdChipButton extends StatefulWidget {
     this.icon,
     required this.label,
     this.highlight = false,
+    this.enabled = true,
     this.onKeyEvent,
     required this.onPressed,
   });
@@ -1487,13 +2021,15 @@ class _OsdChipButtonState extends State<_OsdChipButton> {
 
   @override
   Widget build(BuildContext context) {
-    return FloxTvFocusable(
-      focusNode: widget.focusNode,
-      autofocus: widget.autofocus,
-      onFocusChange: (f) => setState(() => _focused = f),
-      onKeyEvent: widget.onKeyEvent,
-      onTap: widget.onPressed,
-      child: AnimatedScale(
+    return Opacity(
+      opacity: widget.enabled ? 1.0 : 0.42,
+      child: FloxTvFocusable(
+        focusNode: widget.focusNode,
+        autofocus: widget.autofocus,
+        onFocusChange: (f) => setState(() => _focused = f),
+        onKeyEvent: widget.onKeyEvent,
+        onTap: widget.enabled ? widget.onPressed : () {},
+        child: AnimatedScale(
         duration: const Duration(milliseconds: 110),
         scale: _focused ? 1.05 : 1.0,
         child: AnimatedContainer(
@@ -1542,6 +2078,7 @@ class _OsdChipButtonState extends State<_OsdChipButton> {
           ),
         ),
       ),
+    ),
     );
   }
 }
