@@ -27,10 +27,19 @@ fun resolveKeystoreFile(rawPath: String?): File? {
     return candidates.firstOrNull { it.exists() && it.isFile }
 }
 
-val releaseKeyAlias = keystoreProperties.getProperty("keyAlias")?.trim().orEmpty()
-val releaseKeyPassword = keystoreProperties.getProperty("keyPassword")?.trim().orEmpty()
-val releaseStorePassword = keystoreProperties.getProperty("storePassword")?.trim().orEmpty()
-val releaseStoreFile = resolveKeystoreFile(keystoreProperties.getProperty("storeFile"))
+val releaseKeyAlias = System.getenv("FLOX_KEY_ALIAS")?.trim()
+    ?.takeIf { it.isNotEmpty() }
+    ?: keystoreProperties.getProperty("keyAlias")?.trim().orEmpty()
+val releaseKeyPassword = System.getenv("FLOX_KEY_PASSWORD")?.trim()
+    ?.takeIf { it.isNotEmpty() }
+    ?: keystoreProperties.getProperty("keyPassword")?.trim().orEmpty()
+val releaseStorePassword = System.getenv("FLOX_KEYSTORE_PASSWORD")?.trim()
+    ?.takeIf { it.isNotEmpty() }
+    ?: keystoreProperties.getProperty("storePassword")?.trim().orEmpty()
+val releaseStoreFile = resolveKeystoreFile(
+    System.getenv("FLOX_KEYSTORE_PATH")?.trim()?.takeIf { it.isNotEmpty() }
+        ?: keystoreProperties.getProperty("storeFile")
+)
 val hasReleaseKeystore = releaseStoreFile != null &&
     releaseKeyAlias.isNotEmpty() &&
     releaseKeyPassword.isNotEmpty() &&

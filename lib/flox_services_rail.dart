@@ -58,7 +58,8 @@ class FloxStreamingServiceSpec {
 
   String networkQuery() => networkIds.join('|');
 
-  int get primaryLogoProviderId => defaultProviderIds.first;
+  int get primaryLogoProviderId =>
+      defaultProviderIds.isNotEmpty ? defaultProviderIds.first : 0;
 }
 
 /// Genre preset item for the Genres rail directly beneath the Services rail.
@@ -179,7 +180,8 @@ class FloxWatchProviderCatalog {
       accentColor: Color(0xFFF59E0B),
       defaultRegion: 'US',
       supportedRegions: ['US'],
-      defaultProviderIds: [636, 583],
+      defaultProviderIds: [34, 636, 583],
+      networkIds: [679, 636],
     ),
     FloxStreamingServiceSpec(
       id: 'tubi',
@@ -279,6 +281,78 @@ class FloxWatchProviderCatalog {
       defaultRegion: 'US',
       supportedRegions: ['US'],
       defaultProviderIds: [43],
+      networkIds: [318],
+    ),
+    FloxStreamingServiceSpec(
+      id: 'crunchyroll',
+      name: 'Crunchyroll',
+      shortCode: 'CR',
+      accentColor: Color(0xFFF97316),
+      defaultRegion: 'US',
+      supportedRegions: ['US'],
+      defaultProviderIds: [283],
+      networkIds: [1112],
+    ),
+    FloxStreamingServiceSpec(
+      id: 'criterion_channel',
+      name: 'Criterion Channel',
+      shortCode: 'CRIT',
+      accentColor: Color(0xFFE2E8F0),
+      defaultRegion: 'US',
+      supportedRegions: ['US'],
+      defaultProviderIds: [258],
+      languageTag: 'Cinema',
+    ),
+    FloxStreamingServiceSpec(
+      id: 'shudder',
+      name: 'Shudder',
+      shortCode: 'SHUD',
+      accentColor: Color(0xFFDC2626),
+      defaultRegion: 'US',
+      supportedRegions: ['US'],
+      defaultProviderIds: [99],
+      languageTag: 'Horror',
+    ),
+    FloxStreamingServiceSpec(
+      id: 'britbox',
+      name: 'BritBox',
+      shortCode: 'BRIT',
+      accentColor: Color(0xFF2563EB),
+      defaultRegion: 'US',
+      supportedRegions: ['US', 'GB'],
+      defaultProviderIds: [151],
+      languageTag: 'UK · US',
+    ),
+    FloxStreamingServiceSpec(
+      id: 'acorn_tv',
+      name: 'Acorn TV',
+      shortCode: 'ACORN',
+      accentColor: Color(0xFF10B981),
+      defaultRegion: 'US',
+      supportedRegions: ['US'],
+      defaultProviderIds: [87],
+      languageTag: 'Mystery',
+    ),
+    FloxStreamingServiceSpec(
+      id: 'bbc_iplayer',
+      name: 'BBC iPlayer',
+      shortCode: 'BBC',
+      accentColor: Color(0xFFEC4899),
+      defaultRegion: 'GB',
+      supportedRegions: ['GB'],
+      defaultProviderIds: [38],
+      networkIds: [4],
+      languageTag: 'UK',
+    ),
+    FloxStreamingServiceSpec(
+      id: 'rakuten_viki',
+      name: 'Rakuten Viki',
+      shortCode: 'VIKI',
+      accentColor: Color(0xFF0EA5E9),
+      defaultRegion: 'US',
+      supportedRegions: ['US'],
+      defaultProviderIds: [344],
+      languageTag: 'Asia · Drama',
     ),
     FloxStreamingServiceSpec(
       id: 'sun_nxt',
@@ -505,6 +579,17 @@ class FloxWatchProviderCatalog {
       283,
       73,
       300,
+      9,
+      34,
+      636,
+      43,
+      11,
+      258,
+      99,
+      151,
+      87,
+      538,
+      207,
     ],
     languageTag: 'All Global OTT',
     useTypographicCard: true,
@@ -757,8 +842,11 @@ class FloxWatchProviderCatalog {
     ),
   ];
 
-  /// Dedicated Rest of the World OTT row (12 services).
+  /// Dedicated Rest of the World OTT row (US/Global Majors, FAST, UK & Europe,
+  /// Asia-Pacific excl. Middle East, North & Latin America, Niche & Sports).
+  /// Explicitly excludes Middle East and Africa platforms.
   static const List<FloxStreamingServiceSpec> restOfWorldOttServices = [
+    // US / Global Majors
     FloxStreamingServiceSpec(
       id: 'netflix',
       name: 'Netflix',
@@ -768,6 +856,26 @@ class FloxWatchProviderCatalog {
       supportedRegions: ['US'],
       defaultProviderIds: [8],
       networkIds: [213],
+    ),
+    FloxStreamingServiceSpec(
+      id: 'prime_video',
+      name: 'Prime Video',
+      shortCode: 'PRIME',
+      accentColor: Color(0xFF00A8E1),
+      defaultRegion: 'US',
+      supportedRegions: ['US'],
+      defaultProviderIds: [9],
+      networkIds: [1024],
+    ),
+    FloxStreamingServiceSpec(
+      id: 'disney_plus',
+      name: 'Disney+',
+      shortCode: 'D+',
+      accentColor: Color(0xFF113CCF),
+      defaultRegion: 'US',
+      supportedRegions: ['US'],
+      defaultProviderIds: [337],
+      networkIds: [2739],
     ),
     FloxStreamingServiceSpec(
       id: 'apple_tv_plus',
@@ -781,7 +889,7 @@ class FloxWatchProviderCatalog {
     ),
     FloxStreamingServiceSpec(
       id: 'max',
-      name: 'Max',
+      name: 'Max / HBO Max',
       shortCode: 'MAX',
       accentColor: Color(0xFF3B82F6),
       defaultRegion: 'US',
@@ -800,16 +908,6 @@ class FloxWatchProviderCatalog {
       networkIds: [453],
     ),
     FloxStreamingServiceSpec(
-      id: 'peacock',
-      name: 'Peacock',
-      shortCode: 'PCK',
-      accentColor: Color(0xFFFACC15),
-      defaultRegion: 'US',
-      supportedRegions: ['US'],
-      defaultProviderIds: [386],
-      networkIds: [3353],
-    ),
-    FloxStreamingServiceSpec(
       id: 'paramount_plus',
       name: 'Paramount+',
       shortCode: 'P+',
@@ -820,32 +918,36 @@ class FloxWatchProviderCatalog {
       networkIds: [4330],
     ),
     FloxStreamingServiceSpec(
-      id: 'disney_plus',
-      name: 'Disney+',
-      shortCode: 'D+',
-      accentColor: Color(0xFF113CCF),
+      id: 'peacock',
+      name: 'Peacock',
+      shortCode: 'PCK',
+      accentColor: Color(0xFFFACC15),
       defaultRegion: 'US',
       supportedRegions: ['US'],
-      defaultProviderIds: [337],
-      networkIds: [2739],
+      defaultProviderIds: [386],
+      networkIds: [3353],
     ),
     FloxStreamingServiceSpec(
-      id: 'bbc_iplayer',
-      name: 'BBC iPlayer',
-      shortCode: 'BBC',
-      accentColor: Color(0xFFEC4899),
-      defaultRegion: 'GB',
-      supportedRegions: ['GB'],
-      defaultProviderIds: [38],
-    ),
-    FloxStreamingServiceSpec(
-      id: 'rakuten_viki',
-      name: 'Rakuten Viki',
-      shortCode: 'VIKI',
-      accentColor: Color(0xFF0EA5E9),
+      id: 'mgm_plus',
+      name: 'MGM+',
+      shortCode: 'MGM+',
+      accentColor: Color(0xFFF59E0B),
       defaultRegion: 'US',
       supportedRegions: ['US'],
-      defaultProviderIds: [344],
+      defaultProviderIds: [34, 636, 583],
+      networkIds: [679, 636],
+      languageTag: 'US · Originals',
+    ),
+    FloxStreamingServiceSpec(
+      id: 'starz',
+      name: 'Starz',
+      shortCode: 'STARZ',
+      accentColor: Color(0xFFCBD5E1),
+      defaultRegion: 'US',
+      supportedRegions: ['US'],
+      defaultProviderIds: [43],
+      networkIds: [318],
+      languageTag: 'US · Originals',
     ),
     FloxStreamingServiceSpec(
       id: 'crunchyroll',
@@ -855,7 +957,59 @@ class FloxWatchProviderCatalog {
       defaultRegion: 'US',
       supportedRegions: ['US'],
       defaultProviderIds: [283],
+      networkIds: [1112],
     ),
+    FloxStreamingServiceSpec(
+      id: 'mubi',
+      name: 'MUBI',
+      shortCode: 'MUBI',
+      accentColor: Color(0xFF00D4FF),
+      defaultRegion: 'US',
+      supportedRegions: ['US', 'IN', 'GB'],
+      defaultProviderIds: [11],
+      languageTag: 'Arthouse',
+    ),
+    FloxStreamingServiceSpec(
+      id: 'criterion_channel',
+      name: 'Criterion Channel',
+      shortCode: 'CRIT',
+      accentColor: Color(0xFFE2E8F0),
+      defaultRegion: 'US',
+      supportedRegions: ['US'],
+      defaultProviderIds: [258],
+      languageTag: 'Cinema',
+    ),
+    FloxStreamingServiceSpec(
+      id: 'shudder',
+      name: 'Shudder',
+      shortCode: 'SHUD',
+      accentColor: Color(0xFFDC2626),
+      defaultRegion: 'US',
+      supportedRegions: ['US'],
+      defaultProviderIds: [99],
+      languageTag: 'Horror',
+    ),
+    FloxStreamingServiceSpec(
+      id: 'britbox',
+      name: 'BritBox',
+      shortCode: 'BRIT',
+      accentColor: Color(0xFF2563EB),
+      defaultRegion: 'US',
+      supportedRegions: ['US', 'GB'],
+      defaultProviderIds: [151],
+      languageTag: 'UK · US',
+    ),
+    FloxStreamingServiceSpec(
+      id: 'acorn_tv',
+      name: 'Acorn TV',
+      shortCode: 'ACORN',
+      accentColor: Color(0xFF10B981),
+      defaultRegion: 'US',
+      supportedRegions: ['US'],
+      defaultProviderIds: [87],
+      languageTag: 'Mystery',
+    ),
+    // FAST / Free Ad-Supported
     FloxStreamingServiceSpec(
       id: 'tubi',
       name: 'Tubi',
@@ -864,6 +1018,7 @@ class FloxWatchProviderCatalog {
       defaultRegion: 'US',
       supportedRegions: ['US'],
       defaultProviderIds: [73],
+      languageTag: 'FAST · Free',
     ),
     FloxStreamingServiceSpec(
       id: 'pluto_tv',
@@ -873,6 +1028,402 @@ class FloxWatchProviderCatalog {
       defaultRegion: 'US',
       supportedRegions: ['US'],
       defaultProviderIds: [300],
+      languageTag: 'FAST · Free',
+    ),
+    FloxStreamingServiceSpec(
+      id: 'plex',
+      name: 'Plex Free',
+      shortCode: 'PLEX',
+      accentColor: Color(0xFFE5A00D),
+      defaultRegion: 'US',
+      supportedRegions: ['US', 'IN'],
+      defaultProviderIds: [538],
+      languageTag: 'FAST · Free',
+    ),
+    FloxStreamingServiceSpec(
+      id: 'roku_channel',
+      name: 'The Roku Channel',
+      shortCode: 'ROKU',
+      accentColor: Color(0xFF9333EA),
+      defaultRegion: 'US',
+      supportedRegions: ['US'],
+      defaultProviderIds: [207],
+      languageTag: 'FAST · Free',
+    ),
+    FloxStreamingServiceSpec(
+      id: 'samsung_tv_plus',
+      name: 'Samsung TV Plus',
+      shortCode: 'STVP',
+      accentColor: Color(0xFF38BDF8),
+      defaultRegion: 'US',
+      supportedRegions: ['US'],
+      defaultProviderIds: const [],
+      languageTag: 'FAST · Free',
+      useTypographicCard: true,
+    ),
+    // UK & Europe
+    FloxStreamingServiceSpec(
+      id: 'bbc_iplayer',
+      name: 'BBC iPlayer',
+      shortCode: 'BBC',
+      accentColor: Color(0xFFEC4899),
+      defaultRegion: 'GB',
+      supportedRegions: ['GB'],
+      defaultProviderIds: [38],
+      networkIds: [4],
+      languageTag: 'UK',
+    ),
+    FloxStreamingServiceSpec(
+      id: 'itvx',
+      name: 'ITVX',
+      shortCode: 'ITVX',
+      accentColor: Color(0xFF84CC16),
+      defaultRegion: 'GB',
+      supportedRegions: ['GB'],
+      defaultProviderIds: [41],
+      networkIds: [9],
+      languageTag: 'UK',
+    ),
+    FloxStreamingServiceSpec(
+      id: 'channel_4',
+      name: 'Channel 4',
+      shortCode: 'CH4',
+      accentColor: Color(0xFF22D3EE),
+      defaultRegion: 'GB',
+      supportedRegions: ['GB'],
+      defaultProviderIds: [103],
+      networkIds: [26],
+      languageTag: 'UK',
+    ),
+    FloxStreamingServiceSpec(
+      id: 'now_sky',
+      name: 'NOW / Sky',
+      shortCode: 'NOW',
+      accentColor: Color(0xFF10B981),
+      defaultRegion: 'GB',
+      supportedRegions: ['GB'],
+      defaultProviderIds: [39],
+      networkIds: [214],
+      languageTag: 'UK',
+    ),
+    FloxStreamingServiceSpec(
+      id: 'canal_plus',
+      name: 'Canal+',
+      shortCode: 'CANAL+',
+      accentColor: Color(0xFFF43F5E),
+      defaultRegion: 'FR',
+      supportedRegions: ['FR'],
+      defaultProviderIds: [381],
+      networkIds: [285],
+      languageTag: 'France',
+    ),
+    FloxStreamingServiceSpec(
+      id: 'arte',
+      name: 'Arte',
+      shortCode: 'ARTE',
+      accentColor: Color(0xFFFB923C),
+      defaultRegion: 'FR',
+      supportedRegions: ['FR', 'DE'],
+      defaultProviderIds: [234],
+      networkIds: [662],
+      languageTag: 'FR · DE',
+    ),
+    FloxStreamingServiceSpec(
+      id: 'viaplay',
+      name: 'Viaplay',
+      shortCode: 'VIA',
+      accentColor: Color(0xFFEF4444),
+      defaultRegion: 'SE',
+      supportedRegions: ['SE'],
+      defaultProviderIds: [76],
+      networkIds: [3157],
+      languageTag: 'Nordics',
+    ),
+    FloxStreamingServiceSpec(
+      id: 'movistar_plus',
+      name: 'Movistar+',
+      shortCode: 'MOV+',
+      accentColor: Color(0xFF0EA5E9),
+      defaultRegion: 'ES',
+      supportedRegions: ['ES'],
+      defaultProviderIds: [149],
+      networkIds: [1303],
+      languageTag: 'Spain',
+    ),
+    FloxStreamingServiceSpec(
+      id: 'rtl_plus',
+      name: 'RTL+',
+      shortCode: 'RTL+',
+      accentColor: Color(0xFFF97316),
+      defaultRegion: 'DE',
+      supportedRegions: ['DE'],
+      defaultProviderIds: [298],
+      networkIds: [1016],
+      languageTag: 'Germany',
+    ),
+    // Asia-Pacific (Excl. Middle East)
+    FloxStreamingServiceSpec(
+      id: 'rakuten_viki',
+      name: 'Rakuten Viki',
+      shortCode: 'VIKI',
+      accentColor: Color(0xFF0EA5E9),
+      defaultRegion: 'US',
+      supportedRegions: ['US'],
+      defaultProviderIds: [344],
+      languageTag: 'Asia · Drama',
+    ),
+    FloxStreamingServiceSpec(
+      id: 'iqiyi',
+      name: 'iQIYI',
+      shortCode: 'iQIYI',
+      accentColor: Color(0xFF22C55E),
+      defaultRegion: 'US',
+      supportedRegions: ['US'],
+      defaultProviderIds: [581],
+      networkIds: [1330],
+      languageTag: 'Asia · C-Drama',
+    ),
+    FloxStreamingServiceSpec(
+      id: 'wetv',
+      name: 'WeTV',
+      shortCode: 'WETV',
+      accentColor: Color(0xFFFB923C),
+      defaultRegion: 'US',
+      supportedRegions: ['US'],
+      defaultProviderIds: const [],
+      networkIds: [2007],
+      languageTag: 'Asia · C-Drama',
+      useTypographicCard: true,
+    ),
+    FloxStreamingServiceSpec(
+      id: 'viu',
+      name: 'Viu',
+      shortCode: 'VIU',
+      accentColor: Color(0xFFFACC15),
+      defaultRegion: 'HK',
+      supportedRegions: ['HK', 'SG', 'TH'],
+      defaultProviderIds: [158],
+      networkIds: [2146],
+      languageTag: 'Asia',
+    ),
+    FloxStreamingServiceSpec(
+      id: 'bilibili',
+      name: 'Bilibili',
+      shortCode: 'BILI',
+      accentColor: Color(0xFF38BDF8),
+      defaultRegion: 'US',
+      supportedRegions: ['US'],
+      defaultProviderIds: const [],
+      networkIds: [1605],
+      languageTag: 'Anime · Asia',
+      useTypographicCard: true,
+    ),
+    FloxStreamingServiceSpec(
+      id: 'tving',
+      name: 'TVING',
+      shortCode: 'TVING',
+      accentColor: Color(0xFFEF4444),
+      defaultRegion: 'KR',
+      supportedRegions: ['KR'],
+      defaultProviderIds: [1883],
+      networkIds: [3897],
+      languageTag: 'Korea',
+    ),
+    FloxStreamingServiceSpec(
+      id: 'wavve',
+      name: 'Wavve',
+      shortCode: 'WAVVE',
+      accentColor: Color(0xFF3B82F6),
+      defaultRegion: 'KR',
+      supportedRegions: ['KR'],
+      defaultProviderIds: [356],
+      networkIds: [3357],
+      languageTag: 'Korea',
+    ),
+    FloxStreamingServiceSpec(
+      id: 'coupang_play',
+      name: 'Coupang Play',
+      shortCode: 'CPNG',
+      accentColor: Color(0xFF0EA5E9),
+      defaultRegion: 'KR',
+      supportedRegions: ['KR'],
+      defaultProviderIds: const [],
+      networkIds: [4929],
+      languageTag: 'Korea',
+      useTypographicCard: true,
+    ),
+    FloxStreamingServiceSpec(
+      id: 'u_next',
+      name: 'U-NEXT',
+      shortCode: 'UNEXT',
+      accentColor: Color(0xFF38BDF8),
+      defaultRegion: 'JP',
+      supportedRegions: ['JP'],
+      defaultProviderIds: [84],
+      languageTag: 'Japan',
+    ),
+    FloxStreamingServiceSpec(
+      id: 'stan',
+      name: 'Stan',
+      shortCode: 'STAN',
+      accentColor: Color(0xFF2563EB),
+      defaultRegion: 'AU',
+      supportedRegions: ['AU'],
+      defaultProviderIds: [21],
+      networkIds: [2277],
+      languageTag: 'Australia',
+    ),
+    FloxStreamingServiceSpec(
+      id: 'binge',
+      name: 'Binge',
+      shortCode: 'BINGE',
+      accentColor: Color(0xFFF97316),
+      defaultRegion: 'AU',
+      supportedRegions: ['AU'],
+      defaultProviderIds: [385],
+      languageTag: 'Australia',
+    ),
+    FloxStreamingServiceSpec(
+      id: 'tvnz_plus',
+      name: 'TVNZ+',
+      shortCode: 'TVNZ+',
+      accentColor: Color(0xFF14B8A6),
+      defaultRegion: 'NZ',
+      supportedRegions: ['NZ'],
+      defaultProviderIds: [395],
+      languageTag: 'New Zealand',
+    ),
+    // North & Latin America
+    FloxStreamingServiceSpec(
+      id: 'crave',
+      name: 'Crave',
+      shortCode: 'CRAVE',
+      accentColor: Color(0xFF3B82F6),
+      defaultRegion: 'CA',
+      supportedRegions: ['CA'],
+      defaultProviderIds: [230],
+      networkIds: [1691],
+      languageTag: 'Canada',
+    ),
+    FloxStreamingServiceSpec(
+      id: 'cbc_gem',
+      name: 'CBC Gem',
+      shortCode: 'CBC',
+      accentColor: Color(0xFFEF4444),
+      defaultRegion: 'CA',
+      supportedRegions: ['CA'],
+      defaultProviderIds: [314],
+      networkIds: [23],
+      languageTag: 'Canada',
+    ),
+    FloxStreamingServiceSpec(
+      id: 'globoplay',
+      name: 'Globoplay',
+      shortCode: 'GLOBO',
+      accentColor: Color(0xFFF43F5E),
+      defaultRegion: 'BR',
+      supportedRegions: ['BR'],
+      defaultProviderIds: [307],
+      networkIds: [3290],
+      languageTag: 'Brazil',
+    ),
+    FloxStreamingServiceSpec(
+      id: 'vix',
+      name: 'ViX',
+      shortCode: 'ViX',
+      accentColor: Color(0xFFF97316),
+      defaultRegion: 'MX',
+      supportedRegions: ['MX', 'US'],
+      defaultProviderIds: [457],
+      languageTag: 'LATAM',
+    ),
+    FloxStreamingServiceSpec(
+      id: 'claro_video',
+      name: 'Claro Video',
+      shortCode: 'CLARO',
+      accentColor: Color(0xFFDC2626),
+      defaultRegion: 'MX',
+      supportedRegions: ['MX'],
+      defaultProviderIds: [167],
+      languageTag: 'LATAM',
+    ),
+    FloxStreamingServiceSpec(
+      id: 'mercado_play',
+      name: 'Mercado Play',
+      shortCode: 'MPLAY',
+      accentColor: Color(0xFFFACC15),
+      defaultRegion: 'MX',
+      supportedRegions: ['MX', 'AR'],
+      defaultProviderIds: const [],
+      languageTag: 'LATAM · Free',
+      useTypographicCard: true,
+    ),
+    // Niche & Sports
+    FloxStreamingServiceSpec(
+      id: 'dazn',
+      name: 'DAZN',
+      shortCode: 'DAZN',
+      accentColor: Color(0xFFFACC15),
+      defaultRegion: 'US',
+      supportedRegions: ['US'],
+      defaultProviderIds: const [],
+      languageTag: 'Live Sports',
+      useTypographicCard: true,
+    ),
+    FloxStreamingServiceSpec(
+      id: 'espn_plus',
+      name: 'ESPN+',
+      shortCode: 'ESPN+',
+      accentColor: Color(0xFFEF4444),
+      defaultRegion: 'US',
+      supportedRegions: ['US'],
+      defaultProviderIds: const [],
+      networkIds: [29],
+      languageTag: 'Sports',
+      useTypographicCard: true,
+    ),
+    FloxStreamingServiceSpec(
+      id: 'f1_tv',
+      name: 'F1 TV',
+      shortCode: 'F1 TV',
+      accentColor: Color(0xFFE10600),
+      defaultRegion: 'US',
+      supportedRegions: ['US'],
+      defaultProviderIds: const [],
+      languageTag: 'Motorsport',
+      useTypographicCard: true,
+    ),
+    FloxStreamingServiceSpec(
+      id: 'nba_league_pass',
+      name: 'NBA League Pass',
+      shortCode: 'NBA',
+      accentColor: Color(0xFF2563EB),
+      defaultRegion: 'US',
+      supportedRegions: ['US'],
+      defaultProviderIds: const [],
+      languageTag: 'Basketball',
+      useTypographicCard: true,
+    ),
+    FloxStreamingServiceSpec(
+      id: 'curiosity_stream',
+      name: 'CuriosityStream',
+      shortCode: 'CURIO',
+      accentColor: Color(0xFFF59E0B),
+      defaultRegion: 'US',
+      supportedRegions: ['US'],
+      defaultProviderIds: [190],
+      languageTag: 'Docs · Science',
+    ),
+    FloxStreamingServiceSpec(
+      id: 'nebula',
+      name: 'Nebula',
+      shortCode: 'NEBULA',
+      accentColor: Color(0xFF38BDF8),
+      defaultRegion: 'US',
+      supportedRegions: ['US'],
+      defaultProviderIds: const [],
+      languageTag: 'Creators · Docs',
+      useTypographicCard: true,
     ),
   ];
 
@@ -903,8 +1454,14 @@ class FloxWatchProviderCatalog {
     384: 'https://image.tmdb.org/t/p/w185/jbe4gVSfRlbPTdESXhEKpornsfu.jpg', // HBO Max legacy
     15: 'https://image.tmdb.org/t/p/w185/bxBlRPEPpMVDc4jMhSrTf2339DW.jpg', // Hulu
     531: 'https://image.tmdb.org/t/p/w185/h5DcR0J2EESLitnhR8xLG1QymTE.jpg', // Paramount+
+    34: 'https://image.tmdb.org/t/p/w185/efu1Cqc63XrPBoreYnf2mn0Nizj.jpg', // MGM+
     636: 'https://image.tmdb.org/t/p/w185/efu1Cqc63XrPBoreYnf2mn0Nizj.jpg', // MGM+
     583: 'https://image.tmdb.org/t/p/w185/efu1Cqc63XrPBoreYnf2mn0Nizj.jpg', // MGM+ alt
+    258: 'https://www.google.com/s2/favicons?domain=criterionchannel.com&sz=256', // Criterion Channel
+    99: 'https://www.google.com/s2/favicons?domain=shudder.com&sz=256', // Shudder
+    151: 'https://www.google.com/s2/favicons?domain=britbox.com&sz=256', // BritBox
+    87: 'https://www.google.com/s2/favicons?domain=acorn.tv&sz=256', // Acorn TV
+    190: 'https://www.google.com/s2/favicons?domain=curiositystream.com&sz=256', // CuriosityStream
     73: 'https://image.tmdb.org/t/p/w185/zLYr7OPvpskMA4S79E3vlCi71iC.jpg', // Tubi
     11: 'https://image.tmdb.org/t/p/w185/fj9Y8iIMFUC6952HwxbGixTQPb7.jpg', // MUBI
     237: 'https://www.google.com/s2/favicons?domain=sonyliv.com&sz=256', // SonyLIV
@@ -1005,40 +1562,63 @@ class FloxWatchProviderCatalog {
     };
 
     try {
+      const regions = [
+        'US',
+        'IN',
+        'GB',
+        'FR',
+        'DE',
+        'KR',
+        'JP',
+        'AU',
+        'CA',
+        'BR',
+        'MX',
+        'ES',
+        'SE',
+        'NZ',
+        'HK',
+      ];
       for (final path in const [
         '/3/watch/providers/movie',
         '/3/watch/providers/tv',
       ]) {
-        for (final region in const ['US', 'IN']) {
-          final req = FloxIptvIngestionService.buildTmdbRequest(
-            path,
-            queryParameters: {
-              'language': 'en-US',
-              'watch_region': region,
-            },
-            apiKeyOrToken: apiKey,
-          );
-          final res = await FloxIptvIngestionService.resilientGet(
-            req.uri.toString(),
-            extraHeaders: req.headers,
-            timeout: const Duration(seconds: 6),
-          );
-          if (res.statusCode != 200) continue;
-          final decoded =
-              jsonDecode(utf8.decode(res.bodyBytes, allowMalformed: true));
-          final list = (decoded is Map ? decoded['results'] as List? : null) ??
-              const [];
-          for (final raw in list) {
-            if (raw is! Map) continue;
-            final pid = raw['provider_id'] is int
-                ? raw['provider_id'] as int
-                : int.tryParse((raw['provider_id'] ?? '').toString());
-            if (pid == null || !wantedIds.contains(pid)) continue;
-            final logoPath = (raw['logo_path'] ?? '').toString().trim();
-            if (logoPath.isEmpty) continue;
-            merged[pid] = 'https://image.tmdb.org/t/p/w185$logoPath';
-          }
-        }
+        await Future.wait([
+          for (final region in regions)
+            () async {
+              try {
+                final req = FloxIptvIngestionService.buildTmdbRequest(
+                  path,
+                  queryParameters: {
+                    'language': 'en-US',
+                    'watch_region': region,
+                  },
+                  apiKeyOrToken: apiKey,
+                );
+                final res = await FloxIptvIngestionService.resilientGet(
+                  req.uri.toString(),
+                  extraHeaders: req.headers,
+                  timeout: const Duration(seconds: 6),
+                );
+                if (res.statusCode != 200) return;
+                final decoded =
+                    jsonDecode(utf8.decode(res.bodyBytes, allowMalformed: true));
+                final list =
+                    (decoded is Map ? decoded['results'] as List? : null) ??
+                        const [];
+                for (final raw in list) {
+                  if (raw is! Map) continue;
+                  final pid = raw['provider_id'] is int
+                      ? raw['provider_id'] as int
+                      : int.tryParse((raw['provider_id'] ?? '').toString());
+                  if (pid == null || !wantedIds.contains(pid)) continue;
+                  final logoPath = (raw['logo_path'] ?? '').toString().trim();
+                  if (logoPath.isEmpty) continue;
+                  merged[pid] = 'https://image.tmdb.org/t/p/w185$logoPath';
+                }
+              } catch (_) {}
+            }(),
+        ]);
       }
 
       if (merged.isNotEmpty) {

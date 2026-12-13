@@ -3,6 +3,7 @@ package com.flox.app.flox
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
@@ -25,6 +26,16 @@ class MainActivity : FlutterActivity() {
                     }
                     "getFilesDir" -> {
                         result.success(filesDir.absolutePath)
+                    }
+                    "getExternalFilesDir" -> {
+                        result.success(getExternalFilesDir(null)?.absolutePath)
+                    }
+                    "getDownloadsDir" -> {
+                        @Suppress("DEPRECATION")
+                        val downloads = Environment.getExternalStoragePublicDirectory(
+                            Environment.DIRECTORY_DOWNLOADS
+                        )
+                        result.success(downloads?.absolutePath)
                     }
                     "canRequestPackageInstalls" -> {
                         val allowed = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

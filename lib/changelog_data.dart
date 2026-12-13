@@ -13,6 +13,15 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.2.13',
+      title: 'Wave 11.1: Expanded Global OTT Directory, Persistent Connection Backup & Cloud Vault D-Pad Fix',
+      changes: [
+        'Expanded Global & Regional OTT directory across US/Global Majors (including MGM+ & Starz), FAST, UK & Europe, Asia-Pacific, North & Latin America, and Niche & Sports while excluding Middle East & Africa platforms',
+        'Added atomic external JSON snapshot backup (Download/Flox/flox_connections_backup.json) with app-external fallback, automatic startup restore when local storage is empty, defensive Android Keystore error handling, and consistent release signing',
+        'Fixed Shared Cloud Vault (Firebase) modal Fire TV D-pad focus trap, 4-way Email <-> Password <-> Action Buttons traversal, and high-contrast focused button styling',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.2.12',
       title: 'Wave 11: JioHotstar Local Logo Asset & Dynamic Per-OTT Catalog Fetching',
       changes: [

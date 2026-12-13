@@ -451,3 +451,19 @@ Future<String?> readPersistentAppConfigFile(String fileName) async {
     return null;
   }
 }
+
+Future<void> writeExternalConnectionsBackup(String content) async {
+  try {
+    web.window.localStorage.setItem('flox_connections_backup_v1', content);
+  } catch (_) {}
+}
+
+Future<String?> readExternalConnectionsBackup() async {
+  try {
+    final raw = web.window.localStorage.getItem('flox_connections_backup_v1');
+    if (raw == null || raw.trim().isEmpty) return null;
+    return raw;
+  } catch (_) {
+    return null;
+  }
+}

@@ -1,11 +1,11 @@
 {
   "app_name": "FLOX",
-  "version": "1.2.12",
-  "build_number": "41",
-  "buildNumber": 41,
+  "version": "1.2.13",
+  "build_number": "42",
+  "buildNumber": 42,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.12+41/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.12+41/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.12+41/app-release.apk",
-  "notes": "v1.2.12+41: Wave 11 — JioHotstar local logo asset (122|220 IN) and dynamic per-OTT TMDB catalog fetching with isolated (providerId, watchRegion, mediaType) state, All OTT category queries, and with_networks fallback."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.13+42/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.13+42/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.13+42/app-release.apk",
+  "notes": "v1.2.13+42: Wave 11.1 — Expanded global & regional OTT directory (including MGM+ & Starz, excluding Middle East & Africa), persistent external connection backup (Download/Flox/flox_connections_backup.json) with Keystore resilience & consistent release signing, and Shared Cloud Vault modal D-pad traversal & focus contrast fix."
 }

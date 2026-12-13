@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'addons_screen.dart';
 import 'flox_platform_io.dart' as flox_io;
 import 'iptv_ingestion.dart';
 import 'services/firebase_vault_service.dart';
+import 'services/home_layout_store.dart';
 import 'settings_screen.dart';
 import 'settings_theme_store.dart';
 
@@ -360,16 +362,25 @@ class FloxProfileStorage {
     FloxSettingsStore.lastSyncUpdatedAt = '';
     FloxSettingsStore.webCorsProxyUrl = '';
 
-    var rawConnJson = prefs.getString(_connectionsKey);
-    if (rawConnJson == null || rawConnJson.isEmpty) {
+    var rawConnJson = '';
+    try {
+      rawConnJson = prefs.getString(_connectionsKey) ?? '';
+    } on PlatformException catch (e) {
+      debugPrint('Keystore/Prefs read warning for $_connectionsKey: $e');
+    } catch (e) {
+      debugPrint('Prefs read warning for $_connectionsKey: $e');
+    }
+    if (rawConnJson.isEmpty) {
       final diskBackup =
           await flox_io.readPersistentAppConfigFile(_persistentConfigFileName);
       if (diskBackup != null && diskBackup.isNotEmpty) {
         rawConnJson = diskBackup;
-        await prefs.setString(_connectionsKey, diskBackup);
+        try {
+          await prefs.setString(_connectionsKey, diskBackup);
+        } catch (_) {}
       }
     }
-    if (rawConnJson != null && rawConnJson.isNotEmpty) {
+    if (rawConnJson.isNotEmpty) {
       try {
         final decoded = jsonDecode(rawConnJson) as Map<String, dynamic>;
         await applyMasterConnectionsConfig(
@@ -426,7 +437,7 @@ class FloxProfileStorage {
     AddonsRegistry.notifyChanged();
     unawaited(AddonsRegistry.refreshInstalledAndExternalAddons());
 
-    final rawExtended = prefs.getString(_extendedKey);
+    final rawExtended = _safePrefsGetString(prefs, _extendedKey);
     if (rawExtended != null && rawExtended.isNotEmpty) {
       try {
         final decodedExt = jsonDecode(rawExtended);
@@ -437,6 +448,59 @@ class FloxProfileStorage {
     } else {
       FloxExtendedSettingsStore.resetAppearanceEverything();
       FloxExtendedSettingsStore.restoreMetadataDefaults();
+    }
+
+    // 4. Auto-restore from Download/Flox/flox_connections_backup.json if local
+    // SharedPreferences has no configured connections/keys (e.g. after reinstall
+    // or Keystore reset).
+    if (!hasAnyConfiguredConnection()) {
+      await tryRestoreFromExternalBackup(persist: true);
+    }
+  }
+
+  static String? _safePrefsGetString(SharedPreferences prefs, String key) {
+    try {
+      return prefs.getString(key);
+    } on PlatformException catch (e) {
+      debugPrint('Keystore/Prefs read warning ($key): $e');
+      return null;
+    } catch (e) {
+      debugPrint('Prefs read warning ($key): $e');
+      return null;
+    }
+  }
+
+  static bool hasAnyConfiguredConnection() {
+    if (normalizeTmdbCredential(FloxSettingsStore.tmdbApiKey).isNotEmpty) {
+      return true;
+    }
+    if (FloxSettingsStore.iptvSources.isNotEmpty) return true;
+    for (final conn in FloxSettingsStore.connections) {
+      if (conn.isConnected ||
+          conn.apiKey.trim().isNotEmpty ||
+          conn.serverUrl.trim().isNotEmpty) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  static Future<bool> tryRestoreFromExternalBackup({
+    bool persist = true,
+  }) async {
+    try {
+      final raw = await flox_io.readExternalConnectionsBackup();
+      if (raw == null || raw.trim().isEmpty) return false;
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return false;
+      final count = await restoreConnectionsFromBackupMap(
+        Map<String, dynamic>.from(decoded),
+        persist: persist,
+      );
+      return count > 0 || hasAnyConfiguredConnection();
+    } catch (e) {
+      debugPrint('External backup restore warning: $e');
+      return false;
     }
   }
 
@@ -690,52 +754,221 @@ class FloxProfileStorage {
     return updatedCount;
   }
 
-  static Future<void> saveConnections() async {
-    final prefs = await SharedPreferences.getInstance();
-    await mirrorTmdbKeyToPrefs(FloxSettingsStore.tmdbApiKey, prefs: prefs);
-    final out = exportMasterConnectionsConfig();
-    final encoded = jsonEncode(out);
-    await prefs.setString(_connectionsKey, encoded);
-    await flox_io.writePersistentAppConfigFile(
-      _persistentConfigFileName,
-      const JsonEncoder.withIndent('  ').convert(out),
+  static Map<String, dynamic> buildConnectionsBackupSnapshot() {
+    final snapshot = exportMasterConnectionsConfig();
+    snapshot['_schema'] = 'flox_connections_backup_v1';
+    snapshot['_stremio_addons'] =
+        AddonsRegistry.sharedStremioAddons.map((a) => a.toJson()).toList();
+    snapshot['_torrent_engines'] =
+        AddonsRegistry.sharedTorrentEngines.map((a) => a.toJson()).toList();
+    snapshot['_cs_repos'] =
+        AddonsRegistry.sharedCloudStreamRepos.map((a) => a.toJson()).toList();
+    snapshot['_extended_settings'] = FloxExtendedSettingsStore.toJson();
+    snapshot['_home_layout'] = FloxHomeLayoutStore.instance.toJson();
+    snapshot['_default_player_mode'] = FloxSettingsStore.defaultPlayer.index;
+    return snapshot;
+  }
+
+  static Future<void> writeConnectionsBackupSnapshot() async {
+    try {
+      final snapshot = buildConnectionsBackupSnapshot();
+      await flox_io.writeExternalConnectionsBackup(
+        const JsonEncoder.withIndent('  ').convert(snapshot),
+      );
+    } catch (e) {
+      debugPrint('writeConnectionsBackupSnapshot warning: $e');
+    }
+  }
+
+  static Future<int> restoreConnectionsFromBackupMap(
+    Map<String, dynamic> decoded, {
+    bool persist = true,
+  }) async {
+    final count = await applyMasterConnectionsConfig(
+      decoded,
+      persist: false,
+      hydrateIptvCache: true,
     );
+
+    List<FloxExtensionItem>? decodeAddonList(Object? raw) {
+      if (raw is! List) return null;
+      try {
+        return raw
+            .whereType<Map>()
+            .map((e) => FloxExtensionItem.fromJson(Map<String, dynamic>.from(e)))
+            .toList();
+      } catch (_) {
+        return null;
+      }
+    }
+
+    final restoredAddons = decodeAddonList(decoded['_stremio_addons']);
+    if (restoredAddons != null && restoredAddons.isNotEmpty) {
+      AddonsRegistry.mergeRestoredList(
+        AddonsRegistry.sharedStremioAddons,
+        AddonsRegistry.defaultStremioAddons(),
+        restoredAddons,
+      );
+    }
+    final restoredEngines = decodeAddonList(decoded['_torrent_engines']);
+    if (restoredEngines != null && restoredEngines.isNotEmpty) {
+      AddonsRegistry.mergeRestoredList(
+        AddonsRegistry.sharedTorrentEngines,
+        AddonsRegistry.defaultTorrentEngines(),
+        restoredEngines,
+      );
+    }
+    final restoredRepos = decodeAddonList(decoded['_cs_repos']);
+    if (restoredRepos != null && restoredRepos.isNotEmpty) {
+      AddonsRegistry.mergeRestoredList(
+        AddonsRegistry.sharedCloudStreamRepos,
+        AddonsRegistry.defaultCloudStreamRepos(),
+        restoredRepos,
+      );
+    }
+    if (restoredAddons != null ||
+        restoredEngines != null ||
+        restoredRepos != null) {
+      AddonsRegistry.notifyChanged();
+    }
+
+    if (decoded['_extended_settings'] is Map) {
+      FloxExtendedSettingsStore.loadFromJson(
+        Map<String, dynamic>.from(decoded['_extended_settings'] as Map),
+      );
+    }
+    if (decoded['_home_layout'] is Map) {
+      await FloxHomeLayoutStore.instance.loadFromJson(
+        Map<String, dynamic>.from(decoded['_home_layout'] as Map),
+      );
+    }
+    final playerIdx = decoded['_default_player_mode'];
+    if (playerIdx is int &&
+        playerIdx >= 0 &&
+        playerIdx < DefaultPlayerMode.values.length) {
+      FloxSettingsStore.defaultPlayer = DefaultPlayerMode.values[playerIdx];
+    }
+
+    if (persist) {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await mirrorTmdbKeyToPrefs(FloxSettingsStore.tmdbApiKey, prefs: prefs);
+        final out = exportMasterConnectionsConfig();
+        await prefs.setString(_connectionsKey, jsonEncode(out));
+        await flox_io.writePersistentAppConfigFile(
+          _persistentConfigFileName,
+          const JsonEncoder.withIndent('  ').convert(out),
+        );
+        await prefs.setString(
+          _addonsKey,
+          jsonEncode(
+            AddonsRegistry.sharedStremioAddons.map((a) => a.toJson()).toList(),
+          ),
+        );
+        await prefs.setString(
+          _enginesKey,
+          jsonEncode(
+            AddonsRegistry.sharedTorrentEngines.map((a) => a.toJson()).toList(),
+          ),
+        );
+        await prefs.setString(
+          _reposKey,
+          jsonEncode(
+            AddonsRegistry.sharedCloudStreamRepos.map((a) => a.toJson()).toList(),
+          ),
+        );
+        await prefs.setString(
+          _extendedKey,
+          jsonEncode(FloxExtendedSettingsStore.toJson()),
+        );
+        await prefs.setInt(
+          _playerModeKey,
+          FloxSettingsStore.defaultPlayer.index,
+        );
+      } on PlatformException catch (e) {
+        debugPrint('Keystore/Prefs persist warning during restore: $e');
+      } catch (e) {
+        debugPrint('Prefs persist warning during restore: $e');
+      }
+      FloxSettingsStore.notifySyncChanged();
+    }
+    return count;
+  }
+
+  static Future<void> saveConnections() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await mirrorTmdbKeyToPrefs(FloxSettingsStore.tmdbApiKey, prefs: prefs);
+      final out = exportMasterConnectionsConfig();
+      final encoded = jsonEncode(out);
+      await prefs.setString(_connectionsKey, encoded);
+      await flox_io.writePersistentAppConfigFile(
+        _persistentConfigFileName,
+        const JsonEncoder.withIndent('  ').convert(out),
+      );
+    } on PlatformException catch (e) {
+      debugPrint('Keystore/Prefs write warning in saveConnections: $e');
+    } catch (e) {
+      debugPrint('saveConnections prefs warning: $e');
+    }
+    await writeConnectionsBackupSnapshot();
     FloxFirebaseVaultService.instance.scheduleBackgroundPush();
   }
 
   static Future<void> saveAddons() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-      _addonsKey,
-      jsonEncode(
-        AddonsRegistry.sharedStremioAddons.map((a) => a.toJson()).toList(),
-      ),
-    );
-    await prefs.setString(
-      _enginesKey,
-      jsonEncode(
-        AddonsRegistry.sharedTorrentEngines.map((a) => a.toJson()).toList(),
-      ),
-    );
-    await prefs.setString(
-      _reposKey,
-      jsonEncode(
-        AddonsRegistry.sharedCloudStreamRepos.map((a) => a.toJson()).toList(),
-      ),
-    );
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        _addonsKey,
+        jsonEncode(
+          AddonsRegistry.sharedStremioAddons.map((a) => a.toJson()).toList(),
+        ),
+      );
+      await prefs.setString(
+        _enginesKey,
+        jsonEncode(
+          AddonsRegistry.sharedTorrentEngines.map((a) => a.toJson()).toList(),
+        ),
+      );
+      await prefs.setString(
+        _reposKey,
+        jsonEncode(
+          AddonsRegistry.sharedCloudStreamRepos.map((a) => a.toJson()).toList(),
+        ),
+      );
+    } on PlatformException catch (e) {
+      debugPrint('Keystore/Prefs write warning in saveAddons: $e');
+    } catch (e) {
+      debugPrint('saveAddons prefs warning: $e');
+    }
+    await writeConnectionsBackupSnapshot();
   }
 
   static Future<void> savePlayerMode() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setInt(_playerModeKey, FloxSettingsStore.defaultPlayer.index);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setInt(_playerModeKey, FloxSettingsStore.defaultPlayer.index);
+    } on PlatformException catch (e) {
+      debugPrint('Keystore/Prefs write warning in savePlayerMode: $e');
+    } catch (e) {
+      debugPrint('savePlayerMode prefs warning: $e');
+    }
+    await writeConnectionsBackupSnapshot();
   }
 
   static Future<void> saveExtendedSettings() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-      _extendedKey,
-      jsonEncode(FloxExtendedSettingsStore.toJson()),
-    );
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        _extendedKey,
+        jsonEncode(FloxExtendedSettingsStore.toJson()),
+      );
+    } on PlatformException catch (e) {
+      debugPrint('Keystore/Prefs write warning in saveExtendedSettings: $e');
+    } catch (e) {
+      debugPrint('saveExtendedSettings prefs warning: $e');
+    }
+    await writeConnectionsBackupSnapshot();
     FloxFirebaseVaultService.instance.scheduleBackgroundPush();
   }
 
@@ -789,6 +1022,10 @@ class FloxProfileStorage {
         FloxSettingsStore.tmdbApiKey,
         prefs: prefs,
       );
+    }
+
+    if (!hasAnyConfiguredConnection()) {
+      await tryRestoreFromExternalBackup(persist: true);
     }
 
     List<FloxExtensionItem>? decodeList(String? raw) {

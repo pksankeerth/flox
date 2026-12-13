@@ -3780,421 +3780,24 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
   }
 
   Future<void> _openFirebaseVaultDialog() async {
-    final vault = FloxFirebaseVaultService.instance;
-    final emailCtrl = TextEditingController(
-      text: vault.signedInEmail.isNotEmpty
-          ? vault.signedInEmail
-          : FloxSettingsStore.linkedAccountEmail,
-    );
-    final passCtrl = TextEditingController();
-    final emailFocus = FocusNode(debugLabel: 'fb_vault_email');
-    final passFocus = FocusNode(debugLabel: 'fb_vault_pass');
-    final signInFocus = FocusNode(debugLabel: 'fb_vault_signin');
-    final signUpFocus = FocusNode(debugLabel: 'fb_vault_signup');
-    final closeFocus = FocusNode(debugLabel: 'fb_vault_close');
-
-    bool isBusy = false;
-    bool statusIsError = false;
-    String statusText = vault.statusMessage;
-
     await showFloxDialogWithFocusRestore<void>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (dialogCtx, setDlgState) {
-          Future<void> runAction(Future<FirebaseVaultResult> Function() fn) async {
-            if (isBusy) return;
-            setDlgState(() {
-              isBusy = true;
-              statusIsError = false;
-              statusText = 'Connecting to FLOX Shared Cloud Vault...';
-            });
-            final res = await fn();
-            if (mounted) {
-              setState(() {});
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  behavior: SnackBarBehavior.floating,
-                  backgroundColor: res.ok
-                      ? const Color(0xFF0F2922)
-                      : const Color(0xFF7F1D1D),
-                  content: Text(
-                    res.message,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-              );
-            }
-            if (dialogCtx.mounted) {
-              setDlgState(() {
-                isBusy = false;
-                statusIsError = !res.ok;
-                statusText = res.message;
-              });
-            }
-          }
-
-          final signedIn = vault.isSignedIn;
-          return Dialog(
-            backgroundColor: const Color(0xFF0E131F),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(18),
-              side: BorderSide(
-                color: _tvAccent.withValues(alpha: 0.65),
-                width: 1.4,
-              ),
-            ),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 540),
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(22),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(9),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF34D399)
-                                .withValues(alpha: 0.16),
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(
-                              color: const Color(0xFF34D399)
-                                  .withValues(alpha: 0.55),
-                            ),
-                          ),
-                          child: const Icon(
-                            Icons.cloud_done_rounded,
-                            color: Color(0xFF34D399),
-                            size: 20,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        const Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Shared Cloud Vault (Firebase)',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: FloxTypography.sectionHeaderSize,
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                              Text(
-                                'Cross-app vault for FLOX, OmniStreamTV & FluxHub (Fire OS native)',
-                                style: TextStyle(
-                                  color: Colors.white60,
-                                  fontSize: FloxTypography.subtitleSize,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 14),
-                    if (!signedIn) ...[
-                      _buildWebDavTextField(
-                        controller: emailCtrl,
-                        focusNode: emailFocus,
-                        label: 'Email',
-                        hint: 'you@example.com',
-                        nextFocus: passFocus,
-                      ),
-                      const SizedBox(height: 10),
-                      _buildWebDavTextField(
-                        controller: passCtrl,
-                        focusNode: passFocus,
-                        label: 'Password',
-                        hint: 'At least 6 characters',
-                        obscure: true,
-                        nextFocus: signInFocus,
-                      ),
-                      const SizedBox(height: 12),
-                    ] else ...[
-                      Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF0F2922),
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(
-                            color: const Color(0xFF34D399)
-                                .withValues(alpha: 0.55),
-                          ),
-                        ),
-                        child: Text(
-                          'Signed in as ${vault.signedInEmail}\nAuto-syncing shared_connections/default & apps/flox',
-                          style: const TextStyle(
-                            color: Color(0xFF34D399),
-                            fontSize: FloxTypography.subtitleSize,
-                            fontWeight: FontWeight.w700,
-                            height: 1.4,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                    ],
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 9,
-                      ),
-                      decoration: BoxDecoration(
-                        color: statusIsError
-                            ? const Color(0xFF7F1D1D).withValues(alpha: 0.35)
-                            : Colors.white.withValues(alpha: 0.05),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(
-                          color: statusIsError
-                              ? const Color(0xFFF87171)
-                              : Colors.white12,
-                        ),
-                      ),
-                      child: Text(
-                        statusText,
-                        style: TextStyle(
-                          color: statusIsError
-                              ? const Color(0xFFFCA5A5)
-                              : Colors.white.withValues(alpha: 0.85),
-                          fontSize: FloxTypography.subtitleSize,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    Wrap(
-                      spacing: 10,
-                      runSpacing: 10,
-                      alignment: WrapAlignment.end,
-                      children: [
-                        if (!signedIn) ...[
-                          FloxTvFocusable(
-                            focusNode: signInFocus,
-                            autofocus: true,
-                            borderRadius: BorderRadius.circular(10),
-                            onTap: isBusy
-                                ? null
-                                : () => runAction(
-                                      () => vault.signIn(
-                                        email: emailCtrl.text,
-                                        password: passCtrl.text,
-                                      ),
-                                    ),
-                            builder: (_, focused) => Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 15,
-                                vertical: 10,
-                              ),
-                              decoration: BoxDecoration(
-                                color: focused
-                                    ? const Color(0xFF34D399)
-                                    : const Color(0xFF34D399)
-                                        .withValues(alpha: 0.88),
-                                borderRadius: BorderRadius.circular(10),
-                                border: Border.all(
-                                  color: focused
-                                      ? Colors.white
-                                      : const Color(0xFF34D399),
-                                  width: focused ? 2.2 : 1.0,
-                                ),
-                              ),
-                              child: const Text(
-                                'Sign In & Pull',
-                                style: TextStyle(
-                                  color: Color(0xFF0A111F),
-                                  fontSize: FloxTypography.bodyTitleSize,
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                            ),
-                          ),
-                          FloxTvFocusable(
-                            focusNode: signUpFocus,
-                            borderRadius: BorderRadius.circular(10),
-                            onTap: isBusy
-                                ? null
-                                : () => runAction(
-                                      () => vault.signUp(
-                                        email: emailCtrl.text,
-                                        password: passCtrl.text,
-                                      ),
-                                    ),
-                            builder: (_, focused) => Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 15,
-                                vertical: 10,
-                              ),
-                              decoration: BoxDecoration(
-                                color: focused
-                                    ? _tvAccent
-                                    : const Color(0xEB141923),
-                                borderRadius: BorderRadius.circular(10),
-                                border: Border.all(
-                                  color: focused ? Colors.white : _tvAccent,
-                                  width: focused ? 2.2 : 1.2,
-                                ),
-                              ),
-                              child: Text(
-                                'Create Account',
-                                style: TextStyle(
-                                  color: focused
-                                      ? const Color(0xFF0A111F)
-                                      : Colors.white,
-                                  fontSize: FloxTypography.bodyTitleSize,
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ] else ...[
-                          FloxTvFocusable(
-                            focusNode: signInFocus,
-                            autofocus: true,
-                            borderRadius: BorderRadius.circular(10),
-                            onTap: isBusy
-                                ? null
-                                : () => runAction(vault.pullFromCloud),
-                            builder: (_, focused) => Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                                vertical: 10,
-                              ),
-                              decoration: BoxDecoration(
-                                color: focused
-                                    ? const Color(0xFF34D399)
-                                    : const Color(0xFF34D399)
-                                        .withValues(alpha: 0.88),
-                                borderRadius: BorderRadius.circular(10),
-                                border: Border.all(
-                                  color: focused
-                                      ? Colors.white
-                                      : const Color(0xFF34D399),
-                                  width: focused ? 2.2 : 1.0,
-                                ),
-                              ),
-                              child: const Text(
-                                'Pull Now',
-                                style: TextStyle(
-                                  color: Color(0xFF0A111F),
-                                  fontSize: FloxTypography.bodyTitleSize,
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                            ),
-                          ),
-                          FloxTvFocusable(
-                            focusNode: signUpFocus,
-                            borderRadius: BorderRadius.circular(10),
-                            onTap: isBusy
-                                ? null
-                                : () => runAction(vault.pushToCloud),
-                            builder: (_, focused) => Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                                vertical: 10,
-                              ),
-                              decoration: BoxDecoration(
-                                color: focused
-                                    ? _tvAccent
-                                    : const Color(0xEB141923),
-                                borderRadius: BorderRadius.circular(10),
-                                border: Border.all(
-                                  color: focused ? Colors.white : _tvAccent,
-                                  width: focused ? 2.2 : 1.2,
-                                ),
-                              ),
-                              child: Text(
-                                'Push Now',
-                                style: TextStyle(
-                                  color: focused
-                                      ? const Color(0xFF0A111F)
-                                      : Colors.white,
-                                  fontSize: FloxTypography.bodyTitleSize,
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                            ),
-                          ),
-                          FloxTvFocusable(
-                            borderRadius: BorderRadius.circular(10),
-                            onTap: isBusy
-                                ? null
-                                : () async {
-                                    await vault.signOut();
-                                    if (dialogCtx.mounted) {
-                                      setDlgState(() {
-                                        statusText = vault.statusMessage;
-                                      });
-                                    }
-                                    if (mounted) setState(() {});
-                                  },
-                            builder: (_, focused) => Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                                vertical: 10,
-                              ),
-                              decoration: BoxDecoration(
-                                color: focused
-                                    ? const Color(0xFF7F1D1D)
-                                    : const Color(0xEB141923),
-                                borderRadius: BorderRadius.circular(10),
-                                border: Border.all(
-                                  color: focused
-                                      ? const Color(0xFFF87171)
-                                      : Colors.white24,
-                                ),
-                              ),
-                              child: const Text(
-                                'Sign Out',
-                                style: TextStyle(
-                                  color: Color(0xFFF87171),
-                                  fontSize: FloxTypography.bodyTitleSize,
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                        FloxTvFocusable(
-                          focusNode: closeFocus,
-                          borderRadius: BorderRadius.circular(10),
-                          onTap: () => Navigator.pop(ctx),
-                          builder: (_, focused) => Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 10,
-                            ),
-                            decoration: BoxDecoration(
-                              color: focused
-                                  ? const Color(0xFF1E293B)
-                                  : const Color(0xEB141923),
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(
-                                color: focused ? _tvAccent : Colors.white24,
-                                width: focused ? 2.0 : 1.0,
-                              ),
-                            ),
-                            child: const Text(
-                              'Close',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: FloxTypography.bodyTitleSize,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
+      builder: (ctx) => FloxFirebaseVaultDialog(
+        onStateChanged: () {
+          if (mounted) setState(() {});
+        },
+        onShowMessage: (ok, message) {
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              behavior: SnackBarBehavior.floating,
+              backgroundColor:
+                  ok ? const Color(0xFF0F2922) : const Color(0xFF7F1D1D),
+              content: Text(
+                message,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
             ),
@@ -4202,14 +3805,6 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
         },
       ),
     );
-
-    emailCtrl.dispose();
-    passCtrl.dispose();
-    emailFocus.dispose();
-    passFocus.dispose();
-    signInFocus.dispose();
-    signUpFocus.dispose();
-    closeFocus.dispose();
   }
 
   Widget buildConfigurationPane() {
@@ -7312,4 +6907,646 @@ class _SettingsNavEntry {
     required this.title,
     required this.subtitle,
   });
+}
+
+class FloxFirebaseVaultDialog extends StatefulWidget {
+  final VoidCallback? onStateChanged;
+  final void Function(bool ok, String message)? onShowMessage;
+
+  const FloxFirebaseVaultDialog({
+    super.key,
+    this.onStateChanged,
+    this.onShowMessage,
+  });
+
+  @override
+  State<FloxFirebaseVaultDialog> createState() =>
+      _FloxFirebaseVaultDialogState();
+}
+
+class _FloxFirebaseVaultDialogState extends State<FloxFirebaseVaultDialog> {
+  static const Color _tvAccent = Color(0xFF38BDF8);
+  static const Color _focusedCyanFill = Color(0xFF22D3EE);
+  static const Color _focusedDarkText = Color(0xFF0B1120);
+
+  late final TextEditingController _emailCtrl;
+  late final TextEditingController _passCtrl;
+  late final FocusScopeNode _modalScopeNode;
+  late final FocusNode emailNode;
+  late final FocusNode passwordNode;
+  late final FocusNode signInNode;
+  late final FocusNode createAccountNode;
+  late final FocusNode signOutNode;
+  late final FocusNode closeNode;
+
+  bool _isBusy = false;
+  bool _statusIsError = false;
+  late String _statusText;
+
+  @override
+  void initState() {
+    super.initState();
+    final vault = FloxFirebaseVaultService.instance;
+    _emailCtrl = TextEditingController(
+      text: vault.signedInEmail.isNotEmpty
+          ? vault.signedInEmail
+          : FloxSettingsStore.linkedAccountEmail,
+    );
+    _passCtrl = TextEditingController();
+    _statusText = vault.statusMessage;
+
+    _modalScopeNode = FocusScopeNode(debugLabel: 'fb_vault_scope');
+    emailNode = FocusNode(
+      debugLabel: 'fb_vault_email',
+      onKeyEvent: (_, event) => _handleTextFieldDpad(
+        event,
+        onDown: () => _moveFocus(passwordNode),
+      ),
+    );
+    passwordNode = FocusNode(
+      debugLabel: 'fb_vault_pass',
+      onKeyEvent: (_, event) => _handleTextFieldDpad(
+        event,
+        onUp: () => _moveFocus(emailNode),
+        onDown: () => _moveFocus(signInNode),
+      ),
+    );
+    signInNode = FocusNode(debugLabel: 'fb_vault_signin');
+    createAccountNode = FocusNode(debugLabel: 'fb_vault_signup');
+    signOutNode = FocusNode(debugLabel: 'fb_vault_signout');
+    closeNode = FocusNode(debugLabel: 'fb_vault_close');
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final signedIn = FloxFirebaseVaultService.instance.isSignedIn;
+      _moveFocus(signedIn ? signInNode : emailNode);
+    });
+  }
+
+  @override
+  void dispose() {
+    _emailCtrl.dispose();
+    _passCtrl.dispose();
+    _modalScopeNode.dispose();
+    emailNode.dispose();
+    passwordNode.dispose();
+    signInNode.dispose();
+    createAccountNode.dispose();
+    signOutNode.dispose();
+    closeNode.dispose();
+    super.dispose();
+  }
+
+  void _moveFocus(FocusNode target) {
+    if (target.canRequestFocus) {
+      target.requestFocus();
+    }
+  }
+
+  KeyEventResult _handleTextFieldDpad(
+    KeyEvent event, {
+    VoidCallback? onUp,
+    VoidCallback? onDown,
+  }) {
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+      return KeyEventResult.ignored;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
+      onDown?.call();
+      return KeyEventResult.handled;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
+      onUp?.call();
+      return KeyEventResult.handled;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.arrowLeft ||
+        event.logicalKey == LogicalKeyboardKey.arrowRight) {
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  KeyEventResult _handleButtonDpad(
+    KeyEvent event, {
+    FocusNode? left,
+    FocusNode? right,
+    FocusNode? up,
+  }) {
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+      return KeyEventResult.ignored;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
+      if (left != null) _moveFocus(left);
+      return KeyEventResult.handled;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
+      if (right != null) _moveFocus(right);
+      return KeyEventResult.handled;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
+      if (up != null) _moveFocus(up);
+      return KeyEventResult.handled;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  Future<void> _runAction(Future<FirebaseVaultResult> Function() fn) async {
+    if (_isBusy) return;
+    setState(() {
+      _isBusy = true;
+      _statusIsError = false;
+      _statusText = 'Connecting to FLOX Shared Cloud Vault...';
+    });
+    final res = await fn();
+    widget.onStateChanged?.call();
+    widget.onShowMessage?.call(res.ok, res.message);
+    if (mounted) {
+      setState(() {
+        _isBusy = false;
+        _statusIsError = !res.ok;
+        _statusText = res.message;
+      });
+    }
+  }
+
+  Widget _buildVaultField({
+    required TextEditingController controller,
+    required FocusNode focusNode,
+    required String label,
+    required String hint,
+    bool obscure = false,
+    required FocusNode nextFocus,
+    VoidCallback? onMoveUp,
+    VoidCallback? onMoveDown,
+  }) {
+    return Focus(
+      canRequestFocus: false,
+      onKeyEvent: (_, event) => _handleTextFieldDpad(
+        event,
+        onUp: onMoveUp,
+        onDown: onMoveDown,
+      ),
+      child: TextField(
+        controller: controller,
+        focusNode: focusNode,
+        obscureText: obscure,
+        maxLines: 1,
+        style: const TextStyle(
+          color: Colors.white,
+          fontSize: FloxTypography.bodyTitleSize,
+        ),
+        textInputAction:
+            obscure ? TextInputAction.done : TextInputAction.next,
+        onSubmitted: (_) => _moveFocus(nextFocus),
+        decoration: InputDecoration(
+          labelText: label,
+          hintText: hint,
+          labelStyle: const TextStyle(color: _tvAccent),
+          hintStyle: const TextStyle(color: Colors.white38),
+          filled: true,
+          fillColor: const Color(0xFF141824),
+          contentPadding:
+              const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: const BorderSide(color: Colors.white24),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: const BorderSide(color: _focusedCyanFill, width: 2.0),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final vault = FloxFirebaseVaultService.instance;
+    final signedIn = vault.isSignedIn;
+
+    return PopScope(
+      canPop: true,
+      child: FocusScope(
+        node: _modalScopeNode,
+        autofocus: true,
+        onKeyEvent: (_, event) {
+          if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+            return KeyEventResult.ignored;
+          }
+          if (isTvBackKey(event.logicalKey)) {
+            Navigator.of(context).maybePop();
+            return KeyEventResult.handled;
+          }
+          // Trap any unhandled directional keys inside the modal so focus
+          // never leaks onto the background Settings screen.
+          if (event.logicalKey == LogicalKeyboardKey.arrowLeft ||
+              event.logicalKey == LogicalKeyboardKey.arrowRight ||
+              event.logicalKey == LogicalKeyboardKey.arrowUp ||
+              event.logicalKey == LogicalKeyboardKey.arrowDown) {
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.ignored;
+        },
+        child: Dialog(
+          backgroundColor: const Color(0xFF0E131F),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+            side: BorderSide(
+              color: _tvAccent.withValues(alpha: 0.65),
+              width: 1.4,
+            ),
+          ),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 540),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(22),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(9),
+                        decoration: BoxDecoration(
+                          color:
+                              const Color(0xFF34D399).withValues(alpha: 0.16),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: const Color(0xFF34D399)
+                                .withValues(alpha: 0.55),
+                          ),
+                        ),
+                        child: const Icon(
+                          Icons.cloud_done_rounded,
+                          color: Color(0xFF34D399),
+                          size: 20,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      const Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Shared Cloud Vault (Firebase)',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: FloxTypography.sectionHeaderSize,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            Text(
+                              'Cross-app vault for FLOX, OmniStreamTV & FluxHub (Fire OS native)',
+                              style: TextStyle(
+                                color: Colors.white60,
+                                fontSize: FloxTypography.subtitleSize,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  if (!signedIn) ...[
+                    _buildVaultField(
+                      controller: _emailCtrl,
+                      focusNode: emailNode,
+                      label: 'Email',
+                      hint: 'you@example.com',
+                      nextFocus: passwordNode,
+                      onMoveDown: () => _moveFocus(passwordNode),
+                    ),
+                    const SizedBox(height: 10),
+                    _buildVaultField(
+                      controller: _passCtrl,
+                      focusNode: passwordNode,
+                      label: 'Password',
+                      hint: 'At least 6 characters',
+                      obscure: true,
+                      nextFocus: signInNode,
+                      onMoveUp: () => _moveFocus(emailNode),
+                      onMoveDown: () => _moveFocus(signInNode),
+                    ),
+                    const SizedBox(height: 12),
+                  ] else ...[
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF0F2922),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color:
+                              const Color(0xFF34D399).withValues(alpha: 0.55),
+                        ),
+                      ),
+                      child: Text(
+                        'Signed in as ${vault.signedInEmail}\nAuto-syncing shared_connections/default & apps/flox',
+                        style: const TextStyle(
+                          color: Color(0xFF34D399),
+                          fontSize: FloxTypography.subtitleSize,
+                          fontWeight: FontWeight.w700,
+                          height: 1.4,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 9,
+                    ),
+                    decoration: BoxDecoration(
+                      color: _statusIsError
+                          ? const Color(0xFF7F1D1D).withValues(alpha: 0.35)
+                          : Colors.white.withValues(alpha: 0.05),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: _statusIsError
+                            ? const Color(0xFFF87171)
+                            : Colors.white12,
+                      ),
+                    ),
+                    child: Text(
+                      _statusText,
+                      style: TextStyle(
+                        color: _statusIsError
+                            ? const Color(0xFFFCA5A5)
+                            : Colors.white.withValues(alpha: 0.85),
+                        fontSize: FloxTypography.subtitleSize,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 10,
+                    alignment: WrapAlignment.end,
+                    children: [
+                      if (!signedIn) ...[
+                        FloxTvFocusable(
+                          focusNode: signInNode,
+                          borderRadius: BorderRadius.circular(10),
+                          onKeyEvent: (_, event) => _handleButtonDpad(
+                            event,
+                            right: createAccountNode,
+                            up: passwordNode,
+                          ),
+                          onTap: _isBusy
+                              ? null
+                              : () => _runAction(
+                                    () => vault.signIn(
+                                      email: _emailCtrl.text,
+                                      password: _passCtrl.text,
+                                    ),
+                                  ),
+                          builder: (_, focused) => Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 15,
+                              vertical: 10,
+                            ),
+                            decoration: BoxDecoration(
+                              color: focused
+                                  ? _focusedCyanFill
+                                  : const Color(0xFF34D399)
+                                      .withValues(alpha: 0.90),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: focused
+                                    ? Colors.white
+                                    : const Color(0xFF34D399),
+                                width: focused ? 2.2 : 1.0,
+                              ),
+                            ),
+                            child: const Text(
+                              'Sign In & Pull',
+                              style: TextStyle(
+                                color: _focusedDarkText,
+                                fontSize: FloxTypography.bodyTitleSize,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                        ),
+                        FloxTvFocusable(
+                          focusNode: createAccountNode,
+                          borderRadius: BorderRadius.circular(10),
+                          onKeyEvent: (_, event) => _handleButtonDpad(
+                            event,
+                            left: signInNode,
+                            right: closeNode,
+                            up: passwordNode,
+                          ),
+                          onTap: _isBusy
+                              ? null
+                              : () => _runAction(
+                                    () => vault.signUp(
+                                      email: _emailCtrl.text,
+                                      password: _passCtrl.text,
+                                    ),
+                                  ),
+                          builder: (_, focused) => Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 15,
+                              vertical: 10,
+                            ),
+                            decoration: BoxDecoration(
+                              color: focused
+                                  ? _focusedCyanFill
+                                  : const Color(0xEB141923),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: focused ? Colors.white : _tvAccent,
+                                width: focused ? 2.2 : 1.2,
+                              ),
+                            ),
+                            child: Text(
+                              'Create Account',
+                              style: TextStyle(
+                                color:
+                                    focused ? _focusedDarkText : Colors.white,
+                                fontSize: FloxTypography.bodyTitleSize,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ] else ...[
+                        FloxTvFocusable(
+                          focusNode: signInNode,
+                          borderRadius: BorderRadius.circular(10),
+                          onKeyEvent: (_, event) => _handleButtonDpad(
+                            event,
+                            right: createAccountNode,
+                          ),
+                          onTap: _isBusy
+                              ? null
+                              : () => _runAction(vault.pullFromCloud),
+                          builder: (_, focused) => Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 10,
+                            ),
+                            decoration: BoxDecoration(
+                              color: focused
+                                  ? _focusedCyanFill
+                                  : const Color(0xFF34D399)
+                                      .withValues(alpha: 0.90),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: focused
+                                    ? Colors.white
+                                    : const Color(0xFF34D399),
+                                width: focused ? 2.2 : 1.0,
+                              ),
+                            ),
+                            child: const Text(
+                              'Pull Now',
+                              style: TextStyle(
+                                color: _focusedDarkText,
+                                fontSize: FloxTypography.bodyTitleSize,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                        ),
+                        FloxTvFocusable(
+                          focusNode: createAccountNode,
+                          borderRadius: BorderRadius.circular(10),
+                          onKeyEvent: (_, event) => _handleButtonDpad(
+                            event,
+                            left: signInNode,
+                            right: signOutNode,
+                          ),
+                          onTap: _isBusy
+                              ? null
+                              : () => _runAction(vault.pushToCloud),
+                          builder: (_, focused) => Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 10,
+                            ),
+                            decoration: BoxDecoration(
+                              color: focused
+                                  ? _focusedCyanFill
+                                  : const Color(0xEB141923),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: focused ? Colors.white : _tvAccent,
+                                width: focused ? 2.2 : 1.2,
+                              ),
+                            ),
+                            child: Text(
+                              'Push Now',
+                              style: TextStyle(
+                                color:
+                                    focused ? _focusedDarkText : Colors.white,
+                                fontSize: FloxTypography.bodyTitleSize,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                        ),
+                        FloxTvFocusable(
+                          focusNode: signOutNode,
+                          borderRadius: BorderRadius.circular(10),
+                          onKeyEvent: (_, event) => _handleButtonDpad(
+                            event,
+                            left: createAccountNode,
+                            right: closeNode,
+                          ),
+                          onTap: _isBusy
+                              ? null
+                              : () async {
+                                  await vault.signOut();
+                                  if (mounted) {
+                                    setState(() {
+                                      _statusText = vault.statusMessage;
+                                    });
+                                  }
+                                  widget.onStateChanged?.call();
+                                },
+                          builder: (_, focused) => Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 10,
+                            ),
+                            decoration: BoxDecoration(
+                              color: focused
+                                  ? const Color(0xFFEF4444)
+                                  : const Color(0xEB141923),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: focused
+                                    ? Colors.white
+                                    : const Color(0xFFF87171),
+                                width: focused ? 2.2 : 1.0,
+                              ),
+                            ),
+                            child: Text(
+                              'Sign Out',
+                              style: TextStyle(
+                                color: focused
+                                    ? _focusedDarkText
+                                    : const Color(0xFFF87171),
+                                fontSize: FloxTypography.bodyTitleSize,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                      FloxTvFocusable(
+                        focusNode: closeNode,
+                        borderRadius: BorderRadius.circular(10),
+                        onKeyEvent: (_, event) => _handleButtonDpad(
+                          event,
+                          left: signedIn ? signOutNode : createAccountNode,
+                          up: signedIn ? null : passwordNode,
+                        ),
+                        onTap: () => Navigator.of(context).pop(),
+                        builder: (_, focused) => Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 10,
+                          ),
+                          decoration: BoxDecoration(
+                            color: focused
+                                ? _focusedCyanFill
+                                : const Color(0xEB141923),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: focused ? Colors.white : Colors.white24,
+                              width: focused ? 2.2 : 1.0,
+                            ),
+                          ),
+                          child: Text(
+                            'Close',
+                            style: TextStyle(
+                              color: focused ? _focusedDarkText : Colors.white,
+                              fontSize: FloxTypography.bodyTitleSize,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

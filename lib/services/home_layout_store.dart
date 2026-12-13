@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart' show ChangeNotifier;
 import 'package:shared_preferences/shared_preferences.dart';
+import '../profile_storage.dart';
 import 'firebase_vault_service.dart';
 
 class FloxHomeRowMeta {
@@ -123,6 +125,7 @@ class FloxHomeLayoutStore extends ChangeNotifier {
     } catch (_) {}
     notifyListeners();
     if (syncCloud) {
+      unawaited(FloxProfileStorage.writeConnectionsBackupSnapshot());
       FloxFirebaseVaultService.instance.scheduleBackgroundPush();
     }
   }

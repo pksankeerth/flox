@@ -850,3 +850,80 @@ Future<String?> readPersistentAppConfigFile(String fileName) async {
     return null;
   }
 }
+
+Future<List<String>> _resolveExternalBackupDirs() async {
+  final dirs = <String>[];
+  final sep = Platform.pathSeparator;
+  try {
+    if (Platform.isAndroid) {
+      String? downloadsDir;
+      try {
+        downloadsDir = await _floxSystemChannel.invokeMethod<String>(
+          'getDownloadsDir',
+        );
+      } catch (_) {}
+      final dl = (downloadsDir != null && downloadsDir.trim().isNotEmpty)
+          ? downloadsDir.trim()
+          : '/storage/emulated/0/Download';
+      dirs.add('$dl${sep}Flox');
+
+      try {
+        final extDir = await _floxSystemChannel.invokeMethod<String>(
+          'getExternalFilesDir',
+        );
+        if (extDir != null && extDir.trim().isNotEmpty) {
+          dirs.add('${extDir.trim()}${sep}Flox');
+        }
+      } catch (_) {}
+    } else if (Platform.isWindows) {
+      final home = Platform.environment['USERPROFILE'] ?? '';
+      if (home.trim().isNotEmpty) {
+        dirs.add('${home.trim()}${sep}Downloads${sep}Flox');
+      }
+    } else {
+      final home = Platform.environment['HOME'] ?? '';
+      if (home.trim().isNotEmpty) {
+        dirs.add('${home.trim()}${sep}Downloads${sep}Flox');
+      }
+    }
+  } catch (_) {}
+  return dirs;
+}
+
+Future<void> writeExternalConnectionsBackup(String content) async {
+  const fileName = 'flox_connections_backup.json';
+  final sep = Platform.pathSeparator;
+  final candidateDirs = await _resolveExternalBackupDirs();
+  for (final dirPath in candidateDirs) {
+    try {
+      final dir = Directory(dirPath);
+      if (!dir.existsSync()) {
+        dir.createSync(recursive: true);
+      }
+      final target = File('$dirPath$sep$fileName');
+      final tmp = File('$dirPath$sep$fileName.tmp');
+      await tmp.writeAsString(content, flush: true);
+      await tmp.rename(target.path);
+      return;
+    } catch (e) {
+      debugPrint('writeExternalConnectionsBackup fallback ($dirPath): $e');
+    }
+  }
+}
+
+Future<String?> readExternalConnectionsBackup() async {
+  const fileName = 'flox_connections_backup.json';
+  final sep = Platform.pathSeparator;
+  final candidateDirs = await _resolveExternalBackupDirs();
+  for (final dirPath in candidateDirs) {
+    try {
+      final target = File('$dirPath$sep$fileName');
+      if (!target.existsSync()) continue;
+      final text = await target.readAsString();
+      if (text.trim().isNotEmpty) return text;
+    } catch (e) {
+      debugPrint('readExternalConnectionsBackup warning ($dirPath): $e');
+    }
+  }
+  return null;
+}
