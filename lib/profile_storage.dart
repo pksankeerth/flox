@@ -8,6 +8,7 @@ import 'flox_platform_io.dart' as flox_io;
 import 'iptv_ingestion.dart';
 import 'services/firebase_vault_service.dart';
 import 'services/home_layout_store.dart';
+import 'services/watchlist_repository.dart';
 import 'settings_screen.dart';
 import 'settings_theme_store.dart';
 
@@ -453,6 +454,7 @@ class FloxProfileStorage {
     // 4. Auto-restore from Download/Flox/flox_connections_backup.json if local
     // SharedPreferences has no configured connections/keys (e.g. after reinstall
     // or Keystore reset).
+    await FloxWatchlistRepository.instance.load(prefs: prefs);
     if (!hasAnyConfiguredConnection()) {
       await tryRestoreFromExternalBackup(persist: true);
     }
@@ -766,6 +768,7 @@ class FloxProfileStorage {
     snapshot['_extended_settings'] = FloxExtendedSettingsStore.toJson();
     snapshot['_home_layout'] = FloxHomeLayoutStore.instance.toJson();
     snapshot['_default_player_mode'] = FloxSettingsStore.defaultPlayer.index;
+    snapshot['_watchlist'] = FloxWatchlistRepository.instance.toJsonList();
     return snapshot;
   }
 
@@ -840,6 +843,12 @@ class FloxProfileStorage {
     if (decoded['_home_layout'] is Map) {
       await FloxHomeLayoutStore.instance.loadFromJson(
         Map<String, dynamic>.from(decoded['_home_layout'] as Map),
+      );
+    }
+    if (decoded['_watchlist'] is List) {
+      await FloxWatchlistRepository.instance.mergeFromJsonList(
+        decoded['_watchlist'] as List,
+        persist: persist,
       );
     }
     final playerIdx = decoded['_default_player_mode'];

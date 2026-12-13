@@ -13,6 +13,15 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.2.14',
+      title: 'Wave 12: Fire TV Watchlist Screen, 6-Column D-Pad Grid & Cloud Vault Sync',
+      changes: [
+        'Added Fire TV-optimized Watchlist screen with D-pad Filter/Sort bar (All, Movies, TV Shows with live counts + Recently Added, Title A–Z, and Release Year sort toggle) and focus-safe empty-state Back to Home guard',
+        'Built 6-column 2:3 poster grid matching Home Screen style (1.08x focus scale, glowing border, cached ContentRatingService maturity badges, MOVIE/SERIES badge, and release year) with full 4-way D-pad traversal',
+        'Added short-press Select to open Details, long-press Select / Menu / Delete removal with 5-second non-blocking Undo toast & automatic focus handoff, plus SharedPreferences, flox_connections_backup.json, and Shared Cloud Vault (Firebase) sync',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.2.13',
       title: 'Wave 11.1: Expanded Global OTT Directory, Persistent Connection Backup & Cloud Vault D-Pad Fix',
       changes: [

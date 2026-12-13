@@ -1,11 +1,11 @@
 {
   "app_name": "FLOX",
-  "version": "1.2.13",
-  "build_number": "42",
-  "buildNumber": 42,
+  "version": "1.2.14",
+  "build_number": "43",
+  "buildNumber": 43,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.13+42/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.13+42/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.13+42/app-release.apk",
-  "notes": "v1.2.13+42: Wave 11.1 — Expanded global & regional OTT directory (including MGM+ & Starz, excluding Middle East & Africa), persistent external connection backup (Download/Flox/flox_connections_backup.json) with Keystore resilience & consistent release signing, and Shared Cloud Vault modal D-pad traversal & focus contrast fix."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.14+43/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.14+43/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.14+43/app-release.apk",
+  "notes": "v1.2.14+43: Wave 12 — Fire TV Watchlist Screen with D-pad Filter/Sort header (All, Movies, TV Shows + Recently Added / Title A-Z / Release Year), 6-column 2:3 poster grid with 4-way D-pad traversal, long-press/Menu/Delete removal with 5s Undo toast, and persistent SharedPreferences + Backup + Cloud Vault sync."
 }

@@ -26,6 +26,7 @@ import 'services/update_service.dart';
 import 'sports_hub_screen.dart';
 import 'trailer_player_screen.dart';
 import 'tv_focus.dart';
+import 'watchlist_screen.dart';
 
 class _CinemetaItem {
   final String id;
@@ -105,6 +106,7 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
     _MenuEntry(label: 'Cloud', icon: Icons.cloud_outlined),
     _MenuEntry(label: 'Addons', icon: Icons.extension_rounded),
     _MenuEntry(label: 'Settings', icon: Icons.settings_rounded),
+    _MenuEntry(label: 'Watchlist', icon: Icons.bookmark_rounded),
   ];
 
   late final List<FocusNode> _drawerItemNodes;
@@ -1308,7 +1310,19 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
                                       )
                                     : selectedMenuIndex == 6
                                         ? _buildAddonsHubView()
-                                        : FloxSettingsScreen(
+                                        : selectedMenuIndex == 8
+                                            ? FloxWatchlistScreen(
+                                                onBackToHome: () =>
+                                                    _selectMenuIndex(1),
+                                                onMoveUpToNav: () {
+                                                  if (_homeMenuPillNode
+                                                      .canRequestFocus) {
+                                                    _homeMenuPillNode
+                                                        .requestFocus();
+                                                  }
+                                                },
+                                              )
+                                            : FloxSettingsScreen(
                                             initialCategoryIndex:
                                                 _settingsInitialCategory,
                                             onOpenSportsHub: () => setState(() {

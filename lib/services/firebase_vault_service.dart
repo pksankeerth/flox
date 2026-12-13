@@ -8,6 +8,7 @@ import '../profile_storage.dart';
 import '../settings_screen.dart';
 import '../settings_theme_store.dart';
 import 'home_layout_store.dart';
+import 'watchlist_repository.dart';
 
 class FirebaseVaultResult {
   final bool ok;
@@ -254,6 +255,12 @@ class FloxFirebaseVaultService extends ChangeNotifier {
           await FloxProfileStorage.savePlayerMode();
         }
         await FloxHomeLayoutStore.instance.loadFromJson(appData);
+        if (appData['watchlist'] is List) {
+          await FloxWatchlistRepository.instance.mergeFromJsonList(
+            appData['watchlist'] as List,
+            persist: true,
+          );
+        }
       }
 
       _lastSyncedAt = DateTime.now().toIso8601String();
@@ -308,6 +315,7 @@ class FloxFirebaseVaultService extends ChangeNotifier {
         'hardwareDecoding': FloxSettingsStore.hardwareDecoding,
         'extendedSettings': FloxExtendedSettingsStore.toJson(),
         ...FloxHomeLayoutStore.instance.toJson(),
+        'watchlist': FloxWatchlistRepository.instance.toJsonList(),
         'updatedAtServer': FieldValue.serverTimestamp(),
       };
 
