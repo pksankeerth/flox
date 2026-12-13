@@ -14,8 +14,10 @@ class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
       version: 'v1.2.18',
-      title: 'Wave 4C: Cross-Platform Subtitles, Gemini AI Subtitles, Series Next/Prev Ep & Arrow Cleanup',
+      title: 'Wave 10 & Wave 4C: Multi-Filter Discover with Real-Time Stream Probing & Subtitles',
       changes: [
+        'Implemented Wave 10 Multi-Filter Discover Screen with 7 cumulative horizontal filter pill rows (Media Type, Genre, OTT Provider/Network, Language, Release Year, Rating & Maturity, Sort), Playable Now toggle, and Reset Filters',
+        'Added real-time parallel stream probing across IPTV/Xtream VOD, Jellyfin, Emby, Stremio addons, Real-Debrid, TorBox, and Easynews with live availability badges and unified detail modal with Watchlist toggle',
         'Fixed Subtitles modal showing only Off by merging embedded tracks and OpenSubtitles/Stremio addon tracks with Reload Subtitles, auto-selecting top English tracks, and rendering parsed SRT/VTT cues in a synced Flutter caption overlay across Mobile, Tablet, Fire TV, Android TV, Google TV, and Web',
         'Added Gemini API Key setting (persisted in SharedPreferences & synced with flox_connections_backup.json / Shared Cloud Vault) plus Translate to English with AI (gemini-2.5-flash) and Generate AI English Subtitles (gemini-transcribe-1 with gemini-2.5-flash fallback)',
         'Fixed Next Ep disabled on S1E1 by auto-fetching TMDB/Cinemeta season episodes in the background and wiring episode-to-episode stream resolution & playback transitions for Prev Ep / Next Ep',

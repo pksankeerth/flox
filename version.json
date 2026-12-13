@@ -7,5 +7,5 @@
   "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.18+47/app-release.apk",
   "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.18+47/app-release.apk",
   "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.18+47/app-release.apk",
-  "notes": "v1.2.18+47: Wave 4C — Cross-Platform Subtitles (OpenSubtitles + Gemini AI Subtitles + Synced Caption Overlay), Settings Gemini API Key, Series Next Ep / Prev Ep TMDB & Stream Resolution, and Arrow Mojibake Cleanup."
+  "notes": "v1.2.18+47: Wave 10 (Multi-Filter Discover Screen with Exact Title & Real-Time Stream Availability) + Wave 4C (Cross-Platform Subtitles, Gemini AI Subtitles, Series Next/Prev Ep & Arrow Cleanup)."
 }
