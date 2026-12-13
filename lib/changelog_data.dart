@@ -13,6 +13,15 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.2.11',
+      title: 'Wave 3: English Audio & OpenSubtitles Auto-Injection + In-App Trailer Playback',
+      changes: [
+        'Player now auto-selects the English audio track when a stream has multiple audio tracks, prefers an embedded full-dialogue English subtitle (non-forced/SDH first), and otherwise fetches the top English subtitle from OpenSubtitles (by IMDb ID, season and episode) and attaches it, showing a brief "English subtitles loaded" toast',
+        'Watch Trailer on the Hero Banner and Movie/Series Details now plays inside FLOX: resolves the best official YouTube trailer from TMDB, plays it directly in the Media3 player (Select = Play/Pause, Left/Right = -10s/+10s) and falls back to an embedded youtube-nocookie WebView, with a focused Close Trailer button and Back-button dismissal',
+        'Shows "No trailer available" when TMDB has no trailer; external YouTube app redirects removed for trailers',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.2.10',
       title: 'Wave 2.2: Poster Maturity Rating Badges (TV-MA, 18+, PG, UA) & Full 4-Way Home D-Pad Navigation',
       changes: [

@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:video_player/video_player.dart';
 import 'flox_platform_io.dart' as flox_io;
 import 'iptv_ingestion.dart';
+import 'services/subtitle_autoselect_service.dart';
 import 'settings_theme_store.dart';
 
 /// Playback buffering and latency profile for [FloxPlayerService].
@@ -166,6 +167,18 @@ class FloxPlayerService {
   bool _bridgeInitialized = false;
   bool _isLiveStream = false;
   bool _userDisabledSubtitles = false;
+  bool _userPickedAudio = false;
+  bool _englishAudioApplied = false;
+  bool _englishSubApplied = false;
+  bool _openSubsAttempted = false;
+  Timer? _openSubsTimer;
+  String _subImdbId = '';
+  bool _subIsSeries = false;
+  int _subSeason = 0;
+  int _subEpisode = 0;
+
+  /// Brief non-intrusive toast text (e.g. `English subtitles loaded`).
+  final ValueNotifier<String?> toastMessage = ValueNotifier<String?>(null);
   String _activeRawUrl = '';
   Map<String, String> _activeHeaders = const {};
 
@@ -326,6 +339,7 @@ class FloxPlayerService {
           subtitleTracks.value = parsedSubs;
           _autoEnableDefaultSubtitleIfNeeded(parsedSubs);
         }
+        _applyEnglishPreferences();
         break;
       case 'cues':
         final rawLines = event['lines'];
@@ -370,6 +384,10 @@ class FloxPlayerService {
     String? subtitleMimeType,
     String? subtitleLabel,
     bool autoPlay = true,
+    String imdbId = '',
+    bool isSeriesContent = false,
+    int season = 0,
+    int episode = 0,
   }) async {
     final trimmed = rawUrl.trim();
     if (trimmed.isEmpty) {
@@ -389,6 +407,19 @@ class FloxPlayerService {
 
       _isLiveStream = effectiveLive;
       _userDisabledSubtitles = false;
+      _userPickedAudio = false;
+      _englishAudioApplied = false;
+      _englishSubApplied = false;
+      _openSubsAttempted = false;
+      _openSubsTimer?.cancel();
+      _openSubsTimer = null;
+      _subImdbId = imdbId.trim();
+      _subIsSeries = isSeriesContent;
+      _subSeason = season;
+      _subEpisode = episode;
+      if (subtitleUrl != null && subtitleUrl.trim().isNotEmpty) {
+        _openSubsAttempted = true;
+      }
       isCompleted.value = false;
       errorMessage.value = null;
       reconnectingStatus.value = null;
@@ -677,6 +708,100 @@ class FloxPlayerService {
       _serialize(() async {
         if (!isAndroidNative) return;
         await _methodChannel.invokeMethod('selectAudioTrack', {
+          'groupIndex': groupIndex,
+          'trackIndex': trackIndex,
+        });
+      });
+
+  /// User-initiated audio pick (OSD) - stops English auto-selection from
+  /// overriding the choice later in the session.
+  Future<void> selectAudioTrackByUser(int groupIndex, int trackIndex) {
+    _userPickedAudio = true;
+    return selectAudioTrack(groupIndex, trackIndex);
+  }
+
+  void _showToast(String message) {
+    toastMessage.value = message;
+    Timer(const Duration(milliseconds: 2800), () {
+      if (toastMessage.value == message) toastMessage.value = null;
+    });
+  }
+
+  /// Auto-selects English audio when several audio tracks exist, then prefers
+  /// an embedded English subtitle; otherwise schedules an OpenSubtitles lookup.
+  void _applyEnglishPreferences() {
+    if (_isLiveStream || !isAndroidNative) return;
+
+    final audio = audioTracks.value;
+    if (!_englishAudioApplied && !_userPickedAudio && audio.length > 1) {
+      _englishAudioApplied = true;
+      final pick = FloxSubtitleAutoSelect.pickEnglishAudio(audio);
+      if (pick != null) {
+        unawaited(selectAudioTrack(pick.groupIndex, pick.trackIndex));
+      }
+    }
+
+    if (_userDisabledSubtitles ||
+        !FloxExtendedSettingsStore.autoSelectSubtitles ||
+        audio.isEmpty) {
+      return;
+    }
+
+    final subs = subtitleTracks.value;
+    if (!_englishSubApplied) {
+      final pick = FloxSubtitleAutoSelect.pickEnglishSubtitle(subs);
+      if (pick != null) {
+        _englishSubApplied = true;
+        _openSubsTimer?.cancel();
+        _openSubsTimer = null;
+        if (!pick.selected) {
+          unawaited(_selectSubtitleInternal(pick.groupIndex, pick.trackIndex));
+        }
+        return;
+      }
+    }
+
+    // No embedded English track yet: wait briefly for late-arriving tracks,
+    // then fall back to OpenSubtitles (once per open).
+    if (!_openSubsAttempted && _openSubsTimer == null) {
+      final token = _openToken;
+      _openSubsTimer = Timer(const Duration(milliseconds: 2500), () {
+        _openSubsTimer = null;
+        if (token != _openToken) return;
+        unawaited(_injectOpenSubtitlesIfNeeded(token));
+      });
+    }
+  }
+
+  Future<void> _injectOpenSubtitlesIfNeeded(int token) async {
+    if (_openSubsAttempted || _userDisabledSubtitles || _isLiveStream) return;
+    if (FloxSubtitleAutoSelect.hasEnglishSubtitle(subtitleTracks.value)) return;
+    if (_subImdbId.isEmpty) return;
+    _openSubsAttempted = true;
+    try {
+      final url = await FloxSubtitleAutoSelect.fetchTopEnglishSubtitleUrl(
+        imdbId: _subImdbId,
+        isSeries: _subIsSeries,
+        season: _subSeason,
+        episode: _subEpisode,
+      );
+      if (url == null || token != _openToken || _userDisabledSubtitles) return;
+      await setExternalSubtitle(
+        url: url,
+        mimeType: FloxSubtitleAutoSelect.mimeForUrl(url),
+        label: 'English (OpenSubtitles)',
+      );
+      _englishSubApplied = true;
+      _showToast('English subtitles loaded');
+    } catch (e) {
+      debugPrint('[FloxPlayerService] OpenSubtitles injection skipped: $e');
+    }
+  }
+
+  Future<void> _selectSubtitleInternal(int groupIndex, int trackIndex) =>
+      _serialize(() async {
+        if (!isAndroidNative) return;
+        await _methodChannel.invokeMethod('selectSubtitleTrack', {
           'groupIndex': groupIndex,
           'trackIndex': trackIndex,
         });

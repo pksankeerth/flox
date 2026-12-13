@@ -291,6 +291,10 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
       customHeader: widget.customHeader,
       startPosition: startPos,
       autoPlay: true,
+      imdbId: widget.imdbId,
+      isSeriesContent: widget.mediaType.trim().toLowerCase() == 'series',
+      season: _activeSeason,
+      episode: _activeEpisode,
     );
   }
 
@@ -441,6 +445,10 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
       isLive: false,
       headers: _mergedHeaders,
       customHeader: widget.customHeader,
+      imdbId: widget.imdbId,
+      isSeriesContent: true,
+      season: ep.seasonNum,
+      episode: ep.episodeNum,
     );
   }
 
@@ -563,7 +571,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
                       : null,
                   onTap: () async {
                     Navigator.pop(ctx);
-                    await _player.selectAudioTrack(t.groupIndex, t.trackIndex);
+                    await _player.selectAudioTrackByUser(t.groupIndex, t.trackIndex);
                   },
                 ),
             ],
@@ -787,6 +795,50 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
                       descendantsAreFocusable: false,
                       child: _player.buildVideoSurface(aspectMode: _aspectMode),
                     ),
+                  ),
+
+                  // Subtitle Cues Overlay
+                  ValueListenableBuilder<String?>(
+                    valueListenable: _player.toastMessage,
+                    builder: (context, msg, _) {
+                      if (msg == null || msg.isEmpty) {
+                        return const SizedBox.shrink();
+                      }
+                      return Positioned(
+                        top: 18,
+                        left: 0,
+                        right: 0,
+                        child: IgnorePointer(
+                          child: Center(
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 16, vertical: 8),
+                              decoration: BoxDecoration(
+                                color: const Color(0xEB141923),
+                                borderRadius: BorderRadius.circular(20),
+                                border: Border.all(color: _accentCyan, width: 1.2),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(Icons.subtitles_rounded,
+                                      size: 16, color: _accentCyan),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    msg,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 13,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+                    },
                   ),
 
                   // Subtitle Cues Overlay

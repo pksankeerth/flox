@@ -4,7 +4,6 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
-import 'package:url_launcher/url_launcher.dart';
 import 'addons_manager_pane.dart';
 import 'details_screen.dart';
 import 'profile_screen.dart';
@@ -25,6 +24,7 @@ import 'services/content_rating_service.dart';
 import 'services/home_layout_store.dart';
 import 'services/update_service.dart';
 import 'sports_hub_screen.dart';
+import 'trailer_player_screen.dart';
 import 'tv_focus.dart';
 
 class _CinemetaItem {
@@ -1134,15 +1134,14 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
 
   Future<void> launchHeroTrailer(_CinemetaItem item) async {
     final ytId = await _resolveTrailerYoutubeId(item);
-    final Uri targetUri = (ytId != null && ytId.isNotEmpty)
-        ? Uri.https('www.youtube.com', '/watch', {'v': ytId})
-        : Uri.https(
-            'www.youtube.com',
-            '/results',
-            {'search_query': '${item.title} Official Trailer'},
-          );
-
-    await launchUrl(targetUri, mode: LaunchMode.externalApplication);
+    if (!mounted) return;
+    await FloxTrailerLauncher.play(
+      context,
+      mediaId: item.id,
+      isTv: item.mediaType == 'series',
+      title: item.title,
+      knownYoutubeId: ytId,
+    );
   }
 
   void _handleRootBackRequest() {

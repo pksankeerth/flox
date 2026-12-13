@@ -14,6 +14,8 @@ import 'package:flox/playback_provider_service.dart';
 import 'package:flox/profile_storage.dart';
 import 'package:flox/services/content_rating_service.dart';
 import 'package:flox/services/home_layout_store.dart';
+import 'package:flox/services/subtitle_autoselect_service.dart';
+import 'package:flox/services/trailer_service.dart';
 import 'package:flox/services/webdav_sync_manager.dart';
 import 'package:flox/settings_screen.dart';
 import 'package:http/testing.dart';
@@ -736,29 +738,122 @@ void main() {
       );
     });
 
-    test('all 4 version locations are synced to 1.2.10+39', () {
-      expect(FloxVersionService.appVersion, '1.2.10');
-      expect(FloxVersionService.appBuildNumber, '39');
-      expect(FloxChangelogData.releases.first.version, 'v1.2.10');
+    test('Wave 3 picks English audio/subtitles, parses OpenSubtitles and best trailer', () {
+      FloxAudioTrack a(int i, String lang, String label, {bool sel = false, int ch = 2}) =>
+          FloxAudioTrack(
+            groupIndex: i,
+            trackIndex: 0,
+            id: 'a$i',
+            label: label,
+            language: lang,
+            codecs: 'ac3',
+            channelCount: ch,
+            bitrate: -1,
+            selected: sel,
+          );
+      FloxSubtitleTrack s(int i, String lang, String label, {bool sel = false}) =>
+          FloxSubtitleTrack(
+            groupIndex: i,
+            trackIndex: 0,
+            id: 's$i',
+            label: label,
+            language: lang,
+            mimeType: 'text/vtt',
+            selected: sel,
+          );
+
+      // Multi-audio: non-English selected -> picks English
+      final pickAudio = FloxSubtitleAutoSelect.pickEnglishAudio([
+        a(0, 'hin', 'Hindi', sel: true),
+        a(1, 'eng', 'English', ch: 6),
+      ]);
+      expect(pickAudio?.groupIndex, 1);
+      // Single audio track -> no change; English already selected -> no change
+      expect(FloxSubtitleAutoSelect.pickEnglishAudio([a(0, 'hin', 'Hindi')]), isNull);
+      expect(
+        FloxSubtitleAutoSelect.pickEnglishAudio([
+          a(0, 'en', 'English', sel: true),
+          a(1, 'hin', 'Hindi'),
+        ]),
+        isNull,
+      );
+
+      // Subtitles: prefers non-forced English over forced/SDH
+      final pickSub = FloxSubtitleAutoSelect.pickEnglishSubtitle([
+        s(0, 'en', 'English (Forced)'),
+        s(1, 'eng', 'English SDH'),
+        s(2, 'en', 'English'),
+        s(3, 'es', 'Spanish'),
+      ]);
+      expect(pickSub?.groupIndex, 2);
+      expect(FloxSubtitleAutoSelect.pickEnglishSubtitle([s(0, 'es', 'Spanish')]), isNull);
+      expect(FloxSubtitleAutoSelect.hasEnglishSubtitle([s(0, 'fr', 'French')]), isFalse);
+
+      // OpenSubtitles payload + target ids
+      expect(
+        FloxSubtitleAutoSelect.parseBestEnglishSubtitleUrl({
+          'subtitles': [
+            {'lang': 'spa', 'url': 'https://x/es.srt'},
+            {'lang': 'eng', 'url': 'https://x/en.srt'},
+          ],
+        }),
+        'https://x/en.srt',
+      );
+      expect(
+        FloxSubtitleAutoSelect.subtitleTargetId(
+          imdbId: 'tt1234567',
+          isSeries: true,
+          season: 1,
+          episode: 2,
+        ),
+        'tt1234567:1:2',
+      );
+      expect(FloxSubtitleAutoSelect.mimeForUrl('https://x/a.vtt?x=1'), 'text/vtt');
+
+      // Trailer selection: official Trailer beats Teaser; YouTube only
+      expect(
+        FloxTrailerService.pickBestTrailerKey({
+          'results': [
+            {'site': 'Vimeo', 'type': 'Trailer', 'official': true, 'key': 'vim'},
+            {'site': 'YouTube', 'type': 'Teaser', 'official': true, 'key': 'teaser'},
+            {'site': 'YouTube', 'type': 'Trailer', 'official': false, 'key': 'fan'},
+            {'site': 'YouTube', 'type': 'Trailer', 'official': true, 'key': 'best'},
+          ],
+        }),
+        'best',
+      );
+      expect(FloxTrailerService.pickBestTrailerKey({'results': []}), isNull);
+      expect(FloxTrailerService.extractNumericId('tmdb:603'), '603');
+      expect(FloxTrailerService.extractNumericId('tt0133093'), isNull);
+      expect(
+        FloxTrailerService.embedUrl('abc'),
+        'https://www.youtube-nocookie.com/embed/abc?autoplay=1&controls=1&rel=0&playsinline=1',
+      );
+    });
+
+    test('all 4 version locations are synced to 1.2.11+40', () {
+      expect(FloxVersionService.appVersion, '1.2.11');
+      expect(FloxVersionService.appBuildNumber, '40');
+      expect(FloxChangelogData.releases.first.version, 'v1.2.11');
       expect(
         FloxChangelogData.releases.map((r) => r.version).take(5).toList(),
-        ['v1.2.10', 'v1.2.9', 'v1.2.8', 'v1.2.7', 'v1.2.6'],
+        ['v1.2.11', 'v1.2.10', 'v1.2.9', 'v1.2.8', 'v1.2.7'],
       );
 
       final pubspecText = File('pubspec.yaml').readAsStringSync();
-      expect(pubspecText, contains('version: 1.2.10+39'));
+      expect(pubspecText, contains('version: 1.2.11+40'));
 
       final rootVer = jsonDecode(File('version.json').readAsStringSync())
           as Map<String, dynamic>;
-      expect(rootVer['version'], '1.2.10');
-      expect(rootVer['build_number'], '39');
-      expect(rootVer['buildNumber'], 39);
+      expect(rootVer['version'], '1.2.11');
+      expect(rootVer['build_number'], '40');
+      expect(rootVer['buildNumber'], 40);
 
       final webVer = jsonDecode(File('web/version.json').readAsStringSync())
           as Map<String, dynamic>;
-      expect(webVer['version'], '1.2.10');
-      expect(webVer['build_number'], '39');
-      expect(webVer['buildNumber'], 39);
+      expect(webVer['version'], '1.2.11');
+      expect(webVer['build_number'], '40');
+      expect(webVer['buildNumber'], 40);
     });
   });
 }

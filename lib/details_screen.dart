@@ -1,4 +1,4 @@
-import 'dart:async';
+﻿import 'dart:async';
 import 'dart:convert';
 import 'dart:ui';
 import 'package:flutter/foundation.dart';
@@ -6,7 +6,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:url_launcher/url_launcher.dart';
 import 'player_screen.dart';
 import 'addons_screen.dart';
 import 'flox_typography.dart';
@@ -15,6 +14,7 @@ import 'playback_provider_service.dart';
 import 'profile_storage.dart';
 import 'settings_screen.dart';
 import 'tv_focus.dart';
+import 'trailer_player_screen.dart';
 
 class FloxProviderSourceStatus {
   final String name;
@@ -815,7 +815,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
         if (content.isEmpty) continue;
         final userRating = r['author_details']?['rating'];
         final badge =
-            userRating != null ? '★ $userRating / 10' : 'TMDB REVIEW';
+            userRating != null ? 'â˜… $userRating / 10' : 'TMDB REVIEW';
         parsedReviews.add(
           ReviewSnippetEntry(
             sourceLabel: 'Viewer Review',
@@ -1039,7 +1039,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
             whenWhere: estCue,
             scenes: snippets,
             details: snippets.isNotEmpty
-                ? snippets.join('\n• ')
+                ? snippets.join('\nâ€¢ ')
                 : (voteText.isNotEmpty
                     ? '$voteText on IMDb Parents Guide.'
                     : 'Rated $level on IMDb Parents Guide.'),
@@ -1100,7 +1100,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
           ReviewSnippetEntry(
             sourceLabel: 'IMDb Review',
             author: author.isEmpty ? 'IMDb User' : author,
-            badge: score != null ? '★ $score / 10' : 'IMDb REVIEW',
+            badge: score != null ? 'â˜… $score / 10' : 'IMDb REVIEW',
             quote: quote,
           ),
         );
@@ -1192,7 +1192,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                   .where((e) => e.isNotEmpty)
                   .toList() ??
               [];
-          final genres = parsedGenres.take(3).join(' • ');
+          final genres = parsedGenres.take(3).join(' â€¢ ');
           final cast = (metaObj['cast'] as List?)
                   ?.take(8)
                   .map((e) => e.toString())
@@ -1262,7 +1262,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
             if (genres.isNotEmpty) genres,
             if (year.isNotEmpty) year,
             if (runtime.isNotEmpty) runtime,
-          ].join(' • ');
+          ].join(' â€¢ ');
 
           final Map<int, List<EpisodeEntry>> seasonMap = {};
           if (normalizedType == 'series' && metaObj['videos'] is List) {
@@ -1483,12 +1483,12 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
           if (!_canAccessRestricted && restricted) continue;
 
           final year = (raw['releaseInfo'] ?? '').toString();
-          final gLabel = simGenres.take(2).join(' • ');
+          final gLabel = simGenres.take(2).join(' â€¢ ');
           final simMeta = [
             mediaType == 'series' ? 'Series' : 'Movie',
             if (gLabel.isNotEmpty) gLabel,
             if (year.isNotEmpty) year,
-          ].join(' • ');
+          ].join(' â€¢ ');
 
           candidates.add(
             SimilarTitleEntry(
@@ -1543,105 +1543,16 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
   }
 
   Future<void> playTrailer() async {
-    final Uri trailerUri;
-    if (trailerYoutubeId != null && trailerYoutubeId!.isNotEmpty) {
-      trailerUri =
-          Uri.https('www.youtube.com', '/watch', {'v': trailerYoutubeId!});
-    } else {
-      trailerUri = Uri.https(
-        'www.youtube.com',
-        '/results',
-        {'search_query': '$title Official Trailer'},
-      );
-    }
-
     if (!mounted) return;
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => Dialog(
-        backgroundColor: const Color(0xFF131824),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(18),
-          side: const BorderSide(color: Colors.white12),
-        ),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 480),
-          child: Padding(
-            padding: const EdgeInsets.all(22),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    const Icon(
-                      Icons.movie_creation_rounded,
-                      color: Color(0xFFF43F5E),
-                      size: 22,
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        '$title • Trailer',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: FloxTypography.sectionHeaderSize,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  trailerYoutubeId != null && trailerYoutubeId!.isNotEmpty
-                      ? 'YouTube Trailer ID: $trailerYoutubeId\nOpen directly in YouTube or your TV/browser player.'
-                      : 'Search YouTube for "$title Official Trailer".',
-                  style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.72),
-                    fontSize: FloxTypography.bodyTitleSize,
-                    height: 1.45,
-                  ),
-                ),
-                const SizedBox(height: 18),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    TextButton(
-                      onPressed: () => Navigator.pop(ctx),
-                      child: const Text(
-                        'Close',
-                        style: TextStyle(color: Colors.white70),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFFF43F5E),
-                        foregroundColor: Colors.white,
-                      ),
-                      onPressed: () async {
-                        Navigator.pop(ctx);
-                        await launchUrl(
-                          trailerUri,
-                          mode: LaunchMode.externalApplication,
-                        );
-                      },
-                      icon: const Icon(Icons.open_in_new_rounded, size: 16),
-                      label: const Text(
-                        'Open Trailer',
-                        style: TextStyle(fontWeight: FontWeight.w700),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
+    final isTv =
+        FloxPlaybackProviderService.normalizeMediaType(widget.mediaType) ==
+            'series';
+    await FloxTrailerLauncher.play(
+      context,
+      mediaId: widget.mediaId,
+      isTv: isTv,
+      title: title,
+      knownYoutubeId: trailerYoutubeId,
     );
   }
 
@@ -1719,13 +1630,13 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
       ...AddonsRegistry.sharedCloudStreamRepos,
     ].where((a) => a.isEnabled && a.providesStreams).length;
     final countsDiag =
-        'Connections: ${activeConnLabels.isNotEmpty ? activeConnLabels.join('/') : 'none'} • Active Providers: $activeStreamAddonsCount';
+        'Connections: ${activeConnLabels.isNotEmpty ? activeConnLabels.join('/') : 'none'} â€¢ Active Providers: $activeStreamAddonsCount';
 
     if (mounted && token == _streamQueryToken) {
       _diagnosticTraceNotifier.value =
           '$idsDiag | Addons loaded: $activeStreamAddonsCount';
       _streamStatusNotifier.value =
-          '$idsDiag • $countsDiag • Querying providers in parallel...';
+          '$idsDiag â€¢ $countsDiag â€¢ Querying providers in parallel...';
     }
 
     final List<String> diagnostics = [];
@@ -1790,7 +1701,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
           }
           _providerStatusesNotifier.value = current;
           _streamStatusNotifier.value =
-              'Streaming results (${_streamsNotifier.value.length} found) • $idsDiag\n$countsDiag';
+              'Streaming results (${_streamsNotifier.value.length} found) â€¢ $idsDiag\n$countsDiag';
         },
       );
 
@@ -1840,15 +1751,15 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
       _streamsNotifier.value = mappedFinal;
       if (mappedFinal.isEmpty) {
         final errPart = diagnostics.isNotEmpty
-            ? diagnostics.take(3).join(' • ')
+            ? diagnostics.take(3).join(' â€¢ ')
             : 'No playable streams returned by enabled providers.';
         _streamStatusNotifier.value = '$idsDiag\n$countsDiag\n$errPart';
       } else {
         final notePart = diagnostics.isNotEmpty
-            ? ' • Notes: ${diagnostics.take(2).join(', ')}'
+            ? ' â€¢ Notes: ${diagnostics.take(2).join(', ')}'
             : '';
         _streamStatusNotifier.value =
-            'Loaded ${mappedFinal.length} streams • $idsDiag\n$countsDiag$notePart';
+            'Loaded ${mappedFinal.length} streams â€¢ $idsDiag\n$countsDiag$notePart';
       }
     } catch (e) {
       debugPrint('[StreamAggregator] Fatal error: $e');
@@ -1884,7 +1795,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
           metaLine: metaLine,
           backdropUrl: backdropUrl,
           episodeLabel: selectedEpisode != null
-              ? 'S${selectedEpisode!.season}E${selectedEpisode!.episode} • ${selectedEpisode!.title}'
+              ? 'S${selectedEpisode!.season}E${selectedEpisode!.episode} â€¢ ${selectedEpisode!.title}'
               : null,
           streams: resolvedStreams,
           streamsListenable: _streamsNotifier,
@@ -2133,7 +2044,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
         ResolvedStreamOption(
           providerName: resolved.providerLabel,
           addonName: resolved.providerLabel,
-          title: '$title • ${resolved.providerLabel}',
+          title: '$title â€¢ ${resolved.providerLabel}',
           description: 'Resolved via ${resolved.providerLabel}',
           url: resolved.url,
           qualityBadges: ['DEBRID', resolved.providerLabel.toUpperCase()],
@@ -2195,7 +2106,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
         ? (selectedEpisode?.id ?? '${widget.mediaId}:1:1')
         : widget.mediaId;
     final epSuffix = selectedEpisode != null
-        ? ' • S${selectedEpisode!.season}E${selectedEpisode!.episode}: ${selectedEpisode!.title}'
+        ? ' â€¢ S${selectedEpisode!.season}E${selectedEpisode!.episode}: ${selectedEpisode!.title}'
         : '';
 
     final subSummary = fetchedExternalSubtitles.isNotEmpty
@@ -2207,7 +2118,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
         builder: (context) => FloxPlayerScreen(
           title: '$title$epSuffix',
           subtitle:
-              '${resolved!.addonName} • ${resolved.qualityBadges.join(' • ')}',
+              '${resolved!.addonName} â€¢ ${resolved.qualityBadges.join(' â€¢ ')}',
           streamUrl: resolved.url,
           fallbackStreamUrl: resolved.fallbackUrl,
           fallbackHttpHeaders: resolved.httpHeaders,
@@ -2215,6 +2126,8 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
           mediaId: targetId,
           imdbId: _resolvedImdbId ?? '',
           mediaType: normalizedType,
+          seasonNumber: selectedEpisode?.season ?? 0,
+          episodeNumber: selectedEpisode?.episode ?? 0,
           httpHeaders: resolved.httpHeaders,
           guideSummary: subSummary,
         ),
@@ -2259,7 +2172,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
           ),
         ),
         content: Text(
-          'Credit Role: ${person.roleLabel}\nTitle: $title (${maturityRating}${rating.isNotEmpty ? ' • IMDb $rating/10' : ''})',
+          'Credit Role: ${person.roleLabel}\nTitle: $title (${maturityRating}${rating.isNotEmpty ? ' â€¢ IMDb $rating/10' : ''})',
           style: const TextStyle(
             color: Colors.white70,
             fontSize: FloxTypography.bodyTitleSize,
@@ -2304,18 +2217,18 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
     final total = _runtimeMinutes() ?? 110;
     final lowerCat = category.toLowerCase();
     if (lowerCat.contains('violence')) {
-      return '${_formatMinOffset((total * 0.28).round())} & ${_formatMinOffset((total * 0.78).round())} • Action & Climax Confrontation';
+      return '${_formatMinOffset((total * 0.28).round())} & ${_formatMinOffset((total * 0.78).round())} â€¢ Action & Climax Confrontation';
     }
     if (lowerCat.contains('sex') || lowerCat.contains('nudity')) {
-      return '${_formatMinOffset((total * 0.42).round())} • Mid-story Intimate / Romantic Beat';
+      return '${_formatMinOffset((total * 0.42).round())} â€¢ Mid-story Intimate / Romantic Beat';
     }
     if (lowerCat.contains('profanity')) {
-      return '${_formatMinOffset((total * 0.14).round())} onward • Periodic Heated Dialogue';
+      return '${_formatMinOffset((total * 0.14).round())} onward â€¢ Periodic Heated Dialogue';
     }
     if (lowerCat.contains('alcohol') || lowerCat.contains('drug')) {
-      return '${_formatMinOffset((total * 0.22).round())} & ${_formatMinOffset((total * 0.56).round())} • Social / Background Settings';
+      return '${_formatMinOffset((total * 0.22).round())} & ${_formatMinOffset((total * 0.56).round())} â€¢ Social / Background Settings';
     }
-    return '${_formatMinOffset((total * 0.34).round())} & ${_formatMinOffset((total * 0.84).round())} • Suspense & Third-Act Sequences';
+    return '${_formatMinOffset((total * 0.34).round())} & ${_formatMinOffset((total * 0.84).round())} â€¢ Suspense & Third-Act Sequences';
   }
 
   List<_ParentGuideItem> _buildParentsGuideItems() {
@@ -2661,8 +2574,8 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                             ),
                             Text(
                               pinnedStream != null
-                                  ? '${pinnedStream!.providerName} • ${pinnedStream!.title}'
-                                  : 'None pinned yet — Start Watching uses best match',
+                                  ? '${pinnedStream!.providerName} â€¢ ${pinnedStream!.title}'
+                                  : 'None pinned yet â€” Start Watching uses best match',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
@@ -3038,7 +2951,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
                         backgroundColor: _tvFocusFill,
-                        content: Text('${st.name} • $title'),
+                        content: Text('${st.name} â€¢ $title'),
                       ),
                     );
                   },
@@ -3095,7 +3008,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
           Row(
             children: [
               Text(
-                'Where to watch · $regionCode',
+                'Where to watch Â· $regionCode',
                 style: const TextStyle(
                   color: Colors.white,
                   fontSize: FloxTypography.sectionHeaderSize,
@@ -3275,7 +3188,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                               children: [
                                 Expanded(
                                   child: Text(
-                                    '${rev.author} • ${rev.sourceLabel}',
+                                    '${rev.author} â€¢ ${rev.sourceLabel}',
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
@@ -3451,7 +3364,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                                 const SizedBox(height: 3),
                                 Text(
                                   sim.rating.isNotEmpty
-                                      ? '★ ${sim.rating} • ${sim.meta}'
+                                      ? 'â˜… ${sim.rating} â€¢ ${sim.meta}'
                                       : sim.meta,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
@@ -3483,7 +3396,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
               ),
               const SizedBox(width: 10),
               Text(
-                'Inline advisory breakdown • Press OK to expand scene & timestamp',
+                'Inline advisory breakdown â€¢ Press OK to expand scene & timestamp',
                 style: TextStyle(
                   color: Colors.white.withValues(alpha: 0.55),
                   fontSize: FloxTypography.subtitleSize,
@@ -3612,7 +3525,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                                     ),
                                     child: Text(
                                       pg.voteSummary.isNotEmpty
-                                          ? '${pg.level} • ${pg.voteSummary}'
+                                          ? '${pg.level} â€¢ ${pg.voteSummary}'
                                           : pg.level,
                                       style: TextStyle(
                                         color: sevColor,
@@ -3679,7 +3592,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                                       Padding(
                                         padding: const EdgeInsets.only(top: 6),
                                         child: Text(
-                                          '• $scene',
+                                          'â€¢ $scene',
                                           style: TextStyle(
                                             color: Colors.white
                                                 .withValues(alpha: 0.72),
@@ -3872,7 +3785,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                         child: _DetailMetaCell(
                           label: 'Classification',
                           value: rating.isNotEmpty
-                              ? '$maturityRating • IMDb $rating/10'
+                              ? '$maturityRating â€¢ IMDb $rating/10'
                               : maturityRating,
                         ),
                       ),
@@ -4151,7 +4064,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                                         [
                                           isSeries ? 'Series' : 'Film',
                                           ...genresList.take(3),
-                                        ].join(' • '),
+                                        ].join(' â€¢ '),
                                         style: TextStyle(
                                           fontSize:
                                               FloxTypography.bodyTitleSize,
@@ -4162,7 +4075,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                                       ),
                                       if (rating.isNotEmpty) ...[
                                         Text(
-                                          '•',
+                                          'â€¢',
                                           style: TextStyle(
                                             color: Colors.white
                                                 .withValues(alpha: 0.5),
@@ -4604,7 +4517,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  'E${ep.episode} • ${ep.title}',
+                                  'E${ep.episode} â€¢ ${ep.title}',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
@@ -5457,7 +5370,7 @@ class _FloxChooseSourceScreenState extends State<FloxChooseSourceScreen> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  '${stream.providerName} • ${stream.qualityBadges.join(' • ')}',
+                  '${stream.providerName} â€¢ ${stream.qualityBadges.join(' â€¢ ')}',
                   style: const TextStyle(
                     color: Color(0xFF38BDF8),
                     fontSize: FloxTypography.bodyTitleSize,
@@ -5469,7 +5382,7 @@ class _FloxChooseSourceScreenState extends State<FloxChooseSourceScreen> {
                   icon: Icons.smart_display_rounded,
                   iconColor: const Color(0xFF00E5FF),
                   title: 'Play in FLOX Player',
-                  subtitle: 'Unified Media3 ExoPlayer • Audio & Subtitles',
+                  subtitle: 'Unified Media3 ExoPlayer â€¢ Audio & Subtitles',
                   autofocus: true,
                   onTap: () {
                     Navigator.pop(ctx);
@@ -5823,7 +5736,7 @@ class _FloxChooseSourceScreenState extends State<FloxChooseSourceScreen> {
       ];
       final filterLabel = filterSummaryParts.isEmpty
           ? 'Filter'
-          : 'Filter (${filterSummaryParts.join(' · ')})';
+          : 'Filter (${filterSummaryParts.join(' Â· ')})';
       final titleWithYear = widget.releaseYear.isNotEmpty
           ? '${widget.title} (${widget.releaseYear})'
           : widget.title;
@@ -5916,7 +5829,7 @@ class _FloxChooseSourceScreenState extends State<FloxChooseSourceScreen> {
                                       const SizedBox(height: 2),
                                       Text(
                                         widget.episodeLabel != null
-                                            ? '$titleWithYear • ${widget.episodeLabel}'
+                                            ? '$titleWithYear â€¢ ${widget.episodeLabel}'
                                             : titleWithYear,
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
@@ -6228,7 +6141,7 @@ class _FloxChooseSourceScreenState extends State<FloxChooseSourceScreen> {
                                     const SizedBox(height: 7),
                                     if (providerRows.isEmpty)
                                       const Text(
-                                        'Manifest 0 addons enabled/loaded — verify addons in Settings > Addons & Extensions.',
+                                        'Manifest 0 addons enabled/loaded â€” verify addons in Settings > Addons & Extensions.',
                                         style: TextStyle(
                                           color: Color(0xFFFCA5A5),
                                           fontSize: 11.5,
@@ -6821,10 +6734,10 @@ class _TvStreamSourceCardState extends State<_TvStreamSourceCard> {
     final size = widget.stream.effectiveFileSizeLabel;
     if (size.isNotEmpty) parts.add(size);
     if (widget.stream.seeders != null) {
-      parts.add('↑ ${widget.stream.seeders}');
+      parts.add('â†‘ ${widget.stream.seeders}');
     }
     if (widget.stream.leechers != null) {
-      parts.add('↓ ${widget.stream.leechers}');
+      parts.add('â†“ ${widget.stream.leechers}');
     }
     if (widget.stream.trackerName.isNotEmpty) {
       parts.add(widget.stream.trackerName);
@@ -6838,7 +6751,7 @@ class _TvStreamSourceCardState extends State<_TvStreamSourceCard> {
     if (parts.isEmpty) {
       parts.add(widget.stream.isCachedDebrid ? 'Instant Debrid' : widget.stream.providerName);
     }
-    return parts.join(' · ');
+    return parts.join(' Â· ');
   }
 
   @override
