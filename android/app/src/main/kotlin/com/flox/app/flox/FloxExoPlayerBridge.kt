@@ -36,6 +36,8 @@ import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.exoplayer.trackselection.ExoTrackSelection
 import androidx.media3.exoplayer.upstream.Allocator
 import androidx.media3.exoplayer.upstream.DefaultAllocator
+import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
@@ -129,6 +131,7 @@ object FloxExoPlayerBridge : SurfaceProducer.Callback, Player.Listener {
     private const val DEFAULT_USER_AGENT = "VLC/3.0.20 LibVLC/3.0.20"
     private const val MAX_RECONNECT_ATTEMPTS = 3
     private const val STALL_TIMEOUT_MS = 8_000L
+    private const val VOD_STALL_TIMEOUT_MS = 15_000L
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var appContext: Context? = null
@@ -162,10 +165,19 @@ object FloxExoPlayerBridge : SurfaceProducer.Callback, Player.Listener {
         }
     }
 
-    private val liveStallWatchdog = Runnable {
+    private val stallWatchdog = Runnable {
         val player = exoPlayer ?: return@Runnable
-        if (hasActiveMedia && currentIsLive && player.playbackState == Player.STATE_BUFFERING) {
-            triggerAutoReconnect("Live stream stalled (>8s buffering)")
+        if (!hasActiveMedia || player.playbackState != Player.STATE_BUFFERING || !player.playWhenReady) {
+            return@Runnable
+        }
+        val reason = if (currentIsLive) {
+            "Live stream stalled (>8s buffering)"
+        } else {
+            "Stream stalled at 00:00 (codec or server timeout)"
+        }
+        if (!triggerAutoReconnect(reason)) {
+            updateKeepScreenOn(false)
+            emitError("STREAM_STALLED", "$reason. Try Switch Source or Open in VLC / External.")
         }
     }
 
@@ -242,17 +254,21 @@ object FloxExoPlayerBridge : SurfaceProducer.Callback, Player.Listener {
         producer.setCallback(this)
 
         val selector = DefaultTrackSelector(ctx)
-        // Prefer audio offloading / HDMI passthrough capabilities while retaining
-        // automatic Media3 PCM / extension decoder fallback for AC-3 / EAC-3 / DTS.
+        // Prefer reliable MediaCodec + PCM/extension decoder fallback for AC-3/EAC-3/HEVC/TS
+        // without audio-offload stalls at 00:00 on tablets and Fire TV.
         val selectorParams = selector.buildUponParameters()
             .setAudioOffloadPreferences(
                 TrackSelectionParameters.AudioOffloadPreferences.Builder()
                     .setAudioOffloadMode(
-                        TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED
+                        TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED
                     )
                     .setIsGaplessSupportRequired(false)
                     .build()
             )
+            .setExceedRendererCapabilitiesIfNecessary(true)
+            .setAllowVideoMixedMimeTypeAdaptiveness(true)
+            .setAllowAudioMixedMimeTypeAdaptiveness(true)
+            .setAllowAudioMixedChannelCountAdaptiveness(true)
             .build()
         selector.setParameters(selectorParams)
 
@@ -287,7 +303,7 @@ object FloxExoPlayerBridge : SurfaceProducer.Callback, Player.Listener {
     private fun releasePlayerInternal() {
         hasActiveMedia = false
         mainHandler.removeCallbacks(positionTicker)
-        mainHandler.removeCallbacks(liveStallWatchdog)
+        mainHandler.removeCallbacks(stallWatchdog)
         mainHandler.removeCallbacks(pendingReconnectRunnable)
         try {
             exoPlayer?.removeListener(this)
@@ -351,7 +367,7 @@ object FloxExoPlayerBridge : SurfaceProducer.Callback, Player.Listener {
 
                 try {
                     val (_, texId) = ensurePlayer()
-                    mainHandler.removeCallbacks(liveStallWatchdog)
+                    mainHandler.removeCallbacks(stallWatchdog)
                     mainHandler.removeCallbacks(pendingReconnectRunnable)
 
                     currentUrl = url
@@ -404,7 +420,7 @@ object FloxExoPlayerBridge : SurfaceProducer.Callback, Player.Listener {
                 hasActiveMedia = false
                 currentUrl = ""
                 mainHandler.removeCallbacks(positionTicker)
-                mainHandler.removeCallbacks(liveStallWatchdog)
+                mainHandler.removeCallbacks(stallWatchdog)
                 mainHandler.removeCallbacks(pendingReconnectRunnable)
                 exoPlayer?.pause()
                 exoPlayer?.stop()
@@ -495,14 +511,21 @@ object FloxExoPlayerBridge : SurfaceProducer.Callback, Player.Listener {
         val httpFactory = DefaultHttpDataSource.Factory()
             .setUserAgent(resolvedUa)
             .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(10_000)
-            .setReadTimeoutMs(15_000)
+            .setKeepPostFor302Redirects(true)
+            .setConnectTimeoutMs(15_000)
+            .setReadTimeoutMs(20_000)
         if (filteredHeaders.isNotEmpty()) {
             httpFactory.setDefaultRequestProperties(filteredHeaders)
         }
 
         val dataSourceFactory = DefaultDataSource.Factory(ctx, httpFactory)
-        val mediaSourceFactory = DefaultMediaSourceFactory(ctx)
+        val extractorsFactory = DefaultExtractorsFactory()
+            .setConstantBitrateSeekingEnabled(true)
+            .setTsExtractorFlags(
+                DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or
+                    DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS
+            )
+        val mediaSourceFactory = DefaultMediaSourceFactory(ctx, extractorsFactory)
             .setDataSourceFactory(dataSourceFactory)
 
         val mediaItemBuilder = MediaItem.Builder().setUri(currentUrl)
@@ -575,12 +598,16 @@ object FloxExoPlayerBridge : SurfaceProducer.Callback, Player.Listener {
     }
 
     override fun onPlaybackStateChanged(playbackState: Int) {
-        mainHandler.removeCallbacks(liveStallWatchdog)
+        mainHandler.removeCallbacks(stallWatchdog)
         when (playbackState) {
             Player.STATE_BUFFERING -> {
-                if (hasActiveMedia && currentIsLive) {
+                if (hasActiveMedia) {
                     lastStallCheckTime = System.currentTimeMillis()
-                    mainHandler.postDelayed(liveStallWatchdog, STALL_TIMEOUT_MS)
+                    if (currentIsLive) {
+                        mainHandler.postDelayed(stallWatchdog, STALL_TIMEOUT_MS)
+                    } else if ((exoPlayer?.currentPosition ?: 0L) <= 500L) {
+                        mainHandler.postDelayed(stallWatchdog, VOD_STALL_TIMEOUT_MS)
+                    }
                 }
             }
             Player.STATE_READY -> {
@@ -617,7 +644,7 @@ object FloxExoPlayerBridge : SurfaceProducer.Callback, Player.Listener {
     }
 
     override fun onPlayerError(error: PlaybackException) {
-        mainHandler.removeCallbacks(liveStallWatchdog)
+        mainHandler.removeCallbacks(stallWatchdog)
         Log.e(TAG, "ExoPlayer error (${error.errorCodeName}): ${error.message}", error)
         if (!hasActiveMedia) return
 
@@ -634,7 +661,8 @@ object FloxExoPlayerBridge : SurfaceProducer.Callback, Player.Listener {
         }
 
         updateKeepScreenOn(false)
-        emitError(error.errorCodeName, error.localizedMessage ?: error.message ?: "Playback error")
+        val detail = error.localizedMessage ?: error.message ?: "Unsupported codec or unreachable stream"
+        emitError(error.errorCodeName, "Playback error (${error.errorCodeName}): $detail")
     }
 
     private fun isTransientPlaybackError(error: PlaybackException): Boolean {

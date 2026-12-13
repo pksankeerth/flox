@@ -1,5 +1,6 @@
 package com.flox.app.flox
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -78,6 +79,16 @@ class MainActivity : FlutterActivity() {
                             result.error("INSTALL_FAILED", e.message, null)
                         }
                     }
+                    "openExternalPlayer" -> {
+                        val url = call.argument<String>("url")?.trim() ?: ""
+                        val title = call.argument<String>("title")?.trim() ?: ""
+                        val rawHeaders = call.argument<Map<String, Any?>>("headers") ?: emptyMap()
+                        if (url.isEmpty()) {
+                            result.success(false)
+                            return@setMethodCallHandler
+                        }
+                        result.success(launchExternalVideoPlayer(url, title, rawHeaders))
+                    }
                     else -> result.notImplemented()
                 }
             }
@@ -91,6 +102,62 @@ class MainActivity : FlutterActivity() {
     override fun onDestroy() {
         FloxExoPlayerBridge.detach()
         super.onDestroy()
+    }
+
+    private fun launchExternalVideoPlayer(
+        url: String,
+        title: String,
+        rawHeaders: Map<String, Any?>
+    ): Boolean {
+        val uri = try {
+            Uri.parse(url)
+        } catch (_: Exception) {
+            return false
+        }
+
+        val headerPairs = mutableListOf<String>()
+        rawHeaders.forEach { (k, v) ->
+            val valStr = v?.toString()?.trim().orEmpty()
+            if (k.isNotBlank() && valStr.isNotEmpty()) {
+                headerPairs.add(k.trim())
+                headerPairs.add(valStr)
+            }
+        }
+
+        fun buildViewIntent(): Intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "video/*")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (title.isNotEmpty()) {
+                putExtra("title", title)
+            }
+            if (headerPairs.isNotEmpty()) {
+                putExtra("headers", headerPairs.toTypedArray())
+            }
+        }
+
+        val vlcIntent = buildViewIntent().apply {
+            setPackage("org.videolan.vlc")
+        }
+        try {
+            if (vlcIntent.resolveActivity(packageManager) != null) {
+                startActivity(vlcIntent)
+                return true
+            }
+        } catch (_: ActivityNotFoundException) {
+            // Fall through to system chooser
+        } catch (_: Exception) {
+            // Fall through to system chooser
+        }
+
+        return try {
+            val chooser = Intent.createChooser(buildViewIntent(), "Open stream with").apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(chooser)
+            true
+        } catch (_: Exception) {
+            false
+        }
     }
 
     private fun launchApkInstaller(filePath: String): Boolean {

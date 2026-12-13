@@ -1,5 +1,6 @@
 import 'dart:async';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -155,7 +156,11 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
   Timer? _upNextCountdownTimer;
   int _upNextSecondsLeft = 0;
 
+  static const MethodChannel _systemChannel =
+      MethodChannel('com.flox.app.flox/system');
+
   final FocusNode _rootFocus = FocusNode();
+  final FocusNode _errorVlcFocusNode = FocusNode(debugLabel: 'ErrorVlcButton');
   final FocusNode _osdPlayFocusNode = FocusNode(debugLabel: 'OsdPlayButton');
   final FocusNode _osdPrevFocusNode = FocusNode(debugLabel: 'OsdPrevButton');
   final FocusNode _osdNextFocusNode = FocusNode(debugLabel: 'OsdNextButton');
@@ -212,8 +217,8 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
   @override
   void initState() {
     super.initState();
-    _activeTitle = widget.title;
-    _activeSubtitle = widget.subtitle;
+    _activeTitle = sanitizeFloxDisplayText(widget.title);
+    _activeSubtitle = sanitizeFloxDisplayText(widget.subtitle);
     _activeUrl = widget.streamUrl;
     _activeHistoryId = widget.historyId?.trim().isNotEmpty == true
         ? widget.historyId!.trim()
@@ -254,6 +259,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
     _player.isCompleted.removeListener(_onPlayerCompleted);
     _player.errorMessage.removeListener(_onPlayerError);
     _rootFocus.dispose();
+    _errorVlcFocusNode.dispose();
     _osdPlayFocusNode.dispose();
     _osdPrevFocusNode.dispose();
     _osdNextFocusNode.dispose();
@@ -469,6 +475,12 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
 
     if (mounted) {
       setState(() => _showOsd = true);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || _player.errorMessage.value == null) return;
+        if (_errorVlcFocusNode.canRequestFocus) {
+          _errorVlcFocusNode.requestFocus();
+        }
+      });
     }
   }
 
@@ -940,6 +952,20 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
     if (url.isEmpty) return;
     await _player.pause(ifOwnerId: _ownerId);
 
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      try {
+        final ok = await _systemChannel.invokeMethod<bool>('openExternalPlayer', {
+          'url': url,
+          'title': _activeTitle,
+          'headers': _mergedHeaders,
+        });
+        if (ok == true) {
+          _scheduleOsdHide();
+          return;
+        }
+      } catch (_) {}
+    }
+
     final parsed = Uri.tryParse(url);
     final scheme = (parsed?.scheme ?? 'https').isNotEmpty ? parsed!.scheme : 'https';
     final withoutScheme = url.replaceFirst(RegExp(r'^https?://'), '');
@@ -1357,89 +1383,44 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
                     valueListenable: _player.errorMessage,
                     builder: (context, err, _) {
                       if (err == null) return const SizedBox.shrink();
-                      return Center(
-                        child: Container(
-                          constraints: const BoxConstraints(maxWidth: 520),
-                          padding: const EdgeInsets.all(22),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF111827).withValues(alpha: 0.95),
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(color: Colors.redAccent, width: 1.5),
-                          ),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Text(
-                                'Stream Playback Interrupted',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 17,
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                              const SizedBox(height: 8),
-                              Text(
-                                err,
-                                textAlign: TextAlign.center,
-                                maxLines: 3,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: Colors.white70,
-                                  fontSize: 12.5,
-                                ),
-                              ),
-                              const SizedBox(height: 16),
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  _OsdChipButton(
-                                    label: 'Retry Stream',
-                                    highlight: true,
-                                    onPressed: () {
-                                      _player.errorMessage.value = null;
-                                      _player.isBuffering.value = true;
-                                      if (kIsWeb) {
-                                        unawaited(() async {
-                                          await _player.stop(ifOwnerId: _ownerId);
-                                          if (!mounted) return;
-                                          WidgetsBinding.instance
-                                              .addPostFrameCallback((_) {
-                                            if (!mounted) return;
-                                            unawaited(
-                                              _player.openStream(
-                                                rawUrl: _activeUrl,
-                                                ownerId: _ownerId,
-                                                isLive: _isLiveMode,
-                                                headers: _mergedHeaders,
-                                                customHeader:
-                                                    widget.customHeader,
-                                              ),
-                                            );
-                                          });
-                                        }());
-                                        return;
-                                      }
-                                      unawaited(
-                                        _player.openStream(
-                                          rawUrl: _activeUrl,
-                                          ownerId: _ownerId,
-                                          isLive: _isLiveMode,
-                                          headers: _mergedHeaders,
-                                          customHeader: widget.customHeader,
-                                        ),
-                                      );
-                                    },
+                      return FloxStreamInterruptedModal(
+                        errorMessage: err,
+                        vlcFocusNode: _errorVlcFocusNode,
+                        onOpenInVlc: _openInVlc,
+                        onSwitchSource: _openSourcesPicker,
+                        onRetry: () {
+                          _player.errorMessage.value = null;
+                          _player.isBuffering.value = true;
+                          if (kIsWeb) {
+                            unawaited(() async {
+                              await _player.stop(ifOwnerId: _ownerId);
+                              if (!mounted) return;
+                              WidgetsBinding.instance.addPostFrameCallback((_) {
+                                if (!mounted) return;
+                                unawaited(
+                                  _player.openStream(
+                                    rawUrl: _activeUrl,
+                                    ownerId: _ownerId,
+                                    isLive: _isLiveMode,
+                                    headers: _mergedHeaders,
+                                    customHeader: widget.customHeader,
                                   ),
-                                  const SizedBox(width: 10),
-                                  _OsdChipButton(
-                                    label: 'Close',
-                                    onPressed: _exitPlayer,
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
+                                );
+                              });
+                            }());
+                            return;
+                          }
+                          unawaited(
+                            _player.openStream(
+                              rawUrl: _activeUrl,
+                              ownerId: _ownerId,
+                              isLive: _isLiveMode,
+                              headers: _mergedHeaders,
+                              customHeader: widget.customHeader,
+                            ),
+                          );
+                        },
+                        onClose: _exitPlayer,
                       );
                     },
                   ),
@@ -2079,6 +2060,116 @@ class _OsdChipButtonState extends State<_OsdChipButton> {
         ),
       ),
     ),
+    );
+  }
+}
+
+/// Actionable error recovery modal shown when stream playback fails or stalls.
+class FloxStreamInterruptedModal extends StatelessWidget {
+  final String errorMessage;
+  final bool isWeb;
+  final FocusNode? vlcFocusNode;
+  final VoidCallback onOpenInVlc;
+  final VoidCallback onRetry;
+  final VoidCallback onSwitchSource;
+  final VoidCallback onClose;
+
+  const FloxStreamInterruptedModal({
+    super.key,
+    required this.errorMessage,
+    this.isWeb = kIsWeb,
+    this.vlcFocusNode,
+    required this.onOpenInVlc,
+    required this.onRetry,
+    required this.onSwitchSource,
+    required this.onClose,
+  });
+
+  static String formatErrorDetails(String raw, {bool isWeb = kIsWeb}) {
+    final cleaned = sanitizeFloxDisplayText(raw).trim();
+    if (!isWeb) {
+      final low = cleaned.toLowerCase();
+      if (low.contains('browser playback blocked') || low.contains('cors policy')) {
+        return 'Native stream playback error: unsupported codec, expired link, or server timeout. Try Open in VLC / External or Switch Source.';
+      }
+    }
+    return cleaned.isEmpty
+        ? 'Stream playback error. Try Open in VLC / External or Switch Source.'
+        : cleaned;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final displayError = formatErrorDetails(errorMessage, isWeb: isWeb);
+    return Center(
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 580),
+        margin: const EdgeInsets.symmetric(horizontal: 20),
+        padding: const EdgeInsets.all(22),
+        decoration: BoxDecoration(
+          color: const Color(0xFF111827).withValues(alpha: 0.96),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: Colors.redAccent, width: 1.5),
+        ),
+        child: FocusTraversalGroup(
+          policy: OrderedTraversalPolicy(),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'Stream Playback Interrupted',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 17,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                displayError,
+                textAlign: TextAlign.center,
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: Colors.white70,
+                  fontSize: 12.5,
+                ),
+              ),
+              const SizedBox(height: 16),
+              Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 10,
+                runSpacing: 10,
+                children: [
+                  _OsdChipButton(
+                    focusNode: vlcFocusNode,
+                    autofocus: true,
+                    icon: Icons.open_in_new_rounded,
+                    label: 'Open in VLC / External',
+                    highlight: true,
+                    onPressed: onOpenInVlc,
+                  ),
+                  _OsdChipButton(
+                    icon: Icons.refresh_rounded,
+                    label: 'Retry Stream',
+                    onPressed: onRetry,
+                  ),
+                  _OsdChipButton(
+                    icon: Icons.swap_horiz_rounded,
+                    label: 'Switch Source',
+                    onPressed: onSwitchSource,
+                  ),
+                  _OsdChipButton(
+                    icon: Icons.close_rounded,
+                    label: 'Close',
+                    onPressed: onClose,
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

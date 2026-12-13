@@ -1,11 +1,11 @@
 {
   "app_name": "FLOX",
-  "version": "1.2.15",
-  "build_number": "44",
-  "buildNumber": 44,
+  "version": "1.2.16",
+  "build_number": "45",
+  "buildNumber": 45,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.15+44/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.15+44/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.15+44/app-release.apk",
-  "notes": "v1.2.15+44: Wave 4A — Expanded Video Player bottom control bar with series-only Prev Ep / Next Ep controls, in-player Sources stream switcher, Watchlist toggle, Mute / Vol - / Vol + pills, and Open in VLC external player launch with full Fire TV D-pad traversal."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.16+45/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.16+45/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.16+45/app-release.apk",
+  "notes": "v1.2.16+45: Wave 4B — Tablet & Android Stream Playback Engine Fix: Media3/ExoPlayer cross-protocol redirects, custom stream headers, CBR/TS & decoder fallback, actionable Stream Playback Interrupted recovery modal (Open in VLC / External, Retry Stream, Switch Source, Close), Android 11+ external player package queries, and UTF-8 bullet mojibake sanitization."
 }

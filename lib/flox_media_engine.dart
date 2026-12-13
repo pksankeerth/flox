@@ -9,6 +9,24 @@ import 'iptv_ingestion.dart';
 import 'services/subtitle_autoselect_service.dart';
 import 'settings_theme_store.dart';
 
+/// Sanitizes double-encoded UTF-8 mojibake sequences (e.g. `â€¢` -> `•`)
+/// commonly returned in stream titles, episode labels, and badge strings.
+String sanitizeFloxDisplayText(String raw) {
+  if (raw.isEmpty) return raw;
+  return raw
+      .replaceAll('â€¢', '•')
+      .replaceAll('â€“', '–')
+      .replaceAll('â€”', '—')
+      .replaceAll('â€™', "'")
+      .replaceAll('â€˜', "'")
+      .replaceAll('â€œ', '"')
+      .replaceAll('â€\u009d', '"')
+      .replaceAll('â˜…', '★')
+      .replaceAll('â€¦', '…')
+      .replaceAll('Â·', '·')
+      .replaceAll('Â ', ' ');
+}
+
 /// Playback buffering and latency profile for [FloxPlayerService].
 enum FloxPlaybackProfile {
   liveIptv,

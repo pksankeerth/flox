@@ -13,6 +13,15 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.2.16',
+      title: 'Wave 4B: Tablet & Android Stream Playback Engine Fix',
+      changes: [
+        'Enhanced Media3/ExoPlayer native playback with explicit User-Agent & custom stream headers, cross-protocol HTTP/HTTPS redirects, MPEG-TS/CBR seeking extractors, and reliable decoder fallback for HEVC, MKV, .ts, and AC3/EAC3 streams without 00:00 stalls',
+        'Updated Stream Playback Interrupted modal with primary auto-focused Open in VLC / External (Android ACTION_VIEW video/* preferring VLC with system chooser fallback) and Switch Source beside Retry Stream, replacing misleading Web CORS errors on native Android',
+        'Added Android 11+ <queries> package visibility for VLC and MX Player in AndroidManifest.xml and sanitized double-encoded UTF-8 mojibake (•, –, \') across Details and Player screens',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.2.15',
       title: 'Wave 4A: Video Player Bottom Control Bar Enhancements',
       changes: [

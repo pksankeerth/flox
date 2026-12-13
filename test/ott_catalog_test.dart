@@ -146,25 +146,25 @@ void main() {
       expect(netReq.uri.queryParameters['with_networks'], '3919|6703');
     });
 
-    test('all 4 version locations are synced to 1.2.14+43', () {
-      expect(FloxVersionService.appVersion, '1.2.14');
-      expect(FloxVersionService.appBuildNumber, '43');
-      expect(FloxChangelogData.releases.first.version, 'v1.2.14');
+    test('all 4 version locations are synced to 1.2.16+45', () {
+      expect(FloxVersionService.appVersion, '1.2.16');
+      expect(FloxVersionService.appBuildNumber, '45');
+      expect(FloxChangelogData.releases.first.version, 'v1.2.16');
 
       final pubspecText = File('pubspec.yaml').readAsStringSync();
-      expect(pubspecText, contains('version: 1.2.14+43'));
+      expect(pubspecText, contains('version: 1.2.16+45'));
 
       final rootVer = jsonDecode(File('version.json').readAsStringSync())
           as Map<String, dynamic>;
-      expect(rootVer['version'], '1.2.14');
-      expect(rootVer['build_number'], '43');
-      expect(rootVer['buildNumber'], 43);
+      expect(rootVer['version'], '1.2.16');
+      expect(rootVer['build_number'], '45');
+      expect(rootVer['buildNumber'], 45);
 
       final webVer = jsonDecode(File('web/version.json').readAsStringSync())
           as Map<String, dynamic>;
-      expect(webVer['version'], '1.2.14');
-      expect(webVer['build_number'], '43');
-      expect(webVer['buildNumber'], 43);
+      expect(webVer['version'], '1.2.16');
+      expect(webVer['build_number'], '45');
+      expect(webVer['buildNumber'], 45);
     });
   });
 
