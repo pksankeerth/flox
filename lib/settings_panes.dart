@@ -3635,6 +3635,22 @@ class _FloxPlaybackPaneState extends State<FloxPlaybackPane> {
                   }
                 },
               ),
+              const SizedBox(height: 6),
+              _PaneActionRow(
+                icon: Icons.auto_awesome_rounded,
+                title: 'Gemini API Key (AI Subtitles)',
+                subtitle:
+                    'Translate non-English subtitles & generate AI English subtitles from audio',
+                trailingValue: FloxSettingsStore.geminiApiKey.trim().isNotEmpty
+                    ? 'Configured'
+                    : 'Not set',
+                onTap: () => showFloxGeminiKeyDialog(
+                  context,
+                  onSaved: () {
+                    if (mounted) setState(() {});
+                  },
+                ),
+              ),
             ],
           ),
         ],

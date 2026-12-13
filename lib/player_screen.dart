@@ -1,12 +1,17 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'flox_media_engine.dart';
+import 'iptv_ingestion.dart';
 import 'iptv_service.dart';
+import 'playback_provider_service.dart';
+import 'services/subtitle_autoselect_service.dart';
 import 'services/watchlist_repository.dart';
+import 'settings_screen.dart';
 import 'settings_theme_store.dart';
 import 'tv_focus.dart';
 
@@ -135,6 +140,11 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
   late int _activeEpisode;
   late int _channelIdx;
   late int _episodeQueueIdx;
+  late List<FloxPlayerEpisodeItem> _episodeQueue;
+  int _totalEpisodesInSeason = 0;
+  bool _hasNextSeason = false;
+  bool _resolvingEpisode = false;
+  List<String> _episodeSources = const [];
 
   bool _showOsd = true;
   bool _showingModalSheet = false;
@@ -183,21 +193,23 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
   bool get _isSeriesContent {
     if (_isLiveMode) return false;
     final t = widget.mediaType.trim().toLowerCase();
-    return t == 'series' || t == 'tv' || widget.episodeQueue.isNotEmpty;
+    return t == 'series' || t == 'tv' || _episodeQueue.isNotEmpty;
   }
 
-  bool get _isFirstEpisode => _activeSeason == 1 && _activeEpisode == 1;
+  bool get _isFirstEpisode =>
+      (_activeSeason <= 1) && (_activeEpisode <= 1);
 
   bool get _canPrevEpisode =>
       _isSeriesContent &&
       !_isFirstEpisode &&
-      widget.episodeQueue.isNotEmpty &&
-      _episodeQueueIdx > 0;
+      (_episodeQueueIdx > 0 || _activeEpisode > 1 || _activeSeason > 1);
 
   bool get _canNextEpisode =>
       _isSeriesContent &&
-      widget.episodeQueue.isNotEmpty &&
-      _episodeQueueIdx + 1 < widget.episodeQueue.length;
+      ((_episodeQueueIdx + 1 < _episodeQueue.length) ||
+          (_totalEpisodesInSeason > 0 &&
+              _activeEpisode < _totalEpisodesInSeason) ||
+          _hasNextSeason);
 
   String get _watchlistId {
     final parent = widget.historyParentId.trim();
@@ -227,6 +239,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
             : 'vod_${widget.streamUrl.hashCode}');
     _activeSeason = widget.seasonNumber;
     _activeEpisode = widget.episodeNumber;
+    _episodeQueue = List<FloxPlayerEpisodeItem>.from(widget.episodeQueue);
     _episodeQueueIdx = widget.initialQueueIndex;
     _channelIdx = widget.channelQueue.indexOf(widget.streamUrl);
     if (_channelIdx < 0) _channelIdx = 0;
@@ -248,6 +261,9 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
     _player.errorMessage.addListener(_onPlayerError);
     if (!FloxWatchlistRepository.instance.isLoaded) {
       unawaited(FloxWatchlistRepository.instance.load());
+    }
+    if (_isSeriesContent) {
+      unawaited(_hydrateSeriesEpisodesIfNeeded());
     }
     _scheduleOsdHide();
     _bootPlayback();
@@ -351,9 +367,13 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
       startPosition: startPos,
       autoPlay: true,
       imdbId: widget.imdbId,
-      isSeriesContent: widget.mediaType.trim().toLowerCase() == 'series',
+      tmdbId: widget.historyParentId.isNotEmpty
+          ? widget.historyParentId
+          : widget.mediaId,
+      isSeriesContent: _isSeriesContent,
       season: _activeSeason,
       episode: _activeEpisode,
+      initialExternalSubtitles: widget.externalSubtitles,
     );
   }
 
@@ -386,7 +406,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
     _upNextTriggered = true;
     unawaited(_persistWatchProgress(forceWatched: true));
 
-    if (_episodeQueueIdx + 1 < widget.episodeQueue.length) {
+    if (_canNextEpisode) {
       setState(() {
         _upNextSecondsLeft = 5;
         _showOsd = true;
@@ -487,64 +507,424 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
     }
   }
 
-  Future<void> _playPrevInQueue() async {
+  String get _seriesShowBaseTitle {
+    final sep = _activeTitle.indexOf(' • S');
+    if (sep > 0) return _activeTitle.substring(0, sep).trim();
+    return _activeTitle.trim();
+  }
+
+  String _extractNumericTmdbId() {
+    for (final raw in [widget.historyParentId, widget.mediaId]) {
+      var clean = raw.trim();
+      if (clean.startsWith('tmdb:')) {
+        clean = clean.substring(5).trim();
+      } else if (clean.contains(':')) {
+        clean = clean.split(':').first.trim();
+      }
+      if (RegExp(r'^\d+$').hasMatch(clean)) return clean;
+    }
+    return '';
+  }
+
+  Future<String> _resolveSeriesTmdbId() async {
+    final direct = _extractNumericTmdbId();
+    if (direct.isNotEmpty) return direct;
+    final imdb = widget.imdbId.trim();
+    final tmdbKey = FloxSettingsStore.tmdbApiKey.trim();
+    if (!RegExp(r'^tt\d+$').hasMatch(imdb) || tmdbKey.isEmpty) return '';
+    final isV4 = tmdbKey.startsWith('eyJ');
+    final uri = isV4
+        ? 'https://api.themoviedb.org/3/find/$imdb?external_source=imdb_id'
+        : 'https://api.themoviedb.org/3/find/$imdb?external_source=imdb_id&api_key=$tmdbKey';
+    try {
+      final res = await FloxIptvIngestionService.resilientGet(
+        uri,
+        headers: isV4 ? {'Authorization': 'Bearer $tmdbKey'} : null,
+        retryOnAuthFailure: false,
+        timeout: const Duration(seconds: 6),
+      );
+      if (res.statusCode == 200) {
+        final dec = jsonDecode(utf8.decode(res.bodyBytes, allowMalformed: true));
+        if (dec is Map && dec['tv_results'] is List) {
+          final list = dec['tv_results'] as List;
+          if (list.isNotEmpty && list.first is Map) {
+            return (list.first['id'] ?? '').toString();
+          }
+        }
+      }
+    } catch (_) {}
+    return '';
+  }
+
+  Future<List<FloxPlayerEpisodeItem>> _fetchSeasonEpisodesFromTmdb(
+    String tmdbId,
+    int seasonNum,
+  ) async {
+    final tmdbKey = FloxSettingsStore.tmdbApiKey.trim();
+    if (tmdbId.isEmpty || tmdbKey.isEmpty || seasonNum <= 0) return const [];
+    final isV4 = tmdbKey.startsWith('eyJ');
+    final uri = isV4
+        ? 'https://api.themoviedb.org/3/tv/$tmdbId/season/$seasonNum'
+        : 'https://api.themoviedb.org/3/tv/$tmdbId/season/$seasonNum?api_key=$tmdbKey';
+    try {
+      final res = await FloxIptvIngestionService.resilientGet(
+        uri,
+        headers: isV4 ? {'Authorization': 'Bearer $tmdbKey'} : null,
+        retryOnAuthFailure: false,
+        timeout: const Duration(seconds: 7),
+      );
+      if (res.statusCode != 200) return const [];
+      final dec = jsonDecode(utf8.decode(res.bodyBytes, allowMalformed: true));
+      if (dec is! Map || dec['episodes'] is! List) return const [];
+      final showTitle = _seriesShowBaseTitle;
+      final out = <FloxPlayerEpisodeItem>[];
+      for (final raw in dec['episodes'] as List) {
+        if (raw is! Map) continue;
+        final epNum = (raw['episode_number'] as num?)?.toInt() ?? 0;
+        if (epNum <= 0) continue;
+        final epName = sanitizeFloxDisplayText(
+          (raw['name'] ?? 'Episode $epNum').toString().trim(),
+        );
+        out.add(
+          FloxPlayerEpisodeItem(
+            historyId: 'tmdb:$tmdbId:$seasonNum:$epNum',
+            title: '$showTitle • S${seasonNum}E$epNum: $epName',
+            streamUrl: '',
+            seasonNum: seasonNum,
+            episodeNum: epNum,
+          ),
+        );
+      }
+      out.sort((a, b) => a.episodeNum.compareTo(b.episodeNum));
+      return out;
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<void> _hydrateSeriesEpisodesIfNeeded() async {
+    if (!_isSeriesContent) return;
+    final season = _activeSeason > 0 ? _activeSeason : 1;
+    final ep = _activeEpisode > 0 ? _activeEpisode : 1;
+
+    if (_episodeQueue.isNotEmpty) {
+      final idx = _episodeQueue.indexWhere(
+        (e) => e.seasonNum == season && e.episodeNum == ep,
+      );
+      if (idx >= 0 && mounted) {
+        setState(() {
+          _episodeQueueIdx = idx;
+          _totalEpisodesInSeason = _episodeQueue
+              .where((e) => e.seasonNum == season)
+              .length;
+          _hasNextSeason = _episodeQueue.any((e) => e.seasonNum > season);
+        });
+      }
+      return;
+    }
+
+    final tmdbId = await _resolveSeriesTmdbId();
+    if (!mounted) return;
+    if (tmdbId.isNotEmpty) {
+      final eps = await _fetchSeasonEpisodesFromTmdb(tmdbId, season);
+      if (!mounted) return;
+      bool nextSeasonExists = false;
+      final tmdbKey = FloxSettingsStore.tmdbApiKey.trim();
+      if (tmdbKey.isNotEmpty) {
+        try {
+          final isV4 = tmdbKey.startsWith('eyJ');
+          final showUri = isV4
+              ? 'https://api.themoviedb.org/3/tv/$tmdbId'
+              : 'https://api.themoviedb.org/3/tv/$tmdbId?api_key=$tmdbKey';
+          final res = await FloxIptvIngestionService.resilientGet(
+            showUri,
+            headers: isV4 ? {'Authorization': 'Bearer $tmdbKey'} : null,
+            retryOnAuthFailure: false,
+            timeout: const Duration(seconds: 6),
+          );
+          if (res.statusCode == 200) {
+            final dec =
+                jsonDecode(utf8.decode(res.bodyBytes, allowMalformed: true));
+            if (dec is Map) {
+              final numSeasons =
+                  (dec['number_of_seasons'] as num?)?.toInt() ?? 0;
+              nextSeasonExists = numSeasons > season;
+            }
+          }
+        } catch (_) {}
+      }
+      if (!mounted) return;
+      if (eps.isNotEmpty) {
+        final idx = eps.indexWhere((e) => e.episodeNum == ep);
+        setState(() {
+          _episodeQueue = eps;
+          _episodeQueueIdx = idx >= 0 ? idx : 0;
+          _totalEpisodesInSeason = eps.length;
+          _hasNextSeason = nextSeasonExists;
+        });
+        return;
+      }
+    }
+
+    // Cinemeta fallback when TMDB key is unavailable
+    final imdb = widget.imdbId.trim();
+    if (RegExp(r'^tt\d+$').hasMatch(imdb)) {
+      try {
+        final res = await FloxIptvIngestionService.resilientGet(
+          'https://v3-cinemeta.strem.io/meta/series/$imdb.json',
+          retryOnAuthFailure: false,
+          timeout: const Duration(seconds: 7),
+        );
+        if (!mounted || res.statusCode != 200) return;
+        final dec = jsonDecode(utf8.decode(res.bodyBytes, allowMalformed: true));
+        final meta = dec is Map ? dec['meta'] : null;
+        final videos = meta is Map ? meta['videos'] : null;
+        if (videos is List) {
+          final showTitle = _seriesShowBaseTitle;
+          final parsed = <FloxPlayerEpisodeItem>[];
+          for (final v in videos) {
+            if (v is! Map) continue;
+            final sNum = (v['season'] as num?)?.toInt() ?? 0;
+            final eNum = (v['episode'] as num?)?.toInt() ?? 0;
+            if (sNum <= 0 || eNum <= 0) continue;
+            final epTitle = sanitizeFloxDisplayText(
+              (v['title'] ?? v['name'] ?? 'Episode $eNum').toString().trim(),
+            );
+            parsed.add(
+              FloxPlayerEpisodeItem(
+                historyId: (v['id'] ?? '$imdb:$sNum:$eNum').toString(),
+                title: '$showTitle • S${sNum}E$eNum: $epTitle',
+                streamUrl: '',
+                seasonNum: sNum,
+                episodeNum: eNum,
+              ),
+            );
+          }
+          parsed.sort((a, b) {
+            final c = a.seasonNum.compareTo(b.seasonNum);
+            return c != 0 ? c : a.episodeNum.compareTo(b.episodeNum);
+          });
+          if (parsed.isNotEmpty && mounted) {
+            final idx = parsed.indexWhere(
+              (e) => e.seasonNum == season && e.episodeNum == ep,
+            );
+            setState(() {
+              _episodeQueue = parsed;
+              _episodeQueueIdx = idx >= 0 ? idx : 0;
+              _totalEpisodesInSeason =
+                  parsed.where((e) => e.seasonNum == season).length;
+              _hasNextSeason = parsed.any((e) => e.seasonNum > season);
+            });
+          }
+        }
+      } catch (_) {}
+    }
+  }
+
+  Future<void> _playEpisodeItem(FloxPlayerEpisodeItem ep, int queueIdx) async {
     _upNextCountdownTimer?.cancel();
-    if (!_canPrevEpisode) return;
-    final prevIdx = _episodeQueueIdx - 1;
-    final ep = widget.episodeQueue[prevIdx];
+    if (_resolvingEpisode) return;
+    final prevSubtitleHint = _activeSubtitle.toLowerCase();
+
     setState(() {
       _upNextTriggered = false;
       _upNextSecondsLeft = 0;
-      _episodeQueueIdx = prevIdx;
-      _activeTitle = ep.title;
-      _activeUrl = ep.streamUrl;
+      _episodeQueueIdx = queueIdx;
+      _activeTitle = sanitizeFloxDisplayText(ep.title);
       _activeHistoryId = ep.historyId;
       _activeSeason = ep.seasonNum;
       _activeEpisode = ep.episodeNum;
+      _selectedExternalSubUrl = null;
       _triedFallbackUrl = false;
       _resumePromptMs = null;
     });
     _scheduleOsdHide();
-    await _player.openStream(
-      rawUrl: ep.streamUrl,
-      ownerId: _ownerId,
-      isLive: false,
-      headers: _mergedHeaders,
-      customHeader: widget.customHeader,
-      imdbId: widget.imdbId,
-      isSeriesContent: true,
-      season: ep.seasonNum,
-      episode: ep.episodeNum,
+
+    if (ep.streamUrl.trim().isNotEmpty) {
+      setState(() => _activeUrl = ep.streamUrl.trim());
+      await _player.openStream(
+        rawUrl: ep.streamUrl.trim(),
+        ownerId: _ownerId,
+        isLive: false,
+        headers: _mergedHeaders,
+        customHeader: widget.customHeader,
+        imdbId: widget.imdbId,
+        tmdbId: widget.historyParentId.isNotEmpty
+            ? widget.historyParentId
+            : widget.mediaId,
+        isSeriesContent: true,
+        season: ep.seasonNum,
+        episode: ep.episodeNum,
+      );
+      return;
+    }
+
+    setState(() => _resolvingEpisode = true);
+    _player.toastMessage.value =
+        'Resolving S${ep.seasonNum}E${ep.episodeNum}...';
+    try {
+      final candidates =
+          await FloxPlaybackProviderService.discoverUnifiedMultiSourceStreams(
+        title: _seriesShowBaseTitle,
+        mediaType: 'series',
+        mediaId: widget.historyParentId.isNotEmpty
+            ? widget.historyParentId
+            : widget.mediaId,
+        imdbId: widget.imdbId,
+        season: ep.seasonNum,
+        episode: ep.episodeNum,
+      );
+      if (!mounted) return;
+
+      final httpUrls = candidates
+          .map((c) => c.url.trim())
+          .where((u) => u.startsWith('http'))
+          .toList(growable: false);
+      setState(() {
+        _episodeSources = httpUrls;
+      });
+
+      FloxUnifiedStreamCandidate? chosen;
+      if (candidates.isNotEmpty) {
+        // Prefer closest matching provider / quality from previous episode
+        for (final c in candidates) {
+          final prov = c.providerName.toLowerCase();
+          final badgeStr = c.qualityBadges.join(' ').toLowerCase();
+          final matchesProv = prov.isNotEmpty && prevSubtitleHint.contains(prov);
+          final matchesQual = (prevSubtitleHint.contains('4k') &&
+                  (badgeStr.contains('4k') || badgeStr.contains('2160'))) ||
+              (prevSubtitleHint.contains('1080') && badgeStr.contains('1080'));
+          if (c.url.startsWith('http') && (matchesProv || matchesQual)) {
+            chosen = c;
+            break;
+          }
+        }
+        chosen ??= candidates.where((c) => c.url.startsWith('http')).firstOrNull ??
+            candidates.first;
+      }
+
+      String? playUrl = chosen?.url.trim();
+      Map<String, String> playHeaders = {
+        ..._mergedHeaders,
+        ...?chosen?.httpHeaders,
+      };
+      if (chosen != null &&
+          (playUrl == null || !playUrl.startsWith('http')) &&
+          (chosen.infoHash.isNotEmpty || playUrl?.startsWith('magnet:') == true)) {
+        final resolvedDebrid =
+            await FloxPlaybackProviderService.discoverAndResolveDebridStream(
+          context,
+          title: _seriesShowBaseTitle,
+          mediaType: 'series',
+          mediaId: widget.historyParentId.isNotEmpty
+              ? widget.historyParentId
+              : widget.mediaId,
+          imdbId: widget.imdbId,
+          season: ep.seasonNum,
+          episode: ep.episodeNum,
+          initialMagnetOrHash: playUrl?.startsWith('magnet:') == true
+              ? playUrl!
+              : chosen.infoHash,
+          initialFileIdx: chosen.fileIdx,
+        );
+        if (resolvedDebrid != null && resolvedDebrid.url.startsWith('http')) {
+          playUrl = resolvedDebrid.url;
+          playHeaders = {...playHeaders, ...resolvedDebrid.headers};
+        }
+      }
+
+      if (!mounted) return;
+      if (playUrl != null && playUrl.startsWith('http')) {
+        setState(() {
+          _activeUrl = playUrl!;
+          if (chosen != null) {
+            _activeSubtitle = sanitizeFloxDisplayText(
+              '${chosen.providerName} • ${chosen.qualityBadges.join(' • ')}',
+            );
+          }
+        });
+        await _player.openStream(
+          rawUrl: playUrl,
+          ownerId: _ownerId,
+          isLive: false,
+          headers: playHeaders,
+          customHeader: widget.customHeader,
+          imdbId: widget.imdbId,
+          tmdbId: widget.historyParentId.isNotEmpty
+              ? widget.historyParentId
+              : widget.mediaId,
+          isSeriesContent: true,
+          season: ep.seasonNum,
+          episode: ep.episodeNum,
+        );
+      } else {
+        await _openSourcesPicker();
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _resolvingEpisode = false);
+      }
+    }
+  }
+
+  Future<void> _playPrevInQueue() async {
+    _upNextCountdownTimer?.cancel();
+    if (!_canPrevEpisode) return;
+    if (_episodeQueueIdx > 0 && _episodeQueueIdx - 1 < _episodeQueue.length) {
+      final prevIdx = _episodeQueueIdx - 1;
+      await _playEpisodeItem(_episodeQueue[prevIdx], prevIdx);
+      return;
+    }
+    final targetSeason = _activeEpisode > 1 ? _activeSeason : (_activeSeason - 1).clamp(1, 999);
+    final targetEp = _activeEpisode > 1 ? _activeEpisode - 1 : 1;
+    await _playEpisodeItem(
+      FloxPlayerEpisodeItem(
+        historyId: '${_watchlistId}:$targetSeason:$targetEp',
+        title: '$_seriesShowBaseTitle • S${targetSeason}E$targetEp: Episode $targetEp',
+        streamUrl: '',
+        seasonNum: targetSeason,
+        episodeNum: targetEp,
+      ),
+      0,
     );
   }
 
   Future<void> _playNextInQueue() async {
     _upNextCountdownTimer?.cancel();
-    if (_episodeQueueIdx + 1 >= widget.episodeQueue.length) return;
-    final nextIdx = _episodeQueueIdx + 1;
-    final ep = widget.episodeQueue[nextIdx];
-    setState(() {
-      _upNextTriggered = false;
-      _upNextSecondsLeft = 0;
-      _episodeQueueIdx = nextIdx;
-      _activeTitle = ep.title;
-      _activeUrl = ep.streamUrl;
-      _activeHistoryId = ep.historyId;
-      _activeSeason = ep.seasonNum;
-      _activeEpisode = ep.episodeNum;
-      _triedFallbackUrl = false;
-      _resumePromptMs = null;
-    });
-    await _player.openStream(
-      rawUrl: ep.streamUrl,
-      ownerId: _ownerId,
-      isLive: false,
-      headers: _mergedHeaders,
-      customHeader: widget.customHeader,
-      imdbId: widget.imdbId,
-      isSeriesContent: true,
-      season: ep.seasonNum,
-      episode: ep.episodeNum,
+    if (!_canNextEpisode) return;
+    if (_episodeQueueIdx + 1 < _episodeQueue.length) {
+      final nextIdx = _episodeQueueIdx + 1;
+      await _playEpisodeItem(_episodeQueue[nextIdx], nextIdx);
+      return;
+    }
+    final nextEpInSeason =
+        _totalEpisodesInSeason > 0 && _activeEpisode < _totalEpisodesInSeason;
+    final targetSeason = nextEpInSeason ? _activeSeason : _activeSeason + 1;
+    final targetEp = nextEpInSeason ? _activeEpisode + 1 : 1;
+    if (!nextEpInSeason && _hasNextSeason) {
+      final tmdbId = await _resolveSeriesTmdbId();
+      if (tmdbId.isNotEmpty) {
+        final nextSeasonEps =
+            await _fetchSeasonEpisodesFromTmdb(tmdbId, targetSeason);
+        if (nextSeasonEps.isNotEmpty && mounted) {
+          setState(() {
+            _episodeQueue = nextSeasonEps;
+            _totalEpisodesInSeason = nextSeasonEps.length;
+          });
+          await _playEpisodeItem(nextSeasonEps.first, 0);
+          return;
+        }
+      }
+    }
+    await _playEpisodeItem(
+      FloxPlayerEpisodeItem(
+        historyId: '${_watchlistId}:$targetSeason:$targetEp',
+        title: '$_seriesShowBaseTitle • S${targetSeason}E$targetEp: Episode $targetEp',
+        streamUrl: '',
+        seasonNum: targetSeason,
+        episodeNum: targetEp,
+      ),
+      0,
     );
   }
 
@@ -683,77 +1063,416 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
 
   Future<void> _openSubtitlePicker() async {
     await _player.refreshTracks();
+    if (_player.externalSubtitles.value.isEmpty &&
+        !_isLiveMode &&
+        (widget.imdbId.isNotEmpty || widget.mediaId.isNotEmpty)) {
+      unawaited(_player.discoverExternalSubtitles(forceRefresh: true));
+    }
     if (!mounted) return;
     setState(() => _showingModalSheet = true);
-    final embedded = _player.subtitleTracks.value;
-    final external = widget.externalSubtitles;
+    String? aiStatus;
+    String? aiError;
+    bool aiBusy = false;
 
     await showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF101726),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
-          side: BorderSide(color: _accentCyan.withValues(alpha: 0.45)),
-        ),
-        title: const Text(
-          'Subtitles',
-          style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800),
-        ),
-        content: SizedBox(
-          width: 380,
-          child: ListView(
-            shrinkWrap: true,
-            children: [
-              ListTile(
-                title: const Text('Off', style: TextStyle(color: Colors.white)),
-                trailing: (_selectedExternalSubUrl == null &&
-                        embedded.every((t) => !t.selected))
-                    ? const Icon(Icons.check, color: _accentCyan)
-                    : null,
-                onTap: () async {
-                  Navigator.pop(ctx);
-                  _selectedExternalSubUrl = null;
-                  await _player.selectSubtitleTrack(-1, 0);
-                },
-              ),
-              for (final t in embedded)
-                ListTile(
-                  title: Text(t.displayLabel,
-                      style: const TextStyle(color: Colors.white)),
-                  trailing: t.selected
-                      ? const Icon(Icons.check, color: _accentCyan)
-                      : null,
-                  onTap: () async {
-                    Navigator.pop(ctx);
-                    await _player.selectSubtitleTrack(t.groupIndex, t.trackIndex);
-                  },
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          Future<void> runTranslateToEnglish(
+            FloxExternalSubtitleOption sourceOpt,
+          ) async {
+            final apiKey = FloxSettingsStore.geminiApiKey.trim();
+            if (apiKey.isEmpty) {
+              setDialogState(() {
+                aiError =
+                    'Gemini API key not configured. Add it in Settings → Subtitles.';
+              });
+              return;
+            }
+            setDialogState(() {
+              aiBusy = true;
+              aiError = null;
+              aiStatus = 'Translating ${sourceOpt.label} to English...';
+            });
+            try {
+              final rawText = sourceOpt.rawContent ??
+                  await FloxSubtitleAutoSelect.downloadSubtitleText(
+                    sourceOpt.url,
+                  );
+              if (rawText == null || rawText.trim().isEmpty) {
+                throw Exception('Unable to download subtitle file.');
+              }
+              final sourceCues = FloxSubtitleCueParser.parseSrtOrVtt(rawText);
+              if (sourceCues.isEmpty) {
+                throw Exception('No subtitle cues found to translate.');
+              }
+              final translated =
+                  await FloxSubtitleAutoSelect.translateCuesToEnglishWithGemini(
+                sourceCues: sourceCues,
+                apiKey: apiKey,
+              );
+              await _player.applyAiGeneratedCues(
+                id: 'ai_translated_${sourceOpt.id}',
+                label: 'English (AI Translated)',
+                cues: translated,
+              );
+              if (ctx.mounted) Navigator.pop(ctx);
+            } catch (e) {
+              if (ctx.mounted) {
+                setDialogState(() {
+                  aiBusy = false;
+                  aiStatus = null;
+                  aiError = e.toString().replaceFirst('Exception: ', '');
+                });
+              }
+            }
+          }
+
+          Future<void> runGenerateAiEnglishSubtitles() async {
+            final apiKey = FloxSettingsStore.geminiApiKey.trim();
+            if (apiKey.isEmpty) {
+              setDialogState(() {
+                aiError =
+                    'Gemini API key not configured. Add it in Settings → Subtitles.';
+              });
+              return;
+            }
+            setDialogState(() {
+              aiBusy = true;
+              aiError = null;
+              aiStatus = 'Generating AI subtitles...';
+            });
+            try {
+              final generated =
+                  await FloxSubtitleAutoSelect.generateAiEnglishSubtitlesFromAudio(
+                streamUrl: _activeUrl,
+                apiKey: apiKey,
+                headers: _mergedHeaders,
+              );
+              if (generated.isEmpty) {
+                throw Exception(
+                  'AI transcription returned no timestamped cues for this stream.',
+                );
+              }
+              await _player.applyAiGeneratedCues(
+                id: 'ai_generated_en',
+                label: 'English (AI Generated)',
+                cues: generated,
+              );
+              if (ctx.mounted) Navigator.pop(ctx);
+            } catch (e) {
+              if (ctx.mounted) {
+                setDialogState(() {
+                  aiBusy = false;
+                  aiStatus = null;
+                  aiError = e.toString().replaceFirst('Exception: ', '');
+                });
+              }
+            }
+          }
+
+          return AlertDialog(
+            backgroundColor: const Color(0xFF101726),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+              side: BorderSide(color: _accentCyan.withValues(alpha: 0.45)),
+            ),
+            title: Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    'Subtitles',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
                 ),
-              for (final rawExt in external)
-                Builder(
-                  builder: (_) {
-                    final sep = rawExt.indexOf('|');
-                    final label =
-                        sep > 0 ? rawExt.substring(0, sep).trim() : 'External Subtitle';
-                    final url = sep > 0 ? rawExt.substring(sep + 1).trim() : rawExt;
-                    return ListTile(
-                      title: Text(label, style: const TextStyle(color: Colors.white)),
-                      subtitle: const Text('External (OpenSubtitles)',
-                          style: TextStyle(color: Colors.white54, fontSize: 11)),
-                      trailing: _selectedExternalSubUrl == url
-                          ? const Icon(Icons.check, color: _accentCyan)
-                          : null,
-                      onTap: () async {
-                        Navigator.pop(ctx);
-                        _selectedExternalSubUrl = url;
-                        await _player.setExternalSubtitle(url: url, label: label);
+                TextButton.icon(
+                  onPressed: aiBusy
+                      ? null
+                      : () async {
+                          await _player.refreshTracks();
+                          await _player.discoverExternalSubtitles(
+                            forceRefresh: true,
+                          );
+                        },
+                  icon: const Icon(Icons.refresh_rounded,
+                      size: 16, color: _accentCyan),
+                  label: const Text(
+                    'Reload Subtitles',
+                    style: TextStyle(color: _accentCyan, fontSize: 12),
+                  ),
+                ),
+              ],
+            ),
+            content: SizedBox(
+              width: 420,
+              child: ValueListenableBuilder<List<FloxSubtitleTrack>>(
+                valueListenable: _player.subtitleTracks,
+                builder: (_, embedded, __) =>
+                    ValueListenableBuilder<List<FloxExternalSubtitleOption>>(
+                  valueListenable: _player.externalSubtitles,
+                  builder: (_, externalOpts, __) =>
+                      ValueListenableBuilder<String?>(
+                    valueListenable: _player.selectedExternalSubtitleId,
+                    builder: (_, activeExtId, __) =>
+                        ValueListenableBuilder<bool>(
+                      valueListenable: _player.isLoadingExternalSubtitles,
+                      builder: (_, isLoadingSubs, __) {
+                        final hasEnglish =
+                            FloxSubtitleAutoSelect.hasEnglishSubtitle(
+                                  embedded,
+                                ) ||
+                                externalOpts.any((e) => e.isEnglish);
+                        final nonEnglishOpts = externalOpts
+                            .where((e) => !e.isEnglish && e.url.isNotEmpty)
+                            .toList(growable: false);
+                        final activeNonEnglish = nonEnglishOpts
+                                .where((e) => e.id == activeExtId)
+                                .firstOrNull ??
+                            nonEnglishOpts.firstOrNull;
+
+                        return ListView(
+                          shrinkWrap: true,
+                          children: [
+                            if (isLoadingSubs)
+                              const Padding(
+                                padding: EdgeInsets.only(bottom: 8),
+                                child: Row(
+                                  children: [
+                                    SizedBox(
+                                      width: 14,
+                                      height: 14,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: _accentCyan,
+                                      ),
+                                    ),
+                                    SizedBox(width: 8),
+                                    Text(
+                                      'Searching OpenSubtitles & addons...',
+                                      style: TextStyle(
+                                        color: Colors.white70,
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            if (aiStatus != null)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 8),
+                                child: Row(
+                                  children: [
+                                    const SizedBox(
+                                      width: 14,
+                                      height: 14,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: _accentCyan,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        aiStatus!,
+                                        style: const TextStyle(
+                                          color: _accentCyan,
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            if (aiError != null)
+                              Container(
+                                margin: const EdgeInsets.only(bottom: 8),
+                                padding: const EdgeInsets.all(10),
+                                decoration: BoxDecoration(
+                                  color: const Color(0x33FF5252),
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(
+                                    color: Colors.redAccent.withValues(alpha: 0.5),
+                                  ),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      aiError!,
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                    if (FloxSettingsStore.geminiApiKey
+                                        .trim()
+                                        .isEmpty) ...[
+                                      const SizedBox(height: 6),
+                                      TextButton(
+                                        onPressed: () async {
+                                          await showFloxGeminiKeyDialog(ctx);
+                                          if (ctx.mounted) {
+                                            setDialogState(() {
+                                              if (FloxSettingsStore.geminiApiKey
+                                                  .trim()
+                                                  .isNotEmpty) {
+                                                aiError = null;
+                                              }
+                                            });
+                                          }
+                                        },
+                                        child: const Text(
+                                          'Configure Gemini API Key in Settings',
+                                          style: TextStyle(
+                                            color: _accentCyan,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                            ListTile(
+                              title: const Text(
+                                'Off',
+                                style: TextStyle(color: Colors.white),
+                              ),
+                              trailing: (activeExtId == null &&
+                                      _selectedExternalSubUrl == null &&
+                                      embedded.every((t) => !t.selected))
+                                  ? const Icon(Icons.check, color: _accentCyan)
+                                  : null,
+                              onTap: aiBusy
+                                  ? null
+                                  : () async {
+                                      Navigator.pop(ctx);
+                                      _selectedExternalSubUrl = null;
+                                      await _player.selectSubtitleTrack(-1, 0);
+                                    },
+                            ),
+                            for (final t in embedded)
+                              ListTile(
+                                title: Text(
+                                  sanitizeFloxDisplayText(t.displayLabel),
+                                  style: const TextStyle(color: Colors.white),
+                                ),
+                                subtitle: const Text(
+                                  'Embedded Track',
+                                  style: TextStyle(
+                                    color: Colors.white54,
+                                    fontSize: 11,
+                                  ),
+                                ),
+                                trailing: (activeExtId == null && t.selected)
+                                    ? const Icon(Icons.check, color: _accentCyan)
+                                    : null,
+                                onTap: aiBusy
+                                    ? null
+                                    : () async {
+                                        Navigator.pop(ctx);
+                                        _selectedExternalSubUrl = null;
+                                        await _player.selectSubtitleTrack(
+                                          t.groupIndex,
+                                          t.trackIndex,
+                                        );
+                                      },
+                              ),
+                            for (final opt in externalOpts)
+                              ListTile(
+                                title: Text(
+                                  opt.label,
+                                  style: const TextStyle(color: Colors.white),
+                                ),
+                                subtitle: Text(
+                                  opt.isAiGenerated
+                                      ? 'Gemini AI Subtitles'
+                                      : 'External (${opt.source})',
+                                  style: const TextStyle(
+                                    color: Colors.white54,
+                                    fontSize: 11,
+                                  ),
+                                ),
+                                trailing: activeExtId == opt.id
+                                    ? const Icon(Icons.check, color: _accentCyan)
+                                    : null,
+                                onTap: aiBusy
+                                    ? null
+                                    : () async {
+                                        Navigator.pop(ctx);
+                                        _selectedExternalSubUrl = opt.url;
+                                        await _player.selectExternalSubtitleOption(
+                                          opt,
+                                          showToast: true,
+                                        );
+                                      },
+                              ),
+                            const Divider(color: Colors.white12),
+                            if (activeNonEnglish != null)
+                              ListTile(
+                                leading: const Icon(
+                                  Icons.translate_rounded,
+                                  color: _accentCyan,
+                                ),
+                                title: const Text(
+                                  'Translate to English with AI',
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                subtitle: Text(
+                                  'Translate ${activeNonEnglish.label} via Gemini',
+                                  style: const TextStyle(
+                                    color: Colors.white54,
+                                    fontSize: 11,
+                                  ),
+                                ),
+                                onTap: aiBusy
+                                    ? null
+                                    : () => runTranslateToEnglish(
+                                          activeNonEnglish,
+                                        ),
+                              ),
+                            ListTile(
+                              leading: const Icon(
+                                Icons.auto_awesome_rounded,
+                                color: _accentCyan,
+                              ),
+                              title: const Text(
+                                'Generate AI English Subtitles',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              subtitle: Text(
+                                hasEnglish
+                                    ? 'Transcribe stream audio via Gemini AI'
+                                    : 'No English subtitles found • Generate from stream audio',
+                                style: const TextStyle(
+                                  color: Colors.white54,
+                                  fontSize: 11,
+                                ),
+                              ),
+                              onTap: aiBusy
+                                  ? null
+                                  : runGenerateAiEnglishSubtitles,
+                            ),
+                          ],
+                        );
                       },
-                    );
-                  },
+                    ),
+                  ),
                 ),
-            ],
-          ),
-        ),
+              ),
+            ),
+          );
+        },
       ),
     );
     if (mounted) {
@@ -818,6 +1537,9 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
     addCandidate(_activeUrl);
     addCandidate(widget.streamUrl);
     addCandidate(widget.fallbackStreamUrl);
+    for (final s in _episodeSources) {
+      addCandidate(s);
+    }
     for (final s in widget.sources) {
       addCandidate(s);
     }
@@ -1325,8 +2047,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
                     ),
 
                   // Auto-Next Episode Countdown Banner
-                  if (_upNextSecondsLeft > 0 &&
-                      _episodeQueueIdx + 1 < widget.episodeQueue.length)
+                  if (_upNextSecondsLeft > 0 && _canNextEpisode)
                     Positioned(
                       right: 28,
                       bottom: 136,
@@ -1354,7 +2075,9 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
                                 ),
                                 const SizedBox(height: 2),
                                 Text(
-                                  widget.episodeQueue[_episodeQueueIdx + 1].title,
+                                  _episodeQueueIdx + 1 < _episodeQueue.length
+                                      ? _episodeQueue[_episodeQueueIdx + 1].title
+                                      : 'S${_activeSeason}E${_activeEpisode + 1}',
                                   style: const TextStyle(
                                     color: Colors.white,
                                     fontWeight: FontWeight.w700,

@@ -23,6 +23,9 @@ String sanitizeFloxDisplayText(String raw) {
       .replaceAll('â€\u009d', '"')
       .replaceAll('â˜…', '★')
       .replaceAll('â€¦', '…')
+      .replaceAll('â†’', '→')
+      .replaceAll("â†'", '→')
+      .replaceAll('â†\u0092', '→')
       .replaceAll('Â·', '·')
       .replaceAll('Â ', ' ');
 }
@@ -139,7 +142,9 @@ class FloxMediaOpenResult {
 /// Guarantees a single active decoder and seamless `Texture` surface reparenting
 /// between the Live TV inline preview box and the full-screen `FloxPlayerScreen`.
 class FloxPlayerService {
-  FloxPlayerService._();
+  FloxPlayerService._() {
+    position.addListener(_syncExternalCuesForCurrentPosition);
+  }
 
   static final FloxPlayerService instance = FloxPlayerService._();
 
@@ -163,6 +168,12 @@ class FloxPlayerService {
       ValueNotifier<List<FloxAudioTrack>>(const []);
   final ValueNotifier<List<FloxSubtitleTrack>> subtitleTracks =
       ValueNotifier<List<FloxSubtitleTrack>>(const []);
+  final ValueNotifier<List<FloxExternalSubtitleOption>> externalSubtitles =
+      ValueNotifier<List<FloxExternalSubtitleOption>>(const []);
+  final ValueNotifier<String?> selectedExternalSubtitleId =
+      ValueNotifier<String?>(null);
+  final ValueNotifier<bool> isLoadingExternalSubtitles =
+      ValueNotifier<bool>(false);
   final ValueNotifier<List<String>> activeCues = ValueNotifier<List<String>>(const []);
   final ValueNotifier<String?> reconnectingStatus = ValueNotifier<String?>(null);
   final ValueNotifier<String?> errorMessage = ValueNotifier<String?>(null);
@@ -191,9 +202,11 @@ class FloxPlayerService {
   bool _openSubsAttempted = false;
   Timer? _openSubsTimer;
   String _subImdbId = '';
+  String _subTmdbId = '';
   bool _subIsSeries = false;
   int _subSeason = 0;
   int _subEpisode = 0;
+  List<FloxSubtitleCue> _loadedExternalCues = const [];
 
   /// Brief non-intrusive toast text (e.g. `English subtitles loaded`).
   final ValueNotifier<String?> toastMessage = ValueNotifier<String?>(null);
@@ -360,6 +373,7 @@ class FloxPlayerService {
         _applyEnglishPreferences();
         break;
       case 'cues':
+        if (_loadedExternalCues.isNotEmpty) break;
         final rawLines = event['lines'];
         if (rawLines is List) {
           activeCues.value = rawLines.map((e) => e.toString()).toList(growable: false);
@@ -403,9 +417,11 @@ class FloxPlayerService {
     String? subtitleLabel,
     bool autoPlay = true,
     String imdbId = '',
+    String tmdbId = '',
     bool isSeriesContent = false,
     int season = 0,
     int episode = 0,
+    List<String> initialExternalSubtitles = const [],
   }) async {
     final trimmed = rawUrl.trim();
     if (trimmed.isEmpty) {
@@ -432,9 +448,15 @@ class FloxPlayerService {
       _openSubsTimer?.cancel();
       _openSubsTimer = null;
       _subImdbId = imdbId.trim();
+      _subTmdbId = tmdbId.trim();
       _subIsSeries = isSeriesContent;
       _subSeason = season;
       _subEpisode = episode;
+      _loadedExternalCues = const [];
+      selectedExternalSubtitleId.value = null;
+      externalSubtitles.value = _parseInitialExternalSubtitles(
+        initialExternalSubtitles,
+      );
       if (subtitleUrl != null && subtitleUrl.trim().isNotEmpty) {
         _openSubsAttempted = true;
       }
@@ -447,6 +469,11 @@ class FloxPlayerService {
       isBuffering.value = true;
       position.value = startPosition ?? Duration.zero;
       duration.value = Duration.zero;
+
+      if (!effectiveLive &&
+          (_subImdbId.isNotEmpty || _subTmdbId.isNotEmpty)) {
+        unawaited(discoverExternalSubtitles(token: token));
+      }
 
       final auth = FloxIptvIngestionService.extractUrlAuthAndHeaders(
         trimmed,
@@ -791,26 +818,201 @@ class FloxPlayerService {
     }
   }
 
-  Future<void> _injectOpenSubtitlesIfNeeded(int token) async {
-    if (_openSubsAttempted || _userDisabledSubtitles || _isLiveStream) return;
-    if (FloxSubtitleAutoSelect.hasEnglishSubtitle(subtitleTracks.value)) return;
-    if (_subImdbId.isEmpty) return;
-    _openSubsAttempted = true;
+  void _syncExternalCuesForCurrentPosition() {
+    if (_loadedExternalCues.isEmpty) return;
+    final lines =
+        FloxSubtitleCueParser.activeLinesAt(_loadedExternalCues, position.value);
+    final prev = activeCues.value;
+    if (lines.length != prev.length) {
+      activeCues.value = lines;
+      return;
+    }
+    for (int i = 0; i < lines.length; i++) {
+      if (lines[i] != prev[i]) {
+        activeCues.value = lines;
+        return;
+      }
+    }
+  }
+
+  List<FloxExternalSubtitleOption> _parseInitialExternalSubtitles(
+    List<String> rawList,
+  ) {
+    final out = <FloxExternalSubtitleOption>[];
+    for (int i = 0; i < rawList.length; i++) {
+      final raw = rawList[i].trim();
+      if (raw.isEmpty) continue;
+      final sepPipe = raw.indexOf('|');
+      final sepColon = raw.indexOf(': http');
+      final String label;
+      final String url;
+      if (sepPipe > 0) {
+        label = raw.substring(0, sepPipe).trim();
+        url = raw.substring(sepPipe + 1).trim();
+      } else if (sepColon > 0) {
+        label = FloxSubtitleAutoSelect.formatLanguageDisplay(
+          raw.substring(0, sepColon).trim(),
+        );
+        url = raw.substring(sepColon + 2).trim();
+      } else {
+        label = 'External Subtitle';
+        url = raw;
+      }
+      if (!url.startsWith('http')) continue;
+      out.add(
+        FloxExternalSubtitleOption(
+          id: 'passed_$i',
+          label: sanitizeFloxDisplayText(
+            label.contains('•') ? label : '$label • OpenSubtitles',
+          ),
+          language: label,
+          url: url,
+          source: 'OpenSubtitles',
+          isEnglish: FloxSubtitleAutoSelect.isEnglishLanguage(label, label),
+        ),
+      );
+    }
+    return out;
+  }
+
+  Future<List<FloxExternalSubtitleOption>> discoverExternalSubtitles({
+    int? token,
+    bool forceRefresh = false,
+  }) async {
+    final activeToken = token ?? _openToken;
+    if (_isLiveStream) return const [];
+    if (_subImdbId.isEmpty && _subTmdbId.isEmpty) {
+      return externalSubtitles.value;
+    }
+    isLoadingExternalSubtitles.value = true;
     try {
-      final url = await FloxSubtitleAutoSelect.fetchTopEnglishSubtitleUrl(
+      final fetched = await FloxSubtitleAutoSelect.fetchExternalSubtitles(
         imdbId: _subImdbId,
+        tmdbId: _subTmdbId,
         isSeries: _subIsSeries,
         season: _subSeason,
         episode: _subEpisode,
       );
-      if (url == null || token != _openToken || _userDisabledSubtitles) return;
+      if (activeToken != _openToken) return const [];
+      final merged = <FloxExternalSubtitleOption>[];
+      final seenUrls = <String>{};
+      for (final opt in [...externalSubtitles.value, ...fetched]) {
+        if (opt.url.isEmpty) {
+          merged.add(opt);
+          continue;
+        }
+        if (seenUrls.add(opt.url)) merged.add(opt);
+      }
+      externalSubtitles.value = merged;
+
+      if (!forceRefresh &&
+          !_userDisabledSubtitles &&
+          !_englishSubApplied &&
+          selectedExternalSubtitleId.value == null &&
+          !FloxSubtitleAutoSelect.hasEnglishSubtitle(subtitleTracks.value) &&
+          FloxExtendedSettingsStore.autoSelectSubtitles) {
+        final topEn = merged.where((e) => e.isEnglish).firstOrNull;
+        if (topEn != null) {
+          await selectExternalSubtitleOption(topEn, showToast: true);
+        }
+      }
+      return merged;
+    } finally {
+      if (activeToken == _openToken) {
+        isLoadingExternalSubtitles.value = false;
+      }
+    }
+  }
+
+  Future<bool> selectExternalSubtitleOption(
+    FloxExternalSubtitleOption option, {
+    bool showToast = false,
+  }) async {
+    _userDisabledSubtitles = false;
+    selectedExternalSubtitleId.value = option.id;
+    _englishSubApplied = true;
+    // Deselect any embedded subtitle track so only the chosen external track renders.
+    if (isAndroidNative && subtitleTracks.value.any((t) => t.selected)) {
+      await _selectSubtitleInternal(-1, 0);
+    } else if (kIsWeb) {
+      _webHandle?.selectSubtitleTrack(-1);
+    }
+
+    if (option.rawContent != null && option.rawContent!.trim().isNotEmpty) {
+      final cues = FloxSubtitleCueParser.parseSrtOrVtt(option.rawContent!);
+      _loadedExternalCues = cues;
+      _syncExternalCuesForCurrentPosition();
+      if (showToast) _showToast('${option.label} loaded');
+      return cues.isNotEmpty;
+    }
+
+    final text = await FloxSubtitleAutoSelect.downloadSubtitleText(option.url);
+    if (text != null && text.trim().isNotEmpty) {
+      final cues = FloxSubtitleCueParser.parseSrtOrVtt(text);
+      _loadedExternalCues = cues;
+      _syncExternalCuesForCurrentPosition();
+      if (isAndroidNative && option.url.startsWith('http')) {
+        await setExternalSubtitle(
+          url: option.url,
+          mimeType: FloxSubtitleAutoSelect.mimeForUrl(option.url),
+          label: option.label,
+        );
+      }
+      if (showToast) _showToast('${option.label} loaded');
+      return true;
+    }
+    if (isAndroidNative && option.url.startsWith('http')) {
       await setExternalSubtitle(
-        url: url,
-        mimeType: FloxSubtitleAutoSelect.mimeForUrl(url),
-        label: 'English (OpenSubtitles)',
+        url: option.url,
+        mimeType: FloxSubtitleAutoSelect.mimeForUrl(option.url),
+        label: option.label,
       );
-      _englishSubApplied = true;
-      _showToast('English subtitles loaded');
+      if (showToast) _showToast('${option.label} loaded');
+      return true;
+    }
+    return false;
+  }
+
+  Future<void> applyAiGeneratedCues({
+    required String id,
+    required String label,
+    required List<FloxSubtitleCue> cues,
+  }) async {
+    _userDisabledSubtitles = false;
+    _englishSubApplied = true;
+    _loadedExternalCues = cues;
+    selectedExternalSubtitleId.value = id;
+    if (isAndroidNative && subtitleTracks.value.any((t) => t.selected)) {
+      await _selectSubtitleInternal(-1, 0);
+    } else if (kIsWeb) {
+      _webHandle?.selectSubtitleTrack(-1);
+    }
+    final vtt = FloxSubtitleCueParser.formatAsVtt(cues);
+    final aiOption = FloxExternalSubtitleOption(
+      id: id,
+      label: label,
+      language: 'en',
+      url: '',
+      source: 'Gemini AI',
+      isEnglish: true,
+      isAiGenerated: true,
+      rawContent: vtt,
+    );
+    final existing = externalSubtitles.value
+        .where((e) => e.id != id)
+        .toList(growable: false);
+    externalSubtitles.value = [aiOption, ...existing];
+    _syncExternalCuesForCurrentPosition();
+    _showToast('$label ready (${cues.length} cues)');
+  }
+
+  Future<void> _injectOpenSubtitlesIfNeeded(int token) async {
+    if (_openSubsAttempted || _userDisabledSubtitles || _isLiveStream) return;
+    if (FloxSubtitleAutoSelect.hasEnglishSubtitle(subtitleTracks.value)) return;
+    if (_subImdbId.isEmpty && _subTmdbId.isEmpty) return;
+    _openSubsAttempted = true;
+    try {
+      await discoverExternalSubtitles(token: token);
     } catch (e) {
       debugPrint('[FloxPlayerService] OpenSubtitles injection skipped: $e');
     }
@@ -888,6 +1090,9 @@ class FloxPlayerService {
   Future<void> selectSubtitleTrack(int groupIndex, int trackIndex) =>
       _serialize(() async {
         _userDisabledSubtitles = groupIndex < 0;
+        _loadedExternalCues = const [];
+        selectedExternalSubtitleId.value = null;
+        activeCues.value = const [];
         if (kIsWeb) {
           _webHandle?.selectSubtitleTrack(groupIndex < 0 ? -1 : trackIndex);
           return;

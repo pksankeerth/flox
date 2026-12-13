@@ -2150,6 +2150,32 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
         ? 'External Subs (${fetchedExternalSubtitles.length}): ${fetchedExternalSubtitles.take(5).map((e) => e.split(':').first).join(', ')}'
         : null;
 
+    final List<FloxPlayerEpisodeItem> epQueue = <FloxPlayerEpisodeItem>[];
+    int initEpIdx = 0;
+    if (normalizedType == 'series' && episodesBySeason.isNotEmpty) {
+      final sortedSeasons = episodesBySeason.keys.toList()..sort();
+      for (final sNum in sortedSeasons) {
+        final eps = List<EpisodeEntry>.from(episodesBySeason[sNum] ?? const [])
+          ..sort((a, b) => a.episode.compareTo(b.episode));
+        for (final ep in eps) {
+          if (selectedEpisode != null &&
+              ep.season == selectedEpisode!.season &&
+              ep.episode == selectedEpisode!.episode) {
+            initEpIdx = epQueue.length;
+          }
+          epQueue.add(
+            FloxPlayerEpisodeItem(
+              historyId: ep.id,
+              title: '$title • S${ep.season}E${ep.episode}: ${ep.title}',
+              streamUrl: '',
+              seasonNum: ep.season,
+              episodeNum: ep.episode,
+            ),
+          );
+        }
+      }
+    }
+
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (context) => FloxPlayerScreen(
@@ -2163,8 +2189,12 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
           mediaId: targetId,
           imdbId: _resolvedImdbId ?? '',
           mediaType: normalizedType,
+          historyParentId: widget.mediaId,
           seasonNumber: selectedEpisode?.season ?? 0,
           episodeNumber: selectedEpisode?.episode ?? 0,
+          externalSubtitles: fetchedExternalSubtitles,
+          episodeQueue: epQueue,
+          initialQueueIndex: initEpIdx,
           httpHeaders: resolved.httpHeaders,
           guideSummary: subSummary,
         ),

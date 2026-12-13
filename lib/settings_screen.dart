@@ -309,6 +309,7 @@ class FloxSettingsStore {
 
   // Metadata & Rich Details state
   static String tmdbApiKey = '';
+  static String geminiApiKey = '';
   static String metadataProvider = 'Cinemeta + TMDB Enriched';
   static String watchRegion = 'IN';
   static bool fetchClearLogos = true;
@@ -3312,6 +3313,13 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
     }
   }
 
+  Future<void> _openGeminiKeyDialog() => showFloxGeminiKeyDialog(
+        context,
+        onSaved: () {
+          if (mounted) setState(() {});
+        },
+      );
+
   @override
   Widget build(BuildContext context) {
     final activeCategory = navEntries[selectedCategoryIndex];
@@ -4551,6 +4559,20 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
               ? 'Configured • Actor photos, clearlogos, studios & user reviews active'
               : 'Tap to add your free TMDB key for cast portraits & real reviews',
           onTap: _openTmdbKeyDialog,
+        ),
+        const SizedBox(height: 10),
+        _ProfileActionTile(
+          icon: Icons.auto_awesome_rounded,
+          title: 'Gemini API Key (AI Subtitles)',
+          subtitle: FloxSettingsStore.geminiApiKey.trim().isNotEmpty
+              ? 'Configured • AI subtitle translation & audio transcription active'
+              : 'Tap to add your Gemini API key for AI subtitle translation & generation',
+          onTap: () => showFloxGeminiKeyDialog(
+            context,
+            onSaved: () {
+              if (mounted) setState(() {});
+            },
+          ),
         ),
         const SizedBox(height: 10),
         Container(
@@ -7548,5 +7570,164 @@ class _FloxFirebaseVaultDialogState extends State<FloxFirebaseVaultDialog> {
         ),
       ),
     );
+  }
+}
+
+Future<void> showFloxGeminiKeyDialog(
+  BuildContext context, {
+  VoidCallback? onSaved,
+}) async {
+  const accent = Color(0xFF00E5FF);
+  const bg = Color(0xFF090B10);
+  final returnNode = FocusManager.instance.primaryFocus;
+  final controller =
+      TextEditingController(text: FloxSettingsStore.geminiApiKey);
+  final inputFocusNode = FocusNode(debugLabel: 'gemini_key_input');
+  final cancelFocusNode = FocusNode(debugLabel: 'gemini_key_cancel');
+  final saveFocusNode = FocusNode(debugLabel: 'gemini_key_save');
+
+  Future<void> submitSave(BuildContext dialogCtx) async {
+    final cleaned = FloxProfileStorage.normalizeGeminiCredential(controller.text);
+    await FloxProfileStorage.mirrorGeminiKeyToPrefs(cleaned);
+    await FloxProfileStorage.saveConnections();
+    FloxSettingsStore.notifySyncChanged();
+    onSaved?.call();
+    if (dialogCtx.mounted) Navigator.pop(dialogCtx);
+  }
+
+  await showFloxDialogWithFocusRestore<void>(
+    context: context,
+    barrierDismissible: true,
+    builder: (ctx) => PopScope(
+      canPop: true,
+      child: Focus(
+        canRequestFocus: false,
+        onKeyEvent: (node, event) {
+          if (event is KeyDownEvent && isTvBackKey(event.logicalKey)) {
+            if (FloxTvBackCoordinator.tryDismissActiveTextInput(ctx)) {
+              if (saveFocusNode.canRequestFocus) {
+                saveFocusNode.requestFocus();
+              }
+            } else {
+              Navigator.pop(ctx);
+            }
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.ignored;
+        },
+        child: AlertDialog(
+          backgroundColor: const Color(0xFF131824),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: const BorderSide(color: accent),
+          ),
+          title: const Text(
+            'Gemini API Key (AI Subtitles)',
+            style: TextStyle(
+              color: Colors.white,
+              fontSize: FloxTypography.sectionHeaderSize,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          content: SizedBox(
+            width: 440,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Enables AI subtitle translation to English and AI audio-to-subtitle generation during playback.',
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.65),
+                    fontSize: FloxTypography.bodyTitleSize,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                FloxTvDialogTextField(
+                  controller: controller,
+                  focusNode: inputFocusNode,
+                  nextFocusNode: saveFocusNode,
+                  autofocus: true,
+                  textInputAction: TextInputAction.done,
+                  labelText: 'Gemini API Key',
+                  hintText: 'Paste your Google AI Studio Gemini API key',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: FloxTypography.bodyTitleSize,
+                    fontFamily: 'monospace',
+                  ),
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Get a key at: https://aistudio.google.com/apikey',
+                  style: TextStyle(
+                    color: accent,
+                    fontSize: FloxTypography.subtitleSize,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            Focus(
+              canRequestFocus: false,
+              onKeyEvent: (node, event) {
+                if (event is KeyDownEvent &&
+                    event.logicalKey == LogicalKeyboardKey.arrowUp &&
+                    inputFocusNode.canRequestFocus) {
+                  inputFocusNode.requestFocus();
+                  return KeyEventResult.handled;
+                }
+                return KeyEventResult.ignored;
+              },
+              child: TextButton(
+                focusNode: cancelFocusNode,
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text(
+                  'Cancel',
+                  style: TextStyle(color: Colors.white70),
+                ),
+              ),
+            ),
+            Focus(
+              canRequestFocus: false,
+              onKeyEvent: (node, event) {
+                if (event is KeyDownEvent &&
+                    event.logicalKey == LogicalKeyboardKey.arrowUp &&
+                    inputFocusNode.canRequestFocus) {
+                  inputFocusNode.requestFocus();
+                  return KeyEventResult.handled;
+                }
+                return KeyEventResult.ignored;
+              },
+              child: ElevatedButton(
+                focusNode: saveFocusNode,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: accent,
+                  foregroundColor: bg,
+                ),
+                onPressed: () => submitSave(ctx),
+                child: const Text(
+                  'Save',
+                  style: TextStyle(fontWeight: FontWeight.w800),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+
+  controller.dispose();
+  inputFocusNode.dispose();
+  cancelFocusNode.dispose();
+  saveFocusNode.dispose();
+  if (returnNode != null && context.mounted && returnNode.canRequestFocus) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (returnNode.canRequestFocus) {
+        returnNode.requestFocus();
+      }
+    });
   }
 }

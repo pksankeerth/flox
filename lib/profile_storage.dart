@@ -357,6 +357,7 @@ class FloxProfileStorage {
     FloxSettingsStore.iptvSources.clear();
     FloxIptvIngestionStore.clear();
     FloxSettingsStore.tmdbApiKey = '';
+    FloxSettingsStore.geminiApiKey = '';
     FloxSettingsStore.linkedAccountEmail = '';
     FloxSettingsStore.linkedDeviceLabel = 'Fire TV (AFTKA)';
     FloxSettingsStore.lastSyncedAt = '';
@@ -473,7 +474,8 @@ class FloxProfileStorage {
   }
 
   static bool hasAnyConfiguredConnection() {
-    if (normalizeTmdbCredential(FloxSettingsStore.tmdbApiKey).isNotEmpty) {
+    if (normalizeTmdbCredential(FloxSettingsStore.tmdbApiKey).isNotEmpty ||
+        normalizeGeminiCredential(FloxSettingsStore.geminiApiKey).isNotEmpty) {
       return true;
     }
     if (FloxSettingsStore.iptvSources.isNotEmpty) return true;
@@ -511,6 +513,90 @@ class FloxProfileStorage {
     'tmdbApiKey',
     'settings_tmdb_api_key',
   ];
+
+  static const List<String> _geminiPrefsKeys = [
+    'gemini_api_key',
+    'geminiApiKey',
+    'settings_gemini_api_key',
+  ];
+
+  static String normalizeGeminiCredential(String raw) {
+    return raw.trim().replaceAll(RegExp(r'[\r\n\t ]+'), '').trim();
+  }
+
+  static String extractGeminiKeyFromMap(Map<String, dynamic> map) {
+    final candidates = <Object?>[
+      map['_gemini_api_key'],
+      map['geminiApiKey'],
+      map['gemini_api_key'],
+      map['settings_gemini_api_key'],
+      if (map['metadata'] is Map) ...[
+        (map['metadata'] as Map)['geminiApiKey'],
+        (map['metadata'] as Map)['gemini_api_key'],
+      ],
+    ];
+    for (final c in candidates) {
+      if (c == null) continue;
+      final clean = normalizeGeminiCredential(c.toString());
+      if (clean.isNotEmpty) return clean;
+    }
+    return '';
+  }
+
+  static Future<String> hydrateGeminiApiKeyFromPrefs({
+    SharedPreferences? prefs,
+  }) async {
+    final current = normalizeGeminiCredential(FloxSettingsStore.geminiApiKey);
+    if (current.isNotEmpty) {
+      FloxSettingsStore.geminiApiKey = current;
+      return current;
+    }
+    try {
+      final p = prefs ?? await SharedPreferences.getInstance();
+      for (final k in _geminiPrefsKeys) {
+        final raw = p.getString(k);
+        if (raw != null && raw.trim().isNotEmpty) {
+          final clean = normalizeGeminiCredential(raw);
+          if (clean.isNotEmpty) {
+            FloxSettingsStore.geminiApiKey = clean;
+            await mirrorGeminiKeyToPrefs(clean, prefs: p);
+            return clean;
+          }
+        }
+      }
+      final connRaw = p.getString(_connectionsKey);
+      if (connRaw != null && connRaw.isNotEmpty) {
+        final dec = jsonDecode(connRaw);
+        if (dec is Map) {
+          final found = extractGeminiKeyFromMap(Map<String, dynamic>.from(dec));
+          if (found.isNotEmpty) {
+            FloxSettingsStore.geminiApiKey = found;
+            await mirrorGeminiKeyToPrefs(found, prefs: p);
+            return found;
+          }
+        }
+      }
+    } catch (_) {}
+    return '';
+  }
+
+  static Future<void> mirrorGeminiKeyToPrefs(
+    String rawKey, {
+    SharedPreferences? prefs,
+  }) async {
+    final clean = normalizeGeminiCredential(rawKey);
+    FloxSettingsStore.geminiApiKey = clean;
+    try {
+      final p = prefs ?? await SharedPreferences.getInstance();
+      for (final k in _geminiPrefsKeys) {
+        if (clean.isNotEmpty) {
+          await p.setString(k, clean);
+        } else {
+          await p.remove(k);
+        }
+      }
+    } catch (_) {}
+  }
 
   /// Trims whitespace/newlines and optional leading `Bearer ` from a saved TMDB
   /// v3 API key or v4 JWT bearer token.
@@ -622,10 +708,15 @@ class FloxProfileStorage {
     out['_iptv_sources'] =
         FloxSettingsStore.iptvSources.map((s) => s.toJson()).toList();
     final cleanTmdb = normalizeTmdbCredential(FloxSettingsStore.tmdbApiKey);
+    final cleanGemini =
+        normalizeGeminiCredential(FloxSettingsStore.geminiApiKey);
     out['_tmdb_api_key'] = cleanTmdb;
     out['tmdbApiKey'] = cleanTmdb;
+    out['_gemini_api_key'] = cleanGemini;
+    out['geminiApiKey'] = cleanGemini;
     out['metadata'] = <String, dynamic>{
       'tmdbApiKey': cleanTmdb,
+      'geminiApiKey': cleanGemini,
     };
     out['_linked_account_email'] = FloxSettingsStore.linkedAccountEmail;
     out['_linked_device_label'] = FloxSettingsStore.linkedDeviceLabel;
@@ -727,6 +818,13 @@ class FloxProfileStorage {
     } else if (decoded.containsKey('_tmdb_api_key')) {
       FloxSettingsStore.tmdbApiKey =
           normalizeTmdbCredential((decoded['_tmdb_api_key'] ?? '').toString());
+    }
+    final extractedGemini = extractGeminiKeyFromMap(decoded);
+    if (extractedGemini.isNotEmpty) {
+      FloxSettingsStore.geminiApiKey = extractedGemini;
+    } else if (decoded.containsKey('_gemini_api_key')) {
+      FloxSettingsStore.geminiApiKey = normalizeGeminiCredential(
+          (decoded['_gemini_api_key'] ?? '').toString());
     }
     if (decoded.containsKey('_linked_account_email')) {
       FloxSettingsStore.linkedAccountEmail =
@@ -862,6 +960,10 @@ class FloxProfileStorage {
       try {
         final prefs = await SharedPreferences.getInstance();
         await mirrorTmdbKeyToPrefs(FloxSettingsStore.tmdbApiKey, prefs: prefs);
+        await mirrorGeminiKeyToPrefs(
+          FloxSettingsStore.geminiApiKey,
+          prefs: prefs,
+        );
         final out = exportMasterConnectionsConfig();
         await prefs.setString(_connectionsKey, jsonEncode(out));
         await flox_io.writePersistentAppConfigFile(
@@ -908,6 +1010,10 @@ class FloxProfileStorage {
     try {
       final prefs = await SharedPreferences.getInstance();
       await mirrorTmdbKeyToPrefs(FloxSettingsStore.tmdbApiKey, prefs: prefs);
+      await mirrorGeminiKeyToPrefs(
+        FloxSettingsStore.geminiApiKey,
+        prefs: prefs,
+      );
       final out = exportMasterConnectionsConfig();
       final encoded = jsonEncode(out);
       await prefs.setString(_connectionsKey, encoded);
@@ -1021,6 +1127,10 @@ class FloxProfileStorage {
         if (savedTmdb.isNotEmpty) {
           FloxSettingsStore.tmdbApiKey = savedTmdb;
         }
+        final savedGemini = extractGeminiKeyFromMap(decoded);
+        if (savedGemini.isNotEmpty) {
+          FloxSettingsStore.geminiApiKey = savedGemini;
+        }
       } catch (_) {}
     }
 
@@ -1029,6 +1139,14 @@ class FloxProfileStorage {
     } else {
       await mirrorTmdbKeyToPrefs(
         FloxSettingsStore.tmdbApiKey,
+        prefs: prefs,
+      );
+    }
+    if (normalizeGeminiCredential(FloxSettingsStore.geminiApiKey).isEmpty) {
+      await hydrateGeminiApiKeyFromPrefs(prefs: prefs);
+    } else {
+      await mirrorGeminiKeyToPrefs(
+        FloxSettingsStore.geminiApiKey,
         prefs: prefs,
       );
     }
