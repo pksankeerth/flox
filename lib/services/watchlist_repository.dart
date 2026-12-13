@@ -143,6 +143,7 @@ class FloxWatchlistRepository extends ChangeNotifier {
 
   final List<FloxWatchlistItem> _items = <FloxWatchlistItem>[];
   bool _loaded = false;
+  Future<void>? _loadingFuture;
 
   List<FloxWatchlistItem> get items => List<FloxWatchlistItem>.unmodifiable(_items);
 
@@ -192,7 +193,19 @@ class FloxWatchlistRepository extends ChangeNotifier {
     return filtered;
   }
 
-  Future<void> load({SharedPreferences? prefs}) async {
+  Future<void> load({SharedPreferences? prefs}) {
+    final inFlight = _loadingFuture;
+    if (inFlight != null) return inFlight;
+    final future = _loadInternal(prefs: prefs);
+    _loadingFuture = future;
+    return future.whenComplete(() {
+      if (identical(_loadingFuture, future)) {
+        _loadingFuture = null;
+      }
+    });
+  }
+
+  Future<void> _loadInternal({SharedPreferences? prefs}) async {
     try {
       final sp = prefs ?? await SharedPreferences.getInstance();
       final raw = sp.getString(prefsKey);
@@ -238,6 +251,9 @@ class FloxWatchlistRepository extends ChangeNotifier {
     bool syncCloud = true,
   }) async {
     if (item.tmdbId.trim().isEmpty) return;
+    if (!_loaded) {
+      await load(prefs: prefs);
+    }
     final normalized = item.copyWith(
       tmdbId: item.tmdbId.trim(),
       mediaType: item.normalizedMediaType,
@@ -261,6 +277,9 @@ class FloxWatchlistRepository extends ChangeNotifier {
     bool persistBackup = true,
     bool syncCloud = true,
   }) async {
+    if (!_loaded) {
+      await load(prefs: prefs);
+    }
     final key =
         '${FloxWatchlistItem.normalizeMediaType(mediaType)}_${tmdbId.trim()}';
     final idx = _items.indexWhere((e) => e.uniqueKey == key);
@@ -270,6 +289,34 @@ class FloxWatchlistRepository extends ChangeNotifier {
     await _persistToPrefs(prefs: prefs);
     _triggerExternalSync(persistBackup: persistBackup, syncCloud: syncCloud);
     return removed;
+  }
+
+  Future<bool> toggleItem(
+    FloxWatchlistItem item, {
+    SharedPreferences? prefs,
+    bool persistBackup = true,
+    bool syncCloud = true,
+  }) async {
+    if (!_loaded) {
+      await load(prefs: prefs);
+    }
+    if (contains(item.tmdbId, item.mediaType)) {
+      await removeItem(
+        item.tmdbId,
+        item.mediaType,
+        prefs: prefs,
+        persistBackup: persistBackup,
+        syncCloud: syncCloud,
+      );
+      return false;
+    }
+    await addItem(
+      item,
+      prefs: prefs,
+      persistBackup: persistBackup,
+      syncCloud: syncCloud,
+    );
+    return true;
   }
 
   Future<void> restoreItem(

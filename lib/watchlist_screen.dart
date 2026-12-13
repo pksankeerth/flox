@@ -6,6 +6,7 @@ import 'flox_typography.dart';
 import 'services/content_rating_service.dart';
 import 'services/watchlist_repository.dart';
 import 'tv_focus.dart';
+import 'widgets/flox_poster_action_menu.dart';
 
 class FloxWatchlistScreen extends StatefulWidget {
   final VoidCallback? onBackToHome;
@@ -25,7 +26,14 @@ class _FloxWatchlistScreenState extends State<FloxWatchlistScreen> {
   static const Color _bg = Color(0xFF090B10);
   static const Color _accent = Color(0xFF38BDF8);
   static const Color _mint = Color(0xFF34D399);
-  static const int _crossAxisCount = 6;
+
+  int _crossAxisCountForWidth(double width) {
+    if (width < 480) return 2;
+    if (width < 720) return 3;
+    if (width < 1050) return 4;
+    if (width < 1400) return 5;
+    return 6;
+  }
 
   final ScrollController _scrollController = ScrollController();
 
@@ -116,7 +124,7 @@ class _FloxWatchlistScreenState extends State<FloxWatchlistScreen> {
     }
   }
 
-  void _openDetails(FloxWatchlistItem item) {
+  void _openDetails(FloxWatchlistItem item, {bool openStreamsOnLoad = false}) {
     final mediaLabel = item.isSeries ? 'Series' : 'Movie';
     final meta = item.releaseYear.isNotEmpty
         ? '$mediaLabel • ${item.releaseYear}'
@@ -130,8 +138,24 @@ class _FloxWatchlistScreenState extends State<FloxWatchlistScreen> {
           initialMeta: meta,
           initialSynopsis: '',
           initialBackdropUrl: item.resolvedPosterUrl,
+          openStreamsOnLoad: openStreamsOnLoad,
         ),
       ),
+    );
+  }
+
+  Future<void> _openPosterActions(
+    FloxWatchlistItem item,
+    int indexInVisibleList,
+    List<FloxWatchlistItem> currentVisibleItems,
+  ) async {
+    await showFloxPosterActionModal(
+      context: context,
+      item: item,
+      onOpenDetails: () => _openDetails(item),
+      onPlay: () => _openDetails(item, openStreamsOnLoad: true),
+      onRemoveFromWatchlist: () =>
+          _removeWithUndo(item, indexInVisibleList, currentVisibleItems),
     );
   }
 
@@ -221,33 +245,47 @@ class _FloxWatchlistScreenState extends State<FloxWatchlistScreen> {
               sort: _sortMode,
             );
 
-            return Stack(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(36, 68, 36, 16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _buildHeaderRow(repo, visibleItems),
-                      const SizedBox(height: 18),
-                      Expanded(
-                        child: visibleItems.isEmpty
-                            ? _buildEmptyState()
-                            : _buildPosterGrid(visibleItems),
+            return LayoutBuilder(
+              builder: (context, constraints) {
+                final isCompact = constraints.maxWidth < 600;
+                final crossAxisCount =
+                    _crossAxisCountForWidth(constraints.maxWidth);
+                final horizontalPad = isCompact ? 16.0 : 36.0;
+                final topPad = isCompact ? 56.0 : 68.0;
+
+                return Stack(
+                  children: [
+                    Padding(
+                      padding: EdgeInsets.fromLTRB(
+                          horizontalPad, topPad, horizontalPad, 16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _buildHeaderRow(repo, visibleItems),
+                          const SizedBox(height: 18),
+                          Expanded(
+                            child: visibleItems.isEmpty
+                                ? _buildEmptyState()
+                                : _buildPosterGrid(
+                                    visibleItems,
+                                    crossAxisCount: crossAxisCount,
+                                  ),
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
-                ),
-                if (_lastRemovedItem != null)
-                  Positioned(
-                    left: 36,
-                    right: 36,
-                    bottom: 24,
-                    child: Center(
-                      child: _buildUndoToast(_lastRemovedItem!),
                     ),
-                  ),
-              ],
+                    if (_lastRemovedItem != null)
+                      Positioned(
+                        left: horizontalPad,
+                        right: horizontalPad,
+                        bottom: 24,
+                        child: Center(
+                          child: _buildUndoToast(_lastRemovedItem!),
+                        ),
+                      ),
+                  ],
+                );
+              },
             );
           },
         ),
@@ -458,38 +496,41 @@ class _FloxWatchlistScreenState extends State<FloxWatchlistScreen> {
     );
   }
 
-  Widget _buildPosterGrid(List<FloxWatchlistItem> visibleItems) {
+  Widget _buildPosterGrid(
+    List<FloxWatchlistItem> visibleItems, {
+    required int crossAxisCount,
+  }) {
     return GridView.builder(
       controller: _scrollController,
       padding: const EdgeInsets.only(top: 10, bottom: 72, left: 6, right: 6),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: _crossAxisCount,
-        childAspectRatio: 0.48,
-        crossAxisSpacing: 16,
+      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: crossAxisCount,
+        childAspectRatio: crossAxisCount <= 2 ? 0.52 : 0.48,
+        crossAxisSpacing: crossAxisCount <= 2 ? 12 : 16,
         mainAxisSpacing: 18,
       ),
       itemCount: visibleItems.length,
       itemBuilder: (context, index) {
         final item = visibleItems[index];
-        final row = index ~/ _crossAxisCount;
-        final col = index % _crossAxisCount;
+        final row = index ~/ crossAxisCount;
+        final col = index % crossAxisCount;
         return _WatchlistPosterCard(
           key: ValueKey<String>(item.uniqueKey),
           item: item,
           focusNode: _nodeForItem(item),
-          onOpenDetails: () => _openDetails(item),
+          onOpenActions: () => _openPosterActions(item, index, visibleItems),
           onRemove: () => _removeWithUndo(item, index, visibleItems),
           onMoveUp: row == 0
               ? _scrollToTopAndFocusFilterBar
-              : () => _focusNode(_nodeForItem(visibleItems[index - _crossAxisCount])),
-          onMoveDown: index + _crossAxisCount < visibleItems.length
+              : () => _focusNode(_nodeForItem(visibleItems[index - crossAxisCount])),
+          onMoveDown: index + crossAxisCount < visibleItems.length
               ? () =>
-                  _focusNode(_nodeForItem(visibleItems[index + _crossAxisCount]))
+                  _focusNode(_nodeForItem(visibleItems[index + crossAxisCount]))
               : null,
           onMoveLeft: col > 0
               ? () => _focusNode(_nodeForItem(visibleItems[index - 1]))
               : null,
-          onMoveRight: col < _crossAxisCount - 1 && index + 1 < visibleItems.length
+          onMoveRight: col < crossAxisCount - 1 && index + 1 < visibleItems.length
               ? () => _focusNode(_nodeForItem(visibleItems[index + 1]))
               : null,
         );
@@ -697,7 +738,7 @@ class _WatchlistHeaderPillState extends State<_WatchlistHeaderPill> {
 class _WatchlistPosterCard extends StatefulWidget {
   final FloxWatchlistItem item;
   final FocusNode focusNode;
-  final VoidCallback onOpenDetails;
+  final VoidCallback onOpenActions;
   final VoidCallback onRemove;
   final VoidCallback? onMoveUp;
   final VoidCallback? onMoveDown;
@@ -708,7 +749,7 @@ class _WatchlistPosterCard extends StatefulWidget {
     super.key,
     required this.item,
     required this.focusNode,
-    required this.onOpenDetails,
+    required this.onOpenActions,
     required this.onRemove,
     this.onMoveUp,
     this.onMoveDown,
@@ -741,7 +782,7 @@ class _WatchlistPosterCardState extends State<_WatchlistPosterCard> {
     _longPressTimer = Timer(const Duration(milliseconds: 520), () {
       if (!mounted) return;
       _longPressTriggered = true;
-      widget.onRemove();
+      widget.onOpenActions();
     });
   }
 
@@ -749,7 +790,7 @@ class _WatchlistPosterCardState extends State<_WatchlistPosterCard> {
     _longPressTimer?.cancel();
     _longPressTimer = null;
     if (triggerTapIfShort && !_longPressTriggered) {
-      widget.onOpenDetails();
+      widget.onOpenActions();
     }
     _longPressTriggered = false;
   }
@@ -800,8 +841,11 @@ class _WatchlistPosterCardState extends State<_WatchlistPosterCard> {
             widget.onMoveRight!();
             return KeyEventResult.handled;
           }
-          if (isTvMenuKey(event.logicalKey) ||
-              event.logicalKey == LogicalKeyboardKey.delete ||
+          if (isPosterContextMenuKey(event)) {
+            widget.onOpenActions();
+            return KeyEventResult.handled;
+          }
+          if (event.logicalKey == LogicalKeyboardKey.delete ||
               event.logicalKey == LogicalKeyboardKey.backspace) {
             widget.onRemove();
             return KeyEventResult.handled;
@@ -817,11 +861,18 @@ class _WatchlistPosterCardState extends State<_WatchlistPosterCard> {
         return KeyEventResult.ignored;
       },
       child: MouseRegion(
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
+        onEnter: (_) {
+          setWebPosterContextMenuSuppressed(true);
+          setState(() => _hovered = true);
+        },
+        onExit: (_) {
+          setWebPosterContextMenuSuppressed(false);
+          setState(() => _hovered = false);
+        },
         child: GestureDetector(
-          onTap: widget.onOpenDetails,
-          onLongPress: widget.onRemove,
+          onTap: widget.onOpenActions,
+          onLongPress: widget.onOpenActions,
+          onSecondaryTapDown: (_) => widget.onOpenActions(),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -892,6 +943,13 @@ class _WatchlistPosterCardState extends State<_WatchlistPosterCard> {
                                     ),
                                   ],
                                 ),
+                              ),
+                            ),
+                            Positioned(
+                              top: 7,
+                              left: 7,
+                              child: FloxPosterOverflowButton(
+                                onTap: widget.onOpenActions,
                               ),
                             ),
                             Positioned(

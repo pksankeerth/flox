@@ -246,6 +246,9 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
 
     _player.isCompleted.addListener(_onPlayerCompleted);
     _player.errorMessage.addListener(_onPlayerError);
+    if (!FloxWatchlistRepository.instance.isLoaded) {
+      unawaited(FloxWatchlistRepository.instance.load());
+    }
     _scheduleOsdHide();
     _bootPlayback();
   }

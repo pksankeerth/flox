@@ -13,6 +13,7 @@ import 'flox_typography.dart';
 import 'iptv_ingestion.dart';
 import 'playback_provider_service.dart';
 import 'profile_storage.dart';
+import 'services/watchlist_repository.dart';
 import 'settings_screen.dart';
 import 'tv_focus.dart';
 import 'trailer_player_screen.dart';
@@ -398,6 +399,31 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
 
   bool get _canAccessRestricted => _activeProfile?.canAccessAdultGenres ?? false;
 
+  String get _watchlistId {
+    final media = widget.mediaId.trim().split(':').first.trim();
+    if (media.isNotEmpty) return media;
+    return (_resolvedImdbId ?? '').trim();
+  }
+
+  String get _watchlistMediaType =>
+      FloxWatchlistItem.normalizeMediaType(widget.mediaType);
+
+  String _extractWatchlistYear() {
+    if (releaseYearText.trim().isNotEmpty) return releaseYearText.trim();
+    final match = RegExp(r'\b(19|20)\d{2}\b').firstMatch(metaLine);
+    return match?.group(0) ?? '';
+  }
+
+  void _syncWatchlistState() {
+    if (!mounted) return;
+    final id = _watchlistId;
+    final next = id.isNotEmpty &&
+        FloxWatchlistRepository.instance.contains(id, _watchlistMediaType);
+    if (next != isInWatchlist) {
+      setState(() => isInWatchlist = next);
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -422,6 +448,13 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
           'series',
       text: '$title $synopsis $metaLine',
     );
+    isInWatchlist = _watchlistId.isNotEmpty &&
+        FloxWatchlistRepository.instance
+            .contains(_watchlistId, _watchlistMediaType);
+    FloxWatchlistRepository.instance.addListener(_syncWatchlistState);
+    if (!FloxWatchlistRepository.instance.isLoaded) {
+      unawaited(FloxWatchlistRepository.instance.load());
+    }
     _initProfileAndContent();
     if (widget.openStreamsOnLoad) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -440,6 +473,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
 
   @override
   void dispose() {
+    FloxWatchlistRepository.instance.removeListener(_syncWatchlistState);
     _streamsNotifier.dispose();
     _streamsLoadingNotifier.dispose();
     _streamStatusNotifier.dispose();
@@ -4250,9 +4284,26 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                                         label: isInWatchlist
                                             ? 'In Watchlist'
                                             : 'Watchlist',
-                                        onTap: () {
+                                        onTap: () async {
+                                          final id = _watchlistId;
+                                          if (id.isEmpty) return;
+                                          final added =
+                                              await FloxWatchlistRepository
+                                                  .instance
+                                                  .toggleItem(
+                                            FloxWatchlistItem(
+                                              tmdbId: id,
+                                              mediaType: _watchlistMediaType,
+                                              title: title,
+                                              posterPath: backdropUrl,
+                                              releaseYear:
+                                                  _extractWatchlistYear(),
+                                              addedAt: DateTime.now().toUtc(),
+                                            ),
+                                          );
+                                          if (!context.mounted) return;
                                           setState(() {
-                                            isInWatchlist = !isInWatchlist;
+                                            isInWatchlist = added;
                                           });
                                           ScaffoldMessenger.of(context)
                                               .showSnackBar(
@@ -4260,7 +4311,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                                               backgroundColor:
                                                   const Color(0xFF1E293B),
                                               content: Text(
-                                                isInWatchlist
+                                                added
                                                     ? 'Added "$title" to Watchlist'
                                                     : 'Removed "$title" from Watchlist',
                                               ),

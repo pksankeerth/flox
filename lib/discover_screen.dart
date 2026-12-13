@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'addons_screen.dart';
 import 'details_screen.dart';
 import 'flox_services_rail.dart';
@@ -8,8 +9,10 @@ import 'flox_typography.dart';
 import 'iptv_ingestion.dart';
 import 'playback_provider_service.dart';
 import 'profile_storage.dart';
+import 'services/watchlist_repository.dart';
 import 'settings_screen.dart';
 import 'tv_focus.dart';
+import 'widgets/flox_poster_action_menu.dart';
 
 class _DiscoverGenreOption {
   final String id;
@@ -1147,6 +1150,8 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen> {
           ),
         ),
       ),
+        ),
+      ),
     );
   }
 }
@@ -1267,57 +1272,139 @@ class _DiscoverPosterCard extends StatefulWidget {
 
 class _DiscoverPosterCardState extends State<_DiscoverPosterCard> {
   bool _focused = false;
+  Timer? _longPressTimer;
+  bool _longPressTriggered = false;
+
+  @override
+  void dispose() {
+    _longPressTimer?.cancel();
+    super.dispose();
+  }
+
+  void _openPosterActions() {
+    final item = widget.item;
+    final img = item.posterUrl.isNotEmpty ? item.posterUrl : item.backdropUrl;
+    final yearMatch = RegExp(r'\b(19|20)\d{2}\b').firstMatch(item.meta);
+    unawaited(
+      showFloxPosterActionModal(
+        context: context,
+        item: FloxWatchlistItem(
+          tmdbId: item.id,
+          mediaType: item.mediaType,
+          title: item.title,
+          posterPath: img,
+          releaseYear: yearMatch?.group(0) ?? '',
+          addedAt: DateTime.now().toUtc(),
+        ),
+        onOpenDetails: widget.onTap,
+      ),
+    );
+  }
+
+  void _startLongPressTimer() {
+    _longPressTimer?.cancel();
+    _longPressTriggered = false;
+    _longPressTimer = Timer(const Duration(milliseconds: 520), () {
+      if (!mounted) return;
+      _longPressTriggered = true;
+      _openPosterActions();
+    });
+  }
+
+  void _cancelLongPressTimer({required bool triggerTapIfShort}) {
+    _longPressTimer?.cancel();
+    _longPressTimer = null;
+    if (triggerTapIfShort && !_longPressTriggered) {
+      widget.onTap();
+    }
+    _longPressTriggered = false;
+  }
 
   @override
   Widget build(BuildContext context) {
     final item = widget.item;
     final img = item.posterUrl.isNotEmpty ? item.posterUrl : item.backdropUrl;
 
-    return FloxTvFocusable(
-      onFocusChange: (f) => setState(() => _focused = f),
-      onTap: widget.onTap,
-      child: AnimatedScale(
-        duration: const Duration(milliseconds: 100),
-        scale: _focused ? 1.05 : 1.0,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 100),
-          width: 138,
-          decoration: BoxDecoration(
-            color: const Color(0xFF121826),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: _focused ? const Color(0xFF00E5FF) : Colors.white12,
-              width: _focused ? 2.5 : 1.2,
-            ),
-            boxShadow: _focused
-                ? [
-                    BoxShadow(
-                      color: const Color(0xFF00E5FF).withValues(alpha: 0.4),
-                      blurRadius: 14,
-                    ),
-                  ]
-                : null,
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              if (img.isNotEmpty)
-                Image.network(
-                  img,
-                  fit: BoxFit.cover,
-                  cacheWidth: 280,
-                  errorBuilder: (_, _, _) => const Center(
-                    child: Icon(Icons.movie_outlined,
-                        color: Colors.white38, size: 30),
-                  ),
-                )
-              else
-                const Center(
-                  child: Icon(Icons.movie_outlined,
-                      color: Colors.white38, size: 30),
+    return MouseRegion(
+      onEnter: (_) => setWebPosterContextMenuSuppressed(true),
+      onExit: (_) => setWebPosterContextMenuSuppressed(false),
+      child: GestureDetector(
+        onLongPress: _openPosterActions,
+        onSecondaryTapDown: (_) => _openPosterActions(),
+        child: FloxTvFocusable(
+          onFocusChange: (f) {
+            if (!f) {
+              _longPressTimer?.cancel();
+              _longPressTriggered = false;
+            }
+            setState(() => _focused = f);
+          },
+          onKeyEvent: (_, event) {
+            if (event is KeyDownEvent) {
+              if (isPosterContextMenuKey(event)) {
+                _openPosterActions();
+                return KeyEventResult.handled;
+              }
+              if (isTvSelectKey(event.logicalKey)) {
+                _startLongPressTimer();
+                return KeyEventResult.handled;
+              }
+            } else if (event is KeyUpEvent && isTvSelectKey(event.logicalKey)) {
+              _cancelLongPressTimer(triggerTapIfShort: true);
+              return KeyEventResult.handled;
+            }
+            return KeyEventResult.ignored;
+          },
+          onTap: widget.onTap,
+          child: AnimatedScale(
+            duration: const Duration(milliseconds: 100),
+            scale: _focused ? 1.05 : 1.0,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 100),
+              width: 138,
+              decoration: BoxDecoration(
+                color: const Color(0xFF121826),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: _focused ? const Color(0xFF00E5FF) : Colors.white12,
+                  width: _focused ? 2.5 : 1.2,
                 ),
-              Positioned(
+                boxShadow: _focused
+                    ? [
+                        BoxShadow(
+                          color: const Color(0xFF00E5FF).withValues(alpha: 0.4),
+                          blurRadius: 14,
+                        ),
+                      ]
+                    : null,
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  if (img.isNotEmpty)
+                    Image.network(
+                      img,
+                      fit: BoxFit.cover,
+                      cacheWidth: 280,
+                      errorBuilder: (_, _, _) => const Center(
+                        child: Icon(Icons.movie_outlined,
+                            color: Colors.white38, size: 30),
+                      ),
+                    )
+                  else
+                    const Center(
+                      child: Icon(Icons.movie_outlined,
+                          color: Colors.white38, size: 30),
+                    ),
+                  Positioned(
+                    top: 6,
+                    right: 6,
+                    child: FloxPosterOverflowButton(
+                      onTap: _openPosterActions,
+                    ),
+                  ),
+                  Positioned(
                 left: 0,
                 right: 0,
                 bottom: 0,
@@ -1361,6 +1448,8 @@ class _DiscoverPosterCardState extends State<_DiscoverPosterCard> {
               ),
             ],
           ),
+        ),
+      ),
         ),
       ),
     );
@@ -1458,6 +1547,8 @@ class _DiscoverFilterPillState extends State<_DiscoverFilterPill> {
           ),
         ),
       ),
+        ),
+      ),
     );
   }
 }
@@ -1528,6 +1619,8 @@ class _DiscoverCollectionGridPage extends StatelessWidget {
               ),
             ],
           ),
+        ),
+      ),
         ),
       ),
     );

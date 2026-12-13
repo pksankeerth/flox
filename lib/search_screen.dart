@@ -11,9 +11,11 @@ import 'iptv_service.dart';
 import 'media_server_service.dart';
 import 'playback_provider_service.dart';
 import 'player_screen.dart';
+import 'services/watchlist_repository.dart';
 import 'settings_screen.dart';
 import 'tv_focus.dart';
 import 'vod_screen.dart';
+import 'widgets/flox_poster_action_menu.dart';
 
 enum FloxSearchBucket {
   all,
@@ -1531,6 +1533,8 @@ class _SearchPillButtonState extends State<_SearchPillButton> {
           ),
         ),
       ),
+        ),
+      ),
     );
   }
 }
@@ -1553,92 +1557,177 @@ class _SearchResultPosterCard extends StatefulWidget {
 
 class _SearchResultPosterCardState extends State<_SearchResultPosterCard> {
   bool _focused = false;
+  Timer? _longPressTimer;
+  bool _longPressTriggered = false;
+
+  @override
+  void dispose() {
+    _longPressTimer?.cancel();
+    super.dispose();
+  }
+
+  void _openPosterActions() {
+    final item = widget.item;
+    final rec = item.mediaServerRecord;
+    final id = rec != null
+        ? (rec.imdbId.isNotEmpty ? rec.imdbId : rec.id)
+        : (item.imdbId.isNotEmpty ? item.imdbId : item.id);
+    final mediaType = rec != null
+        ? (rec.mediaKind == 'series' ? 'series' : 'movie')
+        : item.mediaType;
+    final img = item.posterUrl.isNotEmpty ? item.posterUrl : item.backdropUrl;
+    unawaited(
+      showFloxPosterActionModal(
+        context: context,
+        item: FloxWatchlistItem(
+          tmdbId: id,
+          mediaType: mediaType,
+          title: item.title,
+          posterPath: img,
+          releaseYear: item.year,
+          addedAt: DateTime.now().toUtc(),
+        ),
+        onOpenDetails: widget.onTap,
+      ),
+    );
+  }
+
+  void _startLongPressTimer() {
+    _longPressTimer?.cancel();
+    _longPressTriggered = false;
+    _longPressTimer = Timer(const Duration(milliseconds: 520), () {
+      if (!mounted) return;
+      _longPressTriggered = true;
+      _openPosterActions();
+    });
+  }
+
+  void _cancelLongPressTimer({required bool triggerTapIfShort}) {
+    _longPressTimer?.cancel();
+    _longPressTimer = null;
+    if (triggerTapIfShort && !_longPressTriggered) {
+      widget.onTap();
+    }
+    _longPressTriggered = false;
+  }
 
   @override
   Widget build(BuildContext context) {
     final item = widget.item;
     final img = item.posterUrl.isNotEmpty ? item.posterUrl : item.backdropUrl;
 
-    return FloxTvFocusable(
-      onFocusChange: (f) => setState(() => _focused = f),
-      onKeyEvent: (_, event) {
-        if (event is KeyDownEvent &&
-            event.logicalKey == LogicalKeyboardKey.arrowLeft &&
-            widget.onArrowLeft != null) {
-          widget.onArrowLeft!();
-          return KeyEventResult.handled;
-        }
-        return KeyEventResult.ignored;
-      },
-      onTap: widget.onTap,
-      child: AnimatedScale(
-        duration: const Duration(milliseconds: 100),
-        scale: _focused ? 1.05 : 1.0,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 100),
-          width: 138,
-          decoration: BoxDecoration(
-            color: const Color(0xFF121826),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: _focused ? const Color(0xFF00E5FF) : Colors.white12,
-              width: _focused ? 2.5 : 1.2,
-            ),
-            boxShadow: _focused
-                ? [
-                    BoxShadow(
-                      color: const Color(0xFF00E5FF).withValues(alpha: 0.42),
-                      blurRadius: 14,
-                    ),
-                  ]
-                : null,
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              if (img.isNotEmpty)
-                Image.network(
-                  img,
-                  fit: BoxFit.cover,
-                  cacheWidth: 280,
-                  errorBuilder: (_, _, _) => const Center(
-                    child: Icon(Icons.movie_outlined,
-                        color: Colors.white38, size: 30),
-                  ),
-                )
-              else
-                const Center(
-                  child: Icon(Icons.movie_outlined,
-                      color: Colors.white38, size: 30),
+    return MouseRegion(
+      onEnter: (_) => setWebPosterContextMenuSuppressed(true),
+      onExit: (_) => setWebPosterContextMenuSuppressed(false),
+      child: GestureDetector(
+        onLongPress: _openPosterActions,
+        onSecondaryTapDown: (_) => _openPosterActions(),
+        child: FloxTvFocusable(
+          onFocusChange: (f) {
+            if (!f) {
+              _longPressTimer?.cancel();
+              _longPressTriggered = false;
+            }
+            setState(() => _focused = f);
+          },
+          onKeyEvent: (_, event) {
+            if (event is KeyDownEvent) {
+              if (event.logicalKey == LogicalKeyboardKey.arrowLeft &&
+                  widget.onArrowLeft != null) {
+                widget.onArrowLeft!();
+                return KeyEventResult.handled;
+              }
+              if (isPosterContextMenuKey(event)) {
+                _openPosterActions();
+                return KeyEventResult.handled;
+              }
+              if (isTvSelectKey(event.logicalKey)) {
+                _startLongPressTimer();
+                return KeyEventResult.handled;
+              }
+            } else if (event is KeyUpEvent && isTvSelectKey(event.logicalKey)) {
+              _cancelLongPressTimer(triggerTapIfShort: true);
+              return KeyEventResult.handled;
+            }
+            return KeyEventResult.ignored;
+          },
+          onTap: widget.onTap,
+          child: AnimatedScale(
+            duration: const Duration(milliseconds: 100),
+            scale: _focused ? 1.05 : 1.0,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 100),
+              width: 138,
+              decoration: BoxDecoration(
+                color: const Color(0xFF121826),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: _focused ? const Color(0xFF00E5FF) : Colors.white12,
+                  width: _focused ? 2.5 : 1.2,
                 ),
-
-              // Source Badge Top-Left
-              Positioned(
-                top: 6,
-                left: 6,
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: const Color(0xDE090B10),
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(
-                      color: const Color(0xFF00E5FF).withValues(alpha: 0.65),
-                    ),
-                  ),
-                  child: Text(
-                    item.sourceBadge,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Color(0xFF00E5FF),
-                      fontSize: 9.5,
-                      fontWeight: FontWeight.w900,
-                    ),
-                  ),
-                ),
+                boxShadow: _focused
+                    ? [
+                        BoxShadow(
+                          color: const Color(0xFF00E5FF).withValues(alpha: 0.42),
+                          blurRadius: 14,
+                        ),
+                      ]
+                    : null,
               ),
+              clipBehavior: Clip.antiAlias,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  if (img.isNotEmpty)
+                    Image.network(
+                      img,
+                      fit: BoxFit.cover,
+                      cacheWidth: 280,
+                      errorBuilder: (_, _, _) => const Center(
+                        child: Icon(Icons.movie_outlined,
+                            color: Colors.white38, size: 30),
+                      ),
+                    )
+                  else
+                    const Center(
+                      child: Icon(Icons.movie_outlined,
+                          color: Colors.white38, size: 30),
+                    ),
+
+                  // Source Badge Top-Left
+                  Positioned(
+                    top: 6,
+                    left: 6,
+                    child: Container(
+                      padding:
+                          const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: const Color(0xDE090B10),
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(
+                          color: const Color(0xFF00E5FF).withValues(alpha: 0.65),
+                        ),
+                      ),
+                      child: Text(
+                        item.sourceBadge,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Color(0xFF00E5FF),
+                          fontSize: 9.5,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                    ),
+                  ),
+
+                  Positioned(
+                    top: 6,
+                    right: 6,
+                    child: FloxPosterOverflowButton(
+                      onTap: _openPosterActions,
+                    ),
+                  ),
 
               // Title & Meta Footer
               Positioned(
@@ -1688,6 +1777,8 @@ class _SearchResultPosterCardState extends State<_SearchResultPosterCard> {
               ),
             ],
           ),
+        ),
+      ),
         ),
       ),
     );

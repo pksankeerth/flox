@@ -13,6 +13,15 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.2.17',
+      title: 'Wave 13: Cross-Platform Watchlist Fix, Sidebar Order & Universal Poster Actions',
+      changes: [
+        'Unified Watchlist persistence and reactive updates across Details screen, Player HUD Watchlist button, Poster action menu, and WatchlistScreen with SharedPreferences and Shared Cloud Vault sync',
+        'Moved Watchlist immediately before Settings across all navigation layouts with unbroken D-pad traversal',
+        'Added universal poster action modal (Open Details, Play, Add/Remove Watchlist) supporting D-pad long-press/Menu, touch long-press and corner menu button, mouse right-click, and keyboard ContextMenu/Shift+F10, plus responsive 2-6 column Watchlist grid breakpoints',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.2.16',
       title: 'Wave 4B: Tablet & Android Stream Playback Engine Fix',
       changes: [

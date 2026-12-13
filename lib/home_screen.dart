@@ -23,10 +23,12 @@ import 'player_screen.dart';
 import 'services/content_rating_service.dart';
 import 'services/home_layout_store.dart';
 import 'services/update_service.dart';
+import 'services/watchlist_repository.dart';
 import 'sports_hub_screen.dart';
 import 'trailer_player_screen.dart';
 import 'tv_focus.dart';
 import 'watchlist_screen.dart';
+import 'widgets/flox_poster_action_menu.dart';
 
 class _CinemetaItem {
   final String id;
@@ -105,8 +107,8 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
     _MenuEntry(label: 'Sports Hub', icon: Icons.sports_soccer_rounded),
     _MenuEntry(label: 'Cloud', icon: Icons.cloud_outlined),
     _MenuEntry(label: 'Addons', icon: Icons.extension_rounded),
-    _MenuEntry(label: 'Settings', icon: Icons.settings_rounded),
     _MenuEntry(label: 'Watchlist', icon: Icons.bookmark_rounded),
+    _MenuEntry(label: 'Settings', icon: Icons.settings_rounded),
   ];
 
   late final List<FocusNode> _drawerItemNodes;
@@ -369,7 +371,7 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
       _focusedDrawerIndex = index;
       isMenuOpen = false;
       if (index != 4) _openedSportsHubFromSettings = false;
-      if (index != 7) _settingsInitialCategory = 0;
+      if (index != 8) _settingsInitialCategory = 0;
     });
   }
 
@@ -1285,7 +1287,7 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
                                                   _openedSportsHubFromSettings =
                                                       false;
                                                   _settingsInitialCategory = 9;
-                                                  selectedMenuIndex = 7;
+                                                  selectedMenuIndex = 8;
                                                 })
                                             : _openMenuDrawer,
                                   )
@@ -1310,7 +1312,7 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
                                       )
                                     : selectedMenuIndex == 6
                                         ? _buildAddonsHubView()
-                                        : selectedMenuIndex == 8
+                                        : selectedMenuIndex == 7
                                             ? FloxWatchlistScreen(
                                                 onBackToHome: () =>
                                                     _selectMenuIndex(1),
@@ -1380,7 +1382,7 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
                                   alwaysShowLabel: true,
                                   showUpdateBadge:
                                       UpdateService.instance.hasUpdate,
-                                  onTap: () => _selectMenuIndex(7),
+                                  onTap: () => _selectMenuIndex(8),
                                   onMoveLeft: () {
                                     if (_homeMenuPillNode.canRequestFocus) {
                                       _homeMenuPillNode.requestFocus();
@@ -2901,7 +2903,7 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
                                         );
                                       },
                                     ),
-                                  if (index == 7)
+                                  if (index == 8)
                                     ListenableBuilder(
                                       listenable: UpdateService.instance,
                                       builder: (_, _) {
@@ -3262,6 +3264,46 @@ class _HomePosterCardState extends State<_HomePosterCard> {
   bool _loadingTrailer = false;
   String? _resolvedTrailerId;
   Timer? _hoverTimer;
+  Timer? _longPressTimer;
+  bool _longPressTriggered = false;
+
+  void _openPosterActions() {
+    unawaited(
+      showFloxPosterActionModal(
+        context: context,
+        item: FloxWatchlistItem(
+          tmdbId: widget.item.id,
+          mediaType: widget.item.mediaType,
+          title: widget.item.title,
+          posterPath: widget.item.posterUrl.isNotEmpty
+              ? widget.item.posterUrl
+              : widget.item.backdropUrl,
+          releaseYear: widget.item.year,
+          addedAt: DateTime.now().toUtc(),
+        ),
+        onOpenDetails: widget.onTap,
+      ),
+    );
+  }
+
+  void _startLongPressTimer() {
+    _longPressTimer?.cancel();
+    _longPressTriggered = false;
+    _longPressTimer = Timer(const Duration(milliseconds: 520), () {
+      if (!mounted) return;
+      _longPressTriggered = true;
+      _openPosterActions();
+    });
+  }
+
+  void _cancelLongPressTimer({required bool triggerTapIfShort}) {
+    _longPressTimer?.cancel();
+    _longPressTimer = null;
+    if (triggerTapIfShort && !_longPressTriggered) {
+      widget.onTap();
+    }
+    _longPressTriggered = false;
+  }
 
   void _setActiveState(bool active) {
     if (isFocused == active) return;
@@ -3303,6 +3345,7 @@ class _HomePosterCardState extends State<_HomePosterCard> {
   @override
   void dispose() {
     _hoverTimer?.cancel();
+    _longPressTimer?.cancel();
     super.dispose();
   }
 
@@ -3317,12 +3360,24 @@ class _HomePosterCardState extends State<_HomePosterCard> {
         : widget.item.backdropUrl;
 
     return MouseRegion(
-      onEnter: (_) => _setActiveState(true),
-      onExit: (_) => _setActiveState(false),
+      onEnter: (_) {
+        setWebPosterContextMenuSuppressed(true);
+        _setActiveState(true);
+      },
+      onExit: (_) {
+        setWebPosterContextMenuSuppressed(false);
+        _setActiveState(false);
+      },
       child: Focus(
         focusNode: widget.focusNode,
         descendantsAreFocusable: false,
-        onFocusChange: _setActiveState,
+        onFocusChange: (hasFocus) {
+          if (!hasFocus) {
+            _longPressTimer?.cancel();
+            _longPressTriggered = false;
+          }
+          _setActiveState(hasFocus);
+        },
         onKeyEvent: (node, event) {
           if (event is KeyDownEvent || event is KeyRepeatEvent) {
             if (event.logicalKey == LogicalKeyboardKey.arrowLeft &&
@@ -3340,15 +3395,24 @@ class _HomePosterCardState extends State<_HomePosterCard> {
               widget.onMoveDown!();
               return KeyEventResult.handled;
             }
-            if (event is KeyDownEvent && isTvSelectKey(event.logicalKey)) {
-              widget.onTap();
+            if (event is KeyDownEvent && isPosterContextMenuKey(event)) {
+              _openPosterActions();
               return KeyEventResult.handled;
             }
+            if (event is KeyDownEvent && isTvSelectKey(event.logicalKey)) {
+              _startLongPressTimer();
+              return KeyEventResult.handled;
+            }
+          } else if (event is KeyUpEvent && isTvSelectKey(event.logicalKey)) {
+            _cancelLongPressTimer(triggerTapIfShort: true);
+            return KeyEventResult.handled;
           }
           return KeyEventResult.ignored;
         },
         child: GestureDetector(
           onTap: widget.onTap,
+          onLongPress: _openPosterActions,
+          onSecondaryTapDown: (_) => _openPosterActions(),
           child: AnimatedScale(
             scale: active ? 1.08 : 1.0,
             duration: const Duration(milliseconds: 140),
@@ -3448,6 +3512,13 @@ class _HomePosterCardState extends State<_HomePosterCard> {
                           mediaId: widget.item.id,
                           isTv: widget.item.mediaType == 'series',
                           fallbackRating: widget.item.maturity,
+                        ),
+                      ),
+                      Positioned(
+                        top: 32,
+                        right: 7,
+                        child: FloxPosterOverflowButton(
+                          onTap: _openPosterActions,
                         ),
                       ),
                       if (active)

@@ -1,11 +1,11 @@
 {
   "app_name": "FLOX",
-  "version": "1.2.16",
-  "build_number": "45",
-  "buildNumber": 45,
+  "version": "1.2.17",
+  "build_number": "46",
+  "buildNumber": 46,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.16+45/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.16+45/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.16+45/app-release.apk",
-  "notes": "v1.2.16+45: Wave 4B — Tablet & Android Stream Playback Engine Fix: Media3/ExoPlayer cross-protocol redirects, custom stream headers, CBR/TS & decoder fallback, actionable Stream Playback Interrupted recovery modal (Open in VLC / External, Retry Stream, Switch Source, Close), Android 11+ external player package queries, and UTF-8 bullet mojibake sanitization."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.17+46/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.17+46/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.17+46/app-release.apk",
+  "notes": "v1.2.17+46: Wave 13 — Cross-Platform Watchlist Fix, Sidebar Order & Universal Poster Actions: unified reactive Watchlist persistence across Details, Player HUD, and WatchlistScreen with Shared Cloud Vault sync, moved Watchlist immediately before Settings across all navigation layouts, added universal poster action menu (Open Details, Play, Add/Remove Watchlist) for D-pad, touch, mouse right-click, and keyboard, plus responsive 2-6 column Watchlist grid breakpoints."
 }
