@@ -835,8 +835,9 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
 
       if (!mounted) return;
       if (playUrl != null && playUrl.startsWith('http')) {
+        final resolvedPlayUrl = playUrl;
         setState(() {
-          _activeUrl = playUrl!;
+          _activeUrl = resolvedPlayUrl;
           if (chosen != null) {
             _activeSubtitle = sanitizeFloxDisplayText(
               '${chosen.providerName} • ${chosen.qualityBadges.join(' • ')}',

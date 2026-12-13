@@ -4,7 +4,7 @@
    - Resolve bugs or implement enhancements strictly ONE AT A TIME.
    - Never modify unrelated modules or move to the next task until the current change is tested and confirmed.
    - Always read target files from disk before editing.
-   - On Windows, wrap shell commands with `cmd /c` and skip local `dart analyze`, `flutter analyze`, and `flutter test` (they stall the Windows terminal runner; let GitHub Actions run analyze, tests, and builds on push).
+   - On Windows, wrap shell commands with `cmd /c` and skip local `dart analyze`, `flutter analyze` (including `> analyze.log 2>&1`), and `flutter test` (they stall the Windows terminal runner; let GitHub Actions run analyze, tests, and builds on push).
 
 2. **Mandatory Version Bump Policy (Every Change):**
    - Every single bug fix, enhancement, or update MUST increment the app version (`MAJOR.MINOR.PATCH+BUILD`):
