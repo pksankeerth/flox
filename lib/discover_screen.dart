@@ -1150,8 +1150,6 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen> {
           ),
         ),
       ),
-        ),
-      ),
     );
   }
 }
@@ -1547,8 +1545,6 @@ class _DiscoverFilterPillState extends State<_DiscoverFilterPill> {
           ),
         ),
       ),
-        ),
-      ),
     );
   }
 }
@@ -1619,8 +1615,6 @@ class _DiscoverCollectionGridPage extends StatelessWidget {
               ),
             ],
           ),
-        ),
-      ),
         ),
       ),
     );

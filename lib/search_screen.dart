@@ -1533,8 +1533,6 @@ class _SearchPillButtonState extends State<_SearchPillButton> {
           ),
         ),
       ),
-        ),
-      ),
     );
   }
 }
