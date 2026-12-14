@@ -14,6 +14,7 @@ import 'services/watchlist_repository.dart';
 import 'settings_screen.dart';
 import 'settings_theme_store.dart';
 import 'tv_focus.dart';
+import 'widgets/live_clock_widget.dart';
 
 class FloxPlayerEpisodeItem {
   final String historyId;
@@ -2110,26 +2111,28 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
                     },
                   ),
 
-                  // Subtle top-right HH:mm Clock Badge (always cleanly visible)
+                  // Top-right Clock Badge: full LiveClockWidget for IPTV/Live TV, subtle HH:mm for VOD
                   Positioned(
                     top: 18,
                     right: 22,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 10, vertical: 5),
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.45),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Text(
-                        _clockText,
-                        style: TextStyle(
-                          color: Colors.white.withValues(alpha: 0.85),
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
+                    child: _isLiveMode
+                        ? const LiveClockWidget(compact: true)
+                        : Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 5),
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.45),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              _clockText,
+                              style: TextStyle(
+                                color: Colors.white.withValues(alpha: 0.85),
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
                   ),
 
                   // Buffering / Reconnecting indicator

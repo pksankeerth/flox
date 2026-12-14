@@ -13,6 +13,16 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.2.20',
+      title: '2-Frame Sports Hub, Live Countdown Posters, Team Rosters & Live Clock',
+      changes: [
+        'Rebuilt Sports Hub with a 2-frame layout: Country selector (US, UK, NL, AU, IN, ALL) + league list with active fixture counts on the left, and Today / Tomorrow / This Week / Live Now filters on the right with full 4-way Fire TV D-pad navigation',
+        'Added glowing dynamic match posters powered by ESPN scoreboard APIs with official team logos, W-L records, live scores, and real-time 1-second ticking countdowns',
+        'Added SportsMatchDetailScreen with ESPN game summary stats, team rosters, and a parallel Live IPTV Channel Verification Gate that probes stream reachability & EPG matches before displaying verified channels',
+        'Added LiveClockWidget (1-second ticking HH:MM:SS + local date/timezone) to the Sports Hub header and the top-right HUD of FloxPlayerScreen for IPTV / Live TV channels',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.2.19',
       title: 'Playback Stability Hotfix: Mid-Stream Stall Watchdog & Buffer Tuning',
       changes: [

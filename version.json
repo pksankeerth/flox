@@ -1,11 +1,11 @@
 {
   "app_name": "FLOX",
-  "version": "1.2.19",
-  "build_number": "48",
-  "buildNumber": 48,
+  "version": "1.2.20",
+  "build_number": "49",
+  "buildNumber": 49,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.19+48/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.19+48/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.19+48/app-release.apk",
-  "notes": "v1.2.19+48: Playback stability hotfix with mid-stream stall watchdog, HTTP reconnect retry policy, and read-ahead buffer tuning."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.20+49/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.20+49/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.20+49/app-release.apk",
+  "notes": "v1.2.20+49: Rebuilt 2-frame Sports Hub with live countdown posters, team rosters, pre-verified IPTV channels, and real-time clock in Sports Hub & Live TV player."
 }
