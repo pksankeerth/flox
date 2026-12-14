@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'details_screen.dart';
 import 'flox_typography.dart';
 import 'profile_storage.dart';
+import 'services/parental_control_service.dart';
 import 'tv_focus.dart';
 
 class SeriesCatalogEntry {
@@ -65,17 +66,20 @@ class _FloxSeriesScreenState extends State<FloxSeriesScreen> {
   List<SeriesCatalogEntry> seriesList = [];
   final Map<String, List<SeriesCatalogEntry>> _cache = {};
 
-  bool get _canAccessRestricted => _activeProfile?.canAccessAdultGenres ?? false;
+  bool get _canAccessRestricted => ParentalControlService.instance.isAdultUnlocked;
 
   bool get _needsPinToUnlockRestricted {
     final p = _activeProfile;
     if (p == null || p.role == ProfileRole.kid) return false;
-    return p.hasPin && !p.isAdultUnlocked;
+    return p.hasPin && !ParentalControlService.instance.isAdultUnlocked;
   }
 
   List<String> get visibleFilters {
-    if (_activeProfile?.role == ProfileRole.kid) {
-      return _baseFilters;
+    if (!ParentalControlService.instance.isAdultUnlocked) {
+      if (_activeProfile?.role == ProfileRole.kid) {
+        return _baseFilters;
+      }
+      return [..._baseFilters, 'Romance'];
     }
     return [..._baseFilters, ..._restrictedFilters];
   }

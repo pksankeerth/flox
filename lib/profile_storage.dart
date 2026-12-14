@@ -8,6 +8,7 @@ import 'flox_platform_io.dart' as flox_io;
 import 'iptv_ingestion.dart';
 import 'services/firebase_vault_service.dart';
 import 'services/home_layout_store.dart';
+import 'services/parental_control_service.dart';
 import 'services/watchlist_repository.dart';
 import 'settings_screen.dart';
 import 'settings_theme_store.dart';
@@ -54,7 +55,6 @@ class FloxProfile {
     this.pagesConfig = const {
       'keywordSearch': true,
       'floxTv': true,
-      'stremioTv': true,
       'liveTv': true,
       'youtube': true,
     },
@@ -72,10 +72,10 @@ class FloxProfile {
 
   bool get hasPin => pin != null && pin!.trim().isNotEmpty;
 
-  /// Only non-Kid profiles with either no PIN or an unlocked PIN session can see
-  /// Romance / Adult / Erotic filters and content.
+  /// Only non-Kid profiles with a configured PIN and an unlocked PIN session
+  /// can access adult / 18+ / unrestricted content.
   bool get canAccessAdultGenres =>
-      role != ProfileRole.kid && (!hasPin || isAdultUnlocked);
+      role != ProfileRole.kid && hasPin && isAdultUnlocked;
 
   FloxProfile copyWith({
     String? id,
@@ -167,7 +167,6 @@ class FloxProfile {
           : {
               'keywordSearch': true,
               'floxTv': true,
-              'stremioTv': true,
               'liveTv': true,
               'youtube': role != ProfileRole.kid,
             },
@@ -204,15 +203,20 @@ class FloxProfileStorage {
     for (final p in cachedProfiles) {
       if (p.id == activeProfileId) {
         activeProfileNotifier.value = p;
+        ParentalControlService.instance.syncFromProfile(p);
         return;
       }
     }
     if (cachedProfiles.isNotEmpty) {
       activeProfileNotifier.value = cachedProfiles.first;
+      ParentalControlService.instance.syncFromProfile(cachedProfiles.first);
+    } else {
+      ParentalControlService.instance.syncFromProfile(null);
     }
   }
 
   static const String _profilesListKey = 'flox_profiles_list_v2';
+  static const String _profileOrderKey = 'flox_profile_order_v1';
   static const String _lastProfileIdKey = 'flox_last_active_profile_id_v2';
 
   static String get _connectionsKey => 'flox_${activeProfileId}_connections';
@@ -228,9 +232,9 @@ class FloxProfileStorage {
         FloxProfile(
           id: 'admin',
           name: 'Admin',
-          tag: 'Admin • Full Access',
+          tag: 'Admin • Parental Safe',
           role: ProfileRole.admin,
-          isAdultUnlocked: true,
+          isAdultUnlocked: false,
           color1Value: 0xFFF43F5E,
           color2Value: 0xFFFB7185,
           iconCodePoint: Icons.admin_panel_settings_rounded.codePoint,
@@ -268,6 +272,18 @@ class FloxProfileStorage {
         await saveProfiles(defaults);
         return defaults;
       }
+      final savedOrder = prefs.getStringList(_profileOrderKey);
+      if (savedOrder != null && savedOrder.isNotEmpty) {
+        final byId = {for (final p in parsed) p.id: p};
+        final ordered = <FloxProfile>[];
+        for (final id in savedOrder) {
+          final match = byId.remove(id);
+          if (match != null) ordered.add(match);
+        }
+        ordered.addAll(byId.values);
+        cachedProfiles = ordered;
+        return ordered;
+      }
       cachedProfiles = parsed;
       return parsed;
     } catch (_) {
@@ -283,6 +299,10 @@ class FloxProfileStorage {
     await prefs.setString(
       _profilesListKey,
       jsonEncode(profiles.map((p) => p.toJson()).toList()),
+    );
+    await prefs.setStringList(
+      _profileOrderKey,
+      profiles.map((p) => p.id).toList(),
     );
     _emitActiveProfile();
     FloxFirebaseVaultService.instance.scheduleBackgroundPush();
@@ -320,13 +340,13 @@ class FloxProfileStorage {
     final prefs = await SharedPreferences.getInstance();
     await prefs.reload();
 
-    // Lock adult gate when switching away from the previous profile
-    if (activeProfileId != normalizedId && cachedProfiles.isNotEmpty) {
-      final lockedList = cachedProfiles
-          .map((p) =>
-              p.id == activeProfileId ? p.copyWith(isAdultUnlocked: false) : p)
+    // Immediately reset adult unlock state when switching profiles so the
+    // newly selected profile starts locked unless explicitly PIN-verified.
+    if (cachedProfiles.isNotEmpty) {
+      final resetList = cachedProfiles
+          .map((p) => p.isAdultUnlocked ? p.copyWith(isAdultUnlocked: false) : p)
           .toList();
-      await saveProfiles(lockedList);
+      await saveProfiles(resetList);
     }
 
     activeProfileId = normalizedId;
@@ -1343,7 +1363,7 @@ class FloxProfileStorage {
           ? (profileMap['tag'] ?? 'Member').toString().trim()
           : 'Member',
       role: ProfileRole.admin,
-      isAdultUnlocked: true,
+      isAdultUnlocked: false,
       color1Value: incomingColor1 ?? 0xFFF43F5E,
       color2Value: incomingColor2 ?? 0xFFFB7185,
       iconCodePoint: incomingIconCode ?? Icons.person_rounded.codePoint,

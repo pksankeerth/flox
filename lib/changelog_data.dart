@@ -13,6 +13,18 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.2.23',
+      title: 'PIN-Gated Parental Control, Profile Sorting, 2.5s Hero Banner & Multi-Row OTT Grids',
+      changes: [
+        'Added centralized ParentalControlService with PIN-gated full access vs Parental Safe enforcement across TMDB, Home, Discover, Search, OTT, IPTV Live/VOD/EPG, Watchlist, and FloxPlayerScreen entry',
+        'Added Move Up / Move Down profile sorting persisted in SharedPreferences, D-pad 4-digit PIN entry & setup modals, profile access badges, and removed unused StremioTV card',
+        'Set Home Hero Banner auto-rotation to 2.5s and removed left/right overlay arrow buttons',
+        'Upgraded Home Live TV channel cards with generously proportioned crisp original logos and Web wsrv.nl CORS proxy fallback',
+        'Rendered full Wave 11.1 Indian & Rest of the World OTT directories across multi-row D-pad Wrap grids (without All Indian/World OTT summary cards) with a vibrant royal-blue to magenta-pink JioHotstar badge',
+        'Updated OTT provider screens to query newest-first releases capped at today with Refresh, Sort, Country, and Genre D-pad/touch dropdowns',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.2.22',
       title: 'IPTV Groups Inset, 3-Tab Switcher D-Pad Fix & Recently Watched Removal',
       changes: [

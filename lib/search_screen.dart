@@ -11,6 +11,7 @@ import 'iptv_service.dart';
 import 'media_server_service.dart';
 import 'playback_provider_service.dart';
 import 'player_screen.dart';
+import 'services/parental_control_service.dart';
 import 'services/watchlist_repository.dart';
 import 'settings_screen.dart';
 import 'tv_focus.dart';
@@ -444,6 +445,10 @@ class _FloxSearchScreenState extends State<FloxSearchScreen> {
 
     setState(() {
       _resultsByBucket[FloxSearchBucket.iptvVod] = vodList
+          .where((v) =>
+              ParentalControlService.instance.isAdultUnlocked ||
+              (!ParentalControlService.instance.isAdultIptvText(v.name) &&
+                  !ParentalControlService.instance.isAdultIptvText(v.group)))
           .map((v) => FloxFederatedSearchItem(
                 id: v.id,
                 title: v.name,
@@ -662,6 +667,11 @@ class _FloxSearchScreenState extends State<FloxSearchScreen> {
       final out = <FloxFederatedSearchItem>[];
       for (final raw in list) {
         if (raw is! Map) continue;
+        final rawMap = Map<String, dynamic>.from(raw);
+        if (!ParentalControlService.instance.isAdultUnlocked &&
+            ParentalControlService.instance.isAdultTmdbItem(rawMap)) {
+          continue;
+        }
         final id = (raw['id'] ?? '').toString().trim();
         final title = (isTv
                 ? (raw['name'] ?? raw['original_name'] ?? '')

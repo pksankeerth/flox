@@ -10,6 +10,7 @@ import 'profile_storage.dart';
 import 'services/content_rating_service.dart';
 import 'services/home_layout_store.dart';
 import 'services/ott_catalog_repository.dart';
+import 'services/parental_control_service.dart';
 import 'settings_screen.dart';
 import 'tv_focus.dart';
 
@@ -1716,10 +1717,19 @@ class _FloxServicesRailSectionState extends State<FloxServicesRailSection> {
       out.addAll(byId.values);
       ordered = out;
     }
-    if (widget.allOttService != null) {
-      return [widget.allOttService!, ...ordered];
-    }
     return ordered;
+  }
+
+  void _focusIndex(int targetIndex) {
+    final services = _orderedServices();
+    if (targetIndex < 0 || targetIndex >= services.length) return;
+    final svc = services[targetIndex];
+    final node = targetIndex == 0 && widget.firstCardFocusNode != null
+        ? widget.firstCardFocusNode!
+        : _tileNodes[svc.id];
+    if (node != null && node.canRequestFocus) {
+      node.requestFocus();
+    }
   }
 
   Future<void> _swapMoving(int delta) async {
@@ -1846,68 +1856,97 @@ class _FloxServicesRailSectionState extends State<FloxServicesRailSection> {
                   ),
                 ),
                 const SizedBox(height: 6),
-                SizedBox(
-                  height: 112,
-                  child: ValueListenableBuilder<Map<int, String>>(
-                    valueListenable: FloxWatchProviderCatalog.logoUrlsNotifier,
-                    builder: (_, logoMap, _) => ListView.separated(
-                      clipBehavior: Clip.none,
-                      padding: widget.listPadding,
-                      scrollDirection: Axis.horizontal,
-                      itemCount: services.length,
-                      separatorBuilder: (_, _) => const SizedBox(width: 14),
-                      itemBuilder: (context, index) {
-                        final svc = services[index];
-                        final logoUrl =
-                            FloxWatchProviderCatalog.logoUrlForService(
-                          svc,
-                          logoMap,
-                        );
-                        final node = index == 0 &&
-                                widget.firstCardFocusNode != null
-                            ? widget.firstCardFocusNode!
-                            : _tileNodes.putIfAbsent(
-                                svc.id,
-                                () => FocusNode(
-                                  debugLabel: 'ott_${svc.id}',
-                                ),
-                              );
-                        final isMovingThis = _movingServiceId == svc.id;
-                        return _ServiceBrandCard(
-                          focusNode: node,
-                          service: svc,
-                          logoUrl: logoUrl,
-                          isMoving: isMovingThis,
-                          onFocusChange: (f) {
-                            if (f) widget.onItemFocused?.call(index);
-                          },
-                          onMoveLeft: isMovingThis
-                              ? () => unawaited(_swapMoving(-1))
-                              : (index == 0 ? widget.onMoveLeftFromFirst : null),
-                          onMoveRight: isMovingThis
-                              ? () => unawaited(_swapMoving(1))
-                              : null,
-                          onMoveUp: isMovingThis ? () {} : widget.onMoveUp,
-                          onMoveDown: isMovingThis ? () {} : widget.onMoveDown,
-                          onBack: isMovingThis
-                              ? () => setState(() => _movingServiceId = null)
-                              : null,
-                          onLongPress: widget.orderStorageKey != null
-                              ? () => setState(() {
-                                    _movingServiceId =
-                                        isMovingThis ? null : svc.id;
-                                  })
-                              : null,
-                          onTap: () {
-                            if (isMovingThis) {
-                              setState(() => _movingServiceId = null);
-                              return;
-                            }
-                            _openServiceCatalog(svc);
-                          },
-                        );
-                      },
-                    ),
+                Padding(
+                  padding: widget.listPadding,
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      const cardW = 132.0;
+                      const gap = 14.0;
+                      final cols = ((constraints.maxWidth + gap) / (cardW + gap))
+                          .floor()
+                          .clamp(1, services.isEmpty ? 1 : services.length);
+                      final lastRow = services.isEmpty
+                          ? 0
+                          : (services.length - 1) ~/ cols;
+                      return ValueListenableBuilder<Map<int, String>>(
+                        valueListenable:
+                            FloxWatchProviderCatalog.logoUrlsNotifier,
+                        builder: (_, logoMap, _) => Wrap(
+                          spacing: gap,
+                          runSpacing: gap,
+                          children: List.generate(services.length, (index) {
+                            final svc = services[index];
+                            final logoUrl =
+                                FloxWatchProviderCatalog.logoUrlForService(
+                              svc,
+                              logoMap,
+                            );
+                            final node = index == 0 &&
+                                    widget.firstCardFocusNode != null
+                                ? widget.firstCardFocusNode!
+                                : _tileNodes.putIfAbsent(
+                                    svc.id,
+                                    () => FocusNode(
+                                      debugLabel: 'ott_${svc.id}',
+                                    ),
+                                  );
+                            final isMovingThis = _movingServiceId == svc.id;
+                            final row = index ~/ cols;
+                            final col = index % cols;
+                            return _ServiceBrandCard(
+                              focusNode: node,
+                              service: svc,
+                              logoUrl: logoUrl,
+                              isMoving: isMovingThis,
+                              onFocusChange: (f) {
+                                if (f) widget.onItemFocused?.call(index);
+                              },
+                              onMoveLeft: isMovingThis
+                                  ? () => unawaited(_swapMoving(-1))
+                                  : (col == 0
+                                      ? widget.onMoveLeftFromFirst
+                                      : () => _focusIndex(index - 1)),
+                              onMoveRight: isMovingThis
+                                  ? () => unawaited(_swapMoving(1))
+                                  : (col + 1 < cols &&
+                                          index + 1 < services.length
+                                      ? () => _focusIndex(index + 1)
+                                      : null),
+                              onMoveUp: isMovingThis
+                                  ? () {}
+                                  : (row == 0
+                                      ? widget.onMoveUp
+                                      : () => _focusIndex(index - cols)),
+                              onMoveDown: isMovingThis
+                                  ? () {}
+                                  : (row == lastRow
+                                      ? widget.onMoveDown
+                                      : () => _focusIndex(
+                                            (index + cols)
+                                                .clamp(0, services.length - 1),
+                                          )),
+                              onBack: isMovingThis
+                                  ? () =>
+                                      setState(() => _movingServiceId = null)
+                                  : null,
+                              onLongPress: widget.orderStorageKey != null
+                                  ? () => setState(() {
+                                        _movingServiceId =
+                                            isMovingThis ? null : svc.id;
+                                      })
+                                  : null,
+                              onTap: () {
+                                if (isMovingThis) {
+                                  setState(() => _movingServiceId = null);
+                                  return;
+                                }
+                                _openServiceCatalog(svc);
+                              },
+                            );
+                          }),
+                        ),
+                      );
+                    },
                   ),
                 ),
               ],
@@ -2034,10 +2073,12 @@ class _ServiceBrandCard extends StatelessWidget {
                           : null,
                     ),
                     alignment: Alignment.center,
-                    child: (!service.useTypographicCard &&
-                            ((service.localLogoAsset != null &&
-                                    service.localLogoAsset!.isNotEmpty) ||
-                                (logoUrl != null && logoUrl!.isNotEmpty)))
+                    child: service.id == 'jiohotstar'
+                        ? const _JioHotstarVibrantBadge()
+                        : (!service.useTypographicCard &&
+                                ((service.localLogoAsset != null &&
+                                        service.localLogoAsset!.isNotEmpty) ||
+                                    (logoUrl != null && logoUrl!.isNotEmpty)))
                         ? Column(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
@@ -2133,6 +2174,115 @@ class _ServiceBrandCard extends StatelessWidget {
       ),
     );
   }
+}
+
+class _JioHotstarVibrantBadge extends StatelessWidget {
+  const _JioHotstarVibrantBadge();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      height: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(11),
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Color(0xFF0F2C8C),
+            Color(0xFF6B21A8),
+            Color(0xFFE11D74),
+          ],
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFFE11D74).withValues(alpha: 0.35),
+            blurRadius: 10,
+            spreadRadius: 0.5,
+          ),
+        ],
+      ),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          SizedBox(
+            width: 30,
+            height: 30,
+            child: CustomPaint(
+              painter: _JioHotstarStarPainter(),
+            ),
+          ),
+          const SizedBox(height: 5),
+          const Text(
+            'JioHotstar',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: Colors.white,
+              fontSize: 12.5,
+              fontWeight: FontWeight.w900,
+              letterSpacing: 0.3,
+              shadows: [
+                Shadow(
+                  color: Color(0x88000000),
+                  blurRadius: 4,
+                  offset: Offset(0, 1),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _JioHotstarStarPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final cx = size.width / 2;
+    final cy = size.height / 2;
+    final outer = size.width * 0.48;
+    final inner = size.width * 0.14;
+    final diagOuter = size.width * 0.28;
+
+    final path = Path()
+      ..moveTo(cx, cy - outer)
+      ..lineTo(cx + inner * 0.72, cy - inner * 0.72)
+      ..lineTo(cx + diagOuter, cy - diagOuter)
+      ..lineTo(cx + inner, cy - inner * 0.45)
+      ..lineTo(cx + outer, cy)
+      ..lineTo(cx + inner, cy + inner * 0.45)
+      ..lineTo(cx + diagOuter, cy + diagOuter)
+      ..lineTo(cx + inner * 0.72, cy + inner * 0.72)
+      ..lineTo(cx, cy + outer)
+      ..lineTo(cx - inner * 0.72, cy + inner * 0.72)
+      ..lineTo(cx - diagOuter, cy + diagOuter)
+      ..lineTo(cx - inner, cy + inner * 0.45)
+      ..lineTo(cx - outer, cy)
+      ..lineTo(cx - inner, cy - inner * 0.45)
+      ..lineTo(cx - diagOuter, cy - diagOuter)
+      ..lineTo(cx - inner * 0.72, cy - inner * 0.72)
+      ..close();
+
+    final glowPaint = Paint()
+      ..color = Colors.white.withValues(alpha: 0.48)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4.0);
+    canvas.drawPath(path, glowPaint);
+
+    final starPaint = Paint()
+      ..shader = const LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [Colors.white, Color(0xFFFDE68A)],
+      ).createShader(Rect.fromLTWH(0, 0, size.width, size.height));
+    canvas.drawPath(path, starPaint);
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
 class _ServiceFallbackWordmark extends StatelessWidget {
@@ -2669,6 +2819,9 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
 
   bool _isTvTab = false;
   late String _activeRegion;
+  String _sortMode = 'newest';
+  String _selectedCountry = '';
+  FloxGenrePreset? _selectedGenre;
   bool _isLoading = true;
   bool _isLoadingMore = false;
   String? _errorText;
@@ -2679,13 +2832,52 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
   final Map<String, ({List<_TmdbDiscoverTitle> items, int page, int totalPages})>
       _tabCache = {};
 
+  static const List<({String code, String label})> _countryOptions = [
+    (code: '', label: 'All Countries'),
+    (code: 'IN', label: 'India (IN)'),
+    (code: 'US', label: 'United States (US)'),
+    (code: 'GB', label: 'United Kingdom (UK)'),
+    (code: 'NL', label: 'Netherlands (NL)'),
+    (code: 'AU', label: 'Australia (AU)'),
+    (code: 'CA', label: 'Canada (CA)'),
+    (code: 'JP', label: 'Japan (JP)'),
+    (code: 'KR', label: 'South Korea (KR)'),
+    (code: 'FR', label: 'France (FR)'),
+    (code: 'DE', label: 'Germany (DE)'),
+    (code: 'ES', label: 'Spain (ES)'),
+  ];
+
+  static const List<({String id, String label})> _sortOptions = [
+    (id: 'newest', label: 'New & Recent'),
+    (id: 'popular', label: 'Popular / Trending'),
+    (id: 'top_rated', label: 'Top Rated'),
+  ];
+
+  FloxGenrePreset? get _effectiveGenre => widget.genre ?? _selectedGenre;
+
+  bool get _hasActiveDropdownFilters =>
+      _sortMode != 'newest' ||
+      _selectedCountry.isNotEmpty ||
+      (widget.genre == null && _selectedGenre != null);
+
+  String get _sortLabel => _sortOptions
+      .firstWhere((o) => o.id == _sortMode, orElse: () => _sortOptions.first)
+      .label;
+
+  String get _countryLabel => _countryOptions
+      .firstWhere(
+        (o) => o.code == _selectedCountry,
+        orElse: () => _countryOptions.first,
+      )
+      .label;
+
+  String get _genreLabel => _effectiveGenre?.name ?? 'All Genres';
+
   String get _headerTitle {
     final base = widget.service?.name ?? widget.genre?.name ?? 'Catalog';
     final tags = <String>[
-      if (widget.filterGenre != null) widget.filterGenre!.name,
-      if ((widget.originCountry ?? '').trim().isNotEmpty &&
-          widget.originCountry != 'All')
-        widget.originCountry!.trim().toUpperCase(),
+      if (widget.genre == null && _selectedGenre != null) _selectedGenre!.name,
+      if (_selectedCountry.isNotEmpty) _selectedCountry,
     ];
     return tags.isEmpty ? base : '$base • ${tags.join(' · ')}';
   }
@@ -2702,8 +2894,9 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
       providerId: '${providerId}_$providerIds',
       watchRegion: _activeRegion,
       mediaType: _isTvTab ? 'tv' : 'movie',
-      genreId: widget.filterGenre?.id ?? '',
-      originCountry: widget.originCountry ?? '',
+      sortMode: _sortMode,
+      genreId: _effectiveGenre?.id ?? '',
+      originCountry: _selectedCountry,
     );
   }
 
@@ -2730,12 +2923,17 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
   @override
   void initState() {
     super.initState();
+    // Bypass stale cross-session cache on OTT provider screen open.
+    FloxOttCatalogRepository.instance.clearCache();
     _isTvTab = widget.initialIsTv;
+    _selectedGenre = widget.filterGenre;
     final svc = widget.service;
     final normOrigin = (widget.originCountry ?? '').trim().toUpperCase();
+    _selectedCountry =
+        (normOrigin.isNotEmpty && normOrigin != 'ALL') ? normOrigin : '';
     final configuredRegion = FloxSettingsStore.watchRegion.trim().toUpperCase();
-    if (normOrigin.isNotEmpty && normOrigin != 'ALL') {
-      _activeRegion = normOrigin;
+    if (_selectedCountry.isNotEmpty) {
+      _activeRegion = _selectedCountry;
     } else if (svc != null) {
       _activeRegion = svc.supportedRegions.contains(configuredRegion)
           ? configuredRegion
@@ -2757,10 +2955,7 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
   }
 
   Future<void> _initAndFetchFirstPage() async {
-    try {
-      final profile = await FloxProfileStorage.getActiveProfile();
-      _allowRestricted = profile?.canAccessAdultGenres ?? false;
-    } catch (_) {}
+    _allowRestricted = ParentalControlService.instance.isAdultUnlocked;
     await _loadPage(reset: true);
   }
 
@@ -2799,6 +2994,81 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
     unawaited(_loadPage(reset: true));
   }
 
+  void _refreshCatalog() {
+    _tabCache.clear();
+    FloxOttCatalogRepository.instance.clearCache();
+    unawaited(_loadPage(reset: true));
+  }
+
+  Future<void> _pickSortMode() async {
+    final chosen = await showFloxTvPickerModal<String>(
+      context: context,
+      title: 'Sort Catalog',
+      currentValue: _sortMode,
+      options: [
+        for (final o in _sortOptions)
+          FloxTvOption(value: o.id, label: o.label),
+      ],
+    );
+    if (!mounted || chosen == null || chosen == _sortMode) return;
+    setState(() => _sortMode = chosen);
+    unawaited(_loadPage(reset: true));
+  }
+
+  Future<void> _pickCountryFilter() async {
+    final chosen = await showFloxTvPickerModal<String>(
+      context: context,
+      title: 'Filter by Country',
+      currentValue: _selectedCountry,
+      options: [
+        for (final c in _countryOptions)
+          FloxTvOption(value: c.code, label: c.label),
+      ],
+    );
+    if (!mounted || chosen == null || chosen == _selectedCountry) return;
+    setState(() => _selectedCountry = chosen);
+    unawaited(_loadPage(reset: true));
+  }
+
+  Future<void> _pickGenreFilter() async {
+    final allowedGenres = FloxWatchProviderCatalog.genres.where((g) {
+      if (ParentalControlService.instance.isAdultUnlocked) return true;
+      return !ParentalControlService.instance.isAdultLabel(g.name) &&
+          !ParentalControlService.instance.isAdultLabel(g.id);
+    }).toList();
+    final chosenId = await showFloxTvPickerModal<String>(
+      context: context,
+      title: 'Filter by Genre',
+      currentValue: _selectedGenre?.id ?? '',
+      options: [
+        const FloxTvOption(value: '', label: 'All Genres'),
+        for (final g in allowedGenres)
+          FloxTvOption(value: g.id, label: g.name),
+      ],
+    );
+    if (!mounted || chosenId == null) return;
+    final nextGenre = chosenId.isEmpty
+        ? null
+        : allowedGenres.firstWhere(
+            (g) => g.id == chosenId,
+            orElse: () => allowedGenres.first,
+          );
+    if (nextGenre?.id == _selectedGenre?.id) return;
+    setState(() => _selectedGenre = nextGenre);
+    unawaited(_loadPage(reset: true));
+  }
+
+  void _resetDropdownFilters() {
+    setState(() {
+      _sortMode = 'newest';
+      _selectedCountry = '';
+      if (widget.genre == null) {
+        _selectedGenre = null;
+      }
+    });
+    unawaited(_loadPage(reset: true));
+  }
+
   Future<void> _loadPage({required bool reset}) async {
     final targetKey = _cacheKey;
     final nextPage = reset ? 1 : (_page + 1);
@@ -2832,7 +3102,7 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
         String region,
         String providerQuery,
       ) async {
-        final activeGenre = widget.genre ?? widget.filterGenre;
+        final activeGenre = _effectiveGenre;
         String? genreStr;
         if (activeGenre != null) {
           final genreId = _isTvTab
@@ -2850,9 +3120,10 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
           isTv: _isTvTab,
           apiKeyOrToken: apiKey,
           page: nextPage,
+          sortMode: _sortMode,
           includeAdult: _allowRestricted,
           genreId: genreStr,
-          originCountry: widget.originCountry,
+          originCountry: _selectedCountry,
           providerOverride: providerQuery,
         );
         final res = await FloxIptvIngestionService.resilientGet(
@@ -2926,11 +3197,12 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
           widget.service != null &&
           widget.service!.networkIds.isNotEmpty &&
           combinedRaw.length < 10) {
-        final activeGenre = widget.genre ?? widget.filterGenre;
+        final activeGenre = _effectiveGenre;
         final netReq = FloxOttCatalogRepository.buildNetworkFallbackRequest(
           service: widget.service!,
           apiKeyOrToken: apiKey,
           page: nextPage,
+          sortMode: _sortMode,
           includeAdult: _allowRestricted,
           genreId: activeGenre?.tmdbTvGenreId.toString(),
         );
@@ -2967,11 +3239,18 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
             'language': 'en-US',
             'region': 'IN',
             'with_original_language': regionalLang,
-            'sort_by': 'popularity.desc',
             'include_adult': _allowRestricted ? 'true' : 'false',
             'page': '$nextPage',
           };
-          final activeGenre = widget.genre ?? widget.filterGenre;
+          FloxOttCatalogRepository.applySortParams(
+            langQp,
+            isTv: _isTvTab,
+            sortMode: _sortMode,
+          );
+          if (_selectedCountry.isNotEmpty) {
+            langQp['with_origin_country'] = _selectedCountry;
+          }
+          final activeGenre = _effectiveGenre;
           if (activeGenre != null) {
             final genreId = _isTvTab
                 ? (activeGenre.tmdbTvGenreId > 0
@@ -3018,6 +3297,11 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
       final parsed = <_TmdbDiscoverTitle>[];
       for (final raw in results) {
         if (raw is! Map) continue;
+        final rawMap = Map<String, dynamic>.from(raw);
+        if (!ParentalControlService.instance.isAdultUnlocked &&
+            ParentalControlService.instance.isAdultTmdbItem(rawMap)) {
+          continue;
+        }
         final id = (raw['id'] ?? '').toString().trim();
         if (id.isEmpty) continue;
         final title = (_isTvTab
@@ -3392,10 +3676,54 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
                         ),
                       ],
                     ],
+                    const SizedBox(width: 10),
+                    _ServiceHeaderTabPill(
+                      label: 'Refresh',
+                      active: false,
+                      accentColor: _accentColor,
+                      onTap: _refreshCatalog,
+                    ),
                   ],
                 ),
               ),
-              const SizedBox(height: 18),
+              const SizedBox(height: 12),
+              FocusTraversalGroup(
+                policy: OrderedTraversalPolicy(),
+                child: Wrap(
+                  spacing: 10,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    _ServiceDropdownPill(
+                      label: 'Sort: $_sortLabel',
+                      active: _sortMode != 'newest',
+                      accentColor: _accentColor,
+                      onTap: _pickSortMode,
+                    ),
+                    _ServiceDropdownPill(
+                      label: 'Country: $_countryLabel',
+                      active: _selectedCountry.isNotEmpty,
+                      accentColor: _accentColor,
+                      onTap: _pickCountryFilter,
+                    ),
+                    if (widget.genre == null)
+                      _ServiceDropdownPill(
+                        label: 'Genre: $_genreLabel',
+                        active: _selectedGenre != null,
+                        accentColor: _accentColor,
+                        onTap: _pickGenreFilter,
+                      ),
+                    if (_hasActiveDropdownFilters)
+                      _ServiceHeaderTabPill(
+                        label: 'Reset',
+                        active: true,
+                        accentColor: const Color(0xFFF59E0B),
+                        onTap: _resetDropdownFilters,
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
               Expanded(
                 child: _isLoading
                     ? Center(
@@ -3596,6 +3924,65 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ServiceDropdownPill extends StatelessWidget {
+  final String label;
+  final bool active;
+  final Color accentColor;
+  final VoidCallback onTap;
+
+  const _ServiceDropdownPill({
+    required this.label,
+    required this.active,
+    required this.accentColor,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return FloxTvFocusable(
+      borderRadius: BorderRadius.circular(14),
+      onTap: onTap,
+      builder: (_, focused) => AnimatedContainer(
+        duration: const Duration(milliseconds: 100),
+        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
+        decoration: BoxDecoration(
+          color: focused
+              ? kFloxTvFocusFill
+              : (active
+                  ? accentColor.withValues(alpha: 0.16)
+                  : const Color(0xFF14161D)),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: focused
+                ? const Color(0xFF38BDF8)
+                : (active ? accentColor : const Color(0xFF262A36)),
+            width: focused ? 2.0 : 1.2,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              label,
+              style: TextStyle(
+                color: focused ? Colors.white : Colors.white.withValues(alpha: 0.9),
+                fontSize: FloxTypography.subtitleSize,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(width: 6),
+            Icon(
+              Icons.keyboard_arrow_down_rounded,
+              size: 16,
+              color: focused ? const Color(0xFF38BDF8) : Colors.white60,
+            ),
+          ],
         ),
       ),
     );

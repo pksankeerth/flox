@@ -3,7 +3,9 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../profile_storage.dart';
+import 'content_rating_service.dart';
 import 'firebase_vault_service.dart';
+import 'parental_control_service.dart';
 
 enum WatchlistMediaFilter {
   all,
@@ -163,6 +165,17 @@ class FloxWatchlistRepository extends ChangeNotifier {
     WatchlistSortMode sort = WatchlistSortMode.recentlyAdded,
   }) {
     final filtered = _items.where((item) {
+      if (!ParentalControlService.instance.isAdultUnlocked) {
+        if (ParentalControlService.instance.isAdultLabel(item.title)) {
+          return false;
+        }
+        final cachedCert = FloxContentRatingService.instance
+            .getCachedSync(item.tmdbId, isTv: item.isSeries);
+        if (cachedCert != null &&
+            ParentalControlService.instance.isAdultLabel(cachedCert)) {
+          return false;
+        }
+      }
       switch (filter) {
         case WatchlistMediaFilter.all:
           return true;

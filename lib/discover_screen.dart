@@ -11,6 +11,7 @@ import 'playback_provider_service.dart';
 import 'player_screen.dart';
 import 'profile_storage.dart';
 import 'services/discover_stream_probe_service.dart';
+import 'services/parental_control_service.dart';
 import 'services/watchlist_repository.dart';
 import 'settings_screen.dart';
 import 'tv_focus.dart';
@@ -436,8 +437,6 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen> {
   static final Map<String, List<int>> _dynamicIndianProviderIds = {};
   static bool _indianProvidersResolved = false;
 
-  FloxProfile? _activeProfile;
-
   // 7 Cumulative Filter States
   bool _isTvMode = false; // Row 1: Movies / TV Series
   _DiscoverGenreOption _selectedGenre = _genreOptions.first; // Row 2
@@ -475,12 +474,8 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen> {
       _selectedSort.id != 'popularity' ||
       _playableNowOnly;
 
-  bool get _effectiveIncludeAdult {
-    final profileAllows = _activeProfile?.canAccessAdultGenres ?? false;
-    return profileAllows ||
-        _selectedGenre.includeAdult ||
-        (_selectedMaturity?.includeAdult ?? false);
-  }
+  bool get _effectiveIncludeAdult =>
+      ParentalControlService.instance.isAdultUnlocked;
 
   List<FloxStreamingServiceSpec> get _ottProviders {
     // Existing Indian & Rest of World OTT directory (excludes Middle East & Africa).
@@ -552,7 +547,7 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen> {
   Future<void> _bootstrap() async {
     final profile = await FloxProfileStorage.getActiveProfile();
     if (!mounted) return;
-    setState(() => _activeProfile = profile);
+    ParentalControlService.instance.syncFromProfile(profile);
     await _executeDiscoverQuery(page: 1, append: false);
   }
 
@@ -969,6 +964,11 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen> {
     final items = <_DiscoverTitleItem>[];
     for (final raw in list) {
       if (raw is! Map) continue;
+      final rawMap = Map<String, dynamic>.from(raw);
+      if (!ParentalControlService.instance.isAdultUnlocked &&
+          ParentalControlService.instance.isAdultTmdbItem(rawMap)) {
+        continue;
+      }
       final id = (raw['id'] ?? '').toString().trim();
       if (id.isEmpty) continue;
 
@@ -1192,7 +1192,11 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen> {
                         _buildFilterRow(
                           label: 'Genre',
                           children: [
-                            for (final g in _genreOptions)
+                            for (final g in _genreOptions.where((g) =>
+                                ParentalControlService.instance.isAdultUnlocked ||
+                                (!g.includeAdult &&
+                                    !ParentalControlService.instance
+                                        .isAdultLabel(g.label))))
                               _DiscoverFilterPill(
                                 label: g.label,
                                 selected: _selectedGenre.id == g.id,
@@ -1258,7 +1262,11 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen> {
                                 selected: _selectedScore.id == s.id,
                                 onTap: () => _selectScore(s),
                               ),
-                            for (final m in _maturityOptions)
+                            for (final m in _maturityOptions.where((m) =>
+                                ParentalControlService.instance.isAdultUnlocked ||
+                                (!m.includeAdult &&
+                                    !ParentalControlService.instance
+                                        .isAdultLabel(m.label))))
                               _DiscoverFilterPill(
                                 label: m.label,
                                 selected: _selectedMaturity?.id == m.id,

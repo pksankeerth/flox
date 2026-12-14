@@ -1,6 +1,7 @@
 import 'dart:convert';
 import '../flox_services_rail.dart';
 import '../iptv_ingestion.dart';
+import 'parental_control_service.dart';
 
 class FloxOttCatalogPage {
   final int statusCode;
@@ -29,6 +30,7 @@ class FloxOttCatalogRepository {
     required String providerId,
     required String watchRegion,
     required String mediaType,
+    String sortMode = 'newest',
     String genreId = '',
     String originCountry = '',
     int page = 1,
@@ -36,13 +38,14 @@ class FloxOttCatalogRepository {
     final pid = providerId.trim().isEmpty ? 'generic' : providerId.trim();
     final reg = watchRegion.trim().toUpperCase();
     final type = mediaType.trim().toLowerCase();
-    return '$pid|$reg|$type|g:$genreId|c:${originCountry.trim().toUpperCase()}|p:$page';
+    return '$pid|$reg|$type|s:$sortMode|g:$genreId|c:${originCountry.trim().toUpperCase()}|p:$page';
   }
 
   FloxOttCatalogPage? getCached({
     required String providerId,
     required String watchRegion,
     required String mediaType,
+    String sortMode = 'newest',
     String genreId = '',
     String originCountry = '',
     int page = 1,
@@ -51,6 +54,7 @@ class FloxOttCatalogRepository {
         providerId: providerId,
         watchRegion: watchRegion,
         mediaType: mediaType,
+        sortMode: sortMode,
         genreId: genreId,
         originCountry: originCountry,
         page: page,
@@ -60,6 +64,7 @@ class FloxOttCatalogRepository {
     required String providerId,
     required String watchRegion,
     required String mediaType,
+    String sortMode = 'newest',
     String genreId = '',
     String originCountry = '',
     int page = 1,
@@ -69,6 +74,7 @@ class FloxOttCatalogRepository {
       providerId: providerId,
       watchRegion: watchRegion,
       mediaType: mediaType,
+      sortMode: sortMode,
       genreId: genreId,
       originCountry: originCountry,
       page: page,
@@ -76,6 +82,41 @@ class FloxOttCatalogRepository {
   }
 
   void clearCache() => _cache.clear();
+
+  static String todayIsoDate() {
+    final now = DateTime.now();
+    final y = now.year.toString().padLeft(4, '0');
+    final m = now.month.toString().padLeft(2, '0');
+    final d = now.day.toString().padLeft(2, '0');
+    return '$y-$m-$d';
+  }
+
+  static void applySortParams(
+    Map<String, String> qp, {
+    required bool isTv,
+    required String sortMode,
+  }) {
+    switch (sortMode) {
+      case 'popular':
+        qp['sort_by'] = 'popularity.desc';
+        break;
+      case 'top_rated':
+        qp['sort_by'] = 'vote_average.desc';
+        qp['vote_count.gte'] = '50';
+        break;
+      case 'newest':
+      default:
+        final today = todayIsoDate();
+        if (isTv) {
+          qp['sort_by'] = 'first_air_date.desc';
+          qp['first_air_date.lte'] = today;
+        } else {
+          qp['sort_by'] = 'primary_release_date.desc';
+          qp['primary_release_date.lte'] = today;
+        }
+        break;
+    }
+  }
 
   /// Builds TMDB `/3/discover/movie` or `/3/discover/tv` request strictly
   /// parameterized by [service.providerQueryForRegion(watchRegion)] and [watchRegion].
@@ -85,6 +126,7 @@ class FloxOttCatalogRepository {
     required bool isTv,
     required String apiKeyOrToken,
     int page = 1,
+    String sortMode = 'newest',
     bool includeAdult = false,
     String? genreId,
     String? originCountry,
@@ -92,12 +134,18 @@ class FloxOttCatalogRepository {
   }) {
     final path = isTv ? '/3/discover/tv' : '/3/discover/movie';
     final normRegion = watchRegion.trim().toUpperCase();
+    final effectiveAdult =
+        includeAdult && ParentalControlService.instance.isAdultUnlocked;
     final qp = <String, String>{
       'language': 'en-US',
-      'sort_by': 'popularity.desc',
-      'include_adult': includeAdult ? 'true' : 'false',
+      'include_adult': effectiveAdult ? 'true' : 'false',
       'page': '$page',
     };
+    applySortParams(qp, isTv: isTv, sortMode: sortMode);
+    if (!ParentalControlService.instance.isAdultUnlocked) {
+      qp['certification_country'] = 'US';
+      qp['certification.lte'] = 'PG-13';
+    }
     if (service != null) {
       final providers = (providerOverride != null && providerOverride.isNotEmpty)
           ? providerOverride
@@ -127,18 +175,25 @@ class FloxOttCatalogRepository {
     required FloxStreamingServiceSpec service,
     required String apiKeyOrToken,
     int page = 1,
+    String sortMode = 'newest',
     bool includeAdult = false,
     String? genreId,
   }) {
     final networks = service.networkQuery();
     if (networks.isEmpty) return null;
+    final effectiveAdult =
+        includeAdult && ParentalControlService.instance.isAdultUnlocked;
     final qp = <String, String>{
       'language': 'en-US',
-      'sort_by': 'popularity.desc',
-      'include_adult': includeAdult ? 'true' : 'false',
+      'include_adult': effectiveAdult ? 'true' : 'false',
       'page': '$page',
       'with_networks': networks,
     };
+    applySortParams(qp, isTv: true, sortMode: sortMode);
+    if (!ParentalControlService.instance.isAdultUnlocked) {
+      qp['certification_country'] = 'US';
+      qp['certification.lte'] = 'PG-13';
+    }
     if (genreId != null && genreId.trim().isNotEmpty) {
       qp['with_genres'] = genreId.trim();
     }

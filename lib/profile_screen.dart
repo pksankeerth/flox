@@ -11,6 +11,7 @@ import 'flox_version_service.dart';
 import 'home_screen.dart';
 import 'iptv_ingestion.dart';
 import 'profile_storage.dart';
+import 'services/parental_control_service.dart';
 import 'settings_screen.dart';
 import 'settings_theme_store.dart';
 import 'tv_focus.dart';
@@ -560,9 +561,9 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
 
     setState(() => isOpening = true);
     await FloxProfileStorage.loadForProfile(profile.id);
-    if (profile.hasPin && profile.role != ProfileRole.kid) {
-      await FloxProfileStorage.setAdultUnlocked(profile.id, true);
-    }
+    final allowAdult = profile.hasPin && profile.role != ProfileRole.kid;
+    await FloxProfileStorage.setAdultUnlocked(profile.id, allowAdult);
+    ParentalControlService.instance.setAdultUnlocked(allowAdult);
     unawaited(
       FloxIptvIngestionService.triggerAutoSyncOnLogin(
         profileId: profile.id,
@@ -609,9 +610,58 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
     }
   }
 
+  Future<void> _moveProfile(int index, int delta) async {
+    final target = index + delta;
+    if (index < 0 ||
+        index >= profiles.length ||
+        target < 0 ||
+        target >= profiles.length) {
+      return;
+    }
+    final next = List<FloxProfile>.from(profiles);
+    final item = next.removeAt(index);
+    next.insert(target, item);
+    await _persistProfiles(next);
+  }
+
+  Future<void> _configureProfilePin(int index) async {
+    final profile = profiles[index];
+    final newPin = await showDialog<String?>(
+      context: context,
+      builder: (ctx) => _PinSetupDialog(profile: profile),
+    );
+    if (newPin == null || !mounted) return;
+    final trimmed = newPin.trim();
+    final next = [
+      for (int i = 0; i < profiles.length; i++)
+        if (i == index)
+          profile.copyWith(
+            pin: trimmed.isEmpty ? null : trimmed,
+            clearPin: trimmed.isEmpty,
+            isAdultUnlocked: false,
+          )
+        else
+          profiles[i],
+    ];
+    await _persistProfiles(next);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor: const Color(0xFF162032),
+        content: Text(
+          trimmed.isEmpty
+              ? 'PIN removed for ${profile.name} (Parental Safe).'
+              : '4-digit PIN saved for ${profile.name}.',
+        ),
+      ),
+    );
+  }
+
   Future<void> _openManageActionModal(int index) async {
     final profile = profiles[index];
     final canDelete = profiles.length > 1 && profile.id != 'admin';
+    final canMoveUp = index > 0;
+    final canMoveDown = index < profiles.length - 1;
 
     final action = await showDialog<String>(
       context: context,
@@ -659,6 +709,30 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
                     ),
                     const SizedBox(height: 8),
                     _ManageModalActionRow(
+                      icon: profile.hasPin
+                          ? Icons.lock_reset_rounded
+                          : Icons.lock_outline_rounded,
+                      label: profile.hasPin ? 'Change / Remove PIN' : 'Set 4-Digit PIN',
+                      onTap: () => Navigator.pop(ctx, 'pin'),
+                    ),
+                    if (canMoveUp) ...[
+                      const SizedBox(height: 8),
+                      _ManageModalActionRow(
+                        icon: Icons.arrow_upward_rounded,
+                        label: 'Move Up',
+                        onTap: () => Navigator.pop(ctx, 'move_up'),
+                      ),
+                    ],
+                    if (canMoveDown) ...[
+                      const SizedBox(height: 8),
+                      _ManageModalActionRow(
+                        icon: Icons.arrow_downward_rounded,
+                        label: 'Move Down',
+                        onTap: () => Navigator.pop(ctx, 'move_down'),
+                      ),
+                    ],
+                    const SizedBox(height: 8),
+                    _ManageModalActionRow(
                       icon: profile.isDisabled
                           ? Icons.lock_open_rounded
                           : Icons.block_rounded,
@@ -686,6 +760,12 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
     if (!mounted || action == null) return;
     if (action == 'edit') {
       await _openThreeColumnEditor(existing: profile, index: index);
+    } else if (action == 'pin') {
+      await _configureProfilePin(index);
+    } else if (action == 'move_up') {
+      await _moveProfile(index, -1);
+    } else if (action == 'move_down') {
+      await _moveProfile(index, 1);
     } else if (action == 'toggle_disable') {
       final next = [
         for (int i = 0; i < profiles.length; i++)
@@ -781,8 +861,8 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
                         onTap: () => _openProfile(profile),
                         builder: (context, focused) => AnimatedContainer(
                           duration: const Duration(milliseconds: 150),
-                          width: 176,
-                          height: 232,
+                          width: 184,
+                          height: 252,
                           padding: const EdgeInsets.all(14),
                           decoration: BoxDecoration(
                             color: focused
@@ -884,8 +964,63 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
                                   child: Center(
                                     child: _ProfileOrbAvatar(
                                       profile: profile,
-                                      size: 96,
+                                      size: 92,
                                     ),
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                Container(
+                                  width: double.infinity,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 5,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: profile.hasPin
+                                        ? const Color(0xFFF59E0B)
+                                            .withValues(alpha: 0.14)
+                                        : const Color(0xFF10B981)
+                                            .withValues(alpha: 0.14),
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(
+                                      color: profile.hasPin
+                                          ? const Color(0xFFFBBF24)
+                                              .withValues(alpha: 0.45)
+                                          : const Color(0xFF34D399)
+                                              .withValues(alpha: 0.45),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        profile.hasPin
+                                            ? Icons.lock_rounded
+                                            : Icons.verified_user_rounded,
+                                        size: 11,
+                                        color: profile.hasPin
+                                            ? const Color(0xFFFBBF24)
+                                            : const Color(0xFF34D399),
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Flexible(
+                                        child: Text(
+                                          profile.hasPin
+                                              ? 'PIN Locked • Full Access'
+                                              : 'No PIN • Parental Safe',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            color: profile.hasPin
+                                                ? const Color(0xFFFBBF24)
+                                                : const Color(0xFF34D399),
+                                            fontSize: 10.5,
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
                               ],
@@ -1040,63 +1175,138 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
                       separatorBuilder: (_, __) => const SizedBox(height: 10),
                       itemBuilder: (context, index) {
                         final p = profiles[index];
-                        return FloxTvFocusable(
-                          autofocus: index == 0,
-                          borderRadius: BorderRadius.circular(14),
-                          onTap: () => _openManageActionModal(index),
-                          builder: (context, focused) => Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 16,
-                              vertical: 12,
-                            ),
-                            decoration: BoxDecoration(
-                              color: focused
-                                  ? const Color(0xFF162032)
-                                  : const Color(0xFF111520),
-                              borderRadius: BorderRadius.circular(14),
-                              border: Border.all(
-                                color: focused ? _accentSky : Colors.white12,
-                                width: focused ? 2.0 : 1.0,
-                              ),
-                            ),
-                            child: Row(
-                              children: [
-                                _ProfileOrbAvatar(profile: p, size: 44),
-                                const SizedBox(width: 14),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
+                        final canMoveUp = index > 0;
+                        final canMoveDown = index < profiles.length - 1;
+                        return Row(
+                          children: [
+                            Expanded(
+                              child: FloxTvFocusable(
+                                autofocus: index == 0,
+                                borderRadius: BorderRadius.circular(14),
+                                onTap: () => _openManageActionModal(index),
+                                builder: (context, focused) => Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 16,
+                                    vertical: 12,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: focused
+                                        ? const Color(0xFF162032)
+                                        : const Color(0xFF111520),
+                                    borderRadius: BorderRadius.circular(14),
+                                    border: Border.all(
+                                      color:
+                                          focused ? _accentSky : Colors.white12,
+                                      width: focused ? 2.0 : 1.0,
+                                    ),
+                                  ),
+                                  child: Row(
                                     children: [
-                                      Text(
-                                        p.name,
-                                        style: const TextStyle(
-                                          color: Colors.white,
-                                          fontSize: FloxTypography.bodyTitleSize,
-                                          fontWeight: FontWeight.w800,
+                                      _ProfileOrbAvatar(profile: p, size: 44),
+                                      const SizedBox(width: 14),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              p.name,
+                                              style: const TextStyle(
+                                                color: Colors.white,
+                                                fontSize: FloxTypography
+                                                    .bodyTitleSize,
+                                                fontWeight: FontWeight.w800,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              '${p.role.name.toUpperCase()} • ${p.hasPin ? 'PIN Locked • Full Access' : 'No PIN • Parental Safe'}${p.isDisabled ? ' • DISABLED' : ''}',
+                                              style: TextStyle(
+                                                color: p.isDisabled
+                                                    ? const Color(0xFFF87171)
+                                                    : (p.hasPin
+                                                        ? const Color(
+                                                            0xFFFBBF24)
+                                                        : const Color(
+                                                            0xFF34D399)),
+                                                fontSize:
+                                                    FloxTypography.subtitleSize,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                          ],
                                         ),
                                       ),
-                                      const SizedBox(height: 2),
-                                      Text(
-                                        '${p.role.name.toLowerCase()}${p.hasPin ? ' • pin' : ''}${p.isDisabled ? ' • disabled' : ''}',
-                                        style: TextStyle(
-                                          color: p.isDisabled
-                                              ? const Color(0xFFF87171)
-                                              : Colors.white54,
-                                          fontSize: FloxTypography.subtitleSize,
-                                          fontWeight: FontWeight.w600,
-                                        ),
+                                      Icon(
+                                        Icons.more_horiz_rounded,
+                                        color: focused
+                                            ? _accentSky
+                                            : Colors.white54,
                                       ),
                                     ],
                                   ),
                                 ),
-                                Icon(
-                                  Icons.more_horiz_rounded,
-                                  color: focused ? _accentSky : Colors.white54,
-                                ),
-                              ],
+                              ),
                             ),
-                          ),
+                            const SizedBox(width: 8),
+                            FloxTvFocusable(
+                              borderRadius: BorderRadius.circular(10),
+                              onTap: canMoveUp
+                                  ? () => _moveProfile(index, -1)
+                                  : null,
+                              builder: (_, focused) => Container(
+                                width: 40,
+                                height: 48,
+                                decoration: BoxDecoration(
+                                  color: focused
+                                      ? _accentSky
+                                      : const Color(0xFF111520),
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                    color: focused
+                                        ? _accentSky
+                                        : Colors.white12,
+                                  ),
+                                ),
+                                child: Icon(
+                                  Icons.arrow_upward_rounded,
+                                  size: 18,
+                                  color: !canMoveUp
+                                      ? Colors.white12
+                                      : (focused ? _bgDark : Colors.white70),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            FloxTvFocusable(
+                              borderRadius: BorderRadius.circular(10),
+                              onTap: canMoveDown
+                                  ? () => _moveProfile(index, 1)
+                                  : null,
+                              builder: (_, focused) => Container(
+                                width: 40,
+                                height: 48,
+                                decoration: BoxDecoration(
+                                  color: focused
+                                      ? _accentSky
+                                      : const Color(0xFF111520),
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                    color: focused
+                                        ? _accentSky
+                                        : Colors.white12,
+                                  ),
+                                ),
+                                child: Icon(
+                                  Icons.arrow_downward_rounded,
+                                  size: 18,
+                                  color: !canMoveDown
+                                      ? Colors.white12
+                                      : (focused ? _bgDark : Colors.white70),
+                                ),
+                              ),
+                            ),
+                          ],
                         );
                       },
                     ),
@@ -1808,7 +2018,6 @@ class _FloxEditProfileScreenState extends State<FloxEditProfileScreen> {
     const pageMeta = [
       ('keywordSearch', 'Keyword Search', 'Universal movie, series & channel search'),
       ('floxTv', 'FLOX TV', 'Cinemeta & TMDB personalized home & catalogs'),
-      ('stremioTv', 'Stremio TV', 'Stremio addon catalogs & stream board'),
       ('liveTv', 'Live TV', 'IPTV channels, Xtream, Stalker & EPG guide'),
       ('youtube', 'YouTube Trailers', 'In-app & external trailer launch integration'),
     ];
@@ -1854,7 +2063,9 @@ class _FloxEditProfileScreenState extends State<FloxEditProfileScreen> {
       _sectionHeading(
         _draft.role == ProfileRole.kid
             ? 'CONTENT FILTER: PG / FAMILY SAFE ENFORCED'
-            : 'CONTENT FILTER: UNRESTRICTED WITH OPTIONAL PIN',
+            : (_pinCtrl.text.trim().length == 4
+                ? 'CONTENT FILTER: PIN LOCKED • FULL ACCESS ON UNLOCK'
+                : 'CONTENT FILTER: NO PIN • PARENTAL SAFE ENFORCED'),
       ),
       const SizedBox(height: 10),
       if (installedAddons.isNotEmpty) ...[
@@ -1908,9 +2119,34 @@ class _FloxEditProfileScreenState extends State<FloxEditProfileScreen> {
         keyboardType: TextInputType.number,
         obscureText: true,
         textInputAction: TextInputAction.done,
-        labelText: '4-Digit PIN (Leave empty for unlocked)',
+        labelText: '4-Digit Numeric PIN (Leave empty for Parental Safe)',
         onSubmittedExtra: (_) => setState(() {}),
       ),
+      if (_pinCtrl.text.trim().isNotEmpty) ...[
+        const SizedBox(height: 8),
+        FloxTvFocusable(
+          borderRadius: BorderRadius.circular(8),
+          onTap: () => setState(() => _pinCtrl.clear()),
+          builder: (_, focused) => Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: focused
+                  ? const Color(0xFF7F1D1D)
+                  : const Color(0xFF141824),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: const Color(0xFFF87171)),
+            ),
+            child: const Text(
+              'Remove PIN (Switch to Parental Safe)',
+              style: TextStyle(
+                color: Color(0xFFF87171),
+                fontSize: FloxTypography.subtitleSize,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ),
+      ],
       const SizedBox(height: 10),
       _boolRow(
         title: 'Lock Profile on App Resume',
@@ -2008,7 +2244,6 @@ class _FloxEditProfileScreenState extends State<FloxEditProfileScreen> {
             _pages = {
               'keywordSearch': true,
               'floxTv': true,
-              'stremioTv': true,
               'liveTv': true,
               'youtube': _draft.role != ProfileRole.kid,
             };
@@ -2188,20 +2423,43 @@ class _PinPromptDialog extends StatefulWidget {
 }
 
 class _PinPromptDialogState extends State<_PinPromptDialog> {
-  final TextEditingController _pinCtrl = TextEditingController();
+  String _pin = '';
   String? _error;
 
-  @override
-  void dispose() {
-    _pinCtrl.dispose();
-    super.dispose();
+  void _appendDigit(String d) {
+    if (_pin.length >= 4) return;
+    setState(() {
+      _pin += d;
+      _error = null;
+    });
+    if (_pin.length == 4 && (widget.profile.pin ?? '').trim().length == 4) {
+      _verify();
+    }
+  }
+
+  void _backspace() {
+    if (_pin.isEmpty) return;
+    setState(() {
+      _pin = _pin.substring(0, _pin.length - 1);
+      _error = null;
+    });
+  }
+
+  void _clear() {
+    setState(() {
+      _pin = '';
+      _error = null;
+    });
   }
 
   void _verify() {
-    if (_pinCtrl.text.trim() == (widget.profile.pin ?? '').trim()) {
+    if (_pin.trim() == (widget.profile.pin ?? '').trim()) {
       Navigator.pop(context, true);
     } else {
-      setState(() => _error = 'Incorrect PIN. Please try again.');
+      setState(() {
+        _error = 'Incorrect PIN. Please try again.';
+        _pin = '';
+      });
     }
   }
 
@@ -2212,90 +2470,518 @@ class _PinPromptDialogState extends State<_PinPromptDialog> {
       child: Focus(
         canRequestFocus: false,
         onKeyEvent: (_, event) {
-          if (event is KeyDownEvent && isTvBackKey(event.logicalKey)) {
-            if (FloxTvBackCoordinator.tryDismissActiveTextInput(context)) {
-              return KeyEventResult.handled;
-            }
+          if (event is! KeyDownEvent) return KeyEventResult.ignored;
+          final key = event.logicalKey;
+          if (isTvBackKey(key)) {
             Navigator.pop(context, false);
+            return KeyEventResult.handled;
+          }
+          if (key == LogicalKeyboardKey.backspace) {
+            _backspace();
+            return KeyEventResult.handled;
+          }
+          if (key == LogicalKeyboardKey.enter ||
+              key == LogicalKeyboardKey.numpadEnter) {
+            _verify();
+            return KeyEventResult.handled;
+          }
+          final char = event.character;
+          if (char != null && RegExp(r'^[0-9]$').hasMatch(char)) {
+            _appendDigit(char);
             return KeyEventResult.handled;
           }
           return KeyEventResult.ignored;
         },
-        child: AlertDialog(
-      backgroundColor: const Color(0xFF111520),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: Color(0xFF38BDF8)),
-      ),
-      title: Text(
-        'Enter PIN for ${widget.profile.name}',
-        style: const TextStyle(
-          color: Colors.white,
-          fontSize: FloxTypography.sectionHeaderSize,
-          fontWeight: FontWeight.w800,
-        ),
-      ),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          TextField(
-            controller: _pinCtrl,
-            autofocus: true,
-            keyboardType: TextInputType.number,
-            obscureText: true,
-            onSubmitted: (_) => _verify(),
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: FloxTypography.bodyTitleSize,
-            ),
-            decoration: InputDecoration(
-              hintText: 'PIN',
-              errorText: _error,
-              filled: true,
-              fillColor: const Color(0xFF090B10),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
+        child: Center(
+          child: Material(
+            color: Colors.transparent,
+            child: Container(
+              width: 340,
+              padding: const EdgeInsets.all(22),
+              decoration: BoxDecoration(
+                color: const Color(0xFF111520),
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: const Color(0xFF38BDF8), width: 1.4),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.lock_rounded,
+                    color: Color(0xFFFBBF24),
+                    size: 28,
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Enter PIN for ${widget.profile.name}',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: FloxTypography.sectionHeaderSize,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    '4-digit PIN unlocks full profile access',
+                    style: TextStyle(
+                      color: Colors.white54,
+                      fontSize: FloxTypography.subtitleSize,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: List.generate(4, (i) {
+                      final filled = i < _pin.length;
+                      return Container(
+                        width: 44,
+                        height: 48,
+                        margin: const EdgeInsets.symmetric(horizontal: 6),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF090B10),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: _error != null
+                                ? const Color(0xFFF87171)
+                                : (filled
+                                    ? const Color(0xFF38BDF8)
+                                    : Colors.white24),
+                            width: 1.5,
+                          ),
+                        ),
+                        child: Center(
+                          child: Container(
+                            width: 12,
+                            height: 12,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color:
+                                  filled ? Colors.white : Colors.transparent,
+                            ),
+                          ),
+                        ),
+                      );
+                    }),
+                  ),
+                  if (_error != null) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      _error!,
+                      style: const TextStyle(
+                        color: Color(0xFFF87171),
+                        fontSize: FloxTypography.subtitleSize,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 16),
+                  _PinKeypadGrid(
+                    onDigit: _appendDigit,
+                    onBackspace: _backspace,
+                    onClear: _clear,
+                    autofocusFirstDigit: true,
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: FloxTvFocusable(
+                          borderRadius: BorderRadius.circular(10),
+                          onTap: () => Navigator.pop(context, false),
+                          builder: (_, f) => Container(
+                            padding: const EdgeInsets.symmetric(vertical: 10),
+                            decoration: BoxDecoration(
+                              color: f
+                                  ? Colors.white
+                                  : Colors.white.withValues(alpha: 0.08),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Center(
+                              child: Text(
+                                'Cancel',
+                                style: TextStyle(
+                                  color: f
+                                      ? const Color(0xFF090B10)
+                                      : Colors.white70,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: FloxTvFocusable(
+                          borderRadius: BorderRadius.circular(10),
+                          onTap: _verify,
+                          builder: (_, f) => Container(
+                            padding: const EdgeInsets.symmetric(vertical: 10),
+                            decoration: BoxDecoration(
+                              color: f
+                                  ? Colors.white
+                                  : const Color(0xFF38BDF8),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: const Center(
+                              child: Text(
+                                'Unlock',
+                                style: TextStyle(
+                                  color: Color(0xFF090B10),
+                                  fontWeight: FontWeight.w900,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
               ),
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PinSetupDialog extends StatefulWidget {
+  final FloxProfile profile;
+  const _PinSetupDialog({required this.profile});
+
+  @override
+  State<_PinSetupDialog> createState() => _PinSetupDialogState();
+}
+
+class _PinSetupDialogState extends State<_PinSetupDialog> {
+  String _pin = '';
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    final existing = (widget.profile.pin ?? '').trim();
+    if (RegExp(r'^\d{4}$').hasMatch(existing)) {
+      _pin = existing;
+    }
+  }
+
+  void _appendDigit(String d) {
+    if (_pin.length >= 4) return;
+    setState(() {
+      _pin += d;
+      _error = null;
+    });
+  }
+
+  void _backspace() {
+    if (_pin.isEmpty) return;
+    setState(() {
+      _pin = _pin.substring(0, _pin.length - 1);
+      _error = null;
+    });
+  }
+
+  void _clear() {
+    setState(() {
+      _pin = '';
+      _error = null;
+    });
+  }
+
+  void _save() {
+    if (_pin.isNotEmpty && !RegExp(r'^\d{4}$').hasMatch(_pin)) {
+      setState(() => _error = 'Enter a 4-digit PIN or tap Remove PIN.');
+      return;
+    }
+    Navigator.pop(context, _pin);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return PopScope(
+      canPop: true,
+      child: Focus(
+        canRequestFocus: false,
+        onKeyEvent: (_, event) {
+          if (event is! KeyDownEvent) return KeyEventResult.ignored;
+          final key = event.logicalKey;
+          if (isTvBackKey(key)) {
+            Navigator.pop(context);
+            return KeyEventResult.handled;
+          }
+          if (key == LogicalKeyboardKey.backspace) {
+            _backspace();
+            return KeyEventResult.handled;
+          }
+          final char = event.character;
+          if (char != null && RegExp(r'^[0-9]$').hasMatch(char)) {
+            _appendDigit(char);
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.ignored;
+        },
+        child: Center(
+          child: Material(
+            color: Colors.transparent,
+            child: Container(
+              width: 350,
+              padding: const EdgeInsets.all(22),
+              decoration: BoxDecoration(
+                color: const Color(0xFF111520),
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: const Color(0xFF38BDF8), width: 1.4),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    widget.profile.hasPin
+                        ? 'Change / Remove PIN • ${widget.profile.name}'
+                        : 'Create 4-Digit PIN • ${widget.profile.name}',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: FloxTypography.bodyTitleSize,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: List.generate(4, (i) {
+                      final ch = i < _pin.length ? _pin[i] : '';
+                      return Container(
+                        width: 44,
+                        height: 48,
+                        margin: const EdgeInsets.symmetric(horizontal: 6),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF090B10),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: ch.isNotEmpty
+                                ? const Color(0xFF38BDF8)
+                                : Colors.white24,
+                          ),
+                        ),
+                        child: Center(
+                          child: Text(
+                            ch,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 20,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                        ),
+                      );
+                    }),
+                  ),
+                  if (_error != null) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      _error!,
+                      style: const TextStyle(
+                        color: Color(0xFFF87171),
+                        fontSize: FloxTypography.subtitleSize,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 14),
+                  _PinKeypadGrid(
+                    onDigit: _appendDigit,
+                    onBackspace: _backspace,
+                    onClear: _clear,
+                    autofocusFirstDigit: true,
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      if (widget.profile.hasPin) ...[
+                        Expanded(
+                          child: FloxTvFocusable(
+                            borderRadius: BorderRadius.circular(10),
+                            onTap: () => Navigator.pop(context, ''),
+                            builder: (_, f) => Container(
+                              padding: const EdgeInsets.symmetric(vertical: 10),
+                              decoration: BoxDecoration(
+                                color: f
+                                    ? const Color(0xFFF87171)
+                                    : const Color(0xFF7F1D1D)
+                                        .withValues(alpha: 0.4),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Center(
+                                child: Text(
+                                  'Remove PIN',
+                                  style: TextStyle(
+                                    color: f
+                                        ? const Color(0xFF090B10)
+                                        : const Color(0xFFF87171),
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                      ],
+                      Expanded(
+                        child: FloxTvFocusable(
+                          borderRadius: BorderRadius.circular(10),
+                          onTap: () => Navigator.pop(context),
+                          builder: (_, f) => Container(
+                            padding: const EdgeInsets.symmetric(vertical: 10),
+                            decoration: BoxDecoration(
+                              color: f
+                                  ? Colors.white
+                                  : Colors.white.withValues(alpha: 0.08),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Center(
+                              child: Text(
+                                'Cancel',
+                                style: TextStyle(
+                                  color: f
+                                      ? const Color(0xFF090B10)
+                                      : Colors.white70,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: FloxTvFocusable(
+                          borderRadius: BorderRadius.circular(10),
+                          onTap: _save,
+                          builder: (_, f) => Container(
+                            padding: const EdgeInsets.symmetric(vertical: 10),
+                            decoration: BoxDecoration(
+                              color: f
+                                  ? Colors.white
+                                  : const Color(0xFF38BDF8),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: const Center(
+                              child: Text(
+                                'Save PIN',
+                                style: TextStyle(
+                                  color: Color(0xFF090B10),
+                                  fontWeight: FontWeight.w900,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PinKeypadGrid extends StatelessWidget {
+  final ValueChanged<String> onDigit;
+  final VoidCallback onBackspace;
+  final VoidCallback onClear;
+  final bool autofocusFirstDigit;
+
+  const _PinKeypadGrid({
+    required this.onDigit,
+    required this.onBackspace,
+    required this.onClear,
+    this.autofocusFirstDigit = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    const rows = [
+      ['1', '2', '3'],
+      ['4', '5', '6'],
+      ['7', '8', '9'],
+      ['CLR', '0', 'DEL'],
+    ];
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (int r = 0; r < rows.length; r++) ...[
+          if (r > 0) const SizedBox(height: 8),
+          Row(
+            children: [
+              for (int c = 0; c < rows[r].length; c++) ...[
+                if (c > 0) const SizedBox(width: 8),
+                Expanded(
+                  child: _buildKey(
+                    rows[r][c],
+                    autofocus: autofocusFirstDigit && r == 0 && c == 0,
+                  ),
+                ),
+              ],
+            ],
           ),
         ],
-      ),
-      actions: [
-        FloxTvFocusable(
-          borderRadius: BorderRadius.circular(8),
-          onTap: () => Navigator.pop(context, false),
-          builder: (c, f) => Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            child: Text(
-              'Cancel',
-              style: TextStyle(
-                color: f ? const Color(0xFF38BDF8) : Colors.white70,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ),
-        ),
-        FloxTvFocusable(
-          borderRadius: BorderRadius.circular(8),
-          onTap: _verify,
-          builder: (c, f) => Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-            decoration: BoxDecoration(
-              color: f ? Colors.white : const Color(0xFF38BDF8),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: const Text(
-              'Unlock',
-              style: TextStyle(
-                color: Color(0xFF090B10),
-                fontWeight: FontWeight.w800,
-              ),
-            ),
-          ),
-        ),
       ],
-    ),
-    ),
+    );
+  }
+
+  Widget _buildKey(String label, {bool autofocus = false}) {
+    final isAction = label == 'CLR' || label == 'DEL';
+    return FloxTvFocusable(
+      autofocus: autofocus,
+      borderRadius: BorderRadius.circular(10),
+      onTap: () {
+        if (label == 'CLR') {
+          onClear();
+        } else if (label == 'DEL') {
+          onBackspace();
+        } else {
+          onDigit(label);
+        }
+      },
+      builder: (_, focused) => Container(
+        height: 42,
+        decoration: BoxDecoration(
+          color: focused
+              ? const Color(0xFF38BDF8)
+              : (isAction ? const Color(0xFF1A2233) : const Color(0xFF141B29)),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: focused ? Colors.white : Colors.white12,
+          ),
+        ),
+        child: Center(
+          child: label == 'DEL'
+              ? Icon(
+                  Icons.backspace_outlined,
+                  size: 16,
+                  color: focused ? const Color(0xFF090B10) : Colors.white70,
+                )
+              : Text(
+                  label,
+                  style: TextStyle(
+                    color: focused
+                        ? const Color(0xFF090B10)
+                        : (isAction ? Colors.white70 : Colors.white),
+                    fontSize: isAction ? 12 : 16,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+        ),
+      ),
     );
   }
 }

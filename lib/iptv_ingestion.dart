@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'flox_platform_io.dart' as flox_io;
 import 'flox_qr_import.dart';
 import 'profile_storage.dart';
+import 'services/parental_control_service.dart';
 import 'settings_screen.dart';
 import 'settings_theme_store.dart';
 
@@ -1488,6 +1489,13 @@ class FloxIptvIngestionService {
       ...queryParameters,
       if (!isV4Token && cleanKey.isNotEmpty) 'api_key': cleanKey,
     };
+    if (!ParentalControlService.instance.isAdultUnlocked) {
+      qp['include_adult'] = 'false';
+      if (path.startsWith('/3/discover/')) {
+        qp['certification_country'] = 'US';
+        qp['certification.lte'] = 'PG-13';
+      }
+    }
     final uri = Uri.https('api.themoviedb.org', path, qp.isEmpty ? null : qp);
     final headers = <String, String>{
       ...buildApiHeaders(),

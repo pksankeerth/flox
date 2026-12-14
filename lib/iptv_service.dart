@@ -11,6 +11,7 @@ import 'package:flutter/foundation.dart'
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 import 'iptv_ingestion.dart';
+import 'services/parental_control_service.dart';
 import 'settings_screen.dart';
 import 'settings_theme_store.dart';
 
@@ -1639,6 +1640,11 @@ class FloxIptvDatabase {
         if (a.isPinned != b.isPinned) return a.isPinned ? -1 : 1;
         return a.name.toLowerCase().compareTo(b.name.toLowerCase());
       });
+      if (!ParentalControlService.instance.isAdultUnlocked) {
+        return list
+            .where((g) => !ParentalControlService.instance.isAdultIptvText(g.name))
+            .toList();
+      }
       return list;
     }
 
@@ -1668,6 +1674,11 @@ class FloxIptvDatabase {
       if (a.isPinned != b.isPinned) return a.isPinned ? -1 : 1;
       return b.count.compareTo(a.count);
     });
+    if (!ParentalControlService.instance.isAdultUnlocked) {
+      return list
+          .where((g) => !ParentalControlService.instance.isAdultIptvText(g.name))
+          .toList();
+    }
     return list;
   }
 
@@ -1722,6 +1733,15 @@ class FloxIptvDatabase {
 
     if (db == null) {
       var list = List<Map<String, Object?>>.from(_memLive);
+      if (!ParentalControlService.instance.isAdultUnlocked) {
+        list = list.where((r) {
+          if (((r['is_restricted'] as num?)?.toInt() ?? 0) == 1) return false;
+          final n = (r['name'] ?? '').toString();
+          final g = (r['group_name'] ?? '').toString();
+          return !ParentalControlService.instance.isAdultIptvText(n) &&
+              !ParentalControlService.instance.isAdultIptvText(g);
+        }).toList();
+      }
       if (filterProvider) {
         list = list
             .where((r) => (r['source_name'] ?? '').toString().trim() == normProvider)
@@ -1857,8 +1877,20 @@ class FloxIptvDatabase {
       }
     }
 
+    final rawChannels = [
+      for (final r in rows) _mapLiveRowToEntry(r, epgMap, nowUtc),
+    ];
+    if (!ParentalControlService.instance.isAdultUnlocked) {
+      final filtered = rawChannels.where((c) {
+        if (c.maturity == 'TV-MA') return false;
+        return !ParentalControlService.instance.isAdultIptvText(c.name) &&
+            !ParentalControlService.instance.isAdultIptvText(c.group) &&
+            !ParentalControlService.instance.isAdultIptvText(c.currentProgram);
+      }).toList();
+      return (channels: filtered, total: total);
+    }
     return (
-      channels: [for (final r in rows) _mapLiveRowToEntry(r, epgMap, nowUtc)],
+      channels: rawChannels,
       total: total,
     );
   }
@@ -1955,7 +1987,7 @@ class FloxIptvDatabase {
         [...keys, nowMs, limit],
       );
       if (epgRows.isNotEmpty) {
-        return epgRows
+        final mapped = epgRows
             .map((er) => FloxEpgProgram(
                   channelId: (er['channel_id'] ?? '').toString(),
                   title: (er['title'] ?? '').toString(),
@@ -1970,6 +2002,13 @@ class FloxIptvDatabase {
                   ),
                 ))
             .toList();
+        if (!ParentalControlService.instance.isAdultUnlocked) {
+          return mapped
+              .where((p) =>
+                  !ParentalControlService.instance.isAdultIptvText(p.title))
+              .toList();
+        }
+        return mapped;
       }
     }
 
@@ -2045,9 +2084,15 @@ class FloxIptvDatabase {
         disp[gl] = g;
         map[gl] = (map[gl] ?? 0) + 1;
       }
-      return [
+      final groups = [
         for (final e in map.entries) FloxGroupCount(name: disp[e.key]!, count: e.value),
       ]..sort((a, b) => b.count.compareTo(a.count));
+      if (!ParentalControlService.instance.isAdultUnlocked) {
+        return groups
+            .where((g) => !ParentalControlService.instance.isAdultIptvText(g.name))
+            .toList();
+      }
+      return groups;
     }
 
     final rows = await db.rawQuery('''
@@ -2057,12 +2102,18 @@ class FloxIptvDatabase {
       GROUP BY group_lower
       ORDER BY cnt DESC
     ''');
-    return rows
+    final groups = rows
         .map((r) => FloxGroupCount(
               name: (r['group_name'] ?? 'VOD').toString(),
               count: (r['cnt'] as num?)?.toInt() ?? 0,
             ))
         .toList();
+    if (!ParentalControlService.instance.isAdultUnlocked) {
+      return groups
+          .where((g) => !ParentalControlService.instance.isAdultIptvText(g.name))
+          .toList();
+    }
+    return groups;
   }
 
   /// Fast indexed SQLite query for Provider Movies or Series with:
@@ -2086,6 +2137,16 @@ class FloxIptvDatabase {
       var list = List<Map<String, Object?>>.from(
         kind == 'series' ? _memSeries : _memMovies,
       );
+      if (!ParentalControlService.instance.isAdultUnlocked) {
+        list = list.where((r) {
+          final n = (r['name'] ?? '').toString();
+          final g = (r['group_name'] ?? '').toString();
+          final gen = (r['genre'] ?? '').toString();
+          return !ParentalControlService.instance.isAdultIptvText(n) &&
+              !ParentalControlService.instance.isAdultIptvText(g) &&
+              !ParentalControlService.instance.isAdultIptvText(gen);
+        }).toList();
+      }
       if (filterMode == 'hidden') {
         list = list.where((r) => ((r['is_hidden'] as num?)?.toInt() ?? 0) == 1).toList();
       } else {
@@ -2177,8 +2238,18 @@ class FloxIptvDatabase {
       [...args, limit, offset],
     );
 
+    final items = [for (final r in rows) FloxVodItem.fromDb(r, kind)];
+    if (!ParentalControlService.instance.isAdultUnlocked) {
+      final filtered = items
+          .where((v) =>
+              !ParentalControlService.instance.isAdultIptvText(v.name) &&
+              !ParentalControlService.instance.isAdultIptvText(v.group) &&
+              !ParentalControlService.instance.isAdultIptvText(v.genre))
+          .toList();
+      return (items: filtered, total: total);
+    }
     return (
-      items: [for (final r in rows) FloxVodItem.fromDb(r, kind)],
+      items: items,
       total: total,
     );
   }

@@ -22,6 +22,7 @@ import 'my_media_screen.dart';
 import 'player_screen.dart';
 import 'services/content_rating_service.dart';
 import 'services/home_layout_store.dart';
+import 'services/parental_control_service.dart';
 import 'services/update_service.dart';
 import 'services/watchlist_repository.dart';
 import 'sports_hub_screen.dart';
@@ -168,7 +169,7 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
   List<_CinemetaItem> popularSeries = [];
   List<_CinemetaItem> newSeries = [];
 
-  bool get _canAccessRestricted => _activeProfile?.canAccessAdultGenres ?? false;
+  bool get _canAccessRestricted => ParentalControlService.instance.isAdultUnlocked;
 
   @override
   void initState() {
@@ -182,7 +183,7 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
       if (mounted && isMenuOpen) setState(() {});
     });
     _heroAutoAdvanceTimer =
-        Timer.periodic(const Duration(milliseconds: 6500), (_) {
+        Timer.periodic(const Duration(milliseconds: 2500), (_) {
       if (!mounted ||
           selectedMenuIndex != 1 ||
           isMenuOpen ||
@@ -591,19 +592,32 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
     if (tmdbKey.isNotEmpty) {
       Future<void> fetchTmdbHero(String path, String mediaType, String prefix) async {
         try {
-          final uri = Uri.https('api.themoviedb.org', path, {
-            'api_key': tmdbKey,
-            'language': 'en-US',
-            'page': '1',
-          });
-          final res = await http.get(uri).timeout(const Duration(seconds: 6));
+          final req = FloxIptvIngestionService.buildTmdbRequest(
+            path,
+            queryParameters: const {
+              'language': 'en-US',
+              'page': '1',
+            },
+            apiKeyOrToken: tmdbKey,
+          );
+          final res = await http
+              .get(req.uri, headers: req.headers)
+              .timeout(const Duration(seconds: 6));
           if (res.statusCode != 200) return;
           final dec = jsonDecode(res.body);
           final results = (dec is Map && dec['results'] is List)
               ? (dec['results'] as List)
               : const [];
-          for (final raw in results.take(2)) {
+          for (final raw in results.take(4)) {
             if (raw is! Map) continue;
+            final rawMap = Map<String, dynamic>.from(raw);
+            if (!ParentalControlService.instance.isAdultUnlocked &&
+                ParentalControlService.instance.isAdultTmdbItem(rawMap)) {
+              continue;
+            }
+            if (slides.where((s) => s.mediaType == mediaType).length >= 2) {
+              break;
+            }
             final title = (raw['title'] ?? raw['name'] ?? '').toString().trim();
             final backdropPath = (raw['backdrop_path'] ?? '').toString().trim();
             final posterPath = (raw['poster_path'] ?? '').toString().trim();
@@ -1959,126 +1973,30 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
                         ),
                       if (heroItems.length > 1) ...[
                         const SizedBox(height: 16),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            FloxTvFocusable(
-                              borderRadius: BorderRadius.circular(14),
-                              onTap: () => setState(() {
-                                heroIndex = (heroIndex - 1 + heroItems.length) %
-                                    heroItems.length;
-                              }),
-                              onKeyEvent: (_, event) {
-                                if (event is! KeyDownEvent) {
-                                  return KeyEventResult.ignored;
-                                }
-                                if (event.logicalKey ==
-                                    LogicalKeyboardKey.arrowDown) {
-                                  _moveDownFromHeroActions();
-                                  return KeyEventResult.handled;
-                                }
-                                if (event.logicalKey ==
-                                    LogicalKeyboardKey.arrowUp) {
-                                  if (_heroPlayNode.canRequestFocus) {
-                                    _heroPlayNode.requestFocus();
-                                  }
-                                  return KeyEventResult.handled;
-                                }
-                                return KeyEventResult.ignored;
-                              },
-                              builder: (_, focused) => Container(
-                                padding: const EdgeInsets.all(5),
-                                decoration: BoxDecoration(
-                                  color: focused
-                                      ? _tvAccent.withValues(alpha: 0.25)
-                                      : Colors.black.withValues(alpha: 0.4),
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: focused
-                                        ? _tvAccent
-                                        : Colors.white24,
+                        ExcludeFocus(
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: List.generate(heroItems.length, (i) {
+                              final active =
+                                  (heroIndex % heroItems.length) == i;
+                              return GestureDetector(
+                                onTap: () => setState(() => heroIndex = i),
+                                child: AnimatedContainer(
+                                  duration: const Duration(milliseconds: 140),
+                                  curve: Curves.easeOut,
+                                  margin: const EdgeInsets.symmetric(
+                                    horizontal: 4,
+                                  ),
+                                  width: active ? 18 : 6,
+                                  height: 6,
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(3),
+                                    color: active ? _tvAccent : Colors.white24,
                                   ),
                                 ),
-                                child: Icon(
-                                  Icons.chevron_left_rounded,
-                                  size: 16,
-                                  color: focused ? _tvAccent : Colors.white70,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            ExcludeFocus(
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: List.generate(heroItems.length, (i) {
-                                  final active =
-                                      (heroIndex % heroItems.length) == i;
-                                  return GestureDetector(
-                                    onTap: () => setState(() => heroIndex = i),
-                                    child: AnimatedContainer(
-                                      duration:
-                                          const Duration(milliseconds: 140),
-                                      curve: Curves.easeOut,
-                                      margin: const EdgeInsets.symmetric(
-                                        horizontal: 4,
-                                      ),
-                                      width: active ? 18 : 6,
-                                      height: 6,
-                                      decoration: BoxDecoration(
-                                        borderRadius: BorderRadius.circular(3),
-                                        color:
-                                            active ? _tvAccent : Colors.white24,
-                                      ),
-                                    ),
-                                  );
-                                }),
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            FloxTvFocusable(
-                              borderRadius: BorderRadius.circular(14),
-                              onTap: () => setState(() {
-                                heroIndex = (heroIndex + 1) % heroItems.length;
-                              }),
-                              onKeyEvent: (_, event) {
-                                if (event is! KeyDownEvent) {
-                                  return KeyEventResult.ignored;
-                                }
-                                if (event.logicalKey ==
-                                    LogicalKeyboardKey.arrowDown) {
-                                  _moveDownFromHeroActions();
-                                  return KeyEventResult.handled;
-                                }
-                                if (event.logicalKey ==
-                                    LogicalKeyboardKey.arrowUp) {
-                                  if (_heroPlayNode.canRequestFocus) {
-                                    _heroPlayNode.requestFocus();
-                                  }
-                                  return KeyEventResult.handled;
-                                }
-                                return KeyEventResult.ignored;
-                              },
-                              builder: (_, focused) => Container(
-                                padding: const EdgeInsets.all(5),
-                                decoration: BoxDecoration(
-                                  color: focused
-                                      ? _tvAccent.withValues(alpha: 0.25)
-                                      : Colors.black.withValues(alpha: 0.4),
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: focused
-                                        ? _tvAccent
-                                        : Colors.white24,
-                                  ),
-                                ),
-                                child: Icon(
-                                  Icons.chevron_right_rounded,
-                                  size: 16,
-                                  color: focused ? _tvAccent : Colors.white70,
-                                ),
-                              ),
-                            ),
-                          ],
+                              );
+                            }),
+                          ),
                         ),
                       ],
                     ],
@@ -2393,7 +2311,6 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
         return FloxServicesRailSection(
           title: 'Indian OTT',
           customServices: FloxWatchProviderCatalog.indianOttServices,
-          allOttService: FloxWatchProviderCatalog.allIndianOttSpec,
           orderStorageKey: 'indian_ott',
           firstCardFocusNode:
               isFirst ? _firstCatalogCardNode : _indianOttFirstNode,
@@ -2410,7 +2327,6 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
         return FloxServicesRailSection(
           title: 'Rest of the World OTT',
           customServices: FloxWatchProviderCatalog.restOfWorldOttServices,
-          allOttService: FloxWatchProviderCatalog.allWorldOttSpec,
           orderStorageKey: 'world_ott',
           firstCardFocusNode:
               isFirst ? _firstCatalogCardNode : _worldOttFirstNode,
@@ -4303,29 +4219,25 @@ class _HomeLiveTvCardState extends State<_HomeLiveTvCard> {
                           Row(
                             children: [
                               Container(
-                                width: 42,
-                                height: 42,
+                                width: 96,
+                                height: 48,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 4,
+                                ),
                                 decoration: BoxDecoration(
-                                  color: Colors.white.withValues(alpha: 0.08),
+                                  color: Colors.white.withValues(alpha: 0.06),
                                   borderRadius: BorderRadius.circular(8),
                                   border: Border.all(color: Colors.white12),
                                 ),
                                 clipBehavior: Clip.antiAlias,
                                 child: widget.channel.logoUrl.isNotEmpty
-                                    ? Image.network(
-                                        widget.channel.logoUrl,
-                                        fit: BoxFit.contain,
-                                        webHtmlElementStrategy:
-                                            WebHtmlElementStrategy.prefer,
-                                        errorBuilder: (_, _, _) => const Icon(
-                                          Icons.live_tv_rounded,
-                                          size: 20,
-                                          color: Color(0xFF38BDF8),
-                                        ),
+                                    ? _HomeChannelLogoImage(
+                                        url: widget.channel.logoUrl,
                                       )
                                     : const Icon(
                                         Icons.live_tv_rounded,
-                                        size: 20,
+                                        size: 22,
                                         color: Color(0xFF38BDF8),
                                       ),
                               ),
@@ -4413,6 +4325,65 @@ class _HomeLiveTvCardState extends State<_HomeLiveTvCard> {
           );
         },
       ),
+    );
+  }
+}
+
+class _HomeChannelLogoImage extends StatefulWidget {
+  final String url;
+  const _HomeChannelLogoImage({required this.url});
+
+  @override
+  State<_HomeChannelLogoImage> createState() => _HomeChannelLogoImageState();
+}
+
+class _HomeChannelLogoImageState extends State<_HomeChannelLogoImage> {
+  bool _useCorsProxy = false;
+  bool _failed = false;
+
+  @override
+  void didUpdateWidget(covariant _HomeChannelLogoImage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.url != widget.url) {
+      _useCorsProxy = false;
+      _failed = false;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final trimmed = widget.url.trim();
+    if (_failed || trimmed.isEmpty) {
+      return const Icon(
+        Icons.live_tv_rounded,
+        size: 22,
+        color: Color(0xFF38BDF8),
+      );
+    }
+    final resolvedUrl = (_useCorsProxy && kIsWeb)
+        ? 'https://wsrv.nl/?url=${Uri.encodeComponent(trimmed)}'
+        : trimmed;
+    return Image.network(
+      resolvedUrl,
+      fit: BoxFit.contain,
+      filterQuality: FilterQuality.high,
+      webHtmlElementStrategy: WebHtmlElementStrategy.prefer,
+      errorBuilder: (_, _, _) {
+        if (kIsWeb && !_useCorsProxy) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) setState(() => _useCorsProxy = true);
+          });
+          return const SizedBox.shrink();
+        }
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) setState(() => _failed = true);
+        });
+        return const Icon(
+          Icons.live_tv_rounded,
+          size: 22,
+          color: Color(0xFF38BDF8),
+        );
+      },
     );
   }
 }

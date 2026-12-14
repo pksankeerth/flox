@@ -9,6 +9,8 @@ import 'flox_media_engine.dart';
 import 'iptv_ingestion.dart';
 import 'iptv_service.dart';
 import 'playback_provider_service.dart';
+import 'services/content_rating_service.dart';
+import 'services/parental_control_service.dart';
 import 'services/subtitle_autoselect_service.dart';
 import 'services/watchlist_repository.dart';
 import 'settings_screen.dart';
@@ -274,6 +276,31 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
     if (_isSeriesContent) {
       unawaited(_hydrateSeriesEpisodesIfNeeded());
     }
+    final cachedCert = widget.mediaId.trim().isNotEmpty
+        ? FloxContentRatingService.instance
+            .getCachedSync(widget.mediaId, isTv: _isSeriesContent)
+        : null;
+    if (ParentalControlService.instance.shouldBlockPlayback(
+      title: widget.title,
+      group: '${widget.subtitle} ${widget.guideSummary ?? ''}',
+      certification: cachedCert ?? '',
+    )) {
+      _exiting = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            backgroundColor: Color(0xFF7F1D1D),
+            content: Text(
+              'Blocked by Parental Controls. Enter a PIN-locked profile to play restricted content.',
+            ),
+          ),
+        );
+        Navigator.of(context).maybePop();
+      });
+      return;
+    }
+
     _scheduleOsdHide();
     _startStallWatchdog(resetPosition: true);
     _bootPlayback();
