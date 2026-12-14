@@ -18,7 +18,6 @@ import 'discover_screen.dart';
 import 'flox_logo.dart';
 import 'flox_services_rail.dart';
 import 'flox_version_service.dart';
-import 'my_media_screen.dart';
 import 'player_screen.dart';
 import 'services/content_rating_service.dart';
 import 'services/home_layout_store.dart';
@@ -106,7 +105,6 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
     _MenuEntry(label: 'Discover', icon: Icons.explore_outlined),
     _MenuEntry(label: 'IPTV', icon: Icons.live_tv_rounded),
     _MenuEntry(label: 'Sports Hub', icon: Icons.sports_soccer_rounded),
-    _MenuEntry(label: 'Cloud', icon: Icons.cloud_outlined),
     _MenuEntry(label: 'Addons', icon: Icons.extension_rounded),
     _MenuEntry(label: 'Watchlist', icon: Icons.bookmark_rounded),
     _MenuEntry(label: 'Settings', icon: Icons.settings_rounded),
@@ -372,7 +370,7 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
       _focusedDrawerIndex = index;
       isMenuOpen = false;
       if (index != 4) _openedSportsHubFromSettings = false;
-      if (index != 8) _settingsInitialCategory = 0;
+      if (index != 7) _settingsInitialCategory = 0;
     });
   }
 
@@ -1301,44 +1299,25 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
                                                   _openedSportsHubFromSettings =
                                                       false;
                                                   _settingsInitialCategory = 9;
-                                                  selectedMenuIndex = 8;
+                                                  selectedMenuIndex = 7;
                                                 })
                                             : _openMenuDrawer,
                                   )
                                 : selectedMenuIndex == 5
-                                    ? FloxMyMediaScreen(
-                                        onPlayStream:
-                                            (title, streamUrl, posterUrl) {
-                                          Navigator.of(context).push(
-                                            MaterialPageRoute(
-                                              builder: (_) => FloxPlayerScreen(
-                                                title: title,
-                                                subtitle:
-                                                    'Cloud • Direct Stream',
-                                                streamUrl: streamUrl,
-                                                mediaId:
-                                                    'mymedia_${title.hashCode}',
-                                                mediaType: 'movie',
-                                              ),
-                                            ),
-                                          );
-                                        },
-                                      )
+                                    ? _buildAddonsHubView()
                                     : selectedMenuIndex == 6
-                                        ? _buildAddonsHubView()
-                                        : selectedMenuIndex == 7
-                                            ? FloxWatchlistScreen(
-                                                onBackToHome: () =>
-                                                    _selectMenuIndex(1),
-                                                onMoveUpToNav: () {
-                                                  if (_homeMenuPillNode
-                                                      .canRequestFocus) {
-                                                    _homeMenuPillNode
-                                                        .requestFocus();
-                                                  }
-                                                },
-                                              )
-                                            : FloxSettingsScreen(
+                                        ? FloxWatchlistScreen(
+                                            onBackToHome: () =>
+                                                _selectMenuIndex(1),
+                                            onMoveUpToNav: () {
+                                              if (_homeMenuPillNode
+                                                  .canRequestFocus) {
+                                                _homeMenuPillNode
+                                                    .requestFocus();
+                                              }
+                                            },
+                                          )
+                                        : FloxSettingsScreen(
                                             initialCategoryIndex:
                                                 _settingsInitialCategory,
                                             onOpenSportsHub: () => setState(() {
@@ -1396,7 +1375,7 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
                                   alwaysShowLabel: true,
                                   showUpdateBadge:
                                       UpdateService.instance.hasUpdate,
-                                  onTap: () => _selectMenuIndex(8),
+                                  onTap: () => _selectMenuIndex(7),
                                   onMoveLeft: () {
                                     if (_homeMenuPillNode.canRequestFocus) {
                                       _homeMenuPillNode.requestFocus();

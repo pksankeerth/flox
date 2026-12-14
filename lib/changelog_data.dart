@@ -13,6 +13,15 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.2.24',
+      title: 'Navigation Cleanup: Removed Cloud Screen & Destination',
+      changes: [
+        'Removed the Cloud screen (Emby, Jellyfin, Silo, WebDAV, IPTV VOD cloud browser views) and its navigation drawer destination and route mapping from FloxHomeScreen',
+        'Re-indexed remaining navigation destinations (Search, Home, Discover, IPTV, Sports Hub, Addons, Watchlist, Settings) and verified 4-way Fire TV D-pad focus traversal',
+        'Preserved all shared background services (Debrid stream resolution, Watchlist sync, Settings backup/restore, Xtream/M3U IPTV VOD repositories, and Parental Control state)',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.2.23',
       title: 'PIN-Gated Parental Control, Profile Sorting, 2.5s Hero Banner & Multi-Row OTT Grids',
       changes: [
