@@ -13,6 +13,15 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.2.22',
+      title: 'IPTV Groups Inset, 3-Tab Switcher D-Pad Fix & Recently Watched Removal',
+      changes: [
+        'Added safe inset to the IPTV top bar Groups button and slide-out Groups/App Rail drawers so the header, mode tabs, and top categories clear the outer Home button rail',
+        'Unified the 3-tab mode switcher (Live TV | Movies | Series) across Live TV, Movies, and Series views with deterministic 4-way Fire TV D-pad Left/Right focus traversal',
+        'Removed the Recently Watched filter and section from the IPTV screen sidebar and channel queries',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.2.21',
       title: 'Sports HUB 17% Rail, Real Team Logos, Verified IPTV Matching & Single-Row Player Bar',
       changes: [

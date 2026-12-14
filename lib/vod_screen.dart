@@ -78,6 +78,13 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
 
   final TextEditingController _searchCtrl = TextEditingController();
   final ScrollController _gridScroll = ScrollController();
+  final FocusNode _modeLiveFocus = FocusNode(debugLabel: 'flox_vod_mode_live');
+  final FocusNode _modeMoviesFocus =
+      FocusNode(debugLabel: 'flox_vod_mode_movies');
+  final FocusNode _modeSeriesFocus =
+      FocusNode(debugLabel: 'flox_vod_mode_series');
+  final FocusNode _firstRailItemFocus =
+      FocusNode(debugLabel: 'flox_vod_rail_first');
 
   @override
   void initState() {
@@ -93,6 +100,10 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
     FloxIptvDatabase.instance.revision.removeListener(_onDbChanged);
     _gridScroll.dispose();
     _searchCtrl.dispose();
+    _modeLiveFocus.dispose();
+    _modeMoviesFocus.dispose();
+    _modeSeriesFocus.dispose();
+    _firstRailItemFocus.dispose();
     super.dispose();
   }
 
@@ -171,6 +182,14 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
       _totalCount = res.total;
       _loadingMore = false;
     });
+  }
+
+  void _returnToLiveTv() {
+    if (widget.onBack != null) {
+      widget.onBack!();
+    } else {
+      Navigator.of(context).maybePop();
+    }
   }
 
   void _switchKind(String nextKind) {
@@ -332,25 +351,103 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
             ),
           ),
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14),
-            child: Row(
-              children: [
-                Expanded(
-                  child: _VodTogglePill(
-                    label: 'Movies',
-                    selected: _kind == 'movie',
-                    onPressed: () => _switchKind('movie'),
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            child: FocusTraversalGroup(
+              policy: OrderedTraversalPolicy(),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: FocusTraversalOrder(
+                      order: const NumericFocusOrder(0),
+                      child: _VodTogglePill(
+                        focusNode: _modeLiveFocus,
+                        label: 'Live TV',
+                        selected: false,
+                        onKeyEvent: (_, event) {
+                          if (event is! KeyDownEvent &&
+                              event is! KeyRepeatEvent) {
+                            return KeyEventResult.ignored;
+                          }
+                          if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
+                            _modeMoviesFocus.requestFocus();
+                            return KeyEventResult.handled;
+                          }
+                          if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
+                            return KeyEventResult.handled;
+                          }
+                          if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
+                            _firstRailItemFocus.requestFocus();
+                            return KeyEventResult.handled;
+                          }
+                          return KeyEventResult.ignored;
+                        },
+                        onPressed: _returnToLiveTv,
+                      ),
+                    ),
                   ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: _VodTogglePill(
-                    label: 'Series',
-                    selected: _kind == 'series',
-                    onPressed: () => _switchKind('series'),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: FocusTraversalOrder(
+                      order: const NumericFocusOrder(1),
+                      child: _VodTogglePill(
+                        focusNode: _modeMoviesFocus,
+                        label: 'Movies',
+                        selected: _kind == 'movie',
+                        onKeyEvent: (_, event) {
+                          if (event is! KeyDownEvent &&
+                              event is! KeyRepeatEvent) {
+                            return KeyEventResult.ignored;
+                          }
+                          if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
+                            _modeLiveFocus.requestFocus();
+                            return KeyEventResult.handled;
+                          }
+                          if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
+                            _modeSeriesFocus.requestFocus();
+                            return KeyEventResult.handled;
+                          }
+                          if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
+                            _firstRailItemFocus.requestFocus();
+                            return KeyEventResult.handled;
+                          }
+                          return KeyEventResult.ignored;
+                        },
+                        onPressed: () => _switchKind('movie'),
+                      ),
+                    ),
                   ),
-                ),
-              ],
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: FocusTraversalOrder(
+                      order: const NumericFocusOrder(2),
+                      child: _VodTogglePill(
+                        focusNode: _modeSeriesFocus,
+                        label: 'Series',
+                        selected: _kind == 'series',
+                        onKeyEvent: (_, event) {
+                          if (event is! KeyDownEvent &&
+                              event is! KeyRepeatEvent) {
+                            return KeyEventResult.ignored;
+                          }
+                          if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
+                            _modeMoviesFocus.requestFocus();
+                            return KeyEventResult.handled;
+                          }
+                          if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
+                            return KeyEventResult.handled;
+                          }
+                          if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
+                            _firstRailItemFocus.requestFocus();
+                            return KeyEventResult.handled;
+                          }
+                          return KeyEventResult.ignored;
+                        },
+                        onPressed: () => _switchKind('series'),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
           const SizedBox(height: 12),
@@ -359,9 +456,14 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
               padding: const EdgeInsets.symmetric(horizontal: 10),
               children: [
                 _VodRailRow(
+                  focusNode: _firstRailItemFocus,
                   icon: Icons.search,
                   label: 'Search',
                   selected: _showSearchBar || _searchQuery.isNotEmpty,
+                  onArrowUp: () {
+                    (_kind == 'series' ? _modeSeriesFocus : _modeMoviesFocus)
+                        .requestFocus();
+                  },
                   onPressed: () => setState(() => _showSearchBar = !_showSearchBar),
                 ),
                 _VodRailRow(
@@ -682,13 +784,17 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
 }
 
 class _VodTogglePill extends StatefulWidget {
+  final FocusNode? focusNode;
   final String label;
   final bool selected;
+  final KeyEventResult Function(FocusNode, KeyEvent)? onKeyEvent;
   final VoidCallback onPressed;
 
   const _VodTogglePill({
+    this.focusNode,
     required this.label,
     required this.selected,
+    this.onKeyEvent,
     required this.onPressed,
   });
 
@@ -702,11 +808,13 @@ class _VodTogglePillState extends State<_VodTogglePill> {
   @override
   Widget build(BuildContext context) {
     return FloxTvFocusable(
+      focusNode: widget.focusNode,
       onFocusChange: (f) => setState(() => _focused = f),
+      onKeyEvent: widget.onKeyEvent,
       onTap: widget.onPressed,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 120),
-        padding: const EdgeInsets.symmetric(vertical: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
         alignment: Alignment.center,
         decoration: BoxDecoration(
           color: widget.selected
@@ -724,9 +832,11 @@ class _VodTogglePillState extends State<_VodTogglePill> {
         ),
         child: Text(
           widget.label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
           style: TextStyle(
             color: widget.selected || _focused ? Colors.white : Colors.white70,
-            fontSize: 13,
+            fontSize: 12,
             fontWeight: FontWeight.w800,
           ),
         ),
@@ -736,17 +846,21 @@ class _VodTogglePillState extends State<_VodTogglePill> {
 }
 
 class _VodRailRow extends StatefulWidget {
+  final FocusNode? focusNode;
   final IconData icon;
   final String label;
   final String? countText;
   final bool selected;
+  final VoidCallback? onArrowUp;
   final VoidCallback onPressed;
 
   const _VodRailRow({
+    this.focusNode,
     required this.icon,
     required this.label,
     this.countText,
     required this.selected,
+    this.onArrowUp,
     required this.onPressed,
   });
 
@@ -762,7 +876,17 @@ class _VodRailRowState extends State<_VodRailRow> {
     return Padding(
       padding: const EdgeInsets.only(bottom: 4),
       child: FloxTvFocusable(
+        focusNode: widget.focusNode,
         onFocusChange: (f) => setState(() => _focused = f),
+        onKeyEvent: (_, event) {
+          if (event is KeyDownEvent &&
+              event.logicalKey == LogicalKeyboardKey.arrowUp &&
+              widget.onArrowUp != null) {
+            widget.onArrowUp!();
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.ignored;
+        },
         onTap: widget.onPressed,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 110),

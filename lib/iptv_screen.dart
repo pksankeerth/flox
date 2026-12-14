@@ -115,7 +115,6 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
   String _selectedProvider = 'All';
   String _selectedGroup = 'All';
   bool _favoritesOnly = false;
-  bool _recentlyWatchedOnly = false;
   bool _sportsOnly = false;
   String _sportsRegion = 'All Regions';
   String _sportsLeague = 'All Sports';
@@ -306,7 +305,6 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
         group: _selectedGroup,
         providerName: _selectedProvider,
         favoritesOnly: _favoritesOnly,
-        recentlyWatchedOnly: _recentlyWatchedOnly,
         sportsOnly: _sportsOnly,
         sportsRegion: _sportsRegion,
         sportsLeague: _sportsLeague,
@@ -355,7 +353,6 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
       group: _selectedGroup,
       providerName: _selectedProvider,
       favoritesOnly: _favoritesOnly,
-      recentlyWatchedOnly: _recentlyWatchedOnly,
       sportsOnly: _sportsOnly,
       sportsRegion: _sportsRegion,
       sportsLeague: _sportsLeague,
@@ -571,7 +568,6 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
 
   String get _activeCategoryHeading {
     if (_favoritesOnly) return 'Favorites';
-    if (_recentlyWatchedOnly) return 'Recently watched';
     if (_sportsOnly) {
       final parts = ['Sports'];
       if (_sportsRegion != 'All Regions') parts.add(_sportsRegion);
@@ -724,6 +720,8 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
           // Header strip: Brand + Drawer Hint + Provider Dropdown + Active Category Count + Clock/Sync
           Row(
             children: [
+              // Clear outer left Home pill button when embedded in FloxHomeScreen
+              if (widget.onBackToChannels != null) const SizedBox(width: 124),
               _LiveChipPill(
                 icon: Icons.menu,
                 label: 'Groups',
@@ -835,13 +833,11 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
                 _LiveChipPill(
                   label: 'All',
                   selected: !_favoritesOnly &&
-                      !_recentlyWatchedOnly &&
                       !_sportsOnly &&
                       _selectedGroup == 'All',
                   onPressed: () {
                     setState(() {
                       _favoritesOnly = false;
-                      _recentlyWatchedOnly = false;
                       _sportsOnly = false;
                       _selectedGroup = 'All';
                     });
@@ -856,7 +852,6 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
                   onPressed: () {
                     setState(() {
                       _favoritesOnly = true;
-                      _recentlyWatchedOnly = false;
                       _sportsOnly = false;
                       _selectedGroup = 'Favorites';
                     });
@@ -873,7 +868,6 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
                     setState(() {
                       _sportsOnly = true;
                       _favoritesOnly = false;
-                      _recentlyWatchedOnly = false;
                       _selectedGroup = 'Sports';
                     });
                     unawaited(_reloadGroupsAndChannels(resetScroll: true));
@@ -885,13 +879,11 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
                     label: '${g.name} (${g.count})',
                     selected: !_sportsOnly &&
                         !_favoritesOnly &&
-                        !_recentlyWatchedOnly &&
                         _selectedGroup == g.name,
                     onPressed: () {
                       setState(() {
                         _sportsOnly = false;
                         _favoritesOnly = false;
-                        _recentlyWatchedOnly = false;
                         _selectedGroup = g.name;
                       });
                       unawaited(_reloadGroupsAndChannels(resetScroll: true));
@@ -1422,9 +1414,11 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
     );
   }
 
-  /// Step 1 Drawer: Groups / Categories Drawer (`FLOX` header, `Live | Movies | Series`
-  /// pills, `All channels`, `Favourites`, `Recently watched`, pinned & provider groups).
+  /// Step 1 Drawer: Groups / Categories Drawer (`FLOX` header, `Live TV | Movies | Series`
+  /// pills, `All channels`, `Favourites`, pinned & provider groups).
   Widget _buildGroupsDrawer() {
+    // Clear the floating Home pill button in FloxHomeScreen when Step 1 drawer is at left: 0.
+    final topHeaderInset = widget.onBackToChannels != null ? 68.0 : 16.0;
     return Container(
       decoration: BoxDecoration(
         color: const Color(0xFF0E1525),
@@ -1442,7 +1436,7 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
+            padding: EdgeInsets.fromLTRB(16, topHeaderInset, 16, 10),
             child: Row(
               children: [
                 Text(
@@ -1477,10 +1471,12 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
                       order: const NumericFocusOrder(0),
                       child: _LiveChipPill(
                         focusNode: _drawerModeLiveFocus,
-                        label: 'Live',
+                        label: 'Live TV',
+                        compact: true,
                         selected: true,
                         onKeyEvent: (_, event) {
-                          if (event is! KeyDownEvent) {
+                          if (event is! KeyDownEvent &&
+                              event is! KeyRepeatEvent) {
                             return KeyEventResult.ignored;
                           }
                           if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
@@ -1508,9 +1504,11 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
                       child: _LiveChipPill(
                         focusNode: _drawerModeMoviesFocus,
                         label: 'Movies',
+                        compact: true,
                         selected: false,
                         onKeyEvent: (_, event) {
-                          if (event is! KeyDownEvent) {
+                          if (event is! KeyDownEvent &&
+                              event is! KeyRepeatEvent) {
                             return KeyEventResult.ignored;
                           }
                           if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
@@ -1538,9 +1536,11 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
                       child: _LiveChipPill(
                         focusNode: _drawerModeSeriesFocus,
                         label: 'Series',
+                        compact: true,
                         selected: false,
                         onKeyEvent: (_, event) {
-                          if (event is! KeyDownEvent) {
+                          if (event is! KeyDownEvent &&
+                              event is! KeyRepeatEvent) {
                             return KeyEventResult.ignored;
                           }
                           if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
@@ -1575,7 +1575,6 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
                   icon: Icons.live_tv,
                   label: 'All channels',
                   selected: !_favoritesOnly &&
-                      !_recentlyWatchedOnly &&
                       !_sportsOnly &&
                       _selectedGroup == 'All',
                   onArrowUp: () => _drawerModeLiveFocus.requestFocus(),
@@ -1584,7 +1583,6 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
                   onTap: () {
                     setState(() {
                       _favoritesOnly = false;
-                      _recentlyWatchedOnly = false;
                       _sportsOnly = false;
                       _selectedGroup = 'All';
                       _drawerStep = 0;
@@ -1602,23 +1600,6 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
                   onTap: () {
                     setState(() {
                       _favoritesOnly = true;
-                      _recentlyWatchedOnly = false;
-                      _sportsOnly = false;
-                      _drawerStep = 0;
-                    });
-                    unawaited(_reloadGroupsAndChannels(resetScroll: true));
-                  },
-                ),
-                _DrawerRowItem(
-                  icon: Icons.history,
-                  label: 'Recently watched',
-                  selected: _recentlyWatchedOnly,
-                  onArrowLeft: _stepDrawerOut,
-                  onArrowRight: _stepDrawerIn,
-                  onTap: () {
-                    setState(() {
-                      _recentlyWatchedOnly = true;
-                      _favoritesOnly = false;
                       _sportsOnly = false;
                       _drawerStep = 0;
                     });
@@ -1644,7 +1625,6 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
                     label: g.name,
                     countText: '${g.count}',
                     selected: !_favoritesOnly &&
-                        !_recentlyWatchedOnly &&
                         !_sportsOnly &&
                         _selectedGroup == g.name,
                     onArrowLeft: _stepDrawerOut,
@@ -1652,7 +1632,6 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
                     onTap: () {
                       setState(() {
                         _favoritesOnly = false;
-                        _recentlyWatchedOnly = false;
                         _sportsOnly = false;
                         _selectedGroup = g.name;
                         _drawerStep = 0;
@@ -1699,7 +1678,12 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+              padding: EdgeInsets.fromLTRB(
+                16,
+                widget.onBackToChannels != null ? 68 : 16,
+                16,
+                12,
+              ),
               child: Text(
                 'FLOX',
                 style: TextStyle(

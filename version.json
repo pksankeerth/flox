@@ -1,11 +1,11 @@
 {
   "app_name": "FLOX",
-  "version": "1.2.21",
-  "build_number": "50",
-  "buildNumber": 50,
+  "version": "1.2.22",
+  "build_number": "51",
+  "buildNumber": 51,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.21+50/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.21+50/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.21+50/app-release.apk",
-  "notes": "v1.2.21+50: Sports HUB 17% left rail with 2x3 country grid, cross-platform real team logos & hero banner polish, normalized IPTV channel matching & GET byte-range verification, and single-row player bottom control bar."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.22+51/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.22+51/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.22+51/app-release.apk",
+  "notes": "v1.2.22+51: Fixed IPTV Groups folder placement clear of the outer Home button rail, unified 3-tab Live TV | Movies | Series switcher with 4-way Fire TV D-pad Left/Right focus traversal, and removed Recently Watched from the IPTV sidebar."
 }
