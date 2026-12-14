@@ -2710,175 +2710,197 @@ class FloxPlayerBottomControlBar extends StatelessWidget {
           child: child,
         );
 
+    final chips = <Widget>[
+      wrapOrder(
+        _OsdChipButton(
+          focusNode: playFocusNode,
+          autofocus: true,
+          icon: isPlaying ? Icons.pause : Icons.play_arrow,
+          label: isPlaying ? 'Pause' : 'Play',
+          highlight: true,
+          onKeyEvent: (n, ev) => handleDeckKey(n, ev),
+          onPressed: onPlayPause,
+        ),
+      ),
+      if (showLiveZap) ...[
+        wrapOrder(
+          _OsdChipButton(
+            focusNode: prevFocusNode,
+            icon: Icons.skip_previous,
+            label: 'Prev Ch',
+            onKeyEvent: (n, ev) => handleDeckKey(n, ev),
+            onPressed: onPrevChannel,
+          ),
+        ),
+        wrapOrder(
+          _OsdChipButton(
+            focusNode: nextFocusNode,
+            icon: Icons.skip_next,
+            label: 'Next Ch',
+            onKeyEvent: (n, ev) => handleDeckKey(n, ev),
+            onPressed: onNextChannel,
+          ),
+        ),
+      ] else if (showVodSeek) ...[
+        wrapOrder(
+          _OsdChipButton(
+            focusNode: prevFocusNode,
+            icon: Icons.replay_10,
+            label: '-10s',
+            onKeyEvent: (n, ev) => handleDeckKey(n, ev),
+            onPressed: onSeekBackward,
+          ),
+        ),
+        wrapOrder(
+          _OsdChipButton(
+            focusNode: nextFocusNode,
+            icon: Icons.forward_10,
+            label: '+10s',
+            onKeyEvent: (n, ev) => handleDeckKey(n, ev),
+            onPressed: onSeekForward,
+          ),
+        ),
+      ],
+      if (showSeriesEp) ...[
+        wrapOrder(
+          _OsdChipButton(
+            focusNode: prevEpFocusNode,
+            icon: Icons.skip_previous_rounded,
+            label: 'Prev Ep',
+            enabled: canPrevEpisode,
+            onKeyEvent: (n, ev) => handleDeckKey(n, ev),
+            onPressed: onPrevEpisode,
+          ),
+        ),
+        wrapOrder(
+          _OsdChipButton(
+            focusNode: nextEpFocusNode,
+            icon: Icons.skip_next_rounded,
+            label: 'Next Ep',
+            enabled: canNextEpisode,
+            onKeyEvent: (n, ev) => handleDeckKey(n, ev),
+            onPressed: onNextEpisode,
+          ),
+        ),
+      ],
+      wrapOrder(
+        _OsdChipButton(
+          focusNode: muteFocusNode,
+          icon: isMuted ? Icons.volume_off : Icons.volume_up,
+          label: isMuted ? 'Unmute' : 'Mute',
+          highlight: isMuted,
+          onKeyEvent: (n, ev) => handleDeckKey(n, ev),
+          onPressed: onToggleMute,
+        ),
+      ),
+      wrapOrder(
+        _OsdChipButton(
+          focusNode: volDownFocusNode,
+          icon: Icons.volume_down,
+          label: 'Vol -',
+          onKeyEvent: (n, ev) => handleDeckKey(n, ev),
+          onPressed: onVolumeDown,
+        ),
+      ),
+      wrapOrder(
+        _OsdChipButton(
+          focusNode: volUpFocusNode,
+          icon: Icons.volume_up_rounded,
+          label: 'Vol +',
+          onKeyEvent: (n, ev) => handleDeckKey(n, ev),
+          onPressed: onVolumeUp,
+        ),
+      ),
+      wrapOrder(
+        _OsdChipButton(
+          focusNode: sourcesFocusNode,
+          icon: Icons.dns_outlined,
+          label: 'Sources',
+          onKeyEvent: (n, ev) => handleDeckKey(n, ev),
+          onPressed: onOpenSources,
+        ),
+      ),
+      if (showWatchlist)
+        wrapOrder(
+          _OsdChipButton(
+            focusNode: watchlistFocusNode,
+            icon: inWatchlist
+                ? Icons.bookmark_added
+                : Icons.bookmark_add_outlined,
+            label: inWatchlist ? 'In Watchlist' : '+ Watchlist',
+            highlight: inWatchlist,
+            onKeyEvent: (n, ev) => handleDeckKey(n, ev),
+            onPressed: onToggleWatchlist,
+          ),
+        ),
+      wrapOrder(
+        _OsdChipButton(
+          focusNode: audioFocusNode,
+          icon: Icons.audiotrack,
+          label: 'Audio',
+          onKeyEvent: (n, ev) => handleDeckKey(n, ev),
+          onPressed: onOpenAudio,
+        ),
+      ),
+      wrapOrder(
+        _OsdChipButton(
+          focusNode: subFocusNode,
+          icon: Icons.subtitles,
+          label: 'Subtitles',
+          onKeyEvent: (n, ev) => handleDeckKey(n, ev),
+          onPressed: onOpenSubtitles,
+        ),
+      ),
+      wrapOrder(
+        _OsdChipButton(
+          focusNode: aspectFocusNode,
+          icon: Icons.aspect_ratio,
+          label: 'Aspect: $aspectLabel',
+          onKeyEvent: (n, ev) => handleDeckKey(n, ev),
+          onPressed: onCycleAspect,
+        ),
+      ),
+      wrapOrder(
+        _OsdChipButton(
+          focusNode: vlcFocusNode,
+          icon: Icons.open_in_new,
+          label: 'Open in VLC',
+          highlight: true,
+          onKeyEvent: (n, ev) => handleDeckKey(n, ev),
+          onPressed: onOpenInVlc,
+        ),
+      ),
+    ];
+
+    final singleRow = Row(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        for (int i = 0; i < chips.length; i++) ...[
+          if (i > 0) const SizedBox(width: 6),
+          chips[i],
+        ],
+      ],
+    );
+
     return FocusTraversalGroup(
       policy: OrderedTraversalPolicy(),
       child: SizedBox(
         width: double.infinity,
-        child: Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            wrapOrder(
-              _OsdChipButton(
-                focusNode: playFocusNode,
-                autofocus: true,
-                icon: isPlaying ? Icons.pause : Icons.play_arrow,
-                label: isPlaying ? 'Pause' : 'Play',
-                highlight: true,
-                onKeyEvent: (n, ev) => handleDeckKey(n, ev),
-                onPressed: onPlayPause,
-              ),
-            ),
-            if (showLiveZap) ...[
-              wrapOrder(
-                _OsdChipButton(
-                  focusNode: prevFocusNode,
-                  icon: Icons.skip_previous,
-                  label: 'Prev Ch',
-                  onKeyEvent: (n, ev) => handleDeckKey(n, ev),
-                  onPressed: onPrevChannel,
-                ),
-              ),
-              wrapOrder(
-                _OsdChipButton(
-                  focusNode: nextFocusNode,
-                  icon: Icons.skip_next,
-                  label: 'Next Ch',
-                  onKeyEvent: (n, ev) => handleDeckKey(n, ev),
-                  onPressed: onNextChannel,
-                ),
-              ),
-            ] else if (showVodSeek) ...[
-              wrapOrder(
-                _OsdChipButton(
-                  focusNode: prevFocusNode,
-                  icon: Icons.replay_10,
-                  label: '-10s',
-                  onKeyEvent: (n, ev) => handleDeckKey(n, ev),
-                  onPressed: onSeekBackward,
-                ),
-              ),
-              wrapOrder(
-                _OsdChipButton(
-                  focusNode: nextFocusNode,
-                  icon: Icons.forward_10,
-                  label: '+10s',
-                  onKeyEvent: (n, ev) => handleDeckKey(n, ev),
-                  onPressed: onSeekForward,
-                ),
-              ),
-            ],
-            if (showSeriesEp) ...[
-              wrapOrder(
-                _OsdChipButton(
-                  focusNode: prevEpFocusNode,
-                  icon: Icons.skip_previous_rounded,
-                  label: 'Prev Ep',
-                  enabled: canPrevEpisode,
-                  onKeyEvent: (n, ev) => handleDeckKey(n, ev),
-                  onPressed: onPrevEpisode,
-                ),
-              ),
-              wrapOrder(
-                _OsdChipButton(
-                  focusNode: nextEpFocusNode,
-                  icon: Icons.skip_next_rounded,
-                  label: 'Next Ep',
-                  enabled: canNextEpisode,
-                  onKeyEvent: (n, ev) => handleDeckKey(n, ev),
-                  onPressed: onNextEpisode,
-                ),
-              ),
-            ],
-            wrapOrder(
-              _OsdChipButton(
-                focusNode: muteFocusNode,
-                icon: isMuted ? Icons.volume_off : Icons.volume_up,
-                label: isMuted ? 'Unmute' : 'Mute',
-                highlight: isMuted,
-                onKeyEvent: (n, ev) => handleDeckKey(n, ev),
-                onPressed: onToggleMute,
-              ),
-            ),
-            wrapOrder(
-              _OsdChipButton(
-                focusNode: volDownFocusNode,
-                icon: Icons.volume_down,
-                label: 'Vol -',
-                onKeyEvent: (n, ev) => handleDeckKey(n, ev),
-                onPressed: onVolumeDown,
-              ),
-            ),
-            wrapOrder(
-              _OsdChipButton(
-                focusNode: volUpFocusNode,
-                icon: Icons.volume_up_rounded,
-                label: 'Vol +',
-                onKeyEvent: (n, ev) => handleDeckKey(n, ev),
-                onPressed: onVolumeUp,
-              ),
-            ),
-            wrapOrder(
-              _OsdChipButton(
-                focusNode: sourcesFocusNode,
-                icon: Icons.dns_outlined,
-                label: 'Sources',
-                onKeyEvent: (n, ev) => handleDeckKey(n, ev),
-                onPressed: onOpenSources,
-              ),
-            ),
-            if (showWatchlist)
-              wrapOrder(
-                _OsdChipButton(
-                  focusNode: watchlistFocusNode,
-                  icon: inWatchlist
-                      ? Icons.bookmark_added
-                      : Icons.bookmark_add_outlined,
-                  label: inWatchlist ? 'In Watchlist' : '+ Watchlist',
-                  highlight: inWatchlist,
-                  onKeyEvent: (n, ev) => handleDeckKey(n, ev),
-                  onPressed: onToggleWatchlist,
-                ),
-              ),
-            wrapOrder(
-              _OsdChipButton(
-                focusNode: audioFocusNode,
-                icon: Icons.audiotrack,
-                label: 'Audio',
-                onKeyEvent: (n, ev) => handleDeckKey(n, ev),
-                onPressed: onOpenAudio,
-              ),
-            ),
-            wrapOrder(
-              _OsdChipButton(
-                focusNode: subFocusNode,
-                icon: Icons.subtitles,
-                label: 'Subtitles',
-                onKeyEvent: (n, ev) => handleDeckKey(n, ev),
-                onPressed: onOpenSubtitles,
-              ),
-            ),
-            wrapOrder(
-              _OsdChipButton(
-                focusNode: aspectFocusNode,
-                icon: Icons.aspect_ratio,
-                label: 'Aspect: $aspectLabel',
-                onKeyEvent: (n, ev) => handleDeckKey(n, ev),
-                onPressed: onCycleAspect,
-              ),
-            ),
-            wrapOrder(
-              _OsdChipButton(
-                focusNode: vlcFocusNode,
-                icon: Icons.open_in_new,
-                label: 'Open in VLC',
-                highlight: true,
-                onKeyEvent: (n, ev) => handleDeckKey(n, ev),
-                onPressed: onOpenInVlc,
-              ),
-            ),
-          ],
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            if (constraints.maxWidth < 560) {
+              return SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: singleRow,
+              );
+            }
+            return FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: singleRow,
+            );
+          },
         ),
       ),
     );
@@ -2928,17 +2950,18 @@ class _OsdChipButtonState extends State<_OsdChipButton> {
         scale: _focused ? 1.05 : 1.0,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 110),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+          height: 36,
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
           decoration: BoxDecoration(
             color: _focused
                 ? const Color(0xFF1A2639)
                 : widget.highlight
                     ? const Color(0xFF192434)
                     : const Color(0xEB141923),
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(9),
             border: Border.all(
               color: _focused ? const Color(0xFF00E5FF) : Colors.white24,
-              width: _focused ? 2.5 : 1.5,
+              width: _focused ? 2.2 : 1.3,
             ),
             boxShadow: _focused
                 ? [
@@ -2951,20 +2974,23 @@ class _OsdChipButtonState extends State<_OsdChipButton> {
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               if (widget.icon != null) ...[
                 Icon(
                   widget.icon,
-                  size: 17,
+                  size: 15,
                   color: _focused ? const Color(0xFF00E5FF) : Colors.white,
                 ),
-                const SizedBox(width: 6),
+                const SizedBox(width: 5),
               ],
               Text(
                 widget.label,
+                maxLines: 1,
+                softWrap: false,
                 style: const TextStyle(
                   color: Colors.white,
-                  fontSize: 13.5,
+                  fontSize: 12.5,
                   fontWeight: FontWeight.w800,
                 ),
               ),

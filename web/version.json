@@ -1,11 +1,11 @@
 {
   "app_name": "FLOX",
-  "version": "1.2.20",
-  "build_number": "49",
-  "buildNumber": 49,
+  "version": "1.2.21",
+  "build_number": "50",
+  "buildNumber": 50,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.20+49/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.20+49/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.20+49/app-release.apk",
-  "notes": "v1.2.20+49: Rebuilt 2-frame Sports Hub with live countdown posters, team rosters, pre-verified IPTV channels, and real-time clock in Sports Hub & Live TV player."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.21+50/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.21+50/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.21+50/app-release.apk",
+  "notes": "v1.2.21+50: Sports HUB 17% left rail with 2x3 country grid, cross-platform real team logos & hero banner polish, normalized IPTV channel matching & GET byte-range verification, and single-row player bottom control bar."
 }

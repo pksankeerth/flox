@@ -5,6 +5,7 @@ import 'services/sports_service.dart';
 import 'sports_match_detail_screen.dart';
 import 'tv_focus.dart';
 import 'widgets/live_clock_widget.dart';
+import 'widgets/team_logo_widget.dart';
 
 export 'services/sports_service.dart' show SportsFixture, FloxSportsService;
 
@@ -224,9 +225,9 @@ class _FloxSportsHubScreenState extends State<FloxSportsHubScreen>
     return Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Left Frame (~26% width)
+        // Left Frame (17% width)
         Expanded(
-          flex: 26,
+          flex: 17,
           child: Container(
             decoration: BoxDecoration(
               color: _panelBg,
@@ -237,9 +238,9 @@ class _FloxSportsHubScreenState extends State<FloxSportsHubScreen>
             child: _buildLeftRailContent(),
           ),
         ),
-        // Right Frame (~74% width)
+        // Right Frame (83% width)
         Expanded(
-          flex: 74,
+          flex: 83,
           child: _buildRightFrameContent(isNarrow: false),
         ),
       ],
@@ -277,33 +278,35 @@ class _FloxSportsHubScreenState extends State<FloxSportsHubScreen>
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
+          padding: const EdgeInsets.fromLTRB(12, 14, 12, 8),
           child: Row(
             children: [
               if (widget.onBackToChannels != null) ...[
                 FloxTvFocusable(
                   onTap: widget.onBackToChannels,
                   borderRadius: BorderRadius.circular(9),
-                  padding: const EdgeInsets.all(8),
+                  padding: const EdgeInsets.all(7),
                   idleFillColor: Colors.white.withValues(alpha: 0.06),
                   child: const Icon(
                     Icons.arrow_back_rounded,
                     color: Colors.white,
-                    size: 18,
+                    size: 17,
                   ),
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: 8),
               ],
-              const Icon(Icons.bolt_rounded, color: _accentCyan, size: 22),
-              const SizedBox(width: 6),
+              const Icon(Icons.bolt_rounded, color: _accentCyan, size: 19),
+              const SizedBox(width: 5),
               const Expanded(
                 child: Text(
                   'SPORTS HUB',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: Colors.white,
-                    fontSize: 16,
+                    fontSize: 14.5,
                     fontWeight: FontWeight.w900,
-                    letterSpacing: 1.0,
+                    letterSpacing: 0.8,
                   ),
                 ),
               ),
@@ -311,51 +314,40 @@ class _FloxSportsHubScreenState extends State<FloxSportsHubScreen>
           ),
         ),
 
-        // Country selector pills
+        // 2x3 Country selector grid: Row 1 (ALL, US, UK), Row 2 (IN, AU, NL)
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-          child: Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: List.generate(SportsCatalog.countries.length, (i) {
-              final c = SportsCatalog.countries[i];
-              final selected = _selectedCountry == c.code;
-              return FloxTvFocusable(
-                focusNode: i == 0 ? _firstCountryFocus : null,
-                autofocus: i == 0,
-                onTap: () {
-                  setState(() {
-                    _selectedCountry = c.code;
-                    _selectedLeagueKey = 'all';
-                  });
-                },
-                borderRadius: BorderRadius.circular(8),
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                idleFillColor: selected
-                    ? _accentCyan.withValues(alpha: 0.2)
-                    : Colors.white.withValues(alpha: 0.05),
-                idleBorderColor: selected
-                    ? _accentCyan
-                    : Colors.white.withValues(alpha: 0.1),
-                focusBorderColor: _accentCyan,
-                child: Text(
-                  c.code,
-                  style: TextStyle(
-                    color: selected ? _accentCyan : Colors.white70,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-              );
-            }),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          child: Column(
+            children: [
+              Row(
+                children: [
+                  _buildCountryPill('ALL', index: 0),
+                  const SizedBox(width: 5),
+                  _buildCountryPill('US', index: 1),
+                  const SizedBox(width: 5),
+                  _buildCountryPill('UK', index: 2),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  _buildCountryPill('IN', index: 3),
+                  const SizedBox(width: 5),
+                  _buildCountryPill('AU', index: 4),
+                  const SizedBox(width: 5),
+                  _buildCountryPill('NL', index: 5),
+                ],
+              ),
+            ],
           ),
         ),
 
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
           child: Text(
-            'LEAGUES & COMPETITIONS',
+            'LEAGUES',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: TextStyle(
               color: Colors.white.withValues(alpha: 0.48),
               fontSize: 10.5,
@@ -367,7 +359,7 @@ class _FloxSportsHubScreenState extends State<FloxSportsHubScreen>
 
         Expanded(
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(12, 2, 12, 16),
+            padding: const EdgeInsets.fromLTRB(10, 2, 10, 16),
             children: [
               _leagueTile(
                 keyId: 'all',
@@ -392,6 +384,42 @@ class _FloxSportsHubScreenState extends State<FloxSportsHubScreen>
           ),
         ),
       ],
+    );
+  }
+
+  Widget _buildCountryPill(String code, {required int index}) {
+    final selected = _selectedCountry == code;
+    return Expanded(
+      child: FloxTvFocusable(
+        focusNode: index == 0 ? _firstCountryFocus : null,
+        autofocus: index == 0,
+        onTap: () {
+          setState(() {
+            _selectedCountry = code;
+            _selectedLeagueKey = 'all';
+          });
+        },
+        borderRadius: BorderRadius.circular(8),
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 7),
+        idleFillColor: selected
+            ? _accentCyan.withValues(alpha: 0.2)
+            : Colors.white.withValues(alpha: 0.05),
+        idleBorderColor: selected
+            ? _accentCyan
+            : Colors.white.withValues(alpha: 0.1),
+        focusBorderColor: _accentCyan,
+        child: Center(
+          child: Text(
+            code,
+            maxLines: 1,
+            style: TextStyle(
+              color: selected ? _accentCyan : Colors.white70,
+              fontSize: 11.5,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -616,7 +644,7 @@ class _FloxSportsHubScreenState extends State<FloxSportsHubScreen>
                   padding: const EdgeInsets.fromLTRB(18, 6, 18, 24),
                   gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
                     maxCrossAxisExtent: 380,
-                    mainAxisExtent: 222,
+                    mainAxisExtent: 238,
                     crossAxisSpacing: 14,
                     mainAxisSpacing: 14,
                   ),
@@ -725,6 +753,8 @@ class _SportsMatchPosterCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final awayAccent = _parseColor(fixture.awayColor, const Color(0xFF00E5FF));
     final homeAccent = _parseColor(fixture.homeColor, const Color(0xFFFF4D8D));
+    final awayAlt = _parseColor(fixture.awayAlternateColor, awayAccent);
+    final homeAlt = _parseColor(fixture.homeAlternateColor, homeAccent);
 
     return AnimatedBuilder(
       animation: pulseAnimation,
@@ -743,30 +773,81 @@ class _SportsMatchPosterCard extends StatelessWidget {
           focusBorderColor: const Color(0xFF00E5FF),
           idleFillColor: Colors.transparent,
           focusFillColor: Colors.transparent,
-          child: Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(16),
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  awayAccent.withValues(alpha: 0.2),
-                  FloxSportsHubScreenStateColors.cardBg,
-                  homeAccent.withValues(alpha: 0.2),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(16),
+            child: Container(
+              decoration: BoxDecoration(
+                color: FloxSportsHubScreenStateColors.cardBg,
+                boxShadow: [
+                  BoxShadow(
+                    color: (fixture.isLive
+                            ? const Color(0xFFFF3B5C)
+                            : awayAccent)
+                        .withValues(alpha: fixture.isLive ? 0.22 : 0.1),
+                    blurRadius: fixture.isLive ? 18 : 12,
+                  ),
                 ],
               ),
-              boxShadow: [
-                BoxShadow(
-                  color: (fixture.isLive
-                          ? const Color(0xFFFF3B5C)
-                          : awayAccent)
-                      .withValues(alpha: fixture.isLive ? 0.22 : 0.1),
-                  blurRadius: fixture.isLive ? 18 : 12,
-                ),
-              ],
+              child: Stack(
+                children: [
+                  Positioned.fill(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [
+                            awayAccent.withValues(alpha: 0.24),
+                            FloxSportsHubScreenStateColors.cardBg,
+                            homeAccent.withValues(alpha: 0.24),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    left: -28,
+                    top: 10,
+                    width: 140,
+                    height: 140,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: RadialGradient(
+                          colors: [
+                            awayAlt.withValues(alpha: 0.24),
+                            awayAccent.withValues(alpha: 0.08),
+                            Colors.transparent,
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    right: -28,
+                    bottom: 8,
+                    width: 140,
+                    height: 140,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: RadialGradient(
+                          colors: [
+                            homeAlt.withValues(alpha: 0.24),
+                            homeAccent.withValues(alpha: 0.08),
+                            Colors.transparent,
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.all(13),
+                    child: child,
+                  ),
+                ],
+              ),
             ),
-            child: child,
           ),
         );
       },
@@ -836,39 +917,65 @@ class _SportsMatchPosterCard extends StatelessWidget {
                   badge: fixture.awayBadge,
                   record: fixture.awayRecord,
                   accent: awayAccent,
+                  alternate: awayAlt,
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8),
+                padding: const EdgeInsets.symmetric(horizontal: 6),
                 child: Column(
                   children: [
                     if (fixture.awayScore.isNotEmpty ||
                         fixture.homeScore.isNotEmpty)
-                      Text(
-                        '${fixture.awayScore} - ${fixture.homeScore}',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 20,
-                          fontWeight: FontWeight.w900,
-                          fontFeatures: [FontFeature.tabularFigures()],
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 5),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.55),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: fixture.isLive
+                                ? const Color(0xFFFF3B5C).withValues(alpha: 0.8)
+                                : Colors.white.withValues(alpha: 0.22),
+                          ),
+                        ),
+                        child: Text(
+                          '${fixture.awayScore} - ${fixture.homeScore}',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 18,
+                            fontWeight: FontWeight.w900,
+                            fontFeatures: [FontFeature.tabularFigures()],
+                          ),
                         ),
                       )
                     else
-                      Text(
-                        'VS',
-                        style: TextStyle(
-                          color: Colors.white.withValues(alpha: 0.55),
-                          fontSize: 14,
-                          fontWeight: FontWeight.w900,
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.5),
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.22),
+                          ),
+                        ),
+                        child: const Text(
+                          'VS',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 1.0,
+                          ),
                         ),
                       ),
-                    const SizedBox(height: 4),
+                    const SizedBox(height: 5),
                     Text(
                       fixture.periodClock,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.68),
+                        color: Colors.white.withValues(alpha: 0.72),
                         fontSize: 10.5,
                         fontWeight: FontWeight.w600,
                       ),
@@ -882,6 +989,7 @@ class _SportsMatchPosterCard extends StatelessWidget {
                   badge: fixture.homeBadge,
                   record: fixture.homeRecord,
                   accent: homeAccent,
+                  alternate: homeAlt,
                 ),
               ),
             ],
@@ -936,60 +1044,28 @@ class _TeamPosterColumn extends StatelessWidget {
   final String badge;
   final String record;
   final Color accent;
+  final Color alternate;
 
   const _TeamPosterColumn({
     required this.name,
     required this.badge,
     required this.record,
     required this.accent,
+    required this.alternate,
   });
 
   @override
   Widget build(BuildContext context) {
-    final letters = name
-        .split(' ')
-        .where((w) => w.isNotEmpty)
-        .take(2)
-        .map((w) => w[0].toUpperCase())
-        .join();
-
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Container(
-          width: 44,
-          height: 44,
-          padding: const EdgeInsets.all(5),
-          decoration: BoxDecoration(
-            color: Colors.black.withValues(alpha: 0.35),
-            shape: BoxShape.circle,
-            border: Border.all(color: accent.withValues(alpha: 0.55)),
-          ),
-          child: badge.isNotEmpty
-              ? Image.network(
-                  badge,
-                  fit: BoxFit.contain,
-                  errorBuilder: (_, __, ___) => Center(
-                    child: Text(
-                      letters.isNotEmpty ? letters : '?',
-                      style: TextStyle(
-                        color: accent,
-                        fontWeight: FontWeight.w900,
-                        fontSize: 13,
-                      ),
-                    ),
-                  ),
-                )
-              : Center(
-                  child: Text(
-                    letters.isNotEmpty ? letters : '?',
-                    style: TextStyle(
-                      color: accent,
-                      fontWeight: FontWeight.w900,
-                      fontSize: 13,
-                    ),
-                  ),
-                ),
+        TeamLogoWidget(
+          logoUrl: badge,
+          teamName: name,
+          accentColor: accent,
+          alternateColor: alternate,
+          size: 64,
+          padding: 7,
         ),
         const SizedBox(height: 6),
         Text(
@@ -1003,15 +1079,27 @@ class _TeamPosterColumn extends StatelessWidget {
             fontWeight: FontWeight.w800,
           ),
         ),
-        if (record.isNotEmpty)
-          Text(
-            record,
-            style: TextStyle(
-              color: Colors.white.withValues(alpha: 0.6),
-              fontSize: 10.5,
-              fontWeight: FontWeight.w700,
+        if (record.isNotEmpty) ...[
+          const SizedBox(height: 3),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1.5),
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: 0.42),
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(color: accent.withValues(alpha: 0.35)),
+            ),
+            child: Text(
+              record,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: Colors.white.withValues(alpha: 0.8),
+                fontSize: 10,
+                fontWeight: FontWeight.w700,
+              ),
             ),
           ),
+        ],
       ],
     );
   }

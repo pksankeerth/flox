@@ -5,6 +5,7 @@ import 'player_screen.dart';
 import 'services/sports_service.dart';
 import 'tv_focus.dart';
 import 'widgets/live_clock_widget.dart';
+import 'widgets/team_logo_widget.dart';
 
 class SportsMatchDetailScreen extends StatefulWidget {
   final SportsFixture fixture;
@@ -166,6 +167,8 @@ class _SportsMatchDetailScreenState extends State<SportsMatchDetailScreen> {
     final f = widget.fixture;
     final awayColor = _parseTeamColor(f.awayColor, _accentCyan);
     final homeColor = _parseTeamColor(f.homeColor, _accentPink);
+    final awayAltColor = _parseTeamColor(f.awayAlternateColor, awayColor);
+    final homeAltColor = _parseTeamColor(f.homeAlternateColor, homeColor);
     final networks = <String>{
       ...f.broadcastNetworks,
       ...?_detail?.broadcastNetworks,
@@ -242,7 +245,14 @@ class _SportsMatchDetailScreenState extends State<SportsMatchDetailScreen> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       // Hero Matchup Banner
-                      _buildHeroBanner(f, awayColor, homeColor, networks),
+                      _buildHeroBanner(
+                        f,
+                        awayColor,
+                        homeColor,
+                        awayAltColor,
+                        homeAltColor,
+                        networks,
+                      ),
                       const SizedBox(height: 20),
 
                       // Pre-Verified Live IPTV Channels Gate
@@ -274,6 +284,8 @@ class _SportsMatchDetailScreenState extends State<SportsMatchDetailScreen> {
     SportsFixture f,
     Color awayColor,
     Color homeColor,
+    Color awayAltColor,
+    Color homeAltColor,
     List<String> networks,
   ) {
     final countdown = _formatCountdownOrStatus();
@@ -282,141 +294,228 @@ class _SportsMatchDetailScreenState extends State<SportsMatchDetailScreen> {
     final statusText = (_detail?.statusDetail.isNotEmpty ?? false)
         ? _detail!.statusDetail
         : f.periodClock;
+    final hasScore = f.awayScore.isNotEmpty || f.homeScore.isNotEmpty;
 
-    return Container(
-      padding: const EdgeInsets.all(22),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(18),
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            awayColor.withValues(alpha: 0.22),
-            _cardBg,
-            homeColor.withValues(alpha: 0.22),
-          ],
-        ),
-        border: Border.all(
-          color: f.isLive
-              ? const Color(0xFFFF3B5C).withValues(alpha: 0.75)
-              : _accentCyan.withValues(alpha: 0.3),
-          width: 1.4,
-        ),
-      ),
-      child: Column(
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.08),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(
-                  f.league.toUpperCase(),
-                  style: const TextStyle(
-                    color: _accentCyan,
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 0.8,
-                  ),
-                ),
-              ),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-                decoration: BoxDecoration(
-                  color: f.isLive
-                      ? const Color(0xFFFF3B5C).withValues(alpha: 0.22)
-                      : Colors.black.withValues(alpha: 0.45),
-                  borderRadius: BorderRadius.circular(9),
-                  border: Border.all(
-                    color: f.isLive
-                        ? const Color(0xFFFF3B5C)
-                        : _accentCyan.withValues(alpha: 0.45),
-                  ),
-                ),
-                child: Text(
-                  countdown,
-                  style: TextStyle(
-                    color: f.isLive ? const Color(0xFFFF6B81) : Colors.white,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w900,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
-              ),
-            ],
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(18),
+      child: Container(
+        decoration: BoxDecoration(
+          color: _cardBg,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(
+            color: f.isLive
+                ? const Color(0xFFFF3B5C).withValues(alpha: 0.75)
+                : _accentCyan.withValues(alpha: 0.35),
+            width: 1.4,
           ),
-          const SizedBox(height: 18),
-          Row(
-            children: [
-              Expanded(
-                child: _buildTeamHeroColumn(
-                  name: f.awayTeam,
-                  badge: f.awayBadge,
-                  record: f.awayRecord,
-                  score: f.awayScore,
-                  accent: awayColor,
-                  label: 'AWAY',
+        ),
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      awayColor.withValues(alpha: 0.25),
+                      _cardBg,
+                      homeColor.withValues(alpha: 0.25),
+                    ],
+                  ),
                 ),
               ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-                child: Column(
-                  children: [
-                    Text(
-                      f.isLive || f.isFinal ? 'VS' : '@',
-                      style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.55),
-                        fontSize: 16,
-                        fontWeight: FontWeight.w900,
+            ),
+            Positioned(
+              left: -50,
+              top: -20,
+              width: 260,
+              height: 260,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: RadialGradient(
+                    colors: [
+                      awayAltColor.withValues(alpha: 0.26),
+                      awayColor.withValues(alpha: 0.1),
+                      Colors.transparent,
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            Positioned(
+              right: -50,
+              bottom: -20,
+              width: 260,
+              height: 260,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: RadialGradient(
+                    colors: [
+                      homeAltColor.withValues(alpha: 0.26),
+                      homeColor.withValues(alpha: 0.1),
+                      Colors.transparent,
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.all(22),
+              child: Column(
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          f.league.toUpperCase(),
+                          style: const TextStyle(
+                            color: _accentCyan,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 0.8,
+                          ),
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      statusText,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.72),
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 5),
+                        decoration: BoxDecoration(
+                          color: f.isLive
+                              ? const Color(0xFFFF3B5C).withValues(alpha: 0.22)
+                              : Colors.black.withValues(alpha: 0.45),
+                          borderRadius: BorderRadius.circular(9),
+                          border: Border.all(
+                            color: f.isLive
+                                ? const Color(0xFFFF3B5C)
+                                : _accentCyan.withValues(alpha: 0.45),
+                          ),
+                        ),
+                        child: Text(
+                          countdown,
+                          style: TextStyle(
+                            color: f.isLive
+                                ? const Color(0xFFFF6B81)
+                                : Colors.white,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w900,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
                       ),
+                    ],
+                  ),
+                  const SizedBox(height: 18),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _buildTeamHeroColumn(
+                          name: f.awayTeam,
+                          badge: f.awayBadge,
+                          record: f.awayRecord,
+                          score: f.awayScore,
+                          accent: awayColor,
+                          alternate: awayAltColor,
+                          label: 'AWAY',
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        child: Column(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 14, vertical: 7),
+                              decoration: BoxDecoration(
+                                color: Colors.black.withValues(alpha: 0.55),
+                                borderRadius: BorderRadius.circular(999),
+                                border: Border.all(
+                                  color: f.isLive
+                                      ? const Color(0xFFFF3B5C)
+                                          .withValues(alpha: 0.85)
+                                      : Colors.white.withValues(alpha: 0.24),
+                                  width: 1.3,
+                                ),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: (f.isLive
+                                            ? const Color(0xFFFF3B5C)
+                                            : _accentCyan)
+                                        .withValues(alpha: 0.2),
+                                    blurRadius: 12,
+                                  ),
+                                ],
+                              ),
+                              child: Text(
+                                hasScore
+                                    ? '${f.awayScore} - ${f.homeScore}'
+                                    : (f.isLive || f.isFinal ? 'VS' : 'VS'),
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: hasScore ? 20 : 15,
+                                  fontWeight: FontWeight.w900,
+                                  letterSpacing: hasScore ? 0.5 : 1.4,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              statusText,
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: Colors.white.withValues(alpha: 0.78),
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Expanded(
+                        child: _buildTeamHeroColumn(
+                          name: f.homeTeam,
+                          badge: f.homeBadge,
+                          record: f.homeRecord,
+                          score: f.homeScore,
+                          accent: homeColor,
+                          alternate: homeAltColor,
+                          label: 'HOME',
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (venue.isNotEmpty || networks.isNotEmpty) ...[
+                    const SizedBox(height: 16),
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 8,
+                      alignment: WrapAlignment.center,
+                      children: [
+                        if (venue.isNotEmpty)
+                          _infoChip(Icons.location_on_outlined, venue),
+                        if (networks.isNotEmpty)
+                          _infoChip(Icons.live_tv_rounded,
+                              'TV: ${networks.take(4).join(', ')}'),
+                      ],
                     ),
                   ],
-                ),
+                ],
               ),
-              Expanded(
-                child: _buildTeamHeroColumn(
-                  name: f.homeTeam,
-                  badge: f.homeBadge,
-                  record: f.homeRecord,
-                  score: f.homeScore,
-                  accent: homeColor,
-                  label: 'HOME',
-                ),
-              ),
-            ],
-          ),
-          if (venue.isNotEmpty || networks.isNotEmpty) ...[
-            const SizedBox(height: 16),
-            Wrap(
-              spacing: 10,
-              runSpacing: 8,
-              alignment: WrapAlignment.center,
-              children: [
-                if (venue.isNotEmpty)
-                  _infoChip(Icons.location_on_outlined, venue),
-                if (networks.isNotEmpty)
-                  _infoChip(Icons.live_tv_rounded,
-                      'TV: ${networks.take(4).join(', ')}'),
-              ],
             ),
           ],
-        ],
+        ),
       ),
     );
   }
@@ -453,26 +552,18 @@ class _SportsMatchDetailScreenState extends State<SportsMatchDetailScreen> {
     required String record,
     required String score,
     required Color accent,
+    required Color alternate,
     required String label,
   }) {
     return Column(
       children: [
-        Container(
-          width: 68,
-          height: 68,
-          padding: const EdgeInsets.all(8),
-          decoration: BoxDecoration(
-            color: Colors.black.withValues(alpha: 0.35),
-            shape: BoxShape.circle,
-            border: Border.all(color: accent.withValues(alpha: 0.65), width: 1.5),
-          ),
-          child: badge.isNotEmpty
-              ? Image.network(
-                  badge,
-                  fit: BoxFit.contain,
-                  errorBuilder: (_, __, ___) => _teamInitials(name, accent),
-                )
-              : _teamInitials(name, accent),
+        TeamLogoWidget(
+          logoUrl: badge,
+          teamName: name,
+          accentColor: accent,
+          alternateColor: alternate,
+          size: 92,
+          padding: 10,
         ),
         const SizedBox(height: 10),
         Text(
@@ -486,13 +577,21 @@ class _SportsMatchDetailScreenState extends State<SportsMatchDetailScreen> {
             fontWeight: FontWeight.w800,
           ),
         ),
-        const SizedBox(height: 3),
-        Text(
-          record.isNotEmpty ? '$label • $record' : label,
-          style: TextStyle(
-            color: Colors.white.withValues(alpha: 0.65),
-            fontSize: 12,
-            fontWeight: FontWeight.w600,
+        const SizedBox(height: 5),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+          decoration: BoxDecoration(
+            color: Colors.black.withValues(alpha: 0.42),
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: accent.withValues(alpha: 0.4)),
+          ),
+          child: Text(
+            record.isNotEmpty ? '$label • $record' : label,
+            style: TextStyle(
+              color: Colors.white.withValues(alpha: 0.82),
+              fontSize: 11.5,
+              fontWeight: FontWeight.w700,
+            ),
           ),
         ),
         if (score.isNotEmpty) ...[
@@ -508,25 +607,6 @@ class _SportsMatchDetailScreenState extends State<SportsMatchDetailScreen> {
           ),
         ],
       ],
-    );
-  }
-
-  Widget _teamInitials(String name, Color accent) {
-    final letters = name
-        .split(' ')
-        .where((w) => w.isNotEmpty)
-        .take(2)
-        .map((w) => w[0].toUpperCase())
-        .join();
-    return Center(
-      child: Text(
-        letters.isNotEmpty ? letters : '?',
-        style: TextStyle(
-          color: accent,
-          fontSize: 18,
-          fontWeight: FontWeight.w900,
-        ),
-      ),
     );
   }
 

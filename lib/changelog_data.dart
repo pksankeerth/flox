@@ -13,6 +13,17 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.2.21',
+      title: 'Sports HUB 17% Rail, Real Team Logos, Verified IPTV Matching & Single-Row Player Bar',
+      changes: [
+        'Narrowed Sports HUB left rail to 17% (83% fixtures grid) and arranged the 6 country selector pills into a uniform 2x3 grid (Row 1: ALL, US, UK; Row 2: IN, AU, NL)',
+        'Added multi-path ESPN logo extraction (team.logo, team.logos, athlete.headshot, and ESPN combiner fallback) with cross-platform TeamLogoWidget (automatic wsrv.nl CORS proxy retry on Web before crest fallback)',
+        'Polished Matchup Hero Banner and fixture posters with dual team-colored radial/linear spotlights (color & alternateColor), glowing circular logo medallions (92x92 hero, 64x64 poster), W-L record pills, and high-contrast VS/score badges',
+        'Normalized IPTV channel names & XMLTV EPG titles (stripping country prefixes & quality tags), expanded team/nickname/league/network alias matching, and replaced HEAD-only stream checks with GET byte-range / M3U8 playlist inspection',
+        'Standardized FloxPlayerScreen bottom control bar onto a single uniform horizontal row with consistent chip height, FittedBox scaling on TV/desktop, and horizontal scroll fallback on narrow screens',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.2.20',
       title: '2-Frame Sports Hub, Live Countdown Posters, Team Rosters & Live Clock',
       changes: [
