@@ -1,11 +1,11 @@
 {
   "app_name": "FLOX",
-  "version": "1.2.18",
-  "build_number": "47",
-  "buildNumber": 47,
+  "version": "1.2.19",
+  "build_number": "48",
+  "buildNumber": 48,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.18+47/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.18+47/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.18+47/app-release.apk",
-  "notes": "v1.2.18+47: Wave 10 (Multi-Filter Discover Screen with Exact Title & Real-Time Stream Availability) + Wave 4C (Cross-Platform Subtitles, Gemini AI Subtitles, Series Next/Prev Ep & Arrow Cleanup)."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.19+48/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.19+48/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.19+48/app-release.apk",
+  "notes": "v1.2.19+48: Playback stability hotfix with mid-stream stall watchdog, HTTP reconnect retry policy, and read-ahead buffer tuning."
 }

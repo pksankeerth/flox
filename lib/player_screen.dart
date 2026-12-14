@@ -164,7 +164,15 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
   Timer? _clockTimer;
   Timer? _historyTimer;
   Timer? _upNextCountdownTimer;
+  Timer? _stallWatchdogTimer;
   int _upNextSecondsLeft = 0;
+
+  static const int _maxStallRetries = 3;
+  Duration _lastWatchdogPos = Duration.zero;
+  int _frozenWatchdogTicks = 0;
+  int _stallRetryCount = 0;
+  bool _userPaused = false;
+  bool _isAutoRecovering = false;
 
   static const MethodChannel _systemChannel =
       MethodChannel('com.flox.app.flox/system');
@@ -266,6 +274,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
       unawaited(_hydrateSeriesEpisodesIfNeeded());
     }
     _scheduleOsdHide();
+    _startStallWatchdog(resetPosition: true);
     _bootPlayback();
   }
 
@@ -275,6 +284,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
     _clockTimer?.cancel();
     _historyTimer?.cancel();
     _upNextCountdownTimer?.cancel();
+    _stopStallWatchdog();
     _player.isCompleted.removeListener(_onPlayerCompleted);
     _player.errorMessage.removeListener(_onPlayerError);
     _rootFocus.dispose();
@@ -401,8 +411,156 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
     );
   }
 
+  void _startStallWatchdog({bool resetPosition = false}) {
+    _stallWatchdogTimer?.cancel();
+    if (resetPosition) {
+      _lastWatchdogPos = Duration.zero;
+      _frozenWatchdogTicks = 0;
+    }
+    _stallWatchdogTimer = Timer.periodic(
+      const Duration(seconds: 3),
+      (_) => _checkStallWatchdog(),
+    );
+  }
+
+  void _stopStallWatchdog() {
+    _stallWatchdogTimer?.cancel();
+    _stallWatchdogTimer = null;
+    _frozenWatchdogTicks = 0;
+  }
+
+  void _resetWatchdogForNewStream() {
+    _stopStallWatchdog();
+    _userPaused = false;
+    _isAutoRecovering = false;
+    _stallRetryCount = 0;
+    _startStallWatchdog(resetPosition: true);
+  }
+
+  void _checkStallWatchdog() {
+    if (!mounted ||
+        _exiting ||
+        _userPaused ||
+        _isAutoRecovering ||
+        _player.isCompleted.value ||
+        _player.errorMessage.value != null ||
+        _activeUrl.trim().isEmpty) {
+      return;
+    }
+
+    final currentPos = _player.position.value;
+    if (currentPos > _lastWatchdogPos) {
+      _lastWatchdogPos = currentPos;
+      _frozenWatchdogTicks = 0;
+      _stallRetryCount = 0;
+      return;
+    }
+
+    if (_player.isPlaying.value ||
+        (_player.isBuffering.value && _lastWatchdogPos > Duration.zero)) {
+      _frozenWatchdogTicks++;
+      if (_frozenWatchdogTicks >= 3) {
+        unawaited(_attemptAutoRecovery(reason: 'Playback stalled for 9s'));
+      }
+    }
+  }
+
+  Future<void> _attemptAutoRecovery({required String reason}) async {
+    if (!mounted ||
+        _exiting ||
+        _userPaused ||
+        _isAutoRecovering ||
+        _activeUrl.trim().isEmpty) {
+      return;
+    }
+    if (_stallRetryCount >= _maxStallRetries) {
+      _stopStallWatchdog();
+      _player.reconnectingStatus.value = null;
+      if (_player.errorMessage.value == null) {
+        _player.errorMessage.value = reason;
+      }
+      return;
+    }
+
+    _isAutoRecovering = true;
+    _stallRetryCount++;
+    _frozenWatchdogTicks = 0;
+    final resumePos = _isLiveMode
+        ? null
+        : (_player.position.value > _lastWatchdogPos
+            ? _player.position.value
+            : _lastWatchdogPos);
+
+    _player.reconnectingStatus.value =
+        'Reconnecting stream ($_stallRetryCount/$_maxStallRetries)...';
+    _player.errorMessage.value = null;
+    _player.isCompleted.value = false;
+
+    try {
+      if (kIsWeb) {
+        await _player.stop(ifOwnerId: _ownerId);
+        if (!mounted || _exiting || _userPaused) return;
+      }
+      await _player.openStream(
+        rawUrl: _activeUrl,
+        ownerId: _ownerId,
+        channelId: _channelIdx < widget.channelIds.length
+            ? widget.channelIds[_channelIdx]
+            : '',
+        isLive: _isLiveMode,
+        headers: _mergedHeaders,
+        customHeader: widget.customHeader,
+        startPosition:
+            (resumePos != null && resumePos > Duration.zero) ? resumePos : null,
+        autoPlay: true,
+        imdbId: widget.imdbId,
+        tmdbId: widget.historyParentId.isNotEmpty
+            ? widget.historyParentId
+            : widget.mediaId,
+        isSeriesContent: _isSeriesContent,
+        season: _activeSeason,
+        episode: _activeEpisode,
+      );
+    } finally {
+      _isAutoRecovering = false;
+      if (mounted && _player.errorMessage.value == null) {
+        _player.reconnectingStatus.value = null;
+      }
+      if (mounted &&
+          !_exiting &&
+          !_userPaused &&
+          !_player.isCompleted.value) {
+        _startStallWatchdog();
+      }
+    }
+  }
+
   void _onPlayerCompleted() {
-    if (!_player.isCompleted.value || _isLiveMode || _upNextTriggered) return;
+    if (!_player.isCompleted.value) return;
+    if (!_userPaused &&
+        !_exiting &&
+        !_isAutoRecovering &&
+        _activeUrl.trim().isNotEmpty &&
+        _stallRetryCount < _maxStallRetries) {
+      if (_isLiveMode) {
+        _player.isCompleted.value = false;
+        unawaited(_attemptAutoRecovery(reason: 'Live stream interrupted'));
+        return;
+      }
+      final dur = _player.duration.value;
+      final pos = _player.position.value > _lastWatchdogPos
+          ? _player.position.value
+          : _lastWatchdogPos;
+      if (dur > const Duration(seconds: 30) &&
+          pos < dur - const Duration(seconds: 15)) {
+        _player.isCompleted.value = false;
+        unawaited(_attemptAutoRecovery(reason: 'Unexpected mid-stream stop'));
+        return;
+      }
+    }
+
+    _stopStallWatchdog();
+    if (_isLiveMode || _upNextTriggered) return;
     _upNextTriggered = true;
     unawaited(_persistWatchProgress(forceWatched: true));
 
@@ -431,6 +589,16 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
   void _onPlayerError() {
     final err = _player.errorMessage.value;
     if (err == null) return;
+    if (!_userPaused &&
+        !_exiting &&
+        !_isAutoRecovering &&
+        _activeUrl.trim().isNotEmpty &&
+        _stallRetryCount < _maxStallRetries) {
+      _player.errorMessage.value = null;
+      unawaited(_attemptAutoRecovery(reason: err));
+      return;
+    }
+    _stopStallWatchdog();
     if (!_triedFallbackUrl &&
         widget.fallbackStreamUrl != null &&
         widget.fallbackStreamUrl!.trim().isNotEmpty &&
@@ -739,6 +907,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
       _resumePromptMs = null;
     });
     _scheduleOsdHide();
+    _resetWatchdogForNewStream();
 
     if (ep.streamUrl.trim().isNotEmpty) {
       setState(() => _activeUrl = ep.streamUrl.trim());
@@ -930,6 +1099,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
   }
 
   Future<void> _zapChannel(int delta) async {
+    _resetWatchdogForNewStream();
     _player.errorMessage.value = null;
     _player.isBuffering.value = true;
     if (widget.onChannelZap != null) {
@@ -989,6 +1159,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
   Future<void> _exitPlayer() async {
     if (_exiting) return;
     _exiting = true;
+    _stopStallWatchdog();
     _upNextCountdownTimer?.cancel();
     await _persistWatchProgress();
 
@@ -1626,6 +1797,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
                           _activeUrl = url;
                           _triedFallbackUrl = false;
                         });
+                        _resetWatchdogForNewStream();
                         await _player.openStream(
                           rawUrl: url,
                           ownerId: _ownerId,
@@ -1676,6 +1848,8 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
   Future<void> _openInVlc() async {
     final url = _activeUrl.trim();
     if (url.isEmpty) return;
+    _userPaused = true;
+    _stopStallWatchdog();
     await _player.pause(ifOwnerId: _ownerId);
 
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
@@ -1833,8 +2007,12 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
                 if (key == LogicalKeyboardKey.mediaPlayPause ||
                     key == LogicalKeyboardKey.space) {
                   if (_player.isPlaying.value) {
+                    _userPaused = true;
+                    _stopStallWatchdog();
                     _player.pause();
                   } else {
+                    _userPaused = false;
+                    _startStallWatchdog();
                     _player.play();
                   }
                   _revealOsd();
@@ -2116,6 +2294,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
                         onOpenInVlc: _openInVlc,
                         onSwitchSource: _openSourcesPicker,
                         onRetry: () {
+                          _resetWatchdogForNewStream();
                           _player.errorMessage.value = null;
                           _player.isBuffering.value = true;
                           if (kIsWeb) {
@@ -2334,8 +2513,12 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
                         onInteraction: _scheduleOsdHide,
                         onPlayPause: () {
                           if (playing) {
+                            _userPaused = true;
+                            _stopStallWatchdog();
                             _player.pause();
                           } else {
+                            _userPaused = false;
+                            _startStallWatchdog();
                             _player.play();
                           }
                           _scheduleOsdHide();

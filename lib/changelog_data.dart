@@ -13,6 +13,15 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.2.19',
+      title: 'Playback Stability Hotfix: Mid-Stream Stall Watchdog & Buffer Tuning',
+      changes: [
+        'Added 3-second mid-stream stall watchdog in FloxPlayerScreen that detects 9-second frozen playback or unexpected mid-stream network errors/stops and automatically reopens the stream and seeks back to the last known position (up to 3 retries before surfacing the recovery / Open in VLC dialog)',
+        'Tuned Media3 ExoPlayer read-ahead load control buffers (live 8s–30s, VOD 25s–90s) and added capped 5s HTTP reconnect retry policy (DefaultLoadErrorHandlingPolicy) with mid-stream buffering watchdog while preserving hardware MediaCodec decoding with automatic software fallback',
+        'Ensured stall watchdog timers dispose cleanly on pause, completion, source/channel switch, and player exit',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.2.18',
       title: 'Wave 10 & Wave 4C: Multi-Filter Discover with Real-Time Stream Probing & Subtitles',
       changes: [

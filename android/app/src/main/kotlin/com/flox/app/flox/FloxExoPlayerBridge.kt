@@ -36,6 +36,8 @@ import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.exoplayer.trackselection.ExoTrackSelection
 import androidx.media3.exoplayer.upstream.Allocator
 import androidx.media3.exoplayer.upstream.DefaultAllocator
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
+import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 import io.flutter.embedding.engine.FlutterEngine
@@ -54,25 +56,25 @@ private class FloxAdaptiveLoadControl : LoadControl {
     private val liveControl = DefaultLoadControl.Builder()
         .setAllocator(sharedAllocator)
         .setBufferDurationsMs(
-            4_000,   // minBufferMs
-            15_000,  // maxBufferMs
-            1_200,   // bufferForPlaybackMs
-            2_000,   // bufferForPlaybackAfterRebufferMs
+            8_000,   // minBufferMs (absorbs brief IPTV jitter)
+            30_000,  // maxBufferMs (read-ahead demuxer cache)
+            1_500,   // bufferForPlaybackMs
+            3_000,   // bufferForPlaybackAfterRebufferMs
         )
         .setPrioritizeTimeOverSizeThresholds(true)
-        .setBackBuffer(10_000, true)
+        .setBackBuffer(15_000, true)
         .build()
 
     private val vodControl = DefaultLoadControl.Builder()
         .setAllocator(sharedAllocator)
         .setBufferDurationsMs(
-            15_000,  // minBufferMs
-            50_000,  // maxBufferMs
+            25_000,  // minBufferMs
+            90_000,  // maxBufferMs (expanded read-ahead demuxer cache for raw-IP VOD)
             2_500,   // bufferForPlaybackMs
             5_000,   // bufferForPlaybackAfterRebufferMs
         )
         .setPrioritizeTimeOverSizeThresholds(true)
-        .setBackBuffer(30_000, true)
+        .setBackBuffer(45_000, true)
         .build()
 
     @Volatile
@@ -170,10 +172,10 @@ object FloxExoPlayerBridge : SurfaceProducer.Callback, Player.Listener {
         if (!hasActiveMedia || player.playbackState != Player.STATE_BUFFERING || !player.playWhenReady) {
             return@Runnable
         }
-        val reason = if (currentIsLive) {
-            "Live stream stalled (>8s buffering)"
-        } else {
-            "Stream stalled at 00:00 (codec or server timeout)"
+        val reason = when {
+            currentIsLive -> "Live stream stalled (>8s buffering)"
+            player.currentPosition > 500L -> "Stream stalled mid-playback (network timeout)"
+            else -> "Stream stalled at 00:00 (codec or server timeout)"
         }
         if (!triggerAutoReconnect(reason)) {
             updateKeepScreenOn(false)
@@ -525,8 +527,17 @@ object FloxExoPlayerBridge : SurfaceProducer.Callback, Player.Listener {
                 DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or
                     DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS
             )
+        val loadErrorPolicy = object : DefaultLoadErrorHandlingPolicy(5) {
+            override fun getRetryDelayMsFor(
+                loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo
+            ): Long {
+                val delay = super.getRetryDelayMsFor(loadErrorInfo)
+                return if (delay == C.TIME_UNSET) C.TIME_UNSET else min(delay, 5_000L)
+            }
+        }
         val mediaSourceFactory = DefaultMediaSourceFactory(ctx, extractorsFactory)
             .setDataSourceFactory(dataSourceFactory)
+            .setLoadErrorHandlingPolicy(loadErrorPolicy)
 
         val mediaItemBuilder = MediaItem.Builder().setUri(currentUrl)
         val lower = currentUrl.lowercase()
@@ -603,11 +614,8 @@ object FloxExoPlayerBridge : SurfaceProducer.Callback, Player.Listener {
             Player.STATE_BUFFERING -> {
                 if (hasActiveMedia) {
                     lastStallCheckTime = System.currentTimeMillis()
-                    if (currentIsLive) {
-                        mainHandler.postDelayed(stallWatchdog, STALL_TIMEOUT_MS)
-                    } else if ((exoPlayer?.currentPosition ?: 0L) <= 500L) {
-                        mainHandler.postDelayed(stallWatchdog, VOD_STALL_TIMEOUT_MS)
-                    }
+                    val timeoutMs = if (currentIsLive) STALL_TIMEOUT_MS else VOD_STALL_TIMEOUT_MS
+                    mainHandler.postDelayed(stallWatchdog, timeoutMs)
                 }
             }
             Player.STATE_READY -> {
