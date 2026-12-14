@@ -13,6 +13,16 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.2.25',
+      title: 'Addons Wave 5: Compact Layout, Guidance Banner & Live Community Catalog',
+      changes: [
+        'Tightened Addons top layout to remove wasted top whitespace and added an inline manifest.json URL quick-install input, debounced live search, and category filter chips',
+        'Added a clear user guidance banner explaining that community Stremio and Torrent / Debrid addons can be browsed and installed directly without external URLs (with stremio-addons.net attribution)',
+        'Integrated live stremio-addons.net/api/v0/addons (sort_by=stars&order=desc with cursor pagination) and /api/v0/categories with a 28-addon offline fallback catalog and 1-click Install / Installed / Remove actions',
+        'Enforced strict ParentalControlService.isAdultUnlocked filtering (nsfw=false, omitting nsfw category, and filtering adult/18+/XXX addons)',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.2.24',
       title: 'Navigation Cleanup: Removed Cloud Screen & Destination',
       changes: [

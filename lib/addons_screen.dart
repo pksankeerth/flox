@@ -6,6 +6,7 @@ import 'flox_qr_import.dart';
 import 'flox_typography.dart';
 import 'iptv_ingestion.dart';
 import 'profile_storage.dart';
+import 'services/stremio_addons_catalog_service.dart';
 import 'settings_screen.dart';
 import 'tv_focus.dart';
 
@@ -1165,64 +1166,11 @@ class _AddonsManagerScreenState extends State<AddonsManagerScreen> {
     int addedCount = 0;
 
     try {
-      final stremioRes = await http
-          .get(
-            FloxIptvIngestionService.proxiedUri(
-              'https://raw.githubusercontent.com/Stremio-Community/stremio-addons-list/main/catalog.json',
-            ),
-          )
-          .timeout(const Duration(seconds: 6));
-
-      if (stremioRes.statusCode == 200) {
-        final decoded = jsonDecode(stremioRes.body);
-        final list = decoded is List
-            ? decoded
-            : (decoded is Map ? (decoded['addons'] as List? ?? []) : []);
-
-        final existingUrls = stremioAddons.map((e) => e.url).toSet();
-        for (final raw in list) {
-          if (raw is! Map) continue;
-          final manifest = (raw['manifest'] is Map)
-              ? raw['manifest'] as Map<String, dynamic>
-              : raw;
-          final transportUrl =
-              (raw['transportUrl'] ?? raw['url'] ?? '').toString();
-          if (transportUrl.isEmpty ||
-              !transportUrl.startsWith('http') ||
-              existingUrls.contains(transportUrl)) {
-            continue;
-          }
-
-          final name = (manifest['name'] ?? 'Community Addon').toString();
-          final version = 'v${manifest['version'] ?? '1.0.0'}';
-          final desc = (manifest['description'] ?? '').toString();
-          final resources = (manifest['resources'] as List?) ?? [];
-          final badges = resources
-              .map((r) => r is Map ? r['name'].toString() : r.toString())
-              .map((e) => e.toUpperCase())
-              .where((e) => e.isNotEmpty)
-              .take(3)
-              .toList();
-
-          stremioAddons.add(
-            FloxExtensionItem(
-              id: (manifest['id'] ?? transportUrl).toString(),
-              name: name,
-              version: version,
-              categoryLabel: 'Stremio Community',
-              badges: badges.isEmpty ? ['STREAMS'] : badges,
-              description: desc.isNotEmpty
-                  ? desc
-                  : 'Community Stremio addon ($transportUrl)',
-              url: transportUrl,
-              sourceType: AddonSourceFilter.community,
-              needsDebrid: desc.toLowerCase().contains('debrid') ||
-                  badges.contains('STREAMS'),
-              isInstalled: false,
-              isEnabled: false,
-            ),
-          );
-          existingUrls.add(transportUrl);
+      final page = await StremioAddonsCatalogService.fetchAddonsPage(limit: 80);
+      final existingUrls = stremioAddons.map((e) => e.url).toSet();
+      for (final item in page.items) {
+        if (existingUrls.add(item.url)) {
+          stremioAddons.add(item);
           addedCount++;
         }
       }
@@ -2050,6 +1998,7 @@ class _AddonsManagerScreenState extends State<AddonsManagerScreen> {
         .length;
 
     final filteredItems = activeList.where((item) {
+      if (!StremioAddonsCatalogService.isAddonAllowed(item)) return false;
       final matchesSource = selectedCategory == AddonCategory.externalAddons
           ? (selectedSource == AddonSourceFilter.installed
               ? item.isInstalled
@@ -2084,7 +2033,7 @@ class _AddonsManagerScreenState extends State<AddonsManagerScreen> {
           backgroundColor: _tvBg,
           body: SafeArea(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(36, 76, 36, 20),
+              padding: const EdgeInsets.fromLTRB(28, 16, 28, 16),
               child: FocusTraversalGroup(
                 policy: OrderedTraversalPolicy(),
                 child: Column(
@@ -2122,9 +2071,51 @@ class _AddonsManagerScreenState extends State<AddonsManagerScreen> {
                             ),
                           ),
                         ),
+                        const Spacer(),
+                        Text(
+                          'Community catalog powered by stremio-addons.net',
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.55),
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
                       ],
                     ),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: _tvAccent.withValues(alpha: 0.09),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: _tvAccent.withValues(alpha: 0.30),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.info_outline_rounded,
+                            color: _tvAccent,
+                            size: 17,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              "Don't have external addon URLs? You can browse and install community Stremio addons and Torrent / Debrid addons right below to discover catalogs and stream immediately—or paste any custom manifest.json URL anytime.",
+                              style: TextStyle(
+                                color: Colors.white.withValues(alpha: 0.85),
+                                fontSize: FloxTypography.subtitleSize,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 10),
                     FocusTraversalGroup(
                       policy: OrderedTraversalPolicy(),
                       child: Wrap(

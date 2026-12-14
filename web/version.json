@@ -1,11 +1,11 @@
 {
   "app_name": "FLOX",
-  "version": "1.2.24",
-  "build_number": "53",
-  "buildNumber": 53,
+  "version": "1.2.25",
+  "build_number": "54",
+  "buildNumber": 54,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.24+53/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.24+53/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.24+53/app-release.apk",
-  "notes": "v1.2.24+53: Removed the Cloud screen and its navigation drawer destination from FLOX while preserving all shared background services, and re-verified navigation indices and 4-way Fire TV D-pad focus traversal."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.25+54/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.25+54/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.25+54/app-release.apk",
+  "notes": "v1.2.25+54: Compact Addons top layout, Stremio & Torrent user guidance banner, and full live stremio-addons.net community catalog loader with cursor pagination, 28-addon fallback, and Parental Control filtering."
 }

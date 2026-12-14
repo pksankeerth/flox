@@ -5,6 +5,8 @@ import 'addons_screen.dart';
 import 'flox_typography.dart';
 import 'playback_provider_service.dart';
 import 'profile_storage.dart';
+import 'services/parental_control_service.dart';
+import 'services/stremio_addons_catalog_service.dart';
 import 'settings_screen.dart';
 import 'settings_theme_store.dart';
 import 'tv_focus.dart';
@@ -36,15 +38,19 @@ class _FloxAddonsManagerPaneState extends State<FloxAddonsManagerPane> {
   static const Color _mint = Color(0xFF34D399);
 
   FloxAddonManageCategory _manageCategory = FloxAddonManageCategory.stremioAddons;
-  _AddonSourceTab _sourceTab = _AddonSourceTab.installed;
+  _AddonSourceTab _sourceTab = _AddonSourceTab.communityAvailable;
   _AddonTypeTab _typeTab = _AddonTypeTab.all;
 
-  bool _searchExpanded = false;
+  bool _showGuidanceBanner = true;
   String _searchQuery = '';
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _searchFieldFocus = FocusNode(debugLabel: 'addons_search_box');
+  final TextEditingController _quickUrlController = TextEditingController();
+  final FocusNode _quickUrlFocus = FocusNode(debugLabel: 'addons_quick_url_box');
+  Timer? _searchDebounce;
 
   bool _isFetchingCommunity = false;
+  bool _isLoadingMoreCommunity = false;
   bool _isBatchInstalling = false;
   int _batchCompleted = 0;
   int _batchTotal = 0;
@@ -52,20 +58,45 @@ class _FloxAddonsManagerPaneState extends State<FloxAddonsManagerPane> {
   final Set<FloxAddonManageCategory> _hydratedCategories =
       <FloxAddonManageCategory>{};
 
+  // Live stremio-addons.net/api/v0/* state
+  List<StremioCatalogCategory> _apiCategories =
+      StremioAddonsCatalogService.defaultQuickCategories;
+  String _selectedApiCategory = 'all';
+  List<FloxExtensionItem> _liveStremioItems = <FloxExtensionItem>[];
+  String? _nextCursor;
+  bool _hasMoreCommunity = false;
+  bool _usingFallbackCatalog = false;
+
   @override
   void initState() {
     super.initState();
     AddonsRegistry.revision.addListener(_onRegistryChanged);
     FloxExtendedSettingsStore.revision.addListener(_onRegistryChanged);
+    ParentalControlService.instance.isAdultUnlockedNotifier
+        .addListener(_onParentalChanged);
+    unawaited(_loadApiCategories());
+    unawaited(_ensureCommunityCatalogLoaded());
   }
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
     AddonsRegistry.revision.removeListener(_onRegistryChanged);
     FloxExtendedSettingsStore.revision.removeListener(_onRegistryChanged);
+    ParentalControlService.instance.isAdultUnlockedNotifier
+        .removeListener(_onParentalChanged);
     _searchController.dispose();
     _searchFieldFocus.dispose();
+    _quickUrlController.dispose();
+    _quickUrlFocus.dispose();
     super.dispose();
+  }
+
+  void _onParentalChanged() {
+    if (!mounted) return;
+    _hydratedCategories.clear();
+    unawaited(_loadApiCategories());
+    unawaited(_ensureCommunityCatalogLoaded(forceRefresh: true));
   }
 
   void _onRegistryChanged() {
@@ -105,7 +136,7 @@ class _FloxAddonsManagerPaneState extends State<FloxAddonsManagerPane> {
   }
 
   List<FloxExtensionItem> _rawItemsForCategory(FloxAddonManageCategory cat) {
-    return switch (cat) {
+    final base = switch (cat) {
       FloxAddonManageCategory.stremioAddons => AddonsRegistry.sharedStremioAddons
           .where((e) => e.sourceType != AddonSourceFilter.external)
           .toList(),
@@ -117,6 +148,34 @@ class _FloxAddonsManagerPaneState extends State<FloxAddonsManagerPane> {
           .where((e) => e.sourceType == AddonSourceFilter.external)
           .toList(),
     };
+    return base.where(StremioAddonsCatalogService.isAddonAllowed).toList();
+  }
+
+  String _canonicalUrl(String raw) {
+    final norm = FloxExtensionItem.normalizeAddonUrl(raw).toLowerCase();
+    return norm.endsWith('/') ? norm.substring(0, norm.length - 1) : norm;
+  }
+
+  void _syncLiveItemsWithRegistry() {
+    if (_liveStremioItems.isEmpty) return;
+    final installedById = <String, FloxExtensionItem>{};
+    final installedByUrl = <String, FloxExtensionItem>{};
+    for (final reg in AddonsRegistry.sharedStremioAddons) {
+      if (reg.isInstalled) {
+        installedById[reg.id] = reg;
+        installedByUrl[_canonicalUrl(reg.url)] = reg;
+      }
+    }
+    for (final item in _liveStremioItems) {
+      final match = installedById[item.id] ?? installedByUrl[_canonicalUrl(item.url)];
+      if (match != null) {
+        item.isInstalled = match.isInstalled;
+        item.isEnabled = match.isEnabled;
+      } else {
+        item.isInstalled = false;
+        item.isEnabled = false;
+      }
+    }
   }
 
   bool _matchesType(FloxExtensionItem item, _AddonTypeTab typeTab) {
@@ -135,7 +194,18 @@ class _FloxAddonsManagerPaneState extends State<FloxAddonsManagerPane> {
     };
   }
 
+  bool get _isLiveStremioCommunityMode =>
+      _manageCategory == FloxAddonManageCategory.stremioAddons &&
+      _sourceTab == _AddonSourceTab.communityAvailable;
+
   List<FloxExtensionItem> get _filteredItems {
+    if (_isLiveStremioCommunityMode && _liveStremioItems.isNotEmpty) {
+      _syncLiveItemsWithRegistry();
+      return _liveStremioItems
+          .where(StremioAddonsCatalogService.isAddonAllowed)
+          .where((item) => _matchesType(item, _typeTab))
+          .toList();
+    }
     final base = _rawItemsForCategory(_manageCategory);
     final q = _searchQuery.trim().toLowerCase();
     return base.where((item) {
@@ -158,6 +228,17 @@ class _FloxAddonsManagerPaneState extends State<FloxAddonsManagerPane> {
   List<FloxExtensionItem> get _filteredUninstalledItems =>
       _filteredItems.where((e) => !e.isInstalled).toList();
 
+  Future<void> _loadApiCategories() async {
+    final cats = await StremioAddonsCatalogService.fetchCategories();
+    if (!mounted) return;
+    setState(() {
+      _apiCategories = cats;
+      if (!cats.any((c) => c.id == _selectedApiCategory)) {
+        _selectedApiCategory = 'all';
+      }
+    });
+  }
+
   Future<void> _ensureCommunityCatalogLoaded({bool forceRefresh = false}) async {
     if (_isFetchingCommunity) return;
     if (!forceRefresh &&
@@ -165,6 +246,32 @@ class _FloxAddonsManagerPaneState extends State<FloxAddonsManagerPane> {
         _manageCategory != FloxAddonManageCategory.external) {
       return;
     }
+
+    if (_manageCategory == FloxAddonManageCategory.stremioAddons &&
+        _sourceTab == _AddonSourceTab.communityAvailable) {
+      setState(() => _isFetchingCommunity = true);
+      try {
+        final page = await StremioAddonsCatalogService.fetchAddonsPage(
+          category: _selectedApiCategory,
+          search: _searchQuery,
+        );
+        if (!mounted) return;
+        setState(() {
+          _liveStremioItems = page.items;
+          _nextCursor = page.nextCursor;
+          _hasMoreCommunity = page.hasMore;
+          _usingFallbackCatalog = page.fromFallback;
+          _syncLiveItemsWithRegistry();
+          _hydratedCategories.add(_manageCategory);
+        });
+      } finally {
+        if (mounted) {
+          setState(() => _isFetchingCommunity = false);
+        }
+      }
+      return;
+    }
+
     if (!forceRefresh && _hydratedCategories.contains(_manageCategory)) {
       return;
     }
@@ -179,6 +286,48 @@ class _FloxAddonsManagerPaneState extends State<FloxAddonsManagerPane> {
       if (mounted) {
         setState(() => _isFetchingCommunity = false);
       }
+    }
+  }
+
+  Future<void> _loadMoreCommunityAddons() async {
+    if (_isLoadingMoreCommunity || !_hasMoreCommunity || _nextCursor == null) {
+      return;
+    }
+    setState(() => _isLoadingMoreCommunity = true);
+    try {
+      final page = await StremioAddonsCatalogService.fetchAddonsPage(
+        cursor: _nextCursor,
+        category: _selectedApiCategory,
+        search: _searchQuery,
+      );
+      if (!mounted) return;
+      final existingUrls =
+          _liveStremioItems.map((e) => _canonicalUrl(e.url)).toSet();
+      final additions = page.items
+          .where((e) => existingUrls.add(_canonicalUrl(e.url)))
+          .toList();
+      setState(() {
+        _liveStremioItems = [..._liveStremioItems, ...additions];
+        _nextCursor = page.nextCursor;
+        _hasMoreCommunity = page.hasMore;
+        _syncLiveItemsWithRegistry();
+      });
+    } finally {
+      if (mounted) {
+        setState(() => _isLoadingMoreCommunity = false);
+      }
+    }
+  }
+
+  void _onSearchChanged(String value) {
+    setState(() => _searchQuery = value);
+    if (_isLiveStremioCommunityMode) {
+      _searchDebounce?.cancel();
+      _searchDebounce = Timer(const Duration(milliseconds: 350), () {
+        if (mounted) {
+          unawaited(_ensureCommunityCatalogLoaded(forceRefresh: true));
+        }
+      });
     }
   }
 
@@ -446,6 +595,29 @@ class _FloxAddonsManagerPaneState extends State<FloxAddonsManagerPane> {
         });
       }
     }
+  }
+
+  Future<void> _removeInstalledAddon(FloxExtensionItem item) async {
+    for (final list in [
+      AddonsRegistry.sharedStremioAddons,
+      AddonsRegistry.sharedTorrentEngines,
+      AddonsRegistry.sharedCloudStreamRepos,
+    ]) {
+      for (final reg in list) {
+        if (reg.id == item.id ||
+            _canonicalUrl(reg.url) == _canonicalUrl(item.url)) {
+          reg.isInstalled = false;
+          reg.isEnabled = false;
+        }
+      }
+    }
+    setState(() {
+      item.isInstalled = false;
+      item.isEnabled = false;
+    });
+    AddonsRegistry.notifyChanged();
+    await FloxProfileStorage.saveAddons();
+    _showToast('Removed ${item.name}.');
   }
 
   Future<void> _toggleInstalledAddon(FloxExtensionItem item) async {
@@ -805,31 +977,108 @@ class _FloxAddonsManagerPaneState extends State<FloxAddonsManagerPane> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          'ADDONS',
-          style: TextStyle(
-            color: accent,
-            fontSize: FloxTypography.badgeSize,
-            fontWeight: FontWeight.w800,
-            letterSpacing: 1.4,
-          ),
+        // Compact Top Header Row
+        Row(
+          children: [
+            Text(
+              'ADDONS',
+              style: TextStyle(
+                color: accent,
+                fontSize: FloxTypography.badgeSize,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 1.4,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                'Browse community Stremio & Torrent/Debrid addons or paste any manifest.json URL.',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.68),
+                  fontSize: FloxTypography.subtitleSize,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: _pillBg,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: Colors.white12),
+              ),
+              child: Text(
+                _usingFallbackCatalog
+                    ? 'Offline Catalog • stremio-addons.net'
+                    : 'Community catalog powered by stremio-addons.net',
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.65),
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
         ),
-        const SizedBox(height: 4),
-        Text(
-          'Install Stremio addons, CloudStream repos, torrent engines, and external Debrid resolvers.',
-          style: TextStyle(
-            color: Colors.white.withValues(alpha: 0.72),
-            fontSize: FloxTypography.bodyTitleSize,
+        const SizedBox(height: 8),
+
+        // User Guidance Banner (No External Addons Required)
+        if (_showGuidanceBanner)
+          Container(
+            margin: const EdgeInsets.only(bottom: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+            decoration: BoxDecoration(
+              color: accent.withValues(alpha: 0.10),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: accent.withValues(alpha: 0.35)),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Icon(Icons.info_outline_rounded, color: accent, size: 18),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    "Don't have external addon URLs? You can browse and install community Stremio addons and Torrent / Debrid addons right below to discover catalogs and stream immediately—or paste any custom manifest.json URL anytime.",
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.88),
+                      fontSize: FloxTypography.subtitleSize,
+                      height: 1.3,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                FloxTvFocusable(
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: () => setState(() => _showGuidanceBanner = false),
+                  builder: (_, focused) => Container(
+                    padding: const EdgeInsets.all(4),
+                    decoration: BoxDecoration(
+                      color: focused ? kFloxTvFocusFill : Colors.transparent,
+                      borderRadius: BorderRadius.circular(8),
+                      border: focused
+                          ? Border.all(color: accent, width: 1.5)
+                          : null,
+                    ),
+                    child: Icon(
+                      Icons.close_rounded,
+                      size: 16,
+                      color: focused ? accent : Colors.white54,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
-        ),
-        const SizedBox(height: 14),
 
         // Horizontal D-pad Top Filter & Action Bar
         FocusTraversalGroup(
           policy: OrderedTraversalPolicy(),
           child: Wrap(
             spacing: 8,
-            runSpacing: 8,
+            runSpacing: 6,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               _TopDropdownPill(
@@ -846,27 +1095,6 @@ class _FloxAddonsManagerPaneState extends State<FloxAddonsManagerPane> {
                 eyebrow: 'TYPE',
                 value: _typeLabel(_typeTab),
                 onTap: _pickTypeTab,
-              ),
-              _BarIconButton(
-                icon: _searchExpanded ? Icons.close_rounded : Icons.search_rounded,
-                tooltip: 'Search addons',
-                active: _searchExpanded,
-                onTap: () {
-                  setState(() {
-                    _searchExpanded = !_searchExpanded;
-                    if (!_searchExpanded) {
-                      _searchQuery = '';
-                      _searchController.clear();
-                    }
-                  });
-                  if (_searchExpanded) {
-                    WidgetsBinding.instance.addPostFrameCallback((_) {
-                      if (mounted && _searchFieldFocus.canRequestFocus) {
-                        _searchFieldFocus.requestFocus();
-                      }
-                    });
-                  }
-                },
               ),
               if (uninstalledCount > 0)
                 _PrimaryPillButton(
@@ -892,39 +1120,191 @@ class _FloxAddonsManagerPaneState extends State<FloxAddonsManagerPane> {
             ],
           ),
         ),
+        const SizedBox(height: 8),
 
-        if (_searchExpanded) ...[
-          const SizedBox(height: 10),
-          TextField(
-            controller: _searchController,
-            focusNode: _searchFieldFocus,
-            style: const TextStyle(color: Colors.white),
-            onChanged: (v) => setState(() => _searchQuery = v),
-            decoration: InputDecoration(
-              prefixIcon: const Icon(Icons.search_rounded, color: Colors.white54),
-              suffixIcon: _searchQuery.isNotEmpty
-                  ? IconButton(
-                      icon: const Icon(Icons.clear_rounded, color: Colors.white54),
-                      onPressed: () {
-                        _searchController.clear();
-                        setState(() => _searchQuery = '');
-                      },
-                    )
-                  : null,
-              hintText: 'Filter by addon name, media type, or badge...',
-              hintStyle: const TextStyle(color: Colors.white38),
-              filled: true,
-              fillColor: _cardSurface,
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: const BorderSide(color: Colors.white12),
+        // Compact Quick-Install manifest.json URL + Live Search Row
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final isNarrow = constraints.maxWidth < 680;
+            final searchField = SizedBox(
+              height: 38,
+              child: TextField(
+                controller: _searchController,
+                focusNode: _searchFieldFocus,
+                style: const TextStyle(color: Colors.white, fontSize: 13),
+                onChanged: _onSearchChanged,
+                decoration: InputDecoration(
+                  isDense: true,
+                  prefixIcon: const Icon(
+                    Icons.search_rounded,
+                    color: Colors.white54,
+                    size: 17,
+                  ),
+                  suffixIcon: _searchQuery.isNotEmpty
+                      ? IconButton(
+                          icon: const Icon(
+                            Icons.clear_rounded,
+                            color: Colors.white54,
+                            size: 16,
+                          ),
+                          onPressed: () {
+                            _searchController.clear();
+                            _onSearchChanged('');
+                          },
+                        )
+                      : null,
+                  hintText: 'Search community addons (e.g. Torrentio, Subtitles, Anime)...',
+                  hintStyle: const TextStyle(color: Colors.white38, fontSize: 12.5),
+                  filled: true,
+                  fillColor: _cardSurface,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 8,
+                  ),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: const BorderSide(color: Colors.white12),
+                  ),
+                ),
               ),
+            );
+
+            final quickUrlRow = Row(
+              children: [
+                Expanded(
+                  child: SizedBox(
+                    height: 38,
+                    child: TextField(
+                      controller: _quickUrlController,
+                      focusNode: _quickUrlFocus,
+                      style: const TextStyle(color: Colors.white, fontSize: 13),
+                      onSubmitted: (v) {
+                        final raw = v.trim();
+                        if (raw.isEmpty) return;
+                        _quickUrlController.clear();
+                        unawaited(_installCustomUrl(raw));
+                      },
+                      decoration: InputDecoration(
+                        isDense: true,
+                        prefixIcon: const Icon(
+                          Icons.link_rounded,
+                          color: Colors.white54,
+                          size: 17,
+                        ),
+                        hintText: 'Paste manifest.json URL to quick-install...',
+                        hintStyle: const TextStyle(
+                          color: Colors.white38,
+                          fontSize: 12.5,
+                        ),
+                        filled: true,
+                        fillColor: _cardSurface,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 8,
+                        ),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                          borderSide: const BorderSide(color: Colors.white12),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                _PrimaryPillButton(
+                  label: 'Install URL',
+                  fillColor: accent,
+                  foregroundColor: Colors.black,
+                  onTap: () {
+                    final raw = _quickUrlController.text.trim();
+                    if (raw.isEmpty) {
+                      _openAddCustomAddonDialog();
+                      return;
+                    }
+                    _quickUrlController.clear();
+                    unawaited(_installCustomUrl(raw));
+                  },
+                ),
+              ],
+            );
+
+            if (isNarrow) {
+              return Column(
+                children: [
+                  searchField,
+                  const SizedBox(height: 6),
+                  quickUrlRow,
+                ],
+              );
+            }
+            return Row(
+              children: [
+                Expanded(flex: 5, child: searchField),
+                const SizedBox(width: 8),
+                Expanded(flex: 5, child: quickUrlRow),
+              ],
+            );
+          },
+        ),
+
+        // Category Chips Row (from stremio-addons.net/api/v0/categories + quick filters)
+        if (_manageCategory == FloxAddonManageCategory.stremioAddons &&
+            _sourceTab == _AddonSourceTab.communityAvailable) ...[
+          const SizedBox(height: 8),
+          SizedBox(
+            height: 32,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: _apiCategories.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 6),
+              itemBuilder: (context, idx) {
+                final cat = _apiCategories[idx];
+                final isSelected = _selectedApiCategory == cat.id;
+                return FloxTvFocusable(
+                  borderRadius: BorderRadius.circular(16),
+                  onTap: () {
+                    if (_selectedApiCategory == cat.id) return;
+                    setState(() => _selectedApiCategory = cat.id);
+                    unawaited(_ensureCommunityCatalogLoaded(forceRefresh: true));
+                  },
+                  builder: (_, focused) => AnimatedContainer(
+                    duration: const Duration(milliseconds: 110),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: focused
+                          ? kFloxTvFocusFill
+                          : (isSelected
+                              ? accent.withValues(alpha: 0.20)
+                              : _pillBg),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(
+                        color: focused
+                            ? accent
+                            : (isSelected ? accent : Colors.white12),
+                        width: focused ? 1.8 : 1.0,
+                      ),
+                    ),
+                    alignment: Alignment.center,
+                    child: Text(
+                      cat.count != null ? '${cat.label} (${cat.count})' : cat.label,
+                      style: TextStyle(
+                        color: isSelected || focused ? accent : Colors.white70,
+                        fontSize: 11.5,
+                        fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                );
+              },
             ),
           ),
         ],
 
         if (_isFetchingCommunity || _isBatchInstalling) ...[
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           ClipRRect(
             borderRadius: BorderRadius.circular(4),
             child: LinearProgressIndicator(
@@ -938,7 +1318,7 @@ class _FloxAddonsManagerPaneState extends State<FloxAddonsManagerPane> {
           ),
         ],
 
-        const SizedBox(height: 14),
+        const SizedBox(height: 10),
 
         // Scrollable body: Metadata Provider Card + Addons list
         Expanded(
@@ -1004,6 +1384,25 @@ class _FloxAddonsManagerPaneState extends State<FloxAddonsManagerPane> {
                         unawaited(_installSingle(items[i]));
                       }
                     },
+                    onRemoveTap: items[i].isInstalled
+                        ? () => unawaited(_removeInstalledAddon(items[i]))
+                        : null,
+                  ),
+                ],
+                if (_isLiveStremioCommunityMode && _hasMoreCommunity) ...[
+                  const SizedBox(height: 14),
+                  Center(
+                    child: _PrimaryPillButton(
+                      label: _isLoadingMoreCommunity
+                          ? 'Loading more addons...'
+                          : 'Load More Community Addons',
+                      icon: Icons.expand_more_rounded,
+                      fillColor: _pillBg,
+                      foregroundColor: accent,
+                      onTap: _isLoadingMoreCommunity
+                          ? () {}
+                          : () => unawaited(_loadMoreCommunityAddons()),
+                    ),
                   ),
                 ],
             ],
@@ -1084,13 +1483,11 @@ class _TopDropdownPill extends StatelessWidget {
 class _BarIconButton extends StatelessWidget {
   final IconData icon;
   final String tooltip;
-  final bool active;
   final VoidCallback onTap;
 
   const _BarIconButton({
     required this.icon,
     required this.tooltip,
-    this.active = false,
     required this.onTap,
   });
 
@@ -1108,21 +1505,17 @@ class _BarIconButton extends StatelessWidget {
           height: 42,
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: focused
-                ? kFloxTvFocusFill
-                : (active
-                    ? accent.withValues(alpha: 0.16)
-                    : const Color(0xFF171E2E)),
+            color: focused ? kFloxTvFocusFill : const Color(0xFF171E2E),
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
-              color: focused ? accent : (active ? accent : Colors.white12),
+              color: focused ? accent : Colors.white12,
               width: focused ? 2.0 : 1.0,
             ),
           ),
           child: Icon(
             icon,
             size: 19,
-            color: focused || active ? accent : Colors.white70,
+            color: focused ? accent : Colors.white70,
           ),
         ),
       ),
@@ -1314,12 +1707,14 @@ class _DebrifyAddonCard extends StatelessWidget {
   final bool isInstalling;
   final VoidCallback onTapCard;
   final VoidCallback onActionTap;
+  final VoidCallback? onRemoveTap;
 
   const _DebrifyAddonCard({
     required this.item,
     required this.isInstalling,
     required this.onTapCard,
     required this.onActionTap,
+    this.onRemoveTap,
   });
 
   @override
@@ -1486,74 +1881,114 @@ class _DebrifyAddonCard extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 14),
-            FloxTvFocusable(
-              borderRadius: BorderRadius.circular(20),
-              onTap: onActionTap,
-              builder: (_, btnFocused) {
-                if (!item.isInstalled) {
-                  return Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 8,
-                    ),
-                    decoration: BoxDecoration(
-                      color: btnFocused
-                          ? mint
-                          : mint.withValues(alpha: 0.16),
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(
-                        color: btnFocused ? Colors.white : mint,
-                        width: btnFocused ? 2.0 : 1.0,
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                FloxTvFocusable(
+                  borderRadius: BorderRadius.circular(20),
+                  onTap: onActionTap,
+                  builder: (_, btnFocused) {
+                    if (!item.isInstalled) {
+                      return Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: btnFocused
+                              ? mint
+                              : mint.withValues(alpha: 0.16),
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(
+                            color: btnFocused ? Colors.white : mint,
+                            width: btnFocused ? 2.0 : 1.0,
+                          ),
+                        ),
+                        child: isInstalling
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : Text(
+                                'Install',
+                                style: TextStyle(
+                                  color: btnFocused ? Colors.black : mint,
+                                  fontSize: FloxTypography.subtitleSize,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                      );
+                    }
+
+                    final isOn = item.isEnabled;
+                    return Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 13,
+                        vertical: 7,
+                      ),
+                      decoration: BoxDecoration(
+                        color: isOn
+                            ? purple.withValues(alpha: btnFocused ? 1.0 : 0.88)
+                            : Colors.white.withValues(alpha: 0.08),
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(
+                          color: btnFocused
+                              ? Colors.white
+                              : (isOn ? purple : Colors.white24),
+                          width: btnFocused ? 2.0 : 1.0,
+                        ),
+                      ),
+                      child: Text(
+                        isOn ? 'Installed • ON' : 'Installed • OFF',
+                        style: TextStyle(
+                          color: isOn ? Colors.white : Colors.white60,
+                          fontSize: FloxTypography.subtitleSize,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                    );
+                  },
+                ),
+                if (item.isInstalled && onRemoveTap != null) ...[
+                  const SizedBox(width: 8),
+                  FloxTvFocusable(
+                    borderRadius: BorderRadius.circular(18),
+                    onTap: onRemoveTap!,
+                    builder: (_, rmFocused) => Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 7,
+                      ),
+                      decoration: BoxDecoration(
+                        color: rmFocused
+                            ? const Color(0xFFEF4444)
+                            : const Color(0xFFEF4444).withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(
+                          color: rmFocused
+                              ? Colors.white
+                              : const Color(0xFFEF4444).withValues(alpha: 0.65),
+                          width: rmFocused ? 2.0 : 1.0,
+                        ),
+                      ),
+                      child: Text(
+                        'Remove',
+                        style: TextStyle(
+                          color: rmFocused
+                              ? Colors.white
+                              : const Color(0xFFFCA5A5),
+                          fontSize: FloxTypography.subtitleSize,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
-                    child: isInstalling
-                        ? const SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Colors.white,
-                            ),
-                          )
-                        : Text(
-                            'Install',
-                            style: TextStyle(
-                              color: btnFocused ? Colors.black : mint,
-                              fontSize: FloxTypography.subtitleSize,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                  );
-                }
-
-                final isOn = item.isEnabled;
-                return Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 13,
-                    vertical: 7,
                   ),
-                  decoration: BoxDecoration(
-                    color: isOn
-                        ? purple.withValues(alpha: btnFocused ? 1.0 : 0.88)
-                        : Colors.white.withValues(alpha: 0.08),
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(
-                      color: btnFocused
-                          ? Colors.white
-                          : (isOn ? purple : Colors.white24),
-                      width: btnFocused ? 2.0 : 1.0,
-                    ),
-                  ),
-                  child: Text(
-                    isOn ? 'ON >' : 'OFF >',
-                    style: TextStyle(
-                      color: isOn ? Colors.white : Colors.white60,
-                      fontSize: FloxTypography.subtitleSize,
-                      fontWeight: FontWeight.w900,
-                    ),
-                  ),
-                );
-              },
+                ],
+              ],
             ),
           ],
         ),
