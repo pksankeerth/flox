@@ -10,6 +10,7 @@ import 'flox_typography.dart';
 import 'profile_screen.dart';
 import 'profile_storage.dart';
 import 'services/firebase_vault_service.dart';
+import 'services/flox_nav_shell.dart';
 import 'services/update_service.dart';
 import 'settings_theme_store.dart';
 import 'tv_focus.dart';
@@ -34,6 +35,7 @@ Future<void> _startupBootstrap() async {
 }
 
 void main() {
+  FloxNavShell.instance.navigatorKey = floxRootNavigatorKey;
   runZonedGuarded(() {
     WidgetsFlutterBinding.ensureInitialized();
     if (kIsWeb) {
@@ -170,6 +172,7 @@ class _FloxAppState extends State<FloxApp> {
               : const <ShortcutActivator, VoidCallback>{},
           child: MaterialApp(
             navigatorKey: floxRootNavigatorKey,
+            navigatorObservers: [FloxNavRouteObserver()],
             title: 'FLOX',
             debugShowCheckedModeBanner: false,
             shortcuts: <ShortcutActivator, Intent>{
@@ -200,7 +203,30 @@ class _FloxAppState extends State<FloxApp> {
                 ),
                 child: IconTheme(
                   data: IconTheme.of(context).copyWith(size: effectiveIconSize),
-                  child: child ?? const SizedBox.shrink(),
+                  child: Focus(
+                    canRequestFocus: false,
+                    onKeyEvent: (node, event) {
+                      if (event is KeyDownEvent &&
+                          isTvMenuKey(event.logicalKey)) {
+                        final shell = FloxNavShell.instance;
+                        if (shell.shellVisible && !shell.isFullScreenVideo) {
+                          if (shell.isMenuOpen) {
+                            shell.closeMenuDrawer(restoreFocus: true);
+                          } else {
+                            shell.openMenuDrawer(context);
+                          }
+                          return KeyEventResult.handled;
+                        }
+                      }
+                      return KeyEventResult.ignored;
+                    },
+                    child: Column(
+                      children: [
+                        Expanded(child: child ?? const SizedBox.shrink()),
+                        const FloxBottomHintBar(),
+                      ],
+                    ),
+                  ),
                 ),
               );
             },

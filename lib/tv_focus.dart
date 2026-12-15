@@ -185,6 +185,7 @@ class FloxTvFocusable extends StatefulWidget {
 class _FloxTvFocusableState extends State<FloxTvFocusable> {
   FocusNode? _internalFocusNode;
   bool _focused = false;
+  DateTime? _lastRepeatKeyAt;
 
   FocusNode get _effectiveFocusNode =>
       widget.focusNode ?? (_internalFocusNode ??= FocusNode());
@@ -207,7 +208,7 @@ class _FloxTvFocusableState extends State<FloxTvFocusable> {
         Scrollable.ensureVisible(
           context,
           alignment: 0.45,
-          duration: const Duration(milliseconds: 90),
+          duration: const Duration(milliseconds: 65),
           curve: Curves.easeOut,
         );
       });
@@ -228,7 +229,7 @@ class _FloxTvFocusableState extends State<FloxTvFocusable> {
       content = widget.builder!(context, _focused);
     } else {
       content = AnimatedContainer(
-        duration: const Duration(milliseconds: 100),
+        duration: const Duration(milliseconds: 80),
         curve: Curves.easeOut,
         padding: widget.padding,
         decoration: BoxDecoration(
@@ -246,44 +247,55 @@ class _FloxTvFocusableState extends State<FloxTvFocusable> {
     if (widget.scaleOnFocus != 1.0) {
       content = AnimatedScale(
         scale: _focused ? widget.scaleOnFocus : 1.0,
-        duration: const Duration(milliseconds: 110),
+        duration: const Duration(milliseconds: 80),
         curve: Curves.easeOutCubic,
         child: content,
       );
     }
 
-    return MouseRegion(
-      onEnter: (_) {
-        if (mounted && !_focused) setState(() => _focused = true);
-      },
-      onExit: (_) {
-        final hasFocus = _effectiveFocusNode.hasFocus;
-        if (mounted && _focused != hasFocus) {
-          setState(() => _focused = hasFocus);
-        }
-      },
-      child: Focus(
-        focusNode: _effectiveFocusNode,
-        autofocus: widget.autofocus,
-        onFocusChange: _handleFocusChange,
-        onKeyEvent: (node, event) {
-          if (widget.onKeyEvent != null) {
-            final custom = widget.onKeyEvent!(node, event);
-            if (custom != KeyEventResult.ignored) return custom;
-          }
-          if (event is KeyDownEvent &&
-              widget.onTap != null &&
-              isTvSelectKey(event.logicalKey)) {
-            widget.onTap!();
-            return KeyEventResult.handled;
-          }
-          return KeyEventResult.ignored;
+    return RepaintBoundary(
+      child: MouseRegion(
+        onEnter: (_) {
+          if (mounted && !_focused) setState(() => _focused = true);
         },
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: widget.onTap,
-          onLongPress: widget.onLongPress,
-          child: content,
+        onExit: (_) {
+          final hasFocus = _effectiveFocusNode.hasFocus;
+          if (mounted && _focused != hasFocus) {
+            setState(() => _focused = hasFocus);
+          }
+        },
+        child: Focus(
+          focusNode: _effectiveFocusNode,
+          autofocus: widget.autofocus,
+          onFocusChange: _handleFocusChange,
+          onKeyEvent: (node, event) {
+            if (event is KeyRepeatEvent) {
+              final now = DateTime.now();
+              if (_lastRepeatKeyAt != null &&
+                  now.difference(_lastRepeatKeyAt!) <
+                      const Duration(milliseconds: 50)) {
+                return KeyEventResult.handled;
+              }
+              _lastRepeatKeyAt = now;
+            }
+            if (widget.onKeyEvent != null) {
+              final custom = widget.onKeyEvent!(node, event);
+              if (custom != KeyEventResult.ignored) return custom;
+            }
+            if (event is KeyDownEvent &&
+                widget.onTap != null &&
+                isTvSelectKey(event.logicalKey)) {
+              widget.onTap!();
+              return KeyEventResult.handled;
+            }
+            return KeyEventResult.ignored;
+          },
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: widget.onTap,
+            onLongPress: widget.onLongPress,
+            child: content,
+          ),
         ),
       ),
     );

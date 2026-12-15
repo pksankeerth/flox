@@ -6,6 +6,7 @@ import 'flox_typography.dart';
 import 'iptv_service.dart';
 import 'player_screen.dart';
 import 'tv_focus.dart';
+import 'widgets/flox_search_bar.dart';
 
 /// FLOX Provider VOD Browser (`Movies | Series`), powered by indexed SQLite
 /// queries, a top synopsis banner, a 5-column poster grid, and a vertical
@@ -586,38 +587,24 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
         if (_showSearchBar)
           Padding(
             padding: const EdgeInsets.fromLTRB(18, 12, 12, 0),
-            child: TextField(
+            child: FloxSearchBar(
               controller: _searchCtrl,
-              autofocus: true,
-              style: const TextStyle(color: Colors.white, fontSize: 14),
-              decoration: InputDecoration(
-                hintText: 'Search ${_kind == 'series' ? 'series' : 'movies'}...',
-                hintStyle: const TextStyle(color: Colors.white38),
-                filled: true,
-                fillColor: const Color(0xFF141D2F),
-                prefixIcon: const Icon(Icons.search, color: _accentCyan),
-                suffixIcon: IconButton(
-                  icon: const Icon(Icons.close, color: Colors.white54),
-                  onPressed: () {
-                    _searchCtrl.clear();
-                    setState(() {
-                      _searchQuery = '';
-                      _showSearchBar = false;
-                    });
-                    _reloadItems(resetOffset: true);
-                  },
-                ),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(10),
-                  borderSide: BorderSide(color: _accentCyan.withValues(alpha: 0.4)),
-                ),
-              ),
+              hintText: 'Search ${_kind == 'series' ? 'series' : 'movies'}...',
+              accentColor: _accentCyan,
+              fillColor: const Color(0xFF141D2F),
               onSubmitted: (val) {
                 setState(() => _searchQuery = val.trim());
                 _reloadItems(resetOffset: true);
               },
               onChanged: (val) {
                 setState(() => _searchQuery = val.trim());
+                _reloadItems(resetOffset: true);
+              },
+              onClear: () {
+                setState(() {
+                  _searchQuery = '';
+                  _showSearchBar = false;
+                });
                 _reloadItems(resetOffset: true);
               },
             ),

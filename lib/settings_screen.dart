@@ -17,11 +17,13 @@ import 'iptv_settings_panel.dart';
 import 'profile_screen.dart';
 import 'profile_storage.dart';
 import 'services/firebase_vault_service.dart';
+import 'services/flox_nav_shell.dart';
 import 'services/webdav_sync_manager.dart';
 import 'settings_panes.dart';
 import 'settings_theme_store.dart';
 import 'sports_hub_screen.dart';
 import 'tv_focus.dart';
+import 'widgets/flox_search_bar.dart';
 
 enum DefaultPlayerMode {
   floxBuiltIn,
@@ -535,6 +537,8 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
   BuildContext? _activeQrDialogContext;
   final FocusNode _watchRegionFocusNode = FocusNode();
   final FocusNode _defaultPlayerFocusNode = FocusNode();
+  final TextEditingController _settingsSearchController =
+      TextEditingController();
   final FocusNode _settingsSearchFocusNode =
       FocusNode(debugLabel: 'settings_search');
   final FocusScopeNode _rightPaneScopeNode =
@@ -669,6 +673,10 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
       navEntries.length,
       (i) => FocusNode(debugLabel: 'settings_nav_$i'),
     );
+    FloxNavShell.instance.registerTopLevelFocusAnchor(
+      isAtFirstItem: () => _categoryFocusNodes.isNotEmpty && _categoryFocusNodes[0].hasFocus,
+      focusFirstItem: _focusFirstSettingsRow,
+    );
     FloxIptvIngestionStore.hydrateFromSources(FloxSettingsStore.iptvSources);
     _loadActiveProfile();
     unawaited(_loadWebDavSyncConfig());
@@ -706,12 +714,26 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
     }
   }
 
+  void _focusFirstSettingsRow() {
+    if (!mounted) return;
+    setState(() => selectedCategoryIndex = 0);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted &&
+          _categoryFocusNodes.isNotEmpty &&
+          _categoryFocusNodes[0].canRequestFocus) {
+        _categoryFocusNodes[0].requestFocus();
+      }
+    });
+  }
+
   @override
   void dispose() {
+    FloxNavShell.instance.clearTopLevelFocusAnchor(_focusFirstSettingsRow);
     FloxTvBackCoordinator.unregister(_handleSettingsInnerBack);
     _configSyncTimer?.cancel();
     _watchRegionFocusNode.dispose();
     _defaultPlayerFocusNode.dispose();
+    _settingsSearchController.dispose();
     _settingsSearchFocusNode.dispose();
     _rightPaneScopeNode.dispose();
     for (final node in _categoryFocusNodes) {
@@ -3351,89 +3373,32 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
                               ),
                             ),
                             const SizedBox(height: 10),
-                            SizedBox(
-                              height: 34,
-                              child: Focus(
-                                canRequestFocus: false,
-                                onKeyEvent: (node, event) {
-                                  if (event is! KeyDownEvent) {
-                                    return KeyEventResult.ignored;
-                                  }
-                                  if (event.logicalKey ==
-                                      LogicalKeyboardKey.arrowDown) {
-                                    final targetIdx = filteredNav.isNotEmpty
-                                        ? filteredNav.first.key
-                                        : selectedCategoryIndex;
-                                    if (_categoryFocusNodes[targetIdx]
-                                        .canRequestFocus) {
-                                      _categoryFocusNodes[targetIdx]
-                                          .requestFocus();
-                                    }
-                                    return KeyEventResult.handled;
-                                  }
-                                  if (event.logicalKey ==
-                                      LogicalKeyboardKey.arrowRight) {
-                                    SystemChannels.textInput
-                                        .invokeMethod<void>('TextInput.hide');
-                                    _focusRightPane();
-                                    return KeyEventResult.handled;
-                                  }
-                                  if (isTvBackKey(event.logicalKey)) {
-                                    SystemChannels.textInput
-                                        .invokeMethod<void>('TextInput.hide');
-                                    if (settingsSearch.isNotEmpty) {
-                                      setState(() => settingsSearch = '');
-                                    } else if (_categoryFocusNodes[
-                                            selectedCategoryIndex]
-                                        .canRequestFocus) {
-                                      _categoryFocusNodes[selectedCategoryIndex]
-                                          .requestFocus();
-                                    }
-                                    return KeyEventResult.handled;
-                                  }
-                                  return KeyEventResult.ignored;
-                                },
-                                child: TextField(
-                                  focusNode: _settingsSearchFocusNode,
-                                  textInputAction: TextInputAction.search,
-                                  onSubmitted: (_) {
-                                    SystemChannels.textInput
-                                        .invokeMethod<void>('TextInput.hide');
-                                    if (_categoryFocusNodes[
-                                            selectedCategoryIndex]
-                                        .canRequestFocus) {
-                                      _categoryFocusNodes[selectedCategoryIndex]
-                                          .requestFocus();
-                                    }
-                                  },
-                                  onChanged: (v) =>
-                                      setState(() => settingsSearch = v),
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: FloxTypography.bodyTitleSize,
-                                  ),
-                                  decoration: InputDecoration(
-                                    prefixIcon: const Icon(
-                                      Icons.search_rounded,
-                                      size: 16,
-                                      color: Colors.white54,
-                                    ),
-                                    hintText: 'Search settings',
-                                    hintStyle: TextStyle(
-                                      color: Colors.white.withValues(alpha: 0.4),
-                                      fontSize: FloxTypography.bodyTitleSize,
-                                    ),
-                                    filled: true,
-                                    fillColor: const Color(0xFF131824),
-                                    contentPadding: EdgeInsets.zero,
-                                    border: OutlineInputBorder(
-                                      borderRadius: BorderRadius.circular(10),
-                                      borderSide:
-                                          const BorderSide(color: Colors.white12),
-                                    ),
-                                  ),
-                                ),
-                              ),
+                            FloxSearchBar(
+                              height: 36,
+                              controller: _settingsSearchController,
+                              focusNode: _settingsSearchFocusNode,
+                              hintText: 'Search settings',
+                              onChanged: (v) =>
+                                  setState(() => settingsSearch = v),
+                              onSubmitted: (_) {
+                                if (_categoryFocusNodes[selectedCategoryIndex]
+                                    .canRequestFocus) {
+                                  _categoryFocusNodes[selectedCategoryIndex]
+                                      .requestFocus();
+                                }
+                              },
+                              onClear: () =>
+                                  setState(() => settingsSearch = ''),
+                              onMoveDown: () {
+                                final targetIdx = filteredNav.isNotEmpty
+                                    ? filteredNav.first.key
+                                    : selectedCategoryIndex;
+                                if (_categoryFocusNodes[targetIdx]
+                                    .canRequestFocus) {
+                                  _categoryFocusNodes[targetIdx].requestFocus();
+                                }
+                              },
+                              onMoveRight: _focusRightPane,
                             ),
                             const SizedBox(height: 10),
                             Expanded(

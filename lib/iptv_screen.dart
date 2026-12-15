@@ -11,6 +11,7 @@ import 'settings_screen.dart';
 import 'settings_theme_store.dart';
 import 'tv_focus.dart';
 import 'vod_screen.dart';
+import 'widgets/flox_search_bar.dart';
 
 export 'iptv_ingestion.dart';
 
@@ -761,29 +762,24 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
                 ),
               ),
               if (_showSearchInput)
-                SizedBox(
-                  width: 220,
-                  height: 32,
-                  child: TextField(
-                    controller: _searchCtrl,
-                    autofocus: true,
-                    style: const TextStyle(color: Colors.white, fontSize: 12.5),
-                    decoration: InputDecoration(
-                      hintText: 'Filter channels...',
-                      hintStyle: const TextStyle(color: Colors.white38),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 10),
-                      filled: true,
-                      fillColor: Colors.white.withValues(alpha: 0.08),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                        borderSide: BorderSide(color: _accentCyan),
-                      ),
-                    ),
-                    onChanged: (v) {
-                      _searchQuery = v.trim();
-                      unawaited(_reloadGroupsAndChannels(resetScroll: true));
-                    },
-                  ),
+                FloxSearchBar(
+                  width: 240,
+                  height: 36,
+                  controller: _searchCtrl,
+                  hintText: 'Filter channels...',
+                  accentColor: _accentCyan,
+                  onChanged: (v) {
+                    _searchQuery = v.trim();
+                    unawaited(_reloadGroupsAndChannels(resetScroll: true));
+                  },
+                  onSubmitted: (v) {
+                    _searchQuery = v.trim();
+                    unawaited(_reloadGroupsAndChannels(resetScroll: true));
+                  },
+                  onClear: () {
+                    _searchQuery = '';
+                    unawaited(_reloadGroupsAndChannels(resetScroll: true));
+                  },
                 ),
               const SizedBox(width: 8),
               _LiveChipPill(

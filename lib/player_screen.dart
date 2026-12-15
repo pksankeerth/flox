@@ -10,6 +10,7 @@ import 'iptv_ingestion.dart';
 import 'iptv_service.dart';
 import 'playback_provider_service.dart';
 import 'services/content_rating_service.dart';
+import 'services/flox_nav_shell.dart';
 import 'services/parental_control_service.dart';
 import 'services/subtitle_autoselect_service.dart';
 import 'services/watchlist_repository.dart';
@@ -285,6 +286,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
   @override
   void initState() {
     super.initState();
+    FloxNavShell.instance.pushFullScreenVideo();
     _activeTitle = sanitizeFloxDisplayText(widget.title);
     _activeSubtitle = sanitizeFloxDisplayText(widget.subtitle);
     _activeUrl = widget.streamUrl;
@@ -357,6 +359,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
 
   @override
   void dispose() {
+    FloxNavShell.instance.popFullScreenVideo();
     _osdTimer?.cancel();
     _clockTimer?.cancel();
     _historyTimer?.cancel();

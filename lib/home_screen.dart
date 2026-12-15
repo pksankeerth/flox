@@ -21,6 +21,7 @@ import 'flox_services_rail.dart';
 import 'flox_version_service.dart';
 import 'player_screen.dart';
 import 'services/content_rating_service.dart';
+import 'services/flox_nav_shell.dart';
 import 'services/home_layout_store.dart';
 import 'services/parental_control_service.dart';
 import 'services/trailer_service.dart';
@@ -179,11 +180,10 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
   Timer? _clockTimer;
   int _focusedDrawerIndex = 1;
   bool _isProfileRowFocused = false;
-  DateTime? _lastRootBackPress;
   DateTime? _lastBackHandledAt;
 
   int selectedMenuIndex = 1;
-  bool isMenuOpen = false;
+  bool get isMenuOpen => FloxNavShell.instance.isMenuOpen;
   bool _openedSportsHubFromSettings = false;
   int _settingsInitialCategory = 0;
   int heroIndex = 0;
@@ -209,6 +209,11 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    FloxNavShell.instance.attachHomeShell(
+      navKey: FloxNavShell.instance.navigatorKey ?? GlobalKey<NavigatorState>(),
+      onSelectMenu: _selectMenuIndex,
+    );
+    _registerHomeFocusAnchor();
     _drawerItemNodes = List.generate(
       menuEntries.length,
       (i) => FocusNode(debugLabel: 'drawer_${menuEntries[i].label}'),
@@ -360,54 +365,62 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
     }
   }
 
-  void _openMenuDrawer() {
-    _focusedDrawerIndex = selectedMenuIndex.clamp(0, menuEntries.length - 1);
-    setState(() => isMenuOpen = true);
+  void _registerHomeFocusAnchor() {
+    if (selectedMenuIndex != 1) return;
+    FloxNavShell.instance.registerTopLevelFocusAnchor(
+      isAtFirstItem: _isAtFirstHomeItem,
+      focusFirstItem: _focusFirstHomeItem,
+    );
+  }
+
+  bool _isAtFirstHomeItem() {
+    final nearTop =
+        !_homeScrollController.hasClients || _homeScrollController.offset < 120;
+    if (!nearTop) return false;
+    if (heroItems.isNotEmpty) {
+      return _heroPlayNode.hasFocus;
+    }
+    return _activeHomeRowIndex == 0 &&
+        _activeHomeItemIndex == 0 &&
+        _firstCatalogCardNode.hasFocus;
+  }
+
+  void _focusFirstHomeItem() {
+    _scrollHomeToTop();
+    _activeHomeRowIndex = 0;
+    _activeHomeItemIndex = 0;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !isMenuOpen) return;
-      final target = _drawerItemNodes[_focusedDrawerIndex];
-      if (target.canRequestFocus) {
-        target.requestFocus();
+      if (!mounted || isMenuOpen || selectedMenuIndex != 1) return;
+      if (heroItems.isNotEmpty && _heroPlayNode.canRequestFocus) {
+        _heroPlayNode.requestFocus();
+      } else if (_firstCatalogCardNode.canRequestFocus) {
+        _firstCatalogCardNode.requestFocus();
+      } else if (_homeMenuPillNode.canRequestFocus) {
+        _homeMenuPillNode.requestFocus();
       }
     });
+  }
+
+  void _openMenuDrawer() {
+    FloxNavShell.instance.openMenuDrawer(context);
   }
 
   void _closeMenuDrawer() {
-    if (!mounted) return;
-    setState(() => isMenuOpen = false);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || isMenuOpen) return;
-      if (selectedMenuIndex == 1) {
-        final nearTop = !_homeScrollController.hasClients ||
-            _homeScrollController.offset < 120;
-        if (nearTop && heroItems.isNotEmpty && _heroPlayNode.canRequestFocus) {
-          _heroPlayNode.requestFocus();
-          return;
-        }
-        if (_firstCatalogCardNode.canRequestFocus) {
-          _firstCatalogCardNode.requestFocus();
-          return;
-        }
-      }
-      if (_homeMenuPillNode.canRequestFocus) {
-        _homeMenuPillNode.requestFocus();
-        if (selectedMenuIndex != 1) {
-          if (!FocusScope.of(context).focusInDirection(TraversalDirection.down)) {
-            FocusScope.of(context).nextFocus();
-          }
-        }
-      }
-    });
+    FloxNavShell.instance.closeMenuDrawer(restoreFocus: true);
   }
 
   void _selectMenuIndex(int index) {
+    FloxNavShell.instance.setSelectedMenuIndex(index);
     setState(() {
       selectedMenuIndex = index;
       _focusedDrawerIndex = index;
-      isMenuOpen = false;
       if (index != 4) _openedSportsHubFromSettings = false;
       if (index != 7) _settingsInitialCategory = 0;
     });
+    if (index == 1) {
+      _registerHomeFocusAnchor();
+      _focusFirstHomeItem();
+    }
   }
 
   Future<void> _initProfileAndCatalogs() async {
@@ -899,24 +912,6 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
     return false;
   }
 
-  void _focusFirstHomePoster() {
-    _scrollHomeToTop();
-    _activeHomeRowIndex = 0;
-    _activeHomeItemIndex = 0;
-    final visible = _visibleHomeRowIds();
-    if (visible.isNotEmpty) {
-      _lastColByRow[visible.first] = 0;
-    }
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || isMenuOpen || selectedMenuIndex != 1) return;
-      if (_firstCatalogCardNode.canRequestFocus) {
-        _firstCatalogCardNode.requestFocus();
-      } else if (_heroPlayNode.canRequestFocus) {
-        _heroPlayNode.requestFocus();
-      }
-    });
-  }
-
   void _applyFilteredCatalogsToState() {
     popularMovies = _filterForProfile(_rawPopularMovies);
     newMovies = _filterForProfile(_rawNewMovies);
@@ -1222,58 +1217,16 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
     _lastBackHandledAt = now;
 
     if (FloxTvBackCoordinator.dispatchTopHandler()) {
-      _lastRootBackPress = null;
+      FloxNavShell.instance.resetBackStreak();
       return;
     }
 
     if (FloxTvBackCoordinator.tryDismissActiveTextInput(context)) {
-      _lastRootBackPress = null;
+      FloxNavShell.instance.resetBackStreak();
       return;
     }
 
-    if (!isMenuOpen) {
-      _lastRootBackPress = null;
-      if (selectedMenuIndex == 1) {
-        final onFirstPoster = _activeHomeRowIndex == 0 &&
-            _activeHomeItemIndex == 0 &&
-            _firstCatalogCardNode.hasFocus;
-        if (!onFirstPoster) {
-          _focusFirstHomePoster();
-          return;
-        }
-        // Only when focus is already on the very first poster (row 0, item 0),
-        // pressing Back opens Settings.
-        _selectMenuIndex(7);
-        return;
-      }
-      _openMenuDrawer();
-      return;
-    }
-
-    if (_lastRootBackPress != null &&
-        now.difference(_lastRootBackPress!) <= const Duration(seconds: 2)) {
-      _lastRootBackPress = null;
-      SystemNavigator.pop();
-      return;
-    }
-
-    _lastRootBackPress = now;
-    if (!mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        const SnackBar(
-          duration: Duration(seconds: 2),
-          backgroundColor: Color(0xFF1E293B),
-          content: Text(
-            'Press Back again to exit FLOX',
-            style: TextStyle(
-              color: Colors.white,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-        ),
-      );
+    FloxNavShell.instance.handleTopLevelBack(context);
   }
 
   bool _handleRemoteBackKey(KeyEvent event) {
@@ -1397,8 +1350,9 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
                             order: const NumericFocusOrder(0),
                             child: _FloatingPillButton(
                               focusNode: _homeMenuPillNode,
-                              icon: Icons.home_rounded,
-                              tooltip: activeMenu.label,
+                              icon: Icons.menu_rounded,
+                              tooltip: 'Menu',
+                              alwaysShowLabel: true,
                               onTap: _openMenuDrawer,
                               onMoveLeft: _openMenuDrawer,
                               onMoveRight: selectedMenuIndex == 1
@@ -1632,20 +1586,6 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
                 ),
               ),
             ),
-            if (isMenuOpen) ...[
-              Positioned.fill(
-                child: GestureDetector(
-                  onTap: _closeMenuDrawer,
-                  child: Container(color: Colors.black.withValues(alpha: 0.65)),
-                ),
-              ),
-              Positioned(
-                top: 0,
-                bottom: 0,
-                left: 0,
-                child: buildSidebarDrawer(),
-              ),
-            ],
           ],
         ),
         ),
@@ -3285,50 +3225,13 @@ class _HomePosterCardState extends State<_HomePosterCard> {
         Scrollable.ensureVisible(
           context,
           alignment: 0.45,
-          duration: const Duration(milliseconds: 110),
+          duration: const Duration(milliseconds: 70),
           curve: Curves.easeOut,
         );
       });
-      _hoverTimer = Timer(const Duration(milliseconds: 800), () async {
+      _hoverTimer = Timer(const Duration(milliseconds: 600), () async {
         if (!mounted || !isFocused) return;
-        final ytId = await widget.resolveTrailerId();
-        if (!mounted || !isFocused) return;
-        if (ytId == null || ytId.isEmpty) return;
-
-        VideoPlayerController? controller;
-        if (!kIsWeb) {
-          final streamUrl =
-              await FloxTrailerService.instance.resolveDirectStreamUrl(ytId);
-          if (!mounted || !isFocused) return;
-          if (streamUrl != null && streamUrl.isNotEmpty) {
-            try {
-              final vc = VideoPlayerController.networkUrl(
-                Uri.parse(streamUrl),
-                httpHeaders: const {
-                  'User-Agent':
-                      'Mozilla/5.0 (Linux; Android 11; AFTMM) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36',
-                },
-              );
-              await vc.initialize();
-              if (!mounted || !isFocused) {
-                unawaited(vc.dispose());
-                return;
-              }
-              await vc.setLooping(true);
-              await vc.setVolume(_muted ? 0.0 : 1.0);
-              await vc.play();
-              controller = vc;
-            } catch (_) {
-              controller = null;
-            }
-          }
-        }
-        if (!mounted || !isFocused) {
-          if (controller != null) unawaited(controller.dispose());
-          return;
-        }
         setState(() {
-          _videoController = controller;
           _trailerExpanded = true;
         });
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -3336,10 +3239,50 @@ class _HomePosterCardState extends State<_HomePosterCard> {
           Scrollable.ensureVisible(
             context,
             alignment: 0.45,
-            duration: const Duration(milliseconds: 220),
-            curve: Curves.easeOutCubic,
+            duration: const Duration(milliseconds: 180),
+            curve: Curves.easeOut,
           );
         });
+
+        if (kIsWeb) return;
+        final ytId = await widget.resolveTrailerId().timeout(
+              const Duration(milliseconds: 700),
+              onTimeout: () => null,
+            );
+        if (!mounted || !isFocused || ytId == null || ytId.isEmpty) return;
+
+        final streamUrl = await FloxTrailerService.instance
+            .resolveDirectStreamUrl(
+              ytId,
+              timeout: const Duration(milliseconds: 1400),
+            );
+        if (!mounted || !isFocused || streamUrl == null || streamUrl.isEmpty) {
+          return;
+        }
+        try {
+          final vc = VideoPlayerController.networkUrl(
+            Uri.parse(streamUrl),
+            httpHeaders: const {
+              'User-Agent':
+                  'Mozilla/5.0 (Linux; Android 11; AFTMM) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36',
+            },
+          );
+          await vc.initialize().timeout(const Duration(milliseconds: 1200));
+          if (!mounted || !isFocused) {
+            unawaited(vc.dispose());
+            return;
+          }
+          await vc.setLooping(true);
+          await vc.setVolume(_muted ? 0.0 : 1.0);
+          await vc.play();
+          if (!mounted || !isFocused) {
+            unawaited(vc.dispose());
+            return;
+          }
+          setState(() {
+            _videoController = vc;
+          });
+        } catch (_) {}
       });
     }
   }
@@ -3420,53 +3363,41 @@ class _HomePosterCardState extends State<_HomePosterCard> {
           onTap: widget.onTap,
           onLongPress: _openPosterActions,
           onSecondaryTapDown: (_) => _openPosterActions(),
-          child: AnimatedScale(
-            scale: active ? (_trailerExpanded ? 1.04 : 1.08) : 1.0,
-            duration: const Duration(milliseconds: 180),
-            curve: Curves.easeOutCubic,
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 260),
-              curve: Curves.easeOutCubic,
-              width: cardWidth,
-              padding: EdgeInsets.all(active ? 2.4 : 1.0),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(13),
-                gradient: active
-                    ? const LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: [accent, mint, Color(0xFF818CF8)],
-                      )
-                    : null,
-                color: active ? null : Colors.white12,
-                boxShadow: active
-                    ? [
-                        BoxShadow(
-                          color: accent.withValues(alpha: 0.50),
-                          blurRadius: 20,
-                          spreadRadius: 1.5,
-                        ),
-                        BoxShadow(
-                          color: mint.withValues(alpha: 0.25),
-                          blurRadius: 12,
-                          offset: const Offset(0, 6),
-                        ),
-                      ]
-                    : null,
-              ),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(11),
-                child: Container(
-                  color: const Color(0xFF141824),
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      Image.network(
-                        primaryImageUrl,
-                        fit: BoxFit.cover,
-                        alignment: Alignment.topCenter,
-                        filterQuality: FilterQuality.high,
-                        webHtmlElementStrategy: WebHtmlElementStrategy.prefer,
+          child: RepaintBoundary(
+            child: AnimatedScale(
+              scale: active ? (_trailerExpanded ? 1.03 : 1.06) : 1.0,
+              duration: const Duration(milliseconds: 80),
+              curve: Curves.easeOut,
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 180),
+                curve: Curves.easeOut,
+                width: cardWidth,
+                padding: EdgeInsets.all(active ? 2.2 : 1.0),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(13),
+                  gradient: active
+                      ? const LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [accent, mint, Color(0xFF818CF8)],
+                        )
+                      : null,
+                  color: active ? null : Colors.white12,
+                ),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(11),
+                  child: Container(
+                    color: const Color(0xFF141824),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        Image.network(
+                          primaryImageUrl,
+                          fit: BoxFit.cover,
+                          alignment: Alignment.topCenter,
+                          cacheWidth: _trailerExpanded ? 640 : 280,
+                          filterQuality: FilterQuality.medium,
+                          webHtmlElementStrategy: WebHtmlElementStrategy.prefer,
                         errorBuilder: (ctx, err, stack) =>
                             widget.item.backdropUrl.isNotEmpty &&
                                     primaryImageUrl != widget.item.backdropUrl
@@ -3702,6 +3633,7 @@ class _HomePosterCardState extends State<_HomePosterCard> {
               ),
             ),
           ),
+        ),
         ),
       ),
     );

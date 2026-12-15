@@ -11,6 +11,7 @@ import 'playback_provider_service.dart';
 import 'player_screen.dart';
 import 'profile_storage.dart';
 import 'services/discover_stream_probe_service.dart';
+import 'services/flox_nav_shell.dart';
 import 'services/parental_control_service.dart';
 import 'services/watchlist_repository.dart';
 import 'settings_screen.dart';
@@ -600,10 +601,31 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen> {
         .toList();
   }
 
+  bool _isAtFirstDiscoverItem() {
+    final nearTop = !_mainScrollCtrl.hasClients || _mainScrollCtrl.offset <= 24;
+    return nearTop && _firstFilterNode.hasFocus;
+  }
+
+  void _focusFirstDiscoverItem() {
+    if (_mainScrollCtrl.hasClients && _mainScrollCtrl.offset > 0) {
+      _mainScrollCtrl.animateTo(
+        0,
+        duration: const Duration(milliseconds: 110),
+        curve: Curves.easeOut,
+      );
+    }
+    if (_firstFilterNode.canRequestFocus) {
+      _firstFilterNode.requestFocus();
+    }
+  }
+
   @override
   void initState() {
     super.initState();
-    FloxTvBackCoordinator.register(_handleDiscoverBack);
+    FloxNavShell.instance.registerTopLevelFocusAnchor(
+      isAtFirstItem: _isAtFirstDiscoverItem,
+      focusFirstItem: _focusFirstDiscoverItem,
+    );
     DiscoverStreamProbeService.instance.addListener(_onProbeUpdated);
     ParentalControlService.instance.isAdultUnlockedNotifier
         .addListener(_onParentalChanged);
@@ -618,7 +640,7 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen> {
 
   @override
   void dispose() {
-    FloxTvBackCoordinator.unregister(_handleDiscoverBack);
+    FloxNavShell.instance.clearTopLevelFocusAnchor(_focusFirstDiscoverItem);
     DiscoverStreamProbeService.instance.removeListener(_onProbeUpdated);
     ParentalControlService.instance.isAdultUnlockedNotifier
         .removeListener(_onParentalChanged);
@@ -662,26 +684,6 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen> {
     if (mounted) {
       setState(() {});
     }
-  }
-
-  bool _handleDiscoverBack() {
-    if (!mounted) return false;
-    if (_mainScrollCtrl.hasClients && _mainScrollCtrl.offset > 24) {
-      _mainScrollCtrl.animateTo(
-        0,
-        duration: const Duration(milliseconds: 140),
-        curve: Curves.easeOut,
-      );
-      if (_firstFilterNode.canRequestFocus) {
-        _firstFilterNode.requestFocus();
-      }
-      return true;
-    }
-    if (_hasActiveFilters) {
-      _resetFilters();
-      return true;
-    }
-    return false;
   }
 
   Future<void> _bootstrap() async {
@@ -1956,6 +1958,8 @@ class _DiscoverPosterCardState extends State<_DiscoverPosterCard> {
     );
   }
 
+  DateTime? _lastRepeatNavAt;
+
   void _startLongPressTimer() {
     _longPressTimer?.cancel();
     _longPressTriggered = false;
@@ -2035,7 +2039,6 @@ class _DiscoverPosterCardState extends State<_DiscoverPosterCard> {
   Widget build(BuildContext context) {
     final item = widget.item;
     final img = item.posterUrl.isNotEmpty ? item.posterUrl : item.backdropUrl;
-    final highlighted = _focused || _hovered;
 
     return MouseRegion(
       cursor: SystemMouseCursors.click,
@@ -2061,6 +2064,16 @@ class _DiscoverPosterCardState extends State<_DiscoverPosterCard> {
             setState(() => _focused = f);
           },
           onKeyEvent: (_, event) {
+            if (event is KeyRepeatEvent) {
+              final now = DateTime.now();
+              if (_lastRepeatNavAt != null &&
+                  now.difference(_lastRepeatNavAt!) <
+                      const Duration(milliseconds: 55)) {
+                return KeyEventResult.handled;
+              }
+              _lastRepeatNavAt = now;
+              return KeyEventResult.ignored;
+            }
             if (event is KeyDownEvent) {
               if (isPosterContextMenuKey(event)) {
                 _openPosterActions();
@@ -2077,31 +2090,23 @@ class _DiscoverPosterCardState extends State<_DiscoverPosterCard> {
             return KeyEventResult.ignored;
           },
           onTap: widget.onTap,
-          child: AnimatedScale(
-            duration: const Duration(milliseconds: 100),
-            scale: _focused ? 1.05 : (_hovered ? 1.02 : 1.0),
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 100),
-              decoration: BoxDecoration(
-                color: const Color(0xFF121826),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: _focused
-                      ? const Color(0xFF00E5FF)
-                      : (_hovered ? Colors.white54 : Colors.white12),
-                  width: _focused ? 2.5 : 1.2,
+          child: RepaintBoundary(
+            child: AnimatedScale(
+              duration: const Duration(milliseconds: 80),
+              scale: _focused ? 1.04 : (_hovered ? 1.02 : 1.0),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 80),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF121826),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: _focused
+                        ? const Color(0xFF00E5FF)
+                        : (_hovered ? Colors.white54 : Colors.white12),
+                    width: _focused ? 2.2 : 1.0,
+                  ),
                 ),
-                boxShadow: highlighted
-                    ? [
-                        BoxShadow(
-                          color: const Color(0xFF00E5FF)
-                              .withValues(alpha: _focused ? 0.42 : 0.18),
-                          blurRadius: _focused ? 14 : 8,
-                        ),
-                      ]
-                    : null,
-              ),
-              clipBehavior: Clip.antiAlias,
+                clipBehavior: Clip.antiAlias,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -2221,6 +2226,7 @@ class _DiscoverPosterCardState extends State<_DiscoverPosterCard> {
           ),
         ),
       ),
+        ),
     );
   }
 }

@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'flox_media_engine.dart';
 import 'flox_typography.dart';
+import 'services/flox_nav_shell.dart';
 import 'services/trailer_service.dart';
 
 /// Resolves the best official trailer and plays it inside FLOX.
@@ -84,6 +85,7 @@ class _FloxTrailerPlayerScreenState extends State<FloxTrailerPlayerScreen> {
   @override
   void initState() {
     super.initState();
+    FloxNavShell.instance.pushFullScreenVideo();
     _player.errorMessage.addListener(_onPlayerError);
     _player.isPlaying.addListener(_onPlayingChanged);
     unawaited(_start());
@@ -91,6 +93,7 @@ class _FloxTrailerPlayerScreenState extends State<FloxTrailerPlayerScreen> {
 
   @override
   void dispose() {
+    FloxNavShell.instance.popFullScreenVideo();
     _startWatchdog?.cancel();
     _player.errorMessage.removeListener(_onPlayerError);
     _player.isPlaying.removeListener(_onPlayingChanged);

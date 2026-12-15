@@ -11,6 +11,8 @@ class FloxTrailerService {
   static final FloxTrailerService instance = FloxTrailerService._();
 
   final Map<String, String?> _keyCache = {};
+  final Map<String, ({String url, DateTime cachedAt})> _directUrlCache = {};
+  YoutubeExplode? _sharedYt;
 
   /// Picks the best YouTube video key from a TMDB `/videos` payload:
   /// official Trailers first, then Trailers, then official Teasers, then Clips.
@@ -148,12 +150,21 @@ class FloxTrailerService {
 
   /// Extracts a muxed (audio+video) direct stream URL for [videoKey].
   /// Returns `null` when extraction fails so the UI can fall back to WebView.
-  Future<String?> resolveDirectStreamUrl(String videoKey) async {
-    final yt = YoutubeExplode();
+  Future<String?> resolveDirectStreamUrl(
+    String videoKey, {
+    Duration timeout = const Duration(seconds: 10),
+  }) async {
+    final cached = _directUrlCache[videoKey];
+    if (cached != null &&
+        DateTime.now().difference(cached.cachedAt) <
+            const Duration(minutes: 20)) {
+      return cached.url;
+    }
+    final yt = _sharedYt ??= YoutubeExplode();
     try {
       final manifest = await yt.videos.streamsClient
           .getManifest(videoKey)
-          .timeout(const Duration(seconds: 10));
+          .timeout(timeout);
       final muxed = manifest.muxed.toList()
         ..sort((a, b) => b.videoResolution.height
             .compareTo(a.videoResolution.height));
@@ -163,12 +174,12 @@ class FloxTrailerService {
         (s) => s.videoResolution.height <= 1080,
         orElse: () => muxed.first,
       );
-      return preferred.url.toString();
+      final url = preferred.url.toString();
+      _directUrlCache[videoKey] = (url: url, cachedAt: DateTime.now());
+      return url;
     } catch (e) {
       debugPrint('[FloxTrailerService] direct extraction failed: $e');
       return null;
-    } finally {
-      yt.close();
     }
   }
 

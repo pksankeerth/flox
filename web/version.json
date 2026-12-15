@@ -1,11 +1,11 @@
 {
   "app_name": "FLOX",
-  "version": "1.2.35",
-  "build_number": "64",
-  "buildNumber": 64,
+  "version": "1.2.36",
+  "build_number": "65",
+  "buildNumber": 65,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.35+64/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.35+64/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.35+64/app-release.apk",
-  "notes": "v1.2.35+64: Verified main branch alignment (v1.2.28+57 through v1.2.34+63), CI test compatibility, Android/Fire TV release APK build, and GitHub Release + Pages/Firebase Hosting rollout."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.36+65/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.36+65/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.36+65/app-release.apk",
+  "notes": "v1.2.36+65: Wave 1 TV navigation overhaul: 1x/2x/3x Back state machine, anywhere-in-app Menu Drawer with D-Pad Right focus restoration, 26px bottom hint bar, standardized FloxSearchBar, deterministic SportsHub traversal, 600ms poster expansion, and <=1.5s Fire TV inline trailers."
 }

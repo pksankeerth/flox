@@ -12,12 +12,14 @@ import 'iptv_service.dart';
 import 'media_server_service.dart';
 import 'playback_provider_service.dart';
 import 'player_screen.dart';
+import 'services/flox_nav_shell.dart';
 import 'services/parental_control_service.dart';
 import 'services/watchlist_repository.dart';
 import 'settings_screen.dart';
 import 'tv_focus.dart';
 import 'vod_screen.dart';
 import 'widgets/flox_poster_action_menu.dart';
+import 'widgets/flox_search_bar.dart';
 
 enum FloxSearchBucket {
   all,
@@ -168,6 +170,8 @@ class _FloxSearchScreenState extends State<FloxSearchScreen> {
   bool _loadingMoreMovies = false;
   bool _loadingMoreSeries = false;
 
+  final TextEditingController _searchController = TextEditingController();
+  final FocusNode _searchBarFocus = FocusNode(debugLabel: 'search_bar_pill');
   final FocusNode _keyboardAnchorFocus =
       FocusNode(debugLabel: 'search_kb_first_key');
   final FocusNode _resultsAnchorFocus =
@@ -177,10 +181,22 @@ class _FloxSearchScreenState extends State<FloxSearchScreen> {
   void initState() {
     super.initState();
     FloxTvBackCoordinator.register(_handleSearchBack);
+    FloxNavShell.instance.registerTopLevelFocusAnchor(
+      isAtFirstItem: () => _searchBarFocus.hasFocus || _keyboardAnchorFocus.hasFocus,
+      focusFirstItem: () {
+        if (_searchBarFocus.canRequestFocus) {
+          _searchBarFocus.requestFocus();
+        } else if (_keyboardAnchorFocus.canRequestFocus) {
+          _keyboardAnchorFocus.requestFocus();
+        }
+      },
+    );
     _loadRecentSearches();
     unawaited(_discoverSearchableStremioCatalogs());
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _keyboardAnchorFocus.canRequestFocus) {
+      if (mounted && _searchBarFocus.canRequestFocus) {
+        _searchBarFocus.requestFocus();
+      } else if (mounted && _keyboardAnchorFocus.canRequestFocus) {
         _keyboardAnchorFocus.requestFocus();
       }
     });
@@ -189,11 +205,16 @@ class _FloxSearchScreenState extends State<FloxSearchScreen> {
   @override
   void dispose() {
     FloxTvBackCoordinator.unregister(_handleSearchBack);
+    FloxNavShell.instance.clearTopLevelFocusAnchor(_focusFirstFallback);
     _debounceTimer?.cancel();
+    _searchController.dispose();
+    _searchBarFocus.dispose();
     _keyboardAnchorFocus.dispose();
     _resultsAnchorFocus.dispose();
     super.dispose();
   }
+
+  void _focusFirstFallback() {}
 
   bool _handleSearchBack() {
     if (!mounted) return false;
@@ -321,6 +342,12 @@ class _FloxSearchScreenState extends State<FloxSearchScreen> {
 
   void _setQuery(String next) {
     if (next == _query) return;
+    if (_searchController.text != next) {
+      _searchController.value = TextEditingValue(
+        text: next,
+        selection: TextSelection.collapsed(offset: next.length),
+      );
+    }
     setState(() {
       _query = next;
     });
@@ -337,6 +364,9 @@ class _FloxSearchScreenState extends State<FloxSearchScreen> {
   void _clearQuery() {
     _debounceTimer?.cancel();
     _searchSeq++;
+    if (_searchController.text.isNotEmpty) {
+      _searchController.clear();
+    }
     setState(() {
       _query = '';
       _isSearchingNetwork = false;
@@ -1018,55 +1048,27 @@ class _FloxSearchScreenState extends State<FloxSearchScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          // Live Search Input Box with Cursor
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 12,
-                            ),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF141B2B),
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(
-                                color: _query.isNotEmpty
-                                    ? _accentCyan
-                                    : Colors.white24,
-                                width: 1.8,
-                              ),
-                            ),
-                            child: Row(
-                              children: [
-                                const Icon(Icons.search_rounded,
-                                    color: _accentCyan, size: 20),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Text(
-                                    _query.isEmpty
-                                        ? 'Type or use keyboard...'
-                                        : '$_query|',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      color: _query.isEmpty
-                                          ? Colors.white38
-                                          : Colors.white,
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.w800,
-                                      letterSpacing: 0.4,
-                                    ),
-                                  ),
-                                ),
-                                if (_isSearchingNetwork)
-                                  const SizedBox(
-                                    width: 16,
-                                    height: 16,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      color: _accentCyan,
-                                    ),
-                                  ),
-                              ],
-                            ),
+                          // Standardized On-Demand Search Bar
+                          FloxSearchBar(
+                            controller: _searchController,
+                            focusNode: _searchBarFocus,
+                            hintText: 'Search movies, series, IPTV...',
+                            showLoading: _isSearchingNetwork,
+                            accentColor: _accentCyan,
+                            fillColor: const Color(0xFF141B2B),
+                            onChanged: _setQuery,
+                            onSubmitted: _setQuery,
+                            onClear: _clearQuery,
+                            onMoveDown: () {
+                              if (_keyboardAnchorFocus.canRequestFocus) {
+                                _keyboardAnchorFocus.requestFocus();
+                              }
+                            },
+                            onMoveRight: () {
+                              if (_resultsAnchorFocus.canRequestFocus) {
+                                _resultsAnchorFocus.requestFocus();
+                              }
+                            },
                           ),
                           const SizedBox(height: 10),
 

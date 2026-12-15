@@ -14,6 +14,7 @@ import 'iptv_ingestion.dart';
 import 'iptv_service.dart';
 import 'playback_provider_service.dart';
 import 'profile_storage.dart';
+import 'services/flox_nav_shell.dart';
 import 'services/parental_control_service.dart';
 import 'services/watchlist_repository.dart';
 import 'settings_screen.dart';
@@ -5327,27 +5328,15 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
             top: 22,
             left: 24,
             child: SafeArea(
-              child: _TvFocusableCard(
-                onTap: () => Navigator.of(context).pop(),
-                builder: (context, focused) => Container(
-                  width: 38,
-                  height: 38,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: focused
-                        ? _tvFocusFill
-                        : const Color(0xFF141824).withValues(alpha: 0.85),
-                    border: Border.all(
-                      color: focused ? _tvAccent : Colors.white12,
-                      width: focused ? 2.0 : 1.0,
-                    ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  FloxBackHeaderButton(
+                    onPressed: () => Navigator.of(context).pop(),
                   ),
-                  child: Icon(
-                    Icons.arrow_back_rounded,
-                    size: 18,
-                    color: focused ? _tvAccent : Colors.white,
-                  ),
-                ),
+                  const SizedBox(width: 8),
+                  const FloxMenuHeaderButton(),
+                ],
               ),
             ),
           ),

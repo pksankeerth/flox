@@ -13,6 +13,18 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.2.36',
+      title: 'Wave 1 TV Navigation, Menu Focus Memory & Snappy Trailers',
+      changes: [
+        'Added standardized 1x/2x/3x Back state machine (1x Back jumps to First Item or pops sub-screen, 2x Back opens Menu Drawer, 3x Back opens Exit FLOX? confirmation)',
+        'Added anywhere-in-app Left Menu Drawer with focus memory so D-Pad Right or Back returns directly to the exact original screen and poster',
+        'Added slim 26px translucent bottom remote-navigation hint footer bar underneath every screen (auto-hidden during full-screen video playback)',
+        'Unified Search, Settings, IPTV, and VOD search inputs into standardized on-demand FloxSearchBar (no soft keyboard until OK/Enter or tap)',
+        'Enforced deterministic initial D-pad cursor placement and explicit OrderedTraversalPolicy in SportsHub Match Details to land on the 1st verified channel',
+        'Optimized Discover/Home/Settings focus with RepaintBoundary, 80ms GPU focus borders, KeyRepeatEvent throttling, 600ms poster expansion, and <=1.5s Fire TV inline trailers',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.2.35',
       title: 'CI Release Pipeline Fix & Fire TV APK Rollout',
       changes: [

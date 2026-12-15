@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'flox_media_engine.dart';
 import 'iptv_ingestion.dart';
 import 'player_screen.dart';
+import 'services/flox_nav_shell.dart';
 import 'services/sports_service.dart';
 import 'tv_focus.dart';
 import 'widgets/live_clock_widget.dart';
@@ -41,6 +42,8 @@ class _SportsMatchDetailScreenState extends State<SportsMatchDetailScreen> {
 
   final FocusNode _backFocus = FocusNode(debugLabel: 'match_detail_back');
   final FocusNode _recheckFocus = FocusNode(debugLabel: 'match_detail_recheck');
+  final FocusNode _firstChannelFocus =
+      FocusNode(debugLabel: 'match_detail_first_channel');
 
   @override
   void initState() {
@@ -48,6 +51,11 @@ class _SportsMatchDetailScreenState extends State<SportsMatchDetailScreen> {
     _countdownTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) return;
       setState(() => _now = DateTime.now());
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _backFocus.canRequestFocus) {
+        _backFocus.requestFocus();
+      }
     });
     _loadDetailsAndVerifyChannels();
   }
@@ -57,6 +65,7 @@ class _SportsMatchDetailScreenState extends State<SportsMatchDetailScreen> {
     _countdownTimer?.cancel();
     _backFocus.dispose();
     _recheckFocus.dispose();
+    _firstChannelFocus.dispose();
     super.dispose();
   }
 
@@ -216,7 +225,9 @@ class _SportsMatchDetailScreenState extends State<SportsMatchDetailScreen> {
       child: Scaffold(
         backgroundColor: _bg,
         body: SafeArea(
-          child: Column(
+          child: FocusTraversalGroup(
+            policy: OrderedTraversalPolicy(),
+            child: Column(
             children: [
               // Top Navigation Bar
               Padding(
@@ -228,6 +239,21 @@ class _SportsMatchDetailScreenState extends State<SportsMatchDetailScreen> {
                       focusNode: _backFocus,
                       autofocus: true,
                       onTap: () => Navigator.of(context).maybePop(),
+                      onKeyEvent: (_, event) {
+                        if (event is KeyDownEvent &&
+                            event.logicalKey == LogicalKeyboardKey.arrowDown) {
+                          if (_verifiedChannels.isNotEmpty &&
+                              _firstChannelFocus.canRequestFocus) {
+                            _firstChannelFocus.requestFocus();
+                            return KeyEventResult.handled;
+                          }
+                          if (_recheckFocus.canRequestFocus) {
+                            _recheckFocus.requestFocus();
+                            return KeyEventResult.handled;
+                          }
+                        }
+                        return KeyEventResult.ignored;
+                      },
                       borderRadius: BorderRadius.circular(10),
                       padding: const EdgeInsets.symmetric(
                           horizontal: 14, vertical: 9),
@@ -248,6 +274,15 @@ class _SportsMatchDetailScreenState extends State<SportsMatchDetailScreen> {
                           ),
                         ],
                       ),
+                    ),
+                    const SizedBox(width: 10),
+                    FloxMenuHeaderButton(
+                      onMoveDown: () {
+                        if (_verifiedChannels.isNotEmpty &&
+                            _firstChannelFocus.canRequestFocus) {
+                          _firstChannelFocus.requestFocus();
+                        }
+                      },
                     ),
                     const SizedBox(width: 14),
                     Expanded(
@@ -304,6 +339,7 @@ class _SportsMatchDetailScreenState extends State<SportsMatchDetailScreen> {
                 ),
               ),
             ],
+          ),
           ),
         ),
       ),
@@ -669,6 +705,16 @@ class _SportsMatchDetailScreenState extends State<SportsMatchDetailScreen> {
               FloxTvFocusable(
                 focusNode: _recheckFocus,
                 onTap: _verifyingChannels ? null : () => _runChannelVerification(),
+                onKeyEvent: (_, event) {
+                  if (event is KeyDownEvent &&
+                      event.logicalKey == LogicalKeyboardKey.arrowDown &&
+                      _verifiedChannels.isNotEmpty &&
+                      _firstChannelFocus.canRequestFocus) {
+                    _firstChannelFocus.requestFocus();
+                    return KeyEventResult.handled;
+                  }
+                  return KeyEventResult.ignored;
+                },
                 borderRadius: BorderRadius.circular(8),
                 padding:
                     const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
@@ -757,62 +803,68 @@ class _SportsMatchDetailScreenState extends State<SportsMatchDetailScreen> {
               ),
             )
           else
-            Wrap(
-              spacing: 12,
-              runSpacing: 12,
-              children: _verifiedChannels.map((item) {
-                final ch = item.channel;
-                return SizedBox(
-                  width: 310,
-                  child: FloxTvFocusable(
-                    onTap: () => _launchChannel(item),
-                    borderRadius: BorderRadius.circular(12),
-                    padding: const EdgeInsets.all(12),
-                    idleFillColor: const Color(0xFF131D33),
-                    focusFillColor: const Color(0xFF1A2947),
-                    focusBorderColor: _accentGreen,
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 44,
-                          height: 44,
-                          decoration: BoxDecoration(
-                            color: Colors.black.withValues(alpha: 0.4),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          clipBehavior: Clip.antiAlias,
-                          child: ch.backdropUrl.isNotEmpty
-                              ? Image.network(
-                                  ch.backdropUrl,
-                                  fit: BoxFit.contain,
-                                  errorBuilder: (_, __, ___) => const Icon(
-                                    Icons.live_tv_rounded,
-                                    color: _accentCyan,
-                                  ),
-                                )
-                              : const Icon(
-                                  Icons.live_tv_rounded,
-                                  color: _accentCyan,
-                                ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                ch.name,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 13.5,
-                                  fontWeight: FontWeight.w800,
-                                ),
+            FocusTraversalGroup(
+              policy: OrderedTraversalPolicy(),
+              child: Wrap(
+                spacing: 12,
+                runSpacing: 12,
+                children: List.generate(_verifiedChannels.length, (idx) {
+                  final item = _verifiedChannels[idx];
+                  final ch = item.channel;
+                  return FocusTraversalOrder(
+                    order: NumericFocusOrder(idx.toDouble()),
+                    child: SizedBox(
+                      width: 310,
+                      child: FloxTvFocusable(
+                        focusNode: idx == 0 ? _firstChannelFocus : null,
+                        onTap: () => _launchChannel(item),
+                        borderRadius: BorderRadius.circular(12),
+                        padding: const EdgeInsets.all(12),
+                        idleFillColor: const Color(0xFF131D33),
+                        focusFillColor: const Color(0xFF1A2947),
+                        focusBorderColor: _accentGreen,
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 44,
+                              height: 44,
+                              decoration: BoxDecoration(
+                                color: Colors.black.withValues(alpha: 0.4),
+                                borderRadius: BorderRadius.circular(8),
                               ),
-                              const SizedBox(height: 3),
-                              Text(
-                                item.epgProgramTitle.isNotEmpty
+                              clipBehavior: Clip.antiAlias,
+                              child: ch.backdropUrl.isNotEmpty
+                                  ? Image.network(
+                                      ch.backdropUrl,
+                                      fit: BoxFit.contain,
+                                      errorBuilder: (_, __, ___) => const Icon(
+                                        Icons.live_tv_rounded,
+                                        color: _accentCyan,
+                                      ),
+                                    )
+                                  : const Icon(
+                                      Icons.live_tv_rounded,
+                                      color: _accentCyan,
+                                    ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    ch.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    item.epgProgramTitle.isNotEmpty
                                     ? item.epgProgramTitle
                                     : item.matchReason,
                                 maxLines: 1,
@@ -857,8 +909,10 @@ class _SportsMatchDetailScreenState extends State<SportsMatchDetailScreen> {
                       ],
                     ),
                   ),
-                );
-              }).toList(),
+                ),
+                  );
+                }),
+              ),
             ),
         ],
       ),
