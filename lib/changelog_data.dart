@@ -13,6 +13,16 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.2.27',
+      title: 'Live IPTV & Sports HUB Playback Buffering & Connection-Lock Fix',
+      changes: [
+        'Distinguished live IPTV streams (isLive == true or .m3u8/.ts live channels) from seekable VOD/Debrid streams in FloxPlayerScreen stall watchdog, increasing live jitter tolerance to 15 seconds with clean stream reload only past 15s and no backward seek recovery',
+        'Configured live HTTP keep-alive and demuxer reconnect flags (reconnect=1, reconnect_streamed=1, reconnect_delay_max=5) for transient packet jitter resilience',
+        'Eliminated parallel GET byte-range stream probes in Sports HUB verifyLiveChannelsForFixture to prevent 1-connection IPTV server throttling/cooldowns, ranking candidate channels from loaded playlist metadata & local EPG (preferring FHD/HD over 4K/RAW and exact broadcast network + country matches)',
+        'Passed full IptvChannelEntry metadata, custom playback headers, and ordered backup candidates directly from Sports HUB match details to FloxPlayerScreen',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.2.26',
       title: 'Wave 6 UI Clarity: High-Res Artwork, Inline Poster Trailers, 16:9 Episode Stills & Watchlist Metadata',
       changes: [

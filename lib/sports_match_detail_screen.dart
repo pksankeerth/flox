@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'flox_media_engine.dart';
+import 'iptv_ingestion.dart';
 import 'player_screen.dart';
 import 'services/sports_service.dart';
 import 'tv_focus.dart';
@@ -132,14 +134,36 @@ class _SportsMatchDetailScreenState extends State<SportsMatchDetailScreen> {
 
   void _launchChannel(VerifiedIptvChannel item) {
     final ch = item.channel;
-    final queue = _verifiedChannels.map((e) => e.channel.streamUrl).toList();
-    final ids = _verifiedChannels.map((e) => e.channel.id).toList();
-    final titles = _verifiedChannels.map((e) => e.channel.name).toList();
+    final entries = _verifiedChannels.map((e) => e.channel).toList();
+    final queue = entries.map((e) => e.streamUrl).toList();
+    final ids = entries.map((e) => e.id).toList();
+    final titles = entries.map((e) => e.name).toList();
     final subs = _verifiedChannels
         .map((e) => e.epgProgramTitle.isNotEmpty
             ? e.epgProgramTitle
             : '${widget.fixture.awayTeam} vs ${widget.fixture.homeTeam}')
         .toList();
+    final backupCandidate = _verifiedChannels
+        .map((e) => e.channel)
+        .cast<IptvChannelEntry?>()
+        .firstWhere(
+          (c) => c != null && c.id != ch.id && c.streamUrl.trim() != ch.streamUrl.trim(),
+          orElse: () => null,
+        );
+    final auth = FloxIptvIngestionService.extractUrlAuthAndHeaders(
+      ch.streamUrl,
+      customHeader: ch.customHeader,
+      useStreamHeaders: true,
+    );
+    final playbackHeaders = FloxPlayerService.buildPlaybackHeaders(
+      headers: auth.headers,
+      customHeader: ch.customHeader,
+    );
+    final backupHeaders = backupCandidate != null
+        ? FloxPlayerService.buildPlaybackHeaders(
+            customHeader: backupCandidate.customHeader,
+          )
+        : const <String, String>{};
 
     Navigator.of(context).push(
       MaterialPageRoute(
@@ -152,11 +176,17 @@ class _SportsMatchDetailScreenState extends State<SportsMatchDetailScreen> {
           isLive: true,
           mediaId: ch.id,
           mediaType: 'iptv',
+          sources: queue,
           channelQueue: queue,
           channelIds: ids,
           channelTitles: titles,
           channelSubtitles: subs,
           customHeader: ch.customHeader,
+          httpHeaders: playbackHeaders,
+          fallbackStreamUrl: backupCandidate?.streamUrl,
+          fallbackHttpHeaders: backupHeaders,
+          iptvChannel: ch,
+          channelEntries: entries,
         ),
       ),
     );

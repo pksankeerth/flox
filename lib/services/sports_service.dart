@@ -1301,128 +1301,64 @@ class FloxSportsService {
       ..sort((a, b) => b.score.compareTo(a.score));
     final topCandidates = sortedCandidates.take(12).toList();
 
-    final client = FloxIptvIngestionService.createClient(
-      connectionTimeout: const Duration(seconds: 5),
-    );
-
+    // Rank purely from already-loaded playlist metadata + local EPG without
+    // firing HTTP GET stream probes (which trigger 1-connection IPTV server locks).
     final verified = <VerifiedIptvChannel>[];
-    try {
-      await Future.wait(topCandidates.map((cand) async {
-        final ch = cand.ch;
-        final url = ch.streamUrl.trim();
-        if (url.isEmpty ||
-            (!url.startsWith('http://') && !url.startsWith('https://'))) {
-          return;
-        }
+    for (final cand in topCandidates) {
+      final ch = cand.ch;
+      final url = ch.streamUrl.trim();
+      if (url.isEmpty ||
+          (!url.startsWith('http://') && !url.startsWith('https://'))) {
+        continue;
+      }
 
-        // Check EPG schedule for this channel
-        String epgTitle = ch.currentProgram.trim();
-        bool epgMatched = false;
-        try {
-          final epgList = await db.queryChannelEpgSchedule(ch, limit: 3);
-          if (epgList.isNotEmpty) {
-            final nowUtc = DateTime.now().toUtc();
-            final current = epgList.firstWhere(
-              (p) => !p.startUtc.isAfter(nowUtc) && !p.stopUtc.isBefore(nowUtc),
-              orElse: () => epgList.first,
-            );
-            if (current.title.trim().isNotEmpty) {
-              epgTitle = current.title.trim();
-            }
+      // Check local EPG schedule for this channel
+      String epgTitle = ch.currentProgram.trim();
+      bool epgMatched = false;
+      try {
+        final epgList = await db.queryChannelEpgSchedule(ch, limit: 3);
+        if (epgList.isNotEmpty) {
+          final nowUtc = DateTime.now().toUtc();
+          final current = epgList.firstWhere(
+            (p) => !p.startUtc.isAfter(nowUtc) && !p.stopUtc.isBefore(nowUtc),
+            orElse: () => epgList.first,
+          );
+          if (current.title.trim().isNotEmpty) {
+            epgTitle = current.title.trim();
           }
-        } catch (_) {}
+        }
+      } catch (_) {}
 
-        final normEpg = _normalizeSportsText(epgTitle);
-        if (normEpg.isNotEmpty) {
-          for (final alias in teamAliases) {
-            if (alias.length >= 3 && normEpg.contains(alias)) {
+      final normEpg = _normalizeSportsText(epgTitle);
+      if (normEpg.isNotEmpty) {
+        for (final alias in teamAliases) {
+          if (alias.length >= 3 && normEpg.contains(alias)) {
+            epgMatched = true;
+            break;
+          }
+        }
+        if (!epgMatched) {
+          for (final alias in leagueAliases) {
+            if (alias.length >= 2 && normEpg.contains(alias)) {
               epgMatched = true;
               break;
             }
           }
-          if (!epgMatched) {
-            for (final alias in leagueAliases) {
-              if (alias.length >= 2 && normEpg.contains(alias)) {
-                epgMatched = true;
-                break;
-              }
-            }
-          }
         }
+      }
 
-        // Verify live HTTP/M3U8 reachability using GET byte-range (not HEAD-only)
-        final reachable = await _probeStreamReachable(client, url);
-        if (!reachable && !epgMatched) {
-          return;
-        }
-
-        verified.add(VerifiedIptvChannel(
-          channel: ch,
-          epgProgramTitle: epgTitle,
-          matchReason: epgMatched ? 'Live EPG + Stream Verified' : cand.reason,
-          streamReachable: reachable,
-          epgMatched: epgMatched,
-          score: cand.score + (epgMatched ? 40 : 0) + (reachable ? 20 : 0),
-        ));
-      }));
-    } finally {
-      client.close();
+      verified.add(VerifiedIptvChannel(
+        channel: ch,
+        epgProgramTitle: epgTitle,
+        matchReason: epgMatched ? 'Live EPG + Playlist Verified' : cand.reason,
+        streamReachable: true,
+        epgMatched: epgMatched,
+        score: cand.score + (epgMatched ? 40 : 0),
+      ));
     }
 
     verified.sort((a, b) => b.score.compareTo(a.score));
     return verified;
-  }
-
-  Future<bool> _probeStreamReachable(http.Client client, String url) async {
-    try {
-      final uri = Uri.parse(url);
-      const playerHeaders = {
-        'User-Agent': 'VLC/3.0.20 LibVLC/3.0.20',
-        'Accept': '*/*',
-        'Range': 'bytes=0-2048',
-      };
-
-      if (kIsWeb) {
-        final res = await FloxIptvIngestionService.resilientGet(
-          url,
-          extraHeaders: const {'Range': 'bytes=0-2048'},
-          timeout: const Duration(seconds: 5),
-        );
-        if (res.statusCode < 200 || res.statusCode >= 400) return false;
-        if (url.toLowerCase().contains('.m3u8')) {
-          final body = utf8.decode(res.bodyBytes, allowMalformed: true);
-          return body.contains('#EXTM3U') || body.trim().isNotEmpty;
-        }
-        return true;
-      }
-
-      final req = http.Request('GET', uri)..headers.addAll(playerHeaders);
-      final streamed =
-          await client.send(req).timeout(const Duration(seconds: 5));
-      if (streamed.statusCode < 200 || streamed.statusCode >= 400) {
-        return false;
-      }
-
-      final contentType =
-          (streamed.headers['content-type'] ?? '').toLowerCase();
-      final isPlaylist =
-          url.toLowerCase().contains('.m3u8') || contentType.contains('mpegurl');
-
-      try {
-        final firstChunk = await streamed.stream.first
-            .timeout(const Duration(seconds: 3));
-        if (isPlaylist) {
-          final text = utf8.decode(firstChunk, allowMalformed: true);
-          return text.contains('#EXTM3U') || text.trim().isNotEmpty;
-        }
-        return firstChunk.isNotEmpty;
-      } on StateError {
-        // Empty stream body but valid 2xx/3xx status
-        return true;
-      }
-    } catch (_) {
-      return false;
-    }
   }
 
   ({int score, String reason}) _scoreChannelForFixture(
@@ -1469,9 +1405,16 @@ class FloxSportsService {
 
     for (final net in networks) {
       final nl = _normalizeSportsText(net);
-      if (nl.length >= 2 && (normName.contains(nl) || normGroup.contains(nl))) {
-        score += 36;
-        if (reason.isEmpty) reason = 'Broadcast network ($net)';
+      if (nl.length >= 2) {
+        final exactWordMatch =
+            RegExp('\\b${RegExp.escape(nl)}\\b').hasMatch(normName);
+        if (exactWordMatch) {
+          score += 46;
+          if (reason.isEmpty) reason = 'Broadcast network ($net)';
+        } else if (normName.contains(nl) || normGroup.contains(nl)) {
+          score += 32;
+          if (reason.isEmpty) reason = 'Broadcast network ($net)';
+        }
       }
     }
 
@@ -1487,14 +1430,32 @@ class FloxSportsService {
       }
     }
 
-    if (score > 0 && kIsWeb) {
-      final isRaw = rawLower.contains('raw') ||
+    if (score > 0) {
+      final rawCombined = '${ch.name} ${ch.group}'.toLowerCase();
+      for (final cc in match.countryCodes) {
+        final code = cc.trim().toLowerCase();
+        if (code.isEmpty || code == 'all') continue;
+        final countryRe = RegExp(
+          '(?:^|\\s|\\[|\\()${RegExp.escape(code)}(?:\\s*[\\|:\\-]|\\]|\\)|\\b)',
+        );
+        if (countryRe.hasMatch(rawCombined)) {
+          score += 18;
+          break;
+        }
+      }
+
+      final isHeavy = rawLower.contains('4k') ||
+          rawLower.contains('uhd') ||
+          rawLower.contains('8k') ||
+          rawLower.contains('raw') ||
           rawLower.contains('50fps') ||
           rawLower.contains('hevc');
-      final isHd =
-          rawLower.contains('fhd') || RegExp(r'\bhd\b').hasMatch(rawLower);
-      if (isHd && !isRaw) score += 18;
-      if (isRaw) score -= 24;
+      final isFhd = rawLower.contains('fhd') || rawLower.contains('1080p');
+      final isHd = isFhd ||
+          RegExp(r'\bhd\b').hasMatch(rawLower) ||
+          rawLower.contains('720p');
+      if (isHd && !isHeavy) score += isFhd ? 22 : 18;
+      if (isHeavy) score -= 24;
     }
     return (score: score, reason: reason);
   }

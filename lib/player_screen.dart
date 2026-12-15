@@ -58,6 +58,8 @@ class FloxPlayerScreen extends StatefulWidget {
   final String? fallbackStreamUrl;
   final Map<String, String> fallbackHttpHeaders;
   final String customHeader;
+  final IptvChannelEntry? iptvChannel;
+  final List<IptvChannelEntry> channelEntries;
   final String? guideSummary;
   final bool promoteActivePreview;
   final bool forceInternalPlayer;
@@ -103,6 +105,8 @@ class FloxPlayerScreen extends StatefulWidget {
     this.fallbackStreamUrl,
     this.fallbackHttpHeaders = const {},
     this.customHeader = '',
+    this.iptvChannel,
+    this.channelEntries = const [],
     this.guideSummary,
     this.promoteActivePreview = false,
     this.forceInternalPlayer = false,
@@ -142,6 +146,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
   late int _activeSeason;
   late int _activeEpisode;
   late int _channelIdx;
+  IptvChannelEntry? _activeChannelEntry;
   late int _episodeQueueIdx;
   late List<FloxPlayerEpisodeItem> _episodeQueue;
   int _totalEpisodesInSeason = 0;
@@ -171,6 +176,13 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
   int _upNextSecondsLeft = 0;
 
   static const int _maxStallRetries = 3;
+  static const int _vodStallThresholdTicks = 3; // 9s (3 * 3s) for seekable VOD
+  static const int _liveStallThresholdTicks = 5; // 15s (5 * 3s) live jitter tolerance
+  static const Map<String, String> _liveDemuxerReconnectFlags = {
+    'reconnect': '1',
+    'reconnect_streamed': '1',
+    'reconnect_delay_max': '5',
+  };
   Duration _lastWatchdogPos = Duration.zero;
   int _frozenWatchdogTicks = 0;
   int _stallRetryCount = 0;
@@ -199,7 +211,25 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
   final FocusNode _osdBackFocusNode = FocusNode(debugLabel: 'OsdBackButton');
 
   bool get _isLiveMode =>
-      widget.isLive ?? (widget.mediaType.trim().toLowerCase() == 'iptv');
+      widget.isLive ??
+      (widget.iptvChannel?.isLive == true ||
+          widget.mediaType.trim().toLowerCase() == 'iptv');
+
+  bool get _isLiveStreamUrl {
+    final lower = _activeUrl.trim().toLowerCase();
+    final isHlsOrTs = lower.contains('.m3u8') ||
+        lower.contains('.ts') ||
+        RegExp(r'/live/').hasMatch(lower);
+    return isHlsOrTs && _player.duration.value == Duration.zero;
+  }
+
+  bool get _isLiveWatchdogTarget => _isLiveMode || _isLiveStreamUrl;
+
+  String get _activeCustomHeader {
+    final entryHeader = _activeChannelEntry?.customHeader.trim() ?? '';
+    if (entryHeader.isNotEmpty) return entryHeader;
+    return widget.customHeader;
+  }
 
   bool get _isSeriesContent {
     if (_isLiveMode) return false;
@@ -232,10 +262,22 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
 
   String get _watchlistMediaType => _isSeriesContent ? 'series' : 'movie';
 
-  Map<String, String> get _mergedHeaders => {
-        ...widget.httpHeaders,
-        ...widget.customHeaders,
-      };
+  Map<String, String> get _mergedHeaders {
+    final headers = <String, String>{
+      if (_activeChannelEntry != null &&
+          _activeChannelEntry!.customHeader.trim().isNotEmpty)
+        ...FloxPlayerService.buildPlaybackHeaders(
+          customHeader: _activeChannelEntry!.customHeader,
+        ),
+      ...widget.httpHeaders,
+      ...widget.customHeaders,
+    };
+    if (_isLiveWatchdogTarget) {
+      headers.putIfAbsent('Connection', () => 'keep-alive');
+      headers.addAll(_liveDemuxerReconnectFlags);
+    }
+    return headers;
+  }
 
   @override
   void initState() {
@@ -254,6 +296,10 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
     _episodeQueueIdx = widget.initialQueueIndex;
     _channelIdx = widget.channelQueue.indexOf(widget.streamUrl);
     if (_channelIdx < 0) _channelIdx = 0;
+    _activeChannelEntry = widget.iptvChannel ??
+        (_channelIdx < widget.channelEntries.length
+            ? widget.channelEntries[_channelIdx]
+            : null);
 
     _aspectMode = switch (FloxExtendedSettingsStore.defaultAspectRatio.toLowerCase()) {
       'fill' => FloxVideoAspectMode.fill,
@@ -401,7 +447,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
           : '',
       isLive: _isLiveMode,
       headers: _mergedHeaders,
-      customHeader: widget.customHeader,
+      customHeader: _activeCustomHeader,
       startPosition: startPos,
       autoPlay: true,
       imdbId: widget.imdbId,
@@ -487,8 +533,14 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
     if (_player.isPlaying.value ||
         (_player.isBuffering.value && _lastWatchdogPos > Duration.zero)) {
       _frozenWatchdogTicks++;
-      if (_frozenWatchdogTicks >= 3) {
-        unawaited(_attemptAutoRecovery(reason: 'Playback stalled for 9s'));
+      final isLiveTarget = _isLiveWatchdogTarget;
+      final threshold =
+          isLiveTarget ? _liveStallThresholdTicks : _vodStallThresholdTicks;
+      if (_frozenWatchdogTicks >= threshold) {
+        final reason = isLiveTarget
+            ? 'Live stream stalled for 15s'
+            : 'Playback stalled for 9s';
+        unawaited(_attemptAutoRecovery(reason: reason));
       }
     }
   }
@@ -513,7 +565,8 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
     _isAutoRecovering = true;
     _stallRetryCount++;
     _frozenWatchdogTicks = 0;
-    final resumePos = _isLiveMode
+    final isLiveTarget = _isLiveWatchdogTarget;
+    final resumePos = isLiveTarget
         ? null
         : (_player.position.value > _lastWatchdogPos
             ? _player.position.value
@@ -534,12 +587,15 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
         ownerId: _ownerId,
         channelId: _channelIdx < widget.channelIds.length
             ? widget.channelIds[_channelIdx]
-            : '',
-        isLive: _isLiveMode,
+            : (_activeChannelEntry?.id ?? ''),
+        isLive: isLiveTarget,
         headers: _mergedHeaders,
-        customHeader: widget.customHeader,
-        startPosition:
-            (resumePos != null && resumePos > Duration.zero) ? resumePos : null,
+        customHeader: _activeCustomHeader,
+        startPosition: (!isLiveTarget &&
+                resumePos != null &&
+                resumePos > Duration.zero)
+            ? resumePos
+            : null,
         autoPlay: true,
         imdbId: widget.imdbId,
         tmdbId: widget.historyParentId.isNotEmpty
@@ -1141,6 +1197,9 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
             widget.channelQueue.length;
     setState(() {
       _channelIdx = nextIdx;
+      _activeChannelEntry = nextIdx < widget.channelEntries.length
+          ? widget.channelEntries[nextIdx]
+          : null;
       _activeUrl = widget.channelQueue[nextIdx];
       _activeTitle = nextIdx < widget.channelTitles.length
           ? widget.channelTitles[nextIdx]
@@ -1167,7 +1226,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
                 : '',
             isLive: true,
             headers: _mergedHeaders,
-            customHeader: widget.customHeader,
+            customHeader: _activeCustomHeader,
           ),
         );
       });
@@ -1180,7 +1239,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
           nextIdx < widget.channelIds.length ? widget.channelIds[nextIdx] : '',
       isLive: true,
       headers: _mergedHeaders,
-      customHeader: widget.customHeader,
+      customHeader: _activeCustomHeader,
     );
   }
 
@@ -2556,11 +2615,13 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
                         onPrevChannel: () => _zapChannel(-1),
                         onNextChannel: () => _zapChannel(1),
                         onSeekBackward: () {
+                          if (_isLiveWatchdogTarget) return;
                           _player.seekTo(_player.position.value -
                               const Duration(seconds: 10));
                           _scheduleOsdHide();
                         },
                         onSeekForward: () {
+                          if (_isLiveWatchdogTarget) return;
                           _player.seekTo(_player.position.value +
                               const Duration(seconds: 10));
                           _scheduleOsdHide();
