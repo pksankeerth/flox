@@ -136,20 +136,19 @@ jobs:
         with:
           path: build/web
 
-      - name: Build Flutter Web for Firebase Hosting
-        if: ${{ secrets.FIREBASE_SERVICE_ACCOUNT != '' }}
-        run: |
-          flutter build web --release --no-pub
-          cp -f web/version.json build/web/version.json
-
-      - name: Deploy to Firebase Hosting (flox-tv.web.app)
-        if: ${{ secrets.FIREBASE_SERVICE_ACCOUNT != '' }}
+      - name: Build and Deploy Flutter Web to Firebase Hosting (flox-tv.web.app)
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
         run: |
-          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > /tmp/firebase-sa.json
-          GOOGLE_APPLICATION_CREDENTIALS=/tmp/firebase-sa.json npx --yes firebase-tools deploy --only hosting:flox --project my-streaming-apps-cloud
-          rm -f /tmp/firebase-sa.json
+          if [ -n "$FIREBASE_SERVICE_ACCOUNT" ]; then
+            flutter build web --release --no-pub
+            cp -f web/version.json build/web/version.json
+            printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > /tmp/firebase-sa.json
+            GOOGLE_APPLICATION_CREDENTIALS=/tmp/firebase-sa.json npx --yes firebase-tools deploy --only hosting:flox --project my-streaming-apps-cloud
+            rm -f /tmp/firebase-sa.json
+          else
+            echo "FIREBASE_SERVICE_ACCOUNT secret not set; skipping Firebase Hosting deploy."
+          fi
 
   publish-release:
     needs: [build-apk, build-web]

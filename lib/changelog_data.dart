@@ -13,6 +13,14 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.2.35',
+      title: 'CI Release Pipeline Fix & Fire TV APK Rollout',
+      changes: [
+        'Fixed .github/workflows/release.yml parse failure caused by referencing secrets.FIREBASE_SERVICE_ACCOUNT in step-level if conditions (which blocked v1.2.28+57 through v1.2.34+63 CI runs) by checking the env var inside bash',
+        'Published unified v1.2.35+64 release for Fire TV OTA, GitHub Releases, GitHub Pages, and Firebase Hosting (flox-tv.web.app)',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.2.34',
       title: 'Flutter Web dart2js 64-bit PIN Hash Compatibility Fix',
       changes: [
