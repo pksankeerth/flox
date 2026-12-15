@@ -13,6 +13,14 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.2.34',
+      title: 'Flutter Web dart2js 64-bit PIN Hash Compatibility Fix',
+      changes: [
+        'Replaced 64-bit FNV-1a integer literals (0xcbf29ce484222325, 0x100000001b3, 0xFFFFFFFFFFFFFFFF) in FloxProfileStorage.computeSaltedPinHash with BigInt.parse(..., radix: 16) arithmetic so dart2js compiles cleanly without exceeding JavaScript 53-bit integer precision',
+        'Preserved exact unsigned 64-bit XOR/multiply byte order and 16-char hex digest output for full Fire TV and Firestore Cloud Vault PIN compatibility',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.2.33',
       title: 'Fast TMDB w500 Search Posters, 350ms Debouncing & Shimmer Fallbacks',
       changes: [

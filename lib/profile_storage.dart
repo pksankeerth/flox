@@ -1408,11 +1408,12 @@ class FloxProfileStorage {
   /// Computes a salted FNV-1a 64-bit hex digest for PIN lock metadata in cloud sync.
   static String computeSaltedPinHash(String pin, String salt) {
     final bytes = utf8.encode('$salt:${pin.trim()}');
-    var hash = 0xcbf29ce484222325;
-    const fnvPrime = 0x100000001b3;
+    var hash = BigInt.parse('cbf29ce484222325', radix: 16);
+    final fnvPrime = BigInt.parse('100000001b3', radix: 16);
+    final mask64 = BigInt.parse('ffffffffffffffff', radix: 16);
     for (final b in bytes) {
-      hash ^= b;
-      hash = (hash * fnvPrime) & 0xFFFFFFFFFFFFFFFF;
+      hash = hash ^ BigInt.from(b);
+      hash = (hash * fnvPrime) & mask64;
     }
     return hash.toRadixString(16).padLeft(16, '0');
   }
