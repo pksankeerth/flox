@@ -24,6 +24,8 @@ class FloxHomeLayoutStore extends ChangeNotifier {
   static const List<FloxHomeRowMeta> allRows = [
     FloxHomeRowMeta('popular_movies', 'Popular Movies'),
     FloxHomeRowMeta('popular_series', 'Popular Series'),
+    FloxHomeRowMeta('popular_soap', 'Popular Soap'),
+    FloxHomeRowMeta('popular_shows', 'Popular Shows'),
     FloxHomeRowMeta('live_tv', 'Live TV Channels'),
     FloxHomeRowMeta('indian_ott', 'Indian OTT'),
     FloxHomeRowMeta('world_ott', 'Rest of the World OTT'),

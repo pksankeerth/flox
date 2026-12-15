@@ -12,6 +12,8 @@ import 'player_screen.dart';
 import 'profile_storage.dart';
 import 'services/discover_stream_probe_service.dart';
 import 'services/flox_nav_shell.dart';
+import 'services/media_taxonomy.dart';
+import 'services/ott_catalog_repository.dart';
 import 'services/parental_control_service.dart';
 import 'services/watchlist_repository.dart';
 import 'settings_screen.dart';
@@ -249,9 +251,13 @@ class _DiscoverTitleItem {
   }
 
   String get metaSummary {
+    final cat = FloxMediaTaxonomy.classify(
+      mediaType: mediaType,
+      title: canonicalTitle,
+    );
     final parts = <String>[
       if (releaseYear.isNotEmpty) releaseYear,
-      if (mediaType == 'series') 'TV Series' else 'Movie',
+      cat.cardBadge,
       if (originalLanguage.isNotEmpty) originalLanguage.toUpperCase(),
       if (hasDistinctOriginalTitle) originalTitle,
     ];
@@ -266,7 +272,8 @@ class FloxDiscoverScreen extends StatefulWidget {
   State<FloxDiscoverScreen> createState() => _FloxDiscoverScreenState();
 }
 
-class _FloxDiscoverScreenState extends State<FloxDiscoverScreen> {
+class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
+    with RouteAware {
   static const Color _bg = Color(0xFF090B10);
   static const Color _accentCyan = Color(0xFF00E5FF);
 
@@ -536,6 +543,12 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen> {
       tvSortBy: 'popularity.desc',
       isTrending: true,
     ),
+    _DiscoverSortOption(
+      id: 'classic',
+      label: 'Classic / Older',
+      movieSortBy: 'primary_release_date.asc',
+      tvSortBy: 'first_air_date.asc',
+    ),
   ];
 
   // Dynamic cache of Indian OTT provider IDs resolved from TMDB
@@ -545,15 +558,16 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen> {
   // Session cache for TV content ratings (tmdbId -> normalized tier)
   static final Map<String, _MaturityTier> _tvCertCache = {};
 
-  // 7 Cumulative Filter States
-  bool _isTvMode = false; // Row 1: Movies / TV Series
-  _DiscoverGenreOption _selectedGenre = _genreOptions.first; // Row 2
-  FloxStreamingServiceSpec? _selectedProvider; // Row 3 (null = All)
-  _DiscoverLanguageOption _selectedLanguage = _languageOptions.first; // Row 4
-  _DiscoverYearOption _selectedYear = _yearOptions.first; // Row 5
-  _DiscoverScoreOption _selectedScore = _scoreOptions.first; // Row 6 (Score)
-  _DiscoverMaturityOption? _selectedMaturity; // Row 6 (Maturity, combinable)
-  _DiscoverSortOption _selectedSort = _sortOptions.first; // Row 7
+  // Cumulative Filter States
+  FloxMediaCategory _selectedCategory = FloxMediaCategory.all; // Type
+  _DiscoverGenreOption _selectedGenre = _genreOptions.first; // Genre
+  FloxStreamingServiceSpec? _selectedProvider; // OTT (null = All)
+  FloxCountryOption _selectedCountry = FloxCountryCatalog.allCountries; // Country
+  _DiscoverLanguageOption _selectedLanguage = _languageOptions.first; // Language
+  _DiscoverYearOption _selectedYear = _yearOptions.first; // Year
+  _DiscoverScoreOption _selectedScore = _scoreOptions.first; // Score
+  _DiscoverMaturityOption? _selectedMaturity; // Maturity
+  _DiscoverSortOption _selectedSort = _sortOptions.first; // Sort
 
   bool _playableNowOnly = false;
   bool _isLoading = false;
@@ -561,20 +575,24 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen> {
   String? _errorMessage;
   int _currentPage = 1;
   int _totalPages = 1;
+  int _totalResults = 0;
+  int _playableAutoDeepenCount = 0;
   List<_DiscoverTitleItem> _results = const [];
 
   Timer? _debounceTimer;
   int _requestSeq = 0;
   http.Client? _activeClient;
+  ModalRoute<void>? _subscribedRoute;
 
   final FocusNode _firstFilterNode =
       FocusNode(debugLabel: 'discover_first_filter');
   final ScrollController _mainScrollCtrl = ScrollController();
 
   bool get _hasActiveFilters =>
-      _isTvMode ||
+      _selectedCategory != FloxMediaCategory.all ||
       _selectedGenre.id != 'all' ||
       _selectedProvider != null ||
+      _selectedCountry.code != 'ALL' ||
       _selectedLanguage.code != 'all' ||
       _selectedYear.id != 'all' ||
       _selectedScore.id != 'all' ||
@@ -630,6 +648,7 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen> {
     ParentalControlService.instance.isAdultUnlockedNotifier
         .addListener(_onParentalChanged);
     unawaited(FloxWatchProviderCatalog.ensureProviderLogosLoaded());
+    _mainScrollCtrl.addListener(_onMainScroll);
     _bootstrap();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && _firstFilterNode.canRequestFocus) {
@@ -639,7 +658,50 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    if (route != null && route != _subscribedRoute) {
+      if (_subscribedRoute != null) {
+        floxRouteObserver.unsubscribe(this);
+      }
+      _subscribedRoute = route;
+      floxRouteObserver.subscribe(this, route);
+    }
+  }
+
+  @override
+  void didPopNext() {
+    // Returning from Details or Player: preserve active Discover filters & results.
+  }
+
+  @override
+  void didPop() {
+    // Exiting Discover: reset filters back to All.
+    _resetFiltersStateOnly();
+  }
+
+  void _onMainScroll() {
+    if (!_mainScrollCtrl.hasClients || _isLoading || _isLoadingMore) return;
+    if (_currentPage >= _totalPages) return;
+    final pos = _mainScrollCtrl.position;
+    if (pos.pixels >= pos.maxScrollExtent - 520) {
+      unawaited(
+        _executeDiscoverQuery(
+          page: _currentPage + 1,
+          append: true,
+        ),
+      );
+    }
+  }
+
+  @override
   void dispose() {
+    if (_subscribedRoute != null) {
+      floxRouteObserver.unsubscribe(this);
+      _subscribedRoute = null;
+    }
+    _mainScrollCtrl.removeListener(_onMainScroll);
     FloxNavShell.instance.clearTopLevelFocusAnchor(_focusFirstDiscoverItem);
     DiscoverStreamProbeService.instance.removeListener(_onProbeUpdated);
     ParentalControlService.instance.isAdultUnlockedNotifier
@@ -706,11 +768,15 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen> {
     });
   }
 
-  void _selectMediaType(bool isTv) {
-    if (_isTvMode == isTv) return;
+  void _selectCategory(FloxMediaCategory category) {
+    if (_selectedCategory == category) return;
     setState(() {
-      _isTvMode = isTv;
-      if (!isTv && _selectedGenre.forceTv) {
+      _selectedCategory = category;
+      _playableAutoDeepenCount = 0;
+      if (category == FloxMediaCategory.movies && _selectedGenre.forceTv) {
+        _selectedGenre = _genreOptions.first;
+      } else if (category == FloxMediaCategory.shows &&
+          _selectedGenre.id == 'reality') {
         _selectedGenre = _genreOptions.first;
       }
     });
@@ -721,9 +787,19 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen> {
     if (_selectedGenre.id == genre.id) return;
     setState(() {
       _selectedGenre = genre;
-      if (genre.forceTv && !_isTvMode) {
-        _isTvMode = true;
+      _playableAutoDeepenCount = 0;
+      if (genre.forceTv && _selectedCategory == FloxMediaCategory.movies) {
+        _selectedCategory = FloxMediaCategory.shows;
       }
+    });
+    _scheduleQuery();
+  }
+
+  void _selectCountry(FloxCountryOption country) {
+    if (_selectedCountry.code == country.code) return;
+    setState(() {
+      _selectedCountry = country;
+      _playableAutoDeepenCount = 0;
     });
     _scheduleQuery();
   }
@@ -763,18 +839,22 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen> {
     _scheduleQuery();
   }
 
+  void _resetFiltersStateOnly() {
+    _selectedCategory = FloxMediaCategory.all;
+    _selectedGenre = _genreOptions.first;
+    _selectedProvider = null;
+    _selectedCountry = FloxCountryCatalog.allCountries;
+    _selectedLanguage = _languageOptions.first;
+    _selectedYear = _yearOptions.first;
+    _selectedScore = _scoreOptions.first;
+    _selectedMaturity = null;
+    _selectedSort = _sortOptions.first;
+    _playableNowOnly = false;
+    _playableAutoDeepenCount = 0;
+  }
+
   void _resetFilters() {
-    setState(() {
-      _isTvMode = false;
-      _selectedGenre = _genreOptions.first;
-      _selectedProvider = null;
-      _selectedLanguage = _languageOptions.first;
-      _selectedYear = _yearOptions.first;
-      _selectedScore = _scoreOptions.first;
-      _selectedMaturity = null;
-      _selectedSort = _sortOptions.first;
-      _playableNowOnly = false;
-    });
+    setState(_resetFiltersStateOnly);
     _scheduleQuery(immediate: true);
   }
 
@@ -835,14 +915,308 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen> {
         .timeout(const Duration(seconds: 10));
   }
 
+  Future<({List<_DiscoverTitleItem> items, int totalPages, int totalResults})>
+      _fetchSingleTargetBatch({
+    required http.Client client,
+    required String apiKey,
+    required bool isTv,
+    required int targetPage,
+    required FloxStreamingServiceSpec? provider,
+    required int seq,
+    required bool forceRefresh,
+  }) async {
+    final canUseTrendingEndpoint = _selectedSort.isTrending &&
+        _selectedCategory == FloxMediaCategory.all &&
+        _selectedGenre.id == 'all' &&
+        provider == null &&
+        _selectedCountry.code == 'ALL' &&
+        _selectedLanguage.code == 'all' &&
+        _selectedYear.id == 'all' &&
+        _selectedScore.id == 'all' &&
+        _selectedMaturity == null;
+
+    late final String path;
+    final qp = <String, String>{
+      'language': 'en-US',
+      'page': '$targetPage',
+    };
+    if (forceRefresh) {
+      qp['_cb'] = '${DateTime.now().millisecondsSinceEpoch}';
+    }
+
+    if (canUseTrendingEndpoint) {
+      path = isTv ? '/3/trending/tv/week' : '/3/trending/movie/week';
+    } else {
+      path = isTv ? '/3/discover/tv' : '/3/discover/movie';
+      qp['include_adult'] = _effectiveIncludeAdult ? 'true' : 'false';
+      qp['sort_by'] =
+          isTv ? _selectedSort.tvSortBy : _selectedSort.movieSortBy;
+
+      if (_selectedSort.id == 'latest') {
+        final today = DateTime.now().toIso8601String().split('T').first;
+        qp[isTv ? 'first_air_date.lte' : 'primary_release_date.lte'] = today;
+      }
+      if (_selectedSort.minVoteCount > 0) {
+        qp['vote_count.gte'] = '${_selectedSort.minVoteCount}';
+      } else if (_selectedSort.isTrending) {
+        qp['vote_count.gte'] = '25';
+      }
+
+      // Taxonomy & Genre rules
+      final genreQuery =
+          isTv ? _selectedGenre.tvGenreQuery : _selectedGenre.movieGenreQuery;
+      if (isTv && _selectedCategory == FloxMediaCategory.soap) {
+        final isRegionalSoap =
+            FloxMediaTaxonomy.regionalSoapCountries
+                    .contains(_selectedCountry.code) ||
+                FloxMediaTaxonomy.regionalSoapLanguages
+                    .contains(_selectedLanguage.code);
+        final baseSoap = isRegionalSoap
+            ? FloxMediaTaxonomy.soapWithRegionalDramaQuery
+            : FloxMediaTaxonomy.soapGenreId;
+        qp['with_genres'] =
+            genreQuery.isNotEmpty ? '$baseSoap,$genreQuery' : baseSoap;
+      } else if (isTv && _selectedCategory == FloxMediaCategory.shows) {
+        qp['with_genres'] = genreQuery.isNotEmpty
+            ? '${FloxMediaTaxonomy.showsGenreQuery},$genreQuery'
+            : FloxMediaTaxonomy.showsGenreQuery;
+      } else {
+        if (genreQuery.isNotEmpty) {
+          qp['with_genres'] = genreQuery;
+        }
+        if (isTv &&
+            _selectedCategory == FloxMediaCategory.series &&
+            _selectedGenre.id != 'reality') {
+          qp['without_genres'] = FloxMediaTaxonomy.unscriptedExcludedGenres;
+        }
+      }
+
+      if (isTv && _selectedGenre.tvFallbackKeyword != null) {
+        qp['with_keywords'] = _selectedGenre.tvFallbackKeyword!;
+      }
+      if (_selectedGenre.id == 'erotic' && _effectiveIncludeAdult) {
+        qp['with_keywords'] = '155477|190370';
+      }
+      if (_selectedGenre.id == 'adult' &&
+          _effectiveIncludeAdult &&
+          _selectedMaturity == null) {
+        qp['certification_country'] = 'US';
+        qp['certification'] = isTv ? 'TV-MA' : 'NC-17|R';
+      }
+
+      // OTT Provider / Network
+      if (provider != null) {
+        final settingsRegion =
+            FloxSettingsStore.watchRegion.trim().toUpperCase();
+        final watchRegion = provider.supportedRegions.contains(settingsRegion)
+            ? settingsRegion
+            : provider.defaultRegion;
+        final dynIds = _dynamicIndianProviderIds[provider.id];
+        final provQuery = (dynIds != null && dynIds.isNotEmpty)
+            ? dynIds.join('|')
+            : provider.providerQueryForRegion(watchRegion);
+        if (provQuery.isNotEmpty) {
+          qp['with_watch_providers'] = provQuery;
+          qp['watch_region'] = watchRegion;
+        }
+      }
+
+      // Country (Continent-grouped ISO 3166-1 alpha-2)
+      if (_selectedCountry.code != 'ALL') {
+        qp['with_origin_country'] = _selectedCountry.code;
+      }
+
+      // Language
+      if (_selectedLanguage.code != 'all') {
+        qp['with_original_language'] = _selectedLanguage.code;
+      }
+
+      // Release Year (Unbounded by default for Soap unless user picked a year)
+      if (_selectedYear.exactYear != null) {
+        qp[isTv ? 'first_air_date_year' : 'primary_release_year'] =
+            '${_selectedYear.exactYear}';
+      } else {
+        if (_selectedYear.gteDate != null) {
+          qp[isTv ? 'first_air_date.gte' : 'primary_release_date.gte'] =
+              _selectedYear.gteDate!;
+        }
+        if (_selectedYear.lteDate != null) {
+          qp[isTv ? 'first_air_date.lte' : 'primary_release_date.lte'] =
+              _selectedYear.lteDate!;
+        }
+      }
+
+      // Score
+      if (_selectedScore.minVoteAverage != null) {
+        qp['vote_average.gte'] = '${_selectedScore.minVoteAverage}';
+        qp['vote_count.gte'] = qp['vote_count.gte'] ?? '15';
+      }
+    }
+
+    List<_DiscoverTitleItem> parsed = [];
+    int totalPages = 1;
+    int totalResults = 0;
+
+    if (!canUseTrendingEndpoint && _selectedMaturity != null && !isTv) {
+      final regionQueries = _selectedMaturity!.movieRegionQueries;
+      final futures = regionQueries.map((entry) async {
+        final rQp = Map<String, String>.from(qp)
+          ..['certification_country'] = entry.$1
+          ..['certification'] = entry.$2;
+        final req = FloxIptvIngestionService.buildTmdbRequest(
+          path,
+          queryParameters: rQp,
+          apiKeyOrToken: apiKey,
+        );
+        final res = await _cancelableGet(client, req.uri, req.headers);
+        if (res.statusCode != 200) return (const <dynamic>[], 1, 0);
+        final decoded =
+            jsonDecode(utf8.decode(res.bodyBytes, allowMalformed: true));
+        if (decoded is! Map) return (const <dynamic>[], 1, 0);
+        return (
+          (decoded['results'] as List?) ?? const [],
+          (decoded['total_pages'] as num?)?.toInt() ?? 1,
+          (decoded['total_results'] as num?)?.toInt() ?? 0,
+        );
+      });
+      final responses = await Future.wait(futures);
+      if (!mounted || seq != _requestSeq) {
+        return (items: const <_DiscoverTitleItem>[], totalPages: 1, totalResults: 0);
+      }
+      for (final r in responses) {
+        parsed.addAll(_parseTmdbItems(r.$1, isTv: false));
+        if (r.$2 > totalPages) totalPages = r.$2;
+        if (r.$3 > totalResults) totalResults = r.$3;
+      }
+    } else if (!canUseTrendingEndpoint && _selectedMaturity != null && isTv) {
+      final targetTier = _selectedMaturity!.tier;
+      final tQp = Map<String, String>.from(qp)..['page'] = '$targetPage';
+      final req = FloxIptvIngestionService.buildTmdbRequest(
+        path,
+        queryParameters: tQp,
+        apiKeyOrToken: apiKey,
+      );
+      final res = await _cancelableGet(client, req.uri, req.headers);
+      if (!mounted || seq != _requestSeq) {
+        return (items: const <_DiscoverTitleItem>[], totalPages: 1, totalResults: 0);
+      }
+      final candidates = <_DiscoverTitleItem>[];
+      if (res.statusCode == 200) {
+        final decoded =
+            jsonDecode(utf8.decode(res.bodyBytes, allowMalformed: true));
+        if (decoded is Map) {
+          candidates.addAll(_parseTmdbItems(
+              (decoded['results'] as List?) ?? const [],
+              isTv: true));
+          totalPages = (decoded['total_pages'] as num?)?.toInt() ?? 1;
+          totalResults = (decoded['total_results'] as num?)?.toInt() ?? 0;
+        }
+      }
+      if (targetPage == 1 &&
+          provider == null &&
+          _selectedLanguage.code == 'all' &&
+          _selectedCountry.code == 'ALL') {
+        final cmItems = await _fetchCinemetaSeriesCandidates(
+          client: client,
+          targetTier: targetTier,
+        );
+        if (!mounted || seq != _requestSeq) {
+          return (items: const <_DiscoverTitleItem>[], totalPages: 1, totalResults: 0);
+        }
+        candidates.addAll(cmItems);
+      }
+      parsed = await _filterTvSeriesByMaturity(
+        client: client,
+        apiKey: apiKey,
+        candidates: candidates,
+        targetTier: targetTier,
+        seq: seq,
+      );
+    } else {
+      final req = FloxIptvIngestionService.buildTmdbRequest(
+        path,
+        queryParameters: qp,
+        apiKeyOrToken: apiKey,
+      );
+      var res = await _cancelableGet(client, req.uri, req.headers);
+      if (!mounted || seq != _requestSeq) {
+        return (items: const <_DiscoverTitleItem>[], totalPages: 1, totalResults: 0);
+      }
+
+      List<dynamic> rawList = const [];
+      if (res.statusCode == 200) {
+        final decoded =
+            jsonDecode(utf8.decode(res.bodyBytes, allowMalformed: true));
+        if (decoded is Map) {
+          rawList = (decoded['results'] as List?) ?? const [];
+          totalPages = (decoded['total_pages'] as num?)?.toInt() ?? 1;
+          totalResults = (decoded['total_results'] as num?)?.toInt() ?? 0;
+        }
+      }
+
+      if (rawList.isEmpty && !canUseTrendingEndpoint) {
+        final fallbackQp = Map<String, String>.from(qp);
+        bool shouldRetry = false;
+        if (isTv && _selectedGenre.tvFallbackKeyword != null) {
+          fallbackQp.remove('with_keywords');
+          shouldRetry = true;
+        } else if (_selectedGenre.id == 'erotic') {
+          fallbackQp.remove('with_keywords');
+          shouldRetry = true;
+        } else if (isTv &&
+            provider != null &&
+            provider.networkQuery().isNotEmpty) {
+          fallbackQp.remove('with_watch_providers');
+          fallbackQp.remove('watch_region');
+          fallbackQp['with_networks'] = provider.networkQuery();
+          shouldRetry = true;
+        } else if (_selectedGenre.id == 'adult' &&
+            fallbackQp.containsKey('certification')) {
+          fallbackQp.remove('certification');
+          fallbackQp.remove('certification_country');
+          shouldRetry = true;
+        }
+        if (shouldRetry) {
+          final fbReq = FloxIptvIngestionService.buildTmdbRequest(
+            path,
+            queryParameters: fallbackQp,
+            apiKeyOrToken: apiKey,
+          );
+          res = await _cancelableGet(client, fbReq.uri, fbReq.headers);
+          if (!mounted || seq != _requestSeq) {
+            return (
+              items: const <_DiscoverTitleItem>[],
+              totalPages: 1,
+              totalResults: 0
+            );
+          }
+          if (res.statusCode == 200) {
+            final decoded =
+                jsonDecode(utf8.decode(res.bodyBytes, allowMalformed: true));
+            if (decoded is Map) {
+              rawList = (decoded['results'] as List?) ?? const [];
+              totalPages = (decoded['total_pages'] as num?)?.toInt() ?? 1;
+              totalResults = (decoded['total_results'] as num?)?.toInt() ?? 0;
+            }
+          }
+        }
+      }
+
+      parsed = _parseTmdbItems(rawList, isTv: isTv);
+    }
+
+    return (items: parsed, totalPages: totalPages, totalResults: totalResults);
+  }
+
   Future<void> _executeDiscoverQuery({
     required int page,
     required bool append,
+    bool forceRefresh = false,
   }) async {
     final seq = ++_requestSeq;
     _activeClient?.close();
     final client = FloxIptvIngestionService.createClient(
-      connectionTimeout: const Duration(seconds: 10),
+      connectionTimeout: const Duration(seconds: 12),
     );
     _activeClient = client;
 
@@ -880,255 +1254,97 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen> {
       } else {
         _isLoading = true;
         _errorMessage = null;
+        _playableAutoDeepenCount = 0;
       }
     });
 
     try {
-      final isTv = _isTvMode || _selectedGenre.forceTv;
       final provider = _selectedProvider;
       if (provider != null && provider.defaultRegion == 'IN') {
         await _ensureIndianProvidersResolved(apiKey);
         if (!mounted || seq != _requestSeq) return;
       }
 
-      final canUseTrendingEndpoint = _selectedSort.isTrending &&
-          _selectedGenre.id == 'all' &&
-          provider == null &&
-          _selectedLanguage.code == 'all' &&
-          _selectedYear.id == 'all' &&
-          _selectedScore.id == 'all' &&
-          _selectedMaturity == null;
+      // Fetch Pages 1-5 in parallel on initial load (up to 100 titles),
+      // or 2 pages at a time on scroll / Playable Now auto-deepening.
+      final pagesToFetch = !append && page == 1
+          ? const [1, 2, 3, 4, 5]
+          : [page, if (page + 1 <= _totalPages) page + 1];
 
-      late final String path;
-      final qp = <String, String>{
-        'language': 'en-US',
-        'page': '$page',
-      };
-
-      if (canUseTrendingEndpoint) {
-        path = isTv ? '/3/trending/tv/week' : '/3/trending/movie/week';
-      } else {
-        path = isTv ? '/3/discover/tv' : '/3/discover/movie';
-        qp['include_adult'] = _effectiveIncludeAdult ? 'true' : 'false';
-        qp['sort_by'] =
-            isTv ? _selectedSort.tvSortBy : _selectedSort.movieSortBy;
-
-        if (_selectedSort.id == 'latest') {
-          final today = DateTime.now().toIso8601String().split('T').first;
-          qp[isTv ? 'first_air_date.lte' : 'primary_release_date.lte'] = today;
-        }
-        if (_selectedSort.minVoteCount > 0) {
-          qp['vote_count.gte'] = '${_selectedSort.minVoteCount}';
-        } else if (_selectedSort.isTrending) {
-          qp['vote_count.gte'] = '25';
-        }
-
-        // Genre
-        final genreQuery = isTv
-            ? _selectedGenre.tvGenreQuery
-            : _selectedGenre.movieGenreQuery;
-        if (genreQuery.isNotEmpty) {
-          qp['with_genres'] = genreQuery;
-        }
-        if (isTv && _selectedGenre.tvFallbackKeyword != null) {
-          qp['with_keywords'] = _selectedGenre.tvFallbackKeyword!;
-        }
-        if (_selectedGenre.id == 'erotic' && _effectiveIncludeAdult) {
-          qp['with_keywords'] = '155477|190370';
-        }
-        if (_selectedGenre.id == 'adult' &&
-            _effectiveIncludeAdult &&
-            _selectedMaturity == null) {
-          qp['certification_country'] = 'US';
-          qp['certification'] = isTv ? 'TV-MA' : 'NC-17|R';
-        }
-
-        // OTT Provider / Network
-        if (provider != null) {
-          final settingsRegion =
-              FloxSettingsStore.watchRegion.trim().toUpperCase();
-          final watchRegion = provider.supportedRegions.contains(settingsRegion)
-              ? settingsRegion
-              : provider.defaultRegion;
-          final dynIds = _dynamicIndianProviderIds[provider.id];
-          final provQuery = (dynIds != null && dynIds.isNotEmpty)
-              ? dynIds.join('|')
-              : provider.providerQueryForRegion(watchRegion);
-          if (provQuery.isNotEmpty) {
-            qp['with_watch_providers'] = provQuery;
-            qp['watch_region'] = watchRegion;
-          }
-        }
-
-        // Language
-        if (_selectedLanguage.code != 'all') {
-          qp['with_original_language'] = _selectedLanguage.code;
-        }
-
-        // Release Year
-        if (_selectedYear.exactYear != null) {
-          qp[isTv ? 'first_air_date_year' : 'primary_release_year'] =
-              '${_selectedYear.exactYear}';
-        } else {
-          if (_selectedYear.gteDate != null) {
-            qp[isTv ? 'first_air_date.gte' : 'primary_release_date.gte'] =
-                _selectedYear.gteDate!;
-          }
-          if (_selectedYear.lteDate != null) {
-            qp[isTv ? 'first_air_date.lte' : 'primary_release_date.lte'] =
-                _selectedYear.lteDate!;
-          }
-        }
-
-        // Score
-        if (_selectedScore.minVoteAverage != null) {
-          qp['vote_average.gte'] = '${_selectedScore.minVoteAverage}';
-          qp['vote_count.gte'] = qp['vote_count.gte'] ?? '15';
-        }
-      }
+      final queryAllTypes =
+          _selectedCategory == FloxMediaCategory.all && !_selectedGenre.forceTv;
 
       List<_DiscoverTitleItem> parsed = [];
-      int totalPages = 1;
+      int maxTotalPages = 1;
+      int computedTotalResults = 0;
 
-      if (!canUseTrendingEndpoint && _selectedMaturity != null && !isTv) {
-        // Cross-region movie certification retrieval (US + IN + GB)
-        final regionQueries = _selectedMaturity!.movieRegionQueries;
-        final futures = regionQueries.map((entry) async {
-          final rQp = Map<String, String>.from(qp)
-            ..['certification_country'] = entry.$1
-            ..['certification'] = entry.$2;
-          final req = FloxIptvIngestionService.buildTmdbRequest(
-            path,
-            queryParameters: rQp,
-            apiKeyOrToken: apiKey,
-          );
-          final res = await _cancelableGet(client, req.uri, req.headers);
-          if (res.statusCode != 200) return (const <dynamic>[], 1);
-          final decoded =
-              jsonDecode(utf8.decode(res.bodyBytes, allowMalformed: true));
-          if (decoded is! Map) return (const <dynamic>[], 1);
-          return (
-            (decoded['results'] as List?) ?? const [],
-            (decoded['total_pages'] as num?)?.toInt() ?? 1,
-          );
-        });
-        final responses = await Future.wait(futures);
-        if (!mounted || seq != _requestSeq) return;
-        for (final r in responses) {
-          parsed.addAll(_parseTmdbItems(r.$1, isTv: false));
-          if (r.$2 > totalPages) totalPages = r.$2;
-        }
-      } else if (!canUseTrendingEndpoint && _selectedMaturity != null && isTv) {
-        // TV Series + Maturity: fetch up to 3 candidate pages + Cinemeta fallback,
-        // resolve content_ratings, and filter to selected maturity tier.
-        final targetTier = _selectedMaturity!.tier;
-        final pagesToFetch = page == 1 ? [1, 2, 3] : [page];
-        final pageFutures = pagesToFetch.map((p) async {
-          final tQp = Map<String, String>.from(qp)..['page'] = '$p';
-          final req = FloxIptvIngestionService.buildTmdbRequest(
-            path,
-            queryParameters: tQp,
-            apiKeyOrToken: apiKey,
-          );
-          final res = await _cancelableGet(client, req.uri, req.headers);
-          if (res.statusCode != 200) return (const <dynamic>[], 1);
-          final decoded =
-              jsonDecode(utf8.decode(res.bodyBytes, allowMalformed: true));
-          if (decoded is! Map) return (const <dynamic>[], 1);
-          return (
-            (decoded['results'] as List?) ?? const [],
-            (decoded['total_pages'] as num?)?.toInt() ?? 1,
-          );
-        });
-        final pageResults = await Future.wait(pageFutures);
+      if (queryAllTypes) {
+        final movieFutures = pagesToFetch.map((p) => _fetchSingleTargetBatch(
+              client: client,
+              apiKey: apiKey,
+              isTv: false,
+              targetPage: p,
+              provider: provider,
+              seq: seq,
+              forceRefresh: forceRefresh,
+            ));
+        final tvFutures = pagesToFetch.map((p) => _fetchSingleTargetBatch(
+              client: client,
+              apiKey: apiKey,
+              isTv: true,
+              targetPage: p,
+              provider: provider,
+              seq: seq,
+              forceRefresh: forceRefresh,
+            ));
+        final allBatches = await Future.wait([...movieFutures, ...tvFutures]);
         if (!mounted || seq != _requestSeq) return;
 
-        final candidates = <_DiscoverTitleItem>[];
-        for (final r in pageResults) {
-          candidates.addAll(_parseTmdbItems(r.$1, isTv: true));
-          if (r.$2 > totalPages) totalPages = r.$2;
-        }
+        final half = pagesToFetch.length;
+        final movieBatches = allBatches.sublist(0, half);
+        final tvBatches = allBatches.sublist(half);
 
-        // Merge Cinemeta series catalog items when no strict TMDB-only OTT/lang filter blocks them
-        if (page == 1 && provider == null && _selectedLanguage.code == 'all') {
-          final cmItems = await _fetchCinemetaSeriesCandidates(
-            client: client,
-            targetTier: targetTier,
-          );
-          if (!mounted || seq != _requestSeq) return;
-          candidates.addAll(cmItems);
-        }
+        int movieTotalRes = 0;
+        int tvTotalRes = 0;
+        for (int i = 0; i < half; i++) {
+          final m = movieBatches[i];
+          final t = tvBatches[i];
+          if (m.totalPages > maxTotalPages) maxTotalPages = m.totalPages;
+          if (t.totalPages > maxTotalPages) maxTotalPages = t.totalPages;
+          if (m.totalResults > movieTotalRes) movieTotalRes = m.totalResults;
+          if (t.totalResults > tvTotalRes) tvTotalRes = t.totalResults;
 
-        parsed = await _filterTvSeriesByMaturity(
-          client: client,
-          apiKey: apiKey,
-          candidates: candidates,
-          targetTier: targetTier,
-          seq: seq,
-        );
-        if (!mounted || seq != _requestSeq) return;
+          final maxLen = m.items.length > t.items.length
+              ? m.items.length
+              : t.items.length;
+          for (int k = 0; k < maxLen; k++) {
+            if (k < m.items.length) parsed.add(m.items[k]);
+            if (k < t.items.length) parsed.add(t.items[k]);
+          }
+        }
+        computedTotalResults = movieTotalRes + tvTotalRes;
       } else {
-        final req = FloxIptvIngestionService.buildTmdbRequest(
-          path,
-          queryParameters: qp,
-          apiKeyOrToken: apiKey,
+        final isTv = _selectedCategory.isTv || _selectedGenre.forceTv;
+        final batches = await Future.wait(
+          pagesToFetch.map((p) => _fetchSingleTargetBatch(
+                client: client,
+                apiKey: apiKey,
+                isTv: isTv,
+                targetPage: p,
+                provider: provider,
+                seq: seq,
+                forceRefresh: forceRefresh,
+              )),
         );
-        var res = await _cancelableGet(client, req.uri, req.headers);
         if (!mounted || seq != _requestSeq) return;
 
-        List<dynamic> rawList = const [];
-        if (res.statusCode == 200) {
-          final decoded =
-              jsonDecode(utf8.decode(res.bodyBytes, allowMalformed: true));
-          if (decoded is Map) {
-            rawList = (decoded['results'] as List?) ?? const [];
-            totalPages = (decoded['total_pages'] as num?)?.toInt() ?? 1;
+        for (final b in batches) {
+          parsed.addAll(b.items);
+          if (b.totalPages > maxTotalPages) maxTotalPages = b.totalPages;
+          if (b.totalResults > computedTotalResults) {
+            computedTotalResults = b.totalResults;
           }
         }
-
-        // Fallbacks for sparse queries (TV horror keyword, Erotic keyword, or TV network)
-        if (rawList.isEmpty && !canUseTrendingEndpoint) {
-          final fallbackQp = Map<String, String>.from(qp);
-          bool shouldRetry = false;
-          if (isTv && _selectedGenre.tvFallbackKeyword != null) {
-            fallbackQp.remove('with_keywords');
-            shouldRetry = true;
-          } else if (_selectedGenre.id == 'erotic') {
-            fallbackQp.remove('with_keywords');
-            shouldRetry = true;
-          } else if (isTv &&
-              provider != null &&
-              provider.networkQuery().isNotEmpty) {
-            fallbackQp.remove('with_watch_providers');
-            fallbackQp.remove('watch_region');
-            fallbackQp['with_networks'] = provider.networkQuery();
-            shouldRetry = true;
-          } else if (_selectedGenre.id == 'adult' &&
-              fallbackQp.containsKey('certification')) {
-            fallbackQp.remove('certification');
-            fallbackQp.remove('certification_country');
-            shouldRetry = true;
-          }
-          if (shouldRetry) {
-            final fbReq = FloxIptvIngestionService.buildTmdbRequest(
-              path,
-              queryParameters: fallbackQp,
-              apiKeyOrToken: apiKey,
-            );
-            res = await _cancelableGet(client, fbReq.uri, fbReq.headers);
-            if (!mounted || seq != _requestSeq) return;
-            if (res.statusCode == 200) {
-              final decoded =
-                  jsonDecode(utf8.decode(res.bodyBytes, allowMalformed: true));
-              if (decoded is Map) {
-                rawList = (decoded['results'] as List?) ?? const [];
-                totalPages = (decoded['total_pages'] as num?)?.toInt() ?? 1;
-              }
-            }
-          }
-        }
-
-        parsed = _parseTmdbItems(rawList, isTv: isTv);
       }
 
       if (!ParentalControlService.instance.isAdultUnlocked) {
@@ -1152,6 +1368,8 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen> {
         parsed.sort((a, b) => b.voteAverage.compareTo(a.voteAverage));
       } else if (_selectedSort.id == 'latest') {
         parsed.sort((a, b) => b.releaseDate.compareTo(a.releaseDate));
+      } else if (_selectedSort.id == 'classic') {
+        parsed.sort((a, b) => a.releaseDate.compareTo(b.releaseDate));
       }
 
       if (!mounted || seq != _requestSeq) return;
@@ -1164,17 +1382,45 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen> {
         }
       }
 
+      final clampedTotalPages = maxTotalPages.clamp(1, 500);
+      final lastFetchedPage = pagesToFetch.last.clamp(1, clampedTotalPages);
+
       setState(() {
         _results = deduped;
-        _currentPage = page;
-        _totalPages = totalPages.clamp(1, 500);
+        _currentPage = lastFetchedPage;
+        _totalPages = clampedTotalPages;
+        _totalResults = computedTotalResults > deduped.length
+            ? computedTotalResults
+            : deduped.length;
         _isLoading = false;
         _isLoadingMore = false;
         _errorMessage = null;
       });
 
       // Kick off background stream probing for visible cards.
-      _probeVisibleItems(parsed);
+      _probeVisibleItems(parsed, forceRefresh: forceRefresh);
+
+      // When Playable Now is active, keep fetching deeper pages until we have
+      // a solid grid of playable titles (or hit the auto-deepen cap).
+      if (_playableNowOnly &&
+          _currentPage < _totalPages &&
+          _playableAutoDeepenCount < 4) {
+        final probeSvc = DiscoverStreamProbeService.instance;
+        final playableSoFar = deduped
+            .where((i) =>
+                probeSvc.getCached(i.mediaType, i.tmdbId)?.hasStreams == true)
+            .length;
+        if (playableSoFar < 18) {
+          _playableAutoDeepenCount++;
+          unawaited(
+            _executeDiscoverQuery(
+              page: _currentPage + 1,
+              append: true,
+              forceRefresh: forceRefresh,
+            ),
+          );
+        }
+      }
     } catch (e) {
       if (!mounted || seq != _requestSeq) return;
       setState(() {
@@ -1394,7 +1640,7 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen> {
 
   void _probeVisibleItems(List<_DiscoverTitleItem> items,
       {bool forceRefresh = false}) {
-    for (final item in items.take(24)) {
+    for (final item in items.take(40)) {
       unawaited(
         DiscoverStreamProbeService.instance.probeTitle(
           tmdbId: item.tmdbId,
@@ -1426,9 +1672,10 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen> {
 
   String _activeFilterSummaryText() {
     final parts = <String>[
-      _isTvMode ? 'TV Series' : 'Movies',
+      _selectedCategory.label,
       if (_selectedGenre.id != 'all') _selectedGenre.label,
       if (_selectedProvider != null) _selectedProvider!.name,
+      if (_selectedCountry.code != 'ALL') _selectedCountry.name,
       if (_selectedLanguage.code != 'all') _selectedLanguage.label,
       if (_selectedYear.id != 'all') _selectedYear.label,
       if (_selectedScore.id != 'all') 'Rating ${_selectedScore.label}',
@@ -1437,6 +1684,18 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen> {
       if (_playableNowOnly) 'Playable Now',
     ];
     return parts.join(' • ');
+  }
+
+  Future<void> _openCountryPickerDialog() async {
+    final picked = await showFloxDialogWithFocusRestore<FloxCountryOption>(
+      context: context,
+      builder: (dialogCtx) => _DiscoverCountryPickerDialog(
+        current: _selectedCountry,
+      ),
+    );
+    if (picked != null && mounted) {
+      _selectCountry(picked);
+    }
   }
 
   Future<void> _openUnifiedDetailModal(_DiscoverTitleItem item) async {
@@ -1543,27 +1802,50 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen> {
                             runSpacing: 8,
                             crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
-                              _DiscoverDropdownPill<bool>(
+                              _DiscoverDropdownPill<FloxMediaCategory>(
                                 focusNode: _firstFilterNode,
                                 autofocus: true,
-                                icon: _isTvMode
-                                    ? Icons.tv_rounded
-                                    : Icons.movie_rounded,
+                                icon: switch (_selectedCategory) {
+                                  FloxMediaCategory.all =>
+                                    Icons.apps_rounded,
+                                  FloxMediaCategory.movies =>
+                                    Icons.movie_rounded,
+                                  FloxMediaCategory.series =>
+                                    Icons.tv_rounded,
+                                  FloxMediaCategory.soap =>
+                                    Icons.auto_stories_rounded,
+                                  FloxMediaCategory.shows =>
+                                    Icons.live_tv_rounded,
+                                },
                                 label: 'Type',
-                                valueLabel: _isTvMode ? 'TV Series' : 'Movies',
-                                active: _isTvMode,
+                                valueLabel: _selectedCategory.label,
+                                active:
+                                    _selectedCategory != FloxMediaCategory.all,
                                 options: const [
                                   _DiscoverDropdownOption(
-                                    value: false,
+                                    value: FloxMediaCategory.all,
+                                    label: 'All',
+                                  ),
+                                  _DiscoverDropdownOption(
+                                    value: FloxMediaCategory.movies,
                                     label: 'Movies',
                                   ),
                                   _DiscoverDropdownOption(
-                                    value: true,
-                                    label: 'TV Series',
+                                    value: FloxMediaCategory.series,
+                                    label: 'Series',
+                                  ),
+                                  _DiscoverDropdownOption(
+                                    value: FloxMediaCategory.soap,
+                                    label: 'Soap',
+                                  ),
+                                  _DiscoverDropdownOption(
+                                    value: FloxMediaCategory.shows,
+                                    label: 'Shows',
                                   ),
                                 ],
-                                currentValue: _isTvMode,
-                                onSelected: _selectMediaType,
+                                currentValue: _selectedCategory,
+                                equals: (a, b) => a == b,
+                                onSelected: _selectCategory,
                               ),
                               _DiscoverDropdownPill<_DiscoverGenreOption>(
                                 label: 'Genre',
@@ -1685,6 +1967,15 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen> {
                                   _scheduleQuery();
                                 },
                               ),
+                              _DiscoverFilterPill(
+                                icon: Icons.public_rounded,
+                                label: _selectedCountry.code == 'ALL'
+                                    ? 'Country: All'
+                                    : 'Country: ${_selectedCountry.name}',
+                                selected: _selectedCountry.code != 'ALL',
+                                compact: true,
+                                onTap: _openCountryPickerDialog,
+                              ),
                               _DiscoverDropdownPill<_DiscoverSortOption>(
                                 label: 'Sort',
                                 valueLabel: _selectedSort.label,
@@ -1723,7 +2014,9 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen> {
                               crossAxisAlignment: WrapCrossAlignment.center,
                               children: [
                                 Text(
-                                  '${displayed.length} titles • $playableCount playable',
+                                  _totalResults > displayed.length
+                                      ? '${displayed.length} of $_totalResults titles • $playableCount playable'
+                                      : '${displayed.length} titles • $playableCount playable',
                                   style: const TextStyle(
                                     color: _accentCyan,
                                     fontSize: 12.5,
@@ -1745,9 +2038,32 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen> {
                                   label: 'Playable Now',
                                   selected: _playableNowOnly,
                                   compact: true,
-                                  onTap: () => setState(
-                                    () => _playableNowOnly = !_playableNowOnly,
-                                  ),
+                                  onTap: () {
+                                    setState(() {
+                                      _playableNowOnly = !_playableNowOnly;
+                                      _playableAutoDeepenCount = 0;
+                                    });
+                                    if (_playableNowOnly &&
+                                        _currentPage < _totalPages) {
+                                      final playableSoFar = _results
+                                          .where((i) =>
+                                              DiscoverStreamProbeService
+                                                  .instance
+                                                  .getCached(
+                                                      i.mediaType, i.tmdbId)
+                                                  ?.hasStreams ==
+                                              true)
+                                          .length;
+                                      if (playableSoFar < 18) {
+                                        unawaited(
+                                          _executeDiscoverQuery(
+                                            page: _currentPage + 1,
+                                            append: true,
+                                          ),
+                                        );
+                                      }
+                                    }
+                                  },
                                 ),
                                 _DiscoverFilterPill(
                                   icon: Icons.refresh_rounded,
@@ -1757,8 +2073,16 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen> {
                                   onTap: () {
                                     DiscoverStreamProbeService.instance
                                         .clearSessionCache();
-                                    _probeVisibleItems(_results,
-                                        forceRefresh: true);
+                                    FloxOttCatalogRepository.instance
+                                        .clearCache();
+                                    _tvCertCache.clear();
+                                    unawaited(
+                                      _executeDiscoverQuery(
+                                        page: 1,
+                                        append: false,
+                                        forceRefresh: true,
+                                      ),
+                                    );
                                   },
                                 ),
                                 if (_hasActiveFilters)
@@ -3015,6 +3339,144 @@ class _DiscoverDropdownMenuDialog<T> extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _DiscoverCountryPickerDialog extends StatelessWidget {
+  final FloxCountryOption current;
+
+  const _DiscoverCountryPickerDialog({required this.current});
+
+  @override
+  Widget build(BuildContext context) {
+    const cyan = Color(0xFF00E5FF);
+    return Dialog(
+      backgroundColor: const Color(0xFF0D1320),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(color: Colors.white.withValues(alpha: 0.14)),
+      ),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 680, maxHeight: 560),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 16, 16, 12),
+              child: Row(
+                children: [
+                  const Icon(Icons.public_rounded, color: cyan, size: 20),
+                  const SizedBox(width: 10),
+                  const Expanded(
+                    child: Text(
+                      'Select Country (Grouped by Continent)',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close_rounded, color: Colors.white70),
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1, color: Colors.white12),
+            Expanded(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _buildCountryChip(
+                      context,
+                      FloxCountryCatalog.allCountries,
+                      autofocus: current.code == 'ALL',
+                    ),
+                    const SizedBox(height: 14),
+                    for (final group in FloxCountryCatalog.continentGroups) ...[
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6, bottom: 8),
+                        child: Text(
+                          group.continent.toUpperCase(),
+                          style: const TextStyle(
+                            color: cyan,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 1.0,
+                          ),
+                        ),
+                      ),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          for (final country in group.countries)
+                            _buildCountryChip(
+                              context,
+                              country,
+                              autofocus: current.code == country.code,
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCountryChip(
+    BuildContext context,
+    FloxCountryOption country, {
+    bool autofocus = false,
+  }) {
+    const cyan = Color(0xFF00E5FF);
+    final selected = current.code == country.code;
+    return FloxTvFocusable(
+      autofocus: autofocus,
+      onTap: () => Navigator.of(context).pop(country),
+      builder: (ctx, focused) {
+        return AnimatedContainer(
+          duration: const Duration(milliseconds: 110),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+          decoration: BoxDecoration(
+            color: selected
+                ? cyan.withValues(alpha: 0.22)
+                : focused
+                    ? Colors.white.withValues(alpha: 0.14)
+                    : const Color(0xFF141B2B),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: focused
+                  ? Colors.white
+                  : selected
+                      ? cyan
+                      : Colors.white.withValues(alpha: 0.14),
+              width: focused ? 2 : 1,
+            ),
+          ),
+          child: Text(
+            country.code == 'ALL'
+                ? country.name
+                : '${country.name} (${country.code})',
+            style: TextStyle(
+              color: selected || focused ? Colors.white : Colors.white70,
+              fontSize: 12.5,
+              fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+            ),
+          ),
+        );
+      },
     );
   }
 }

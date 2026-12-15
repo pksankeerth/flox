@@ -82,8 +82,8 @@ void main() {
       expect(movies.length, 2);
       expect(movies.every((e) => !e.isSeries), isTrue);
 
-      // Filter TV Shows
-      final tv = repo.queryItems(filter: WatchlistMediaFilter.tvShows);
+      // Filter Series
+      final tv = repo.queryItems(filter: WatchlistMediaFilter.series);
       expect(tv.length, 1);
       expect(tv.first.title, 'Breaking Bad');
     });

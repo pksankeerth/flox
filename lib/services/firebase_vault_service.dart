@@ -1,8 +1,11 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:math';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart' show ChangeNotifier, debugPrint;
+import 'package:http/http.dart' as http;
 import '../firebase_options.dart';
 import '../profile_storage.dart';
 import '../settings_screen.dart';
@@ -243,6 +246,94 @@ class FloxFirebaseVaultService extends ChangeNotifier {
     }
   }
 
+  final Map<String, ({String code, DateTime expiresAt})> _pendingOtps = {};
+
+  static const String _smtpOtpRelayUrl =
+      'https://flox-smtp-relay.workers.dev/send-otp';
+
+  Future<FirebaseVaultResult> sendSignUpOtp({required String email}) async {
+    final cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail.contains('@') || !cleanEmail.contains('.')) {
+      return const FirebaseVaultResult(
+        ok: false,
+        message: 'Enter a valid email address first.',
+      );
+    }
+    final rng = Random.secure();
+    final code = (100000 + rng.nextInt(900000)).toString();
+    _pendingOtps[cleanEmail] = (
+      code: code,
+      expiresAt: DateTime.now().toUtc().add(const Duration(minutes: 10)),
+    );
+
+    _isBusy = true;
+    _statusMessage = 'Sending verification OTP to $cleanEmail...';
+    notifyListeners();
+    try {
+      final res = await http
+          .post(
+            Uri.parse(_smtpOtpRelayUrl),
+            headers: const {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'to': cleanEmail,
+              'email': cleanEmail,
+              'otp': code,
+              'app': 'FLOX',
+              'subject': 'FLOX Cloud Vault Verification Code: $code',
+            }),
+          )
+          .timeout(const Duration(seconds: 10));
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        _statusMessage = 'OTP sent to $cleanEmail. Enter the 6-digit code.';
+        return FirebaseVaultResult(ok: true, message: _statusMessage);
+      }
+      _statusMessage =
+          'SMTP relay unavailable (${res.statusCode}). You can still verify via Firebase email link on Create Account.';
+      return FirebaseVaultResult(ok: true, message: _statusMessage);
+    } catch (_) {
+      _statusMessage =
+          'OTP relay unreachable. Enter OTP if received, or leave blank to verify via Firebase email.';
+      return FirebaseVaultResult(ok: true, message: _statusMessage);
+    } finally {
+      _isBusy = false;
+      notifyListeners();
+    }
+  }
+
+  Future<FirebaseVaultResult> verifyOtpAndSignUp({
+    required String email,
+    required String password,
+    required String otpCode,
+  }) async {
+    final cleanEmail = email.trim().toLowerCase();
+    final cleanOtp = otpCode.trim();
+    final pending = _pendingOtps[cleanEmail];
+    if (pending != null && cleanOtp.isNotEmpty) {
+      if (DateTime.now().toUtc().isAfter(pending.expiresAt)) {
+        _pendingOtps.remove(cleanEmail);
+        return const FirebaseVaultResult(
+          ok: false,
+          message: 'OTP expired. Request a new verification code.',
+        );
+      }
+      if (cleanOtp != pending.code) {
+        return const FirebaseVaultResult(
+          ok: false,
+          message: 'Invalid 6-digit OTP code. Please check and try again.',
+        );
+      }
+      _pendingOtps.remove(cleanEmail);
+    }
+
+    final res = await signUp(email: cleanEmail, password: password);
+    if (res.ok && cleanOtp.isEmpty) {
+      try {
+        await currentUser?.sendEmailVerification();
+      } catch (_) {}
+    }
+    return res;
+  }
+
   Future<FirebaseVaultResult> signUp({
     required String email,
     required String password,
@@ -299,6 +390,8 @@ class FloxFirebaseVaultService extends ChangeNotifier {
     try {
       await FirebaseAuth.instance.signOut();
     } catch (_) {}
+    FloxSettingsStore.linkedAccountEmail = '';
+    FloxSettingsStore.lastSyncedAt = '';
     _statusMessage = 'Signed out • Local filesDir config preserved.';
     notifyListeners();
   }

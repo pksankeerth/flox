@@ -9,6 +9,7 @@ import 'addons_screen.dart';
 import 'flox_qr_import.dart';
 import 'flox_typography.dart';
 import 'iptv_ingestion.dart';
+import 'iptv_service.dart';
 import 'profile_storage.dart';
 import 'settings_screen.dart';
 import 'settings_theme_store.dart';
@@ -3915,6 +3916,7 @@ class FloxPlaybackProviderService {
       for (final engine in enabledSearchEngines) engine.name,
       if (hasPj && torrentQuery.isNotEmpty) 'Prowlarr / Jackett',
       if (hasEasyNews && torrentQuery.isNotEmpty) 'EasyNews',
+      if (cleanSearchTitle.isNotEmpty) 'IPTV VOD',
     ];
     onProvidersQueued?.call(queuedProviders);
     onDiagnosticTrace?.call(
@@ -4231,6 +4233,70 @@ class FloxPlaybackProviderService {
           }
         }());
       }
+    }
+
+    // Group 6 (Local/Cached): Multi-provider Xtream IPTV VOD catalog
+    if (cleanSearchTitle.isNotEmpty) {
+      tasks.add(() async {
+        try {
+          final vodItems = await FloxIptvDatabase.instance
+              .searchVodPrefixRanked(query: cleanSearchTitle, limit: 20);
+          final normTarget = cleanSearchTitle
+              .toLowerCase()
+              .replaceAll(RegExp(r'[^a-z0-9]+'), '');
+          final hits = <FloxUnifiedStreamCandidate>[];
+          for (final v in vodItems) {
+            if (normalizedType == 'series' && !v.isSeries) continue;
+            if (normalizedType == 'movie' && v.isSeries) continue;
+            final normName =
+                v.name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '');
+            if (normTarget.isNotEmpty &&
+                !normName.contains(normTarget) &&
+                !normTarget.contains(normName)) {
+              continue;
+            }
+            String streamUrl = v.streamUrl;
+            if (streamUrl.isEmpty &&
+                v.isSeries &&
+                v.xtreamSeriesId.isNotEmpty) {
+              try {
+                final details = await FloxIptvDatabase.instance
+                    .fetchSeriesDetails(v)
+                    .timeout(const Duration(seconds: 8));
+                final targetS = season ?? 1;
+                final targetE = episode ?? 1;
+                for (final s in details.seasons) {
+                  if (s.seasonNumber != targetS) continue;
+                  for (final ep in s.episodes) {
+                    if (ep.episodeNumber == targetE &&
+                        ep.streamUrl.isNotEmpty) {
+                      streamUrl = ep.streamUrl;
+                      break;
+                    }
+                  }
+                  if (streamUrl.isNotEmpty) break;
+                }
+              } catch (_) {}
+            }
+            if (streamUrl.isEmpty) continue;
+            hits.add(
+              FloxUnifiedStreamCandidate(
+                providerName: 'IPTV VOD',
+                addonName: v.sourceName.isNotEmpty ? v.sourceName : 'IPTV VOD',
+                sourceCategory: 'IPTV',
+                title: v.name,
+                description: v.group.isNotEmpty ? 'IPTV VOD • ${v.group}' : 'IPTV VOD',
+                url: streamUrl,
+                qualityBadges: const ['1080p', '[VOD]'],
+              ),
+            );
+          }
+          addAllAndNotify(hits);
+          reportProvider('IPTV VOD', hits.length, null);
+        } catch (e) {
+          reportProvider('IPTV VOD', 0, '$e');
+        }
+      }());
     }
 
     try {

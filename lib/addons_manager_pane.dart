@@ -41,13 +41,7 @@ class _FloxAddonsManagerPaneState extends State<FloxAddonsManagerPane> {
   _AddonSourceTab _sourceTab = _AddonSourceTab.communityAvailable;
   _AddonTypeTab _typeTab = _AddonTypeTab.all;
 
-  bool _showGuidanceBanner = true;
-  String _searchQuery = '';
-  final TextEditingController _searchController = TextEditingController();
-  final FocusNode _searchFieldFocus = FocusNode(debugLabel: 'addons_search_box');
-  final TextEditingController _quickUrlController = TextEditingController();
-  final FocusNode _quickUrlFocus = FocusNode(debugLabel: 'addons_quick_url_box');
-  Timer? _searchDebounce;
+  final String _searchQuery = '';
 
   bool _isFetchingCommunity = false;
   bool _isLoadingMoreCommunity = false;
@@ -80,15 +74,10 @@ class _FloxAddonsManagerPaneState extends State<FloxAddonsManagerPane> {
 
   @override
   void dispose() {
-    _searchDebounce?.cancel();
     AddonsRegistry.revision.removeListener(_onRegistryChanged);
     FloxExtendedSettingsStore.revision.removeListener(_onRegistryChanged);
     ParentalControlService.instance.isAdultUnlockedNotifier
         .removeListener(_onParentalChanged);
-    _searchController.dispose();
-    _searchFieldFocus.dispose();
-    _quickUrlController.dispose();
-    _quickUrlFocus.dispose();
     super.dispose();
   }
 
@@ -316,18 +305,6 @@ class _FloxAddonsManagerPaneState extends State<FloxAddonsManagerPane> {
       if (mounted) {
         setState(() => _isLoadingMoreCommunity = false);
       }
-    }
-  }
-
-  void _onSearchChanged(String value) {
-    setState(() => _searchQuery = value);
-    if (_isLiveStremioCommunityMode) {
-      _searchDebounce?.cancel();
-      _searchDebounce = Timer(const Duration(milliseconds: 350), () {
-        if (mounted) {
-          unawaited(_ensureCommunityCatalogLoaded(forceRefresh: true));
-        }
-      });
     }
   }
 
@@ -977,101 +954,55 @@ class _FloxAddonsManagerPaneState extends State<FloxAddonsManagerPane> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Compact Top Header Row
-        Row(
-          children: [
-            Text(
-              'ADDONS',
-              style: TextStyle(
-                color: accent,
-                fontSize: FloxTypography.badgeSize,
-                fontWeight: FontWeight.w800,
-                letterSpacing: 1.4,
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                'Browse community Stremio & Torrent/Debrid addons or paste any manifest.json URL.',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+        // Compact Top Header Row (with left clearance for floating Home pill)
+        Padding(
+          padding: const EdgeInsets.only(left: 56),
+          child: Row(
+            children: [
+              Text(
+                'ADDONS',
                 style: TextStyle(
-                  color: Colors.white.withValues(alpha: 0.68),
-                  fontSize: FloxTypography.subtitleSize,
+                  color: accent,
+                  fontSize: FloxTypography.badgeSize,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 1.4,
                 ),
               ),
-            ),
-            const SizedBox(width: 8),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-              decoration: BoxDecoration(
-                color: _pillBg,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: Colors.white12),
-              ),
-              child: Text(
-                _usingFallbackCatalog
-                    ? 'Offline Catalog • stremio-addons.net'
-                    : 'Community catalog powered by stremio-addons.net',
-                style: TextStyle(
-                  color: Colors.white.withValues(alpha: 0.65),
-                  fontSize: 10.5,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-
-        // User Guidance Banner (No External Addons Required)
-        if (_showGuidanceBanner)
-          Container(
-            margin: const EdgeInsets.only(bottom: 8),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-            decoration: BoxDecoration(
-              color: accent.withValues(alpha: 0.10),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: accent.withValues(alpha: 0.35)),
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                Icon(Icons.info_outline_rounded, color: accent, size: 18),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    "Don't have external addon URLs? You can browse and install community Stremio addons and Torrent / Debrid addons right below to discover catalogs and stream immediately—or paste any custom manifest.json URL anytime.",
-                    style: TextStyle(
-                      color: Colors.white.withValues(alpha: 0.88),
-                      fontSize: FloxTypography.subtitleSize,
-                      height: 1.3,
-                    ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Curated Stremio & Torrent/Debrid addons.',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.68),
+                    fontSize: FloxTypography.subtitleSize,
                   ),
                 ),
-                const SizedBox(width: 8),
-                FloxTvFocusable(
+              ),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: _pillBg,
                   borderRadius: BorderRadius.circular(8),
-                  onTap: () => setState(() => _showGuidanceBanner = false),
-                  builder: (_, focused) => Container(
-                    padding: const EdgeInsets.all(4),
-                    decoration: BoxDecoration(
-                      color: focused ? kFloxTvFocusFill : Colors.transparent,
-                      borderRadius: BorderRadius.circular(8),
-                      border: focused
-                          ? Border.all(color: accent, width: 1.5)
-                          : null,
-                    ),
-                    child: Icon(
-                      Icons.close_rounded,
-                      size: 16,
-                      color: focused ? accent : Colors.white54,
-                    ),
+                  border: Border.all(color: Colors.white12),
+                ),
+                child: Text(
+                  _usingFallbackCatalog
+                      ? 'Offline Catalog • stremio-addons.net'
+                      : 'Community catalog • stremio-addons.net',
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.65),
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
+        ),
+        const SizedBox(height: 10),
 
         // Horizontal D-pad Top Filter & Action Bar
         FocusTraversalGroup(
@@ -1119,132 +1050,6 @@ class _FloxAddonsManagerPaneState extends State<FloxAddonsManagerPane> {
               ),
             ],
           ),
-        ),
-        const SizedBox(height: 8),
-
-        // Compact Quick-Install manifest.json URL + Live Search Row
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final isNarrow = constraints.maxWidth < 680;
-            final searchField = SizedBox(
-              height: 38,
-              child: TextField(
-                controller: _searchController,
-                focusNode: _searchFieldFocus,
-                style: const TextStyle(color: Colors.white, fontSize: 13),
-                onChanged: _onSearchChanged,
-                decoration: InputDecoration(
-                  isDense: true,
-                  prefixIcon: const Icon(
-                    Icons.search_rounded,
-                    color: Colors.white54,
-                    size: 17,
-                  ),
-                  suffixIcon: _searchQuery.isNotEmpty
-                      ? IconButton(
-                          icon: const Icon(
-                            Icons.clear_rounded,
-                            color: Colors.white54,
-                            size: 16,
-                          ),
-                          onPressed: () {
-                            _searchController.clear();
-                            _onSearchChanged('');
-                          },
-                        )
-                      : null,
-                  hintText: 'Search community addons (e.g. Torrentio, Subtitles, Anime)...',
-                  hintStyle: const TextStyle(color: Colors.white38, fontSize: 12.5),
-                  filled: true,
-                  fillColor: _cardSurface,
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 8,
-                  ),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    borderSide: const BorderSide(color: Colors.white12),
-                  ),
-                ),
-              ),
-            );
-
-            final quickUrlRow = Row(
-              children: [
-                Expanded(
-                  child: SizedBox(
-                    height: 38,
-                    child: TextField(
-                      controller: _quickUrlController,
-                      focusNode: _quickUrlFocus,
-                      style: const TextStyle(color: Colors.white, fontSize: 13),
-                      onSubmitted: (v) {
-                        final raw = v.trim();
-                        if (raw.isEmpty) return;
-                        _quickUrlController.clear();
-                        unawaited(_installCustomUrl(raw));
-                      },
-                      decoration: InputDecoration(
-                        isDense: true,
-                        prefixIcon: const Icon(
-                          Icons.link_rounded,
-                          color: Colors.white54,
-                          size: 17,
-                        ),
-                        hintText: 'Paste manifest.json URL to quick-install...',
-                        hintStyle: const TextStyle(
-                          color: Colors.white38,
-                          fontSize: 12.5,
-                        ),
-                        filled: true,
-                        fillColor: _cardSurface,
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 8,
-                        ),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
-                          borderSide: const BorderSide(color: Colors.white12),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 6),
-                _PrimaryPillButton(
-                  label: 'Install URL',
-                  fillColor: accent,
-                  foregroundColor: Colors.black,
-                  onTap: () {
-                    final raw = _quickUrlController.text.trim();
-                    if (raw.isEmpty) {
-                      _openAddCustomAddonDialog();
-                      return;
-                    }
-                    _quickUrlController.clear();
-                    unawaited(_installCustomUrl(raw));
-                  },
-                ),
-              ],
-            );
-
-            if (isNarrow) {
-              return Column(
-                children: [
-                  searchField,
-                  const SizedBox(height: 6),
-                  quickUrlRow,
-                ],
-              );
-            }
-            return Row(
-              children: [
-                Expanded(flex: 5, child: searchField),
-                const SizedBox(width: 8),
-                Expanded(flex: 5, child: quickUrlRow),
-              ],
-            );
-          },
         ),
 
         // Category Chips Row (from stremio-addons.net/api/v0/categories + quick filters)

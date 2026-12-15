@@ -179,7 +179,7 @@ class _FloxAppState extends State<FloxApp> {
               : const <ShortcutActivator, VoidCallback>{},
           child: MaterialApp(
             navigatorKey: floxRootNavigatorKey,
-            navigatorObservers: [FloxNavRouteObserver()],
+            navigatorObservers: [FloxNavRouteObserver(), floxRouteObserver],
             title: 'FLOX',
             debugShowCheckedModeBanner: false,
             shortcuts: <ShortcutActivator, Intent>{

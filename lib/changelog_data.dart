@@ -13,6 +13,16 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.2.39',
+      title: 'Wave 4 Global Taxonomy, Deep Discover, Unified Search & Multi-User Vault',
+      changes: [
+        'Standardized global Movies | Series | Soap | Shows taxonomy across Home, Discover, Search, and Watchlist with unbounded classic + recent Soap serials, Reality/Talk Shows (Bigg Boss), and RouteAware auto-reset to All on exit',
+        'Upgraded Discover to parallel multi-page queries (100+ titles immediately + infinite scroll + Playable Now auto-deepening), a Continent-grouped Country dropdown, and live cache-busted Refresh Streams',
+        'Fixed Search compound reality queries (bigboss -> Bigg Boss), eliminated blank posters with strict w500 fallback cards, removed non-FLOX tabs, and connected cached IPTV VOD & Live TV directly into Search & Details',
+        'Cleaned up the Add-ons screen header & inline inputs, restored multi-user Firebase Cloud Vault Sign Up (SMTP OTP) + Sign In, and upgraded Parents Guide with detailed scene-by-scene When & Where breakdowns',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.2.38',
       title: 'Wave 3 Live-Only IPTV, Multi-Provider VOD Harvester & SportsHub Pro',
       changes: [

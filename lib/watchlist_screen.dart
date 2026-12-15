@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'details_screen.dart';
 import 'flox_typography.dart';
 import 'services/content_rating_service.dart';
+import 'services/media_taxonomy.dart';
 import 'services/watchlist_repository.dart';
 import 'tv_focus.dart';
 import 'widgets/flox_poster_action_menu.dart';
@@ -40,7 +41,12 @@ class _FloxWatchlistScreenState extends State<FloxWatchlistScreen> {
   final FocusNode _allFilterNode = FocusNode(debugLabel: 'watchlist_filter_all');
   final FocusNode _moviesFilterNode =
       FocusNode(debugLabel: 'watchlist_filter_movies');
-  final FocusNode _tvFilterNode = FocusNode(debugLabel: 'watchlist_filter_tv');
+  final FocusNode _seriesFilterNode =
+      FocusNode(debugLabel: 'watchlist_filter_series');
+  final FocusNode _soapFilterNode =
+      FocusNode(debugLabel: 'watchlist_filter_soap');
+  final FocusNode _showsFilterNode =
+      FocusNode(debugLabel: 'watchlist_filter_shows');
   final FocusNode _sortToggleNode = FocusNode(debugLabel: 'watchlist_sort');
   final FocusNode _backToHomeNode =
       FocusNode(debugLabel: 'watchlist_back_to_home');
@@ -70,7 +76,9 @@ class _FloxWatchlistScreenState extends State<FloxWatchlistScreen> {
     _scrollController.dispose();
     _allFilterNode.dispose();
     _moviesFilterNode.dispose();
-    _tvFilterNode.dispose();
+    _seriesFilterNode.dispose();
+    _soapFilterNode.dispose();
+    _showsFilterNode.dispose();
     _sortToggleNode.dispose();
     _backToHomeNode.dispose();
     _undoButtonNode.dispose();
@@ -94,8 +102,12 @@ class _FloxWatchlistScreenState extends State<FloxWatchlistScreen> {
         return _allFilterNode;
       case WatchlistMediaFilter.movies:
         return _moviesFilterNode;
-      case WatchlistMediaFilter.tvShows:
-        return _tvFilterNode;
+      case WatchlistMediaFilter.series:
+        return _seriesFilterNode;
+      case WatchlistMediaFilter.soap:
+        return _soapFilterNode;
+      case WatchlistMediaFilter.shows:
+        return _showsFilterNode;
     }
   }
 
@@ -127,7 +139,7 @@ class _FloxWatchlistScreenState extends State<FloxWatchlistScreen> {
   }
 
   void _openDetails(FloxWatchlistItem item, {bool openStreamsOnLoad = false}) {
-    final mediaLabel = item.isSeries ? 'Series' : 'Movie';
+    final mediaLabel = item.mediaCategory.cardBadge;
     final meta = item.releaseYear.isNotEmpty
         ? '$mediaLabel • ${item.releaseYear}'
         : mediaLabel;
@@ -332,17 +344,39 @@ class _FloxWatchlistScreenState extends State<FloxWatchlistScreen> {
           onMoveUp: widget.onMoveUpToNav,
           onMoveDown: () => _moveDownFromFilterBar(visibleItems),
           onMoveLeft: () => _focusNode(_allFilterNode),
-          onMoveRight: () => _focusNode(_tvFilterNode),
+          onMoveRight: () => _focusNode(_seriesFilterNode),
         ),
         _WatchlistHeaderPill(
-          focusNode: _tvFilterNode,
-          label: 'TV Shows (${repo.tvShowsCount})',
-          icon: Icons.live_tv_rounded,
-          selected: _activeFilter == WatchlistMediaFilter.tvShows,
-          onTap: () => _setFilter(WatchlistMediaFilter.tvShows),
+          focusNode: _seriesFilterNode,
+          label: 'Series (${repo.seriesCount})',
+          icon: Icons.tv_rounded,
+          selected: _activeFilter == WatchlistMediaFilter.series,
+          onTap: () => _setFilter(WatchlistMediaFilter.series),
           onMoveUp: widget.onMoveUpToNav,
           onMoveDown: () => _moveDownFromFilterBar(visibleItems),
           onMoveLeft: () => _focusNode(_moviesFilterNode),
+          onMoveRight: () => _focusNode(_soapFilterNode),
+        ),
+        _WatchlistHeaderPill(
+          focusNode: _soapFilterNode,
+          label: 'Soap (${repo.soapCount})',
+          icon: Icons.auto_stories_rounded,
+          selected: _activeFilter == WatchlistMediaFilter.soap,
+          onTap: () => _setFilter(WatchlistMediaFilter.soap),
+          onMoveUp: widget.onMoveUpToNav,
+          onMoveDown: () => _moveDownFromFilterBar(visibleItems),
+          onMoveLeft: () => _focusNode(_seriesFilterNode),
+          onMoveRight: () => _focusNode(_showsFilterNode),
+        ),
+        _WatchlistHeaderPill(
+          focusNode: _showsFilterNode,
+          label: 'Shows (${repo.showsCount})',
+          icon: Icons.live_tv_rounded,
+          selected: _activeFilter == WatchlistMediaFilter.shows,
+          onTap: () => _setFilter(WatchlistMediaFilter.shows),
+          onMoveUp: widget.onMoveUpToNav,
+          onMoveDown: () => _moveDownFromFilterBar(visibleItems),
+          onMoveLeft: () => _focusNode(_soapFilterNode),
           onMoveRight: () => _focusNode(_sortToggleNode),
         ),
         _WatchlistHeaderPill(
@@ -354,7 +388,7 @@ class _FloxWatchlistScreenState extends State<FloxWatchlistScreen> {
           onTap: _cycleSortMode,
           onMoveUp: widget.onMoveUpToNav,
           onMoveDown: () => _moveDownFromFilterBar(visibleItems),
-          onMoveLeft: () => _focusNode(_tvFilterNode),
+          onMoveLeft: () => _focusNode(_showsFilterNode),
         ),
       ],
     );
@@ -367,15 +401,23 @@ class _FloxWatchlistScreenState extends State<FloxWatchlistScreen> {
       case WatchlistMediaFilter.all:
         heading = 'Your Watchlist is empty';
         subtitle =
-            'Save movies and series from Details to build your personal Fire TV queue.';
+            'Save movies, series, soaps, and shows from Details to build your personal Fire TV queue.';
       case WatchlistMediaFilter.movies:
         heading = 'No saved movies yet';
         subtitle =
-            'Add movies to your Watchlist or switch filters to view saved TV shows.';
-      case WatchlistMediaFilter.tvShows:
-        heading = 'No saved TV shows yet';
+            'Add movies to your Watchlist or switch filters to view saved series, soaps, and shows.';
+      case WatchlistMediaFilter.series:
+        heading = 'No saved series yet';
         subtitle =
-            'Add series to your Watchlist or switch filters to view saved movies.';
+            'Add scripted series to your Watchlist or switch filters to view other categories.';
+      case WatchlistMediaFilter.soap:
+        heading = 'No saved soap serials yet';
+        subtitle =
+            'Add daily serials or telenovelas to your Watchlist or switch filters.';
+      case WatchlistMediaFilter.shows:
+        heading = 'No saved reality or talk shows yet';
+        subtitle =
+            'Add reality competitions or talk shows to your Watchlist or switch filters.';
     }
 
     return Center(

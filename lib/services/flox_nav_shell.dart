@@ -364,6 +364,9 @@ class FloxNavShell extends ChangeNotifier {
   }
 }
 
+final RouteObserver<ModalRoute<void>> floxRouteObserver =
+    RouteObserver<ModalRoute<void>>();
+
 class FloxNavRouteObserver extends NavigatorObserver {
   final List<Route<dynamic>> _stack = [];
 

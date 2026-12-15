@@ -3954,12 +3954,17 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
                 );
               },
             ),
-            if (isLinked)
+            if (isLinked || FloxFirebaseVaultService.instance.isSignedIn)
               _TvFocusableContainer(
-                onTap: () => setState(() {
-                  FloxSettingsStore.linkedAccountEmail = '';
-                  FloxSettingsStore.lastSyncedAt = '';
-                }),
+                onTap: () async {
+                  await FloxFirebaseVaultService.instance.signOut();
+                  if (mounted) {
+                    setState(() {
+                      FloxSettingsStore.linkedAccountEmail = '';
+                      FloxSettingsStore.lastSyncedAt = '';
+                    });
+                  }
+                },
                 builder: (context, focused) => Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 12,
@@ -6932,15 +6937,19 @@ class _FloxFirebaseVaultDialogState extends State<FloxFirebaseVaultDialog> {
 
   late final TextEditingController _emailCtrl;
   late final TextEditingController _passCtrl;
+  late final TextEditingController _otpCtrl;
   late final FocusScopeNode _modalScopeNode;
   late final FocusNode emailNode;
   late final FocusNode passwordNode;
+  late final FocusNode otpNode;
   late final FocusNode signInNode;
   late final FocusNode createAccountNode;
   late final FocusNode signOutNode;
   late final FocusNode closeNode;
 
   bool _isBusy = false;
+  bool _isSignUpMode = false;
+  bool _otpSent = false;
   bool _statusIsError = false;
   late String _statusText;
 
@@ -6954,6 +6963,7 @@ class _FloxFirebaseVaultDialogState extends State<FloxFirebaseVaultDialog> {
           : FloxSettingsStore.linkedAccountEmail,
     );
     _passCtrl = TextEditingController();
+    _otpCtrl = TextEditingController();
     _statusText = vault.statusMessage;
 
     _modalScopeNode = FocusScopeNode(debugLabel: 'fb_vault_scope');
@@ -6969,7 +6979,17 @@ class _FloxFirebaseVaultDialogState extends State<FloxFirebaseVaultDialog> {
       onKeyEvent: (_, event) => _handleTextFieldDpad(
         event,
         onUp: () => _moveFocus(emailNode),
-        onDown: () => _moveFocus(signInNode),
+        onDown: () => _moveFocus(
+          (_isSignUpMode && _otpSent) ? otpNode : signInNode,
+        ),
+      ),
+    );
+    otpNode = FocusNode(
+      debugLabel: 'fb_vault_otp',
+      onKeyEvent: (_, event) => _handleTextFieldDpad(
+        event,
+        onUp: () => _moveFocus(passwordNode),
+        onDown: () => _moveFocus(createAccountNode),
       ),
     );
     signInNode = FocusNode(debugLabel: 'fb_vault_signin');
@@ -6988,9 +7008,11 @@ class _FloxFirebaseVaultDialogState extends State<FloxFirebaseVaultDialog> {
   void dispose() {
     _emailCtrl.dispose();
     _passCtrl.dispose();
+    _otpCtrl.dispose();
     _modalScopeNode.dispose();
     emailNode.dispose();
     passwordNode.dispose();
+    otpNode.dispose();
     signInNode.dispose();
     createAccountNode.dispose();
     signOutNode.dispose();
@@ -7215,6 +7237,86 @@ class _FloxFirebaseVaultDialogState extends State<FloxFirebaseVaultDialog> {
                   ),
                   const SizedBox(height: 14),
                   if (!signedIn) ...[
+                    Row(
+                      children: [
+                        Expanded(
+                          child: FloxTvFocusable(
+                            borderRadius: BorderRadius.circular(10),
+                            onTap: () => setState(() {
+                              _isSignUpMode = false;
+                              _otpSent = false;
+                            }),
+                            builder: (_, focused) => Container(
+                              padding: const EdgeInsets.symmetric(vertical: 9),
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: !_isSignUpMode
+                                    ? _tvAccent.withValues(alpha: 0.22)
+                                    : const Color(0xFF141824),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: focused
+                                      ? Colors.white
+                                      : (!_isSignUpMode
+                                          ? _tvAccent
+                                          : Colors.white24),
+                                  width: focused ? 2 : 1,
+                                ),
+                              ),
+                              child: Text(
+                                'Existing User Sign In',
+                                style: TextStyle(
+                                  color: !_isSignUpMode || focused
+                                      ? Colors.white
+                                      : Colors.white60,
+                                  fontSize: FloxTypography.subtitleSize,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: FloxTvFocusable(
+                            borderRadius: BorderRadius.circular(10),
+                            onTap: () => setState(() {
+                              _isSignUpMode = true;
+                            }),
+                            builder: (_, focused) => Container(
+                              padding: const EdgeInsets.symmetric(vertical: 9),
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: _isSignUpMode
+                                    ? const Color(0xFF34D399)
+                                        .withValues(alpha: 0.22)
+                                    : const Color(0xFF141824),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: focused
+                                      ? Colors.white
+                                      : (_isSignUpMode
+                                          ? const Color(0xFF34D399)
+                                          : Colors.white24),
+                                  width: focused ? 2 : 1,
+                                ),
+                              ),
+                              child: Text(
+                                'Create Account (Sign Up)',
+                                style: TextStyle(
+                                  color: _isSignUpMode || focused
+                                      ? Colors.white
+                                      : Colors.white60,
+                                  fontSize: FloxTypography.subtitleSize,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
                     _buildVaultField(
                       controller: _emailCtrl,
                       focusNode: emailNode,
@@ -7230,76 +7332,98 @@ class _FloxFirebaseVaultDialogState extends State<FloxFirebaseVaultDialog> {
                       label: 'Password',
                       hint: 'At least 6 characters',
                       obscure: true,
-                      nextFocus: signInNode,
+                      nextFocus: (_isSignUpMode && _otpSent)
+                          ? otpNode
+                          : (_isSignUpMode ? createAccountNode : signInNode),
                       onMoveUp: () => _moveFocus(emailNode),
-                      onMoveDown: () => _moveFocus(signInNode),
+                      onMoveDown: () => _moveFocus(
+                        (_isSignUpMode && _otpSent)
+                            ? otpNode
+                            : (_isSignUpMode ? createAccountNode : signInNode),
+                      ),
                     ),
+                    if (_isSignUpMode && _otpSent) ...[
+                      const SizedBox(height: 10),
+                      _buildVaultField(
+                        controller: _otpCtrl,
+                        focusNode: otpNode,
+                        label: '6-Digit Email OTP',
+                        hint: 'Enter verification code sent via SMTP',
+                        nextFocus: createAccountNode,
+                        onMoveUp: () => _moveFocus(passwordNode),
+                        onMoveDown: () => _moveFocus(createAccountNode),
+                      ),
+                    ],
                     const SizedBox(height: 12),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 9,
+                      ),
+                      decoration: BoxDecoration(
+                        color: _statusIsError
+                            ? const Color(0xFF7F1D1D).withValues(alpha: 0.35)
+                            : Colors.white.withValues(alpha: 0.05),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: _statusIsError
+                              ? const Color(0xFFF87171)
+                              : Colors.white12,
+                        ),
+                      ),
+                      child: Text(
+                        _statusText,
+                        style: TextStyle(
+                          color: _statusIsError
+                              ? const Color(0xFFFCA5A5)
+                              : Colors.white.withValues(alpha: 0.85),
+                          fontSize: FloxTypography.subtitleSize,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
                   ] else ...[
                     Container(
                       width: double.infinity,
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
-                        color: const Color(0xFF0F2922),
+                        color: _statusIsError
+                            ? const Color(0xFF7F1D1D).withValues(alpha: 0.35)
+                            : const Color(0xFF0F2922),
                         borderRadius: BorderRadius.circular(10),
                         border: Border.all(
-                          color:
-                              const Color(0xFF34D399).withValues(alpha: 0.55),
+                          color: _statusIsError
+                              ? const Color(0xFFF87171)
+                              : const Color(0xFF34D399).withValues(alpha: 0.55),
                         ),
                       ),
                       child: Text(
-                        'Signed in as ${vault.signedInEmail}\nAuto-syncing shared_connections/default & apps/flox',
-                        style: const TextStyle(
-                          color: Color(0xFF34D399),
+                        'Signed in as ${vault.signedInEmail}\nPrivate Vault: users/${vault.currentUser?.uid ?? '...'}/apps/flox\n$_statusText',
+                        style: TextStyle(
+                          color: _statusIsError
+                              ? const Color(0xFFFCA5A5)
+                              : const Color(0xFF34D399),
                           fontSize: FloxTypography.subtitleSize,
                           fontWeight: FontWeight.w700,
                           height: 1.4,
                         ),
                       ),
                     ),
-                    const SizedBox(height: 12),
                   ],
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 9,
-                    ),
-                    decoration: BoxDecoration(
-                      color: _statusIsError
-                          ? const Color(0xFF7F1D1D).withValues(alpha: 0.35)
-                          : Colors.white.withValues(alpha: 0.05),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(
-                        color: _statusIsError
-                            ? const Color(0xFFF87171)
-                            : Colors.white12,
-                      ),
-                    ),
-                    child: Text(
-                      _statusText,
-                      style: TextStyle(
-                        color: _statusIsError
-                            ? const Color(0xFFFCA5A5)
-                            : Colors.white.withValues(alpha: 0.85),
-                        fontSize: FloxTypography.subtitleSize,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
                   const SizedBox(height: 16),
                   Wrap(
                     spacing: 10,
                     runSpacing: 10,
                     alignment: WrapAlignment.end,
                     children: [
-                      if (!signedIn) ...[
+                      if (!signedIn && !_isSignUpMode) ...[
                         FloxTvFocusable(
                           focusNode: signInNode,
                           borderRadius: BorderRadius.circular(10),
                           onKeyEvent: (_, event) => _handleButtonDpad(
                             event,
-                            right: createAccountNode,
+                            right: closeNode,
                             up: passwordNode,
                           ),
                           onTap: _isBusy
@@ -7338,23 +7462,41 @@ class _FloxFirebaseVaultDialogState extends State<FloxFirebaseVaultDialog> {
                             ),
                           ),
                         ),
+                      ] else if (!signedIn && _isSignUpMode) ...[
                         FloxTvFocusable(
                           focusNode: createAccountNode,
                           borderRadius: BorderRadius.circular(10),
                           onKeyEvent: (_, event) => _handleButtonDpad(
                             event,
-                            left: signInNode,
                             right: closeNode,
-                            up: passwordNode,
+                            up: _otpSent ? otpNode : passwordNode,
                           ),
                           onTap: _isBusy
                               ? null
-                              : () => _runAction(
-                                    () => vault.signUp(
-                                      email: _emailCtrl.text,
-                                      password: _passCtrl.text,
-                                    ),
-                                  ),
+                              : () async {
+                                  if (!_otpSent) {
+                                    await _runAction(
+                                      () => vault.sendSignUpOtp(
+                                        email: _emailCtrl.text,
+                                      ),
+                                    );
+                                    if (mounted && !_statusIsError) {
+                                      setState(() => _otpSent = true);
+                                      WidgetsBinding.instance
+                                          .addPostFrameCallback((_) {
+                                        if (mounted) _moveFocus(otpNode);
+                                      });
+                                    }
+                                  } else {
+                                    await _runAction(
+                                      () => vault.verifyOtpAndSignUp(
+                                        email: _emailCtrl.text,
+                                        password: _passCtrl.text,
+                                        otpCode: _otpCtrl.text,
+                                      ),
+                                    );
+                                  }
+                                },
                           builder: (_, focused) => Container(
                             padding: const EdgeInsets.symmetric(
                               horizontal: 15,
@@ -7363,18 +7505,22 @@ class _FloxFirebaseVaultDialogState extends State<FloxFirebaseVaultDialog> {
                             decoration: BoxDecoration(
                               color: focused
                                   ? _focusedCyanFill
-                                  : const Color(0xEB141923),
+                                  : const Color(0xFF34D399)
+                                      .withValues(alpha: 0.90),
                               borderRadius: BorderRadius.circular(10),
                               border: Border.all(
-                                color: focused ? Colors.white : _tvAccent,
-                                width: focused ? 2.2 : 1.2,
+                                color: focused
+                                    ? Colors.white
+                                    : const Color(0xFF34D399),
+                                width: focused ? 2.2 : 1.0,
                               ),
                             ),
                             child: Text(
-                              'Create Account',
-                              style: TextStyle(
-                                color:
-                                    focused ? _focusedDarkText : Colors.white,
+                              _otpSent
+                                  ? 'Verify OTP & Create Account'
+                                  : 'Send Verification OTP',
+                              style: const TextStyle(
+                                color: _focusedDarkText,
                                 fontSize: FloxTypography.bodyTitleSize,
                                 fontWeight: FontWeight.w800,
                               ),

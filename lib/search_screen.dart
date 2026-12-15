@@ -13,6 +13,7 @@ import 'media_server_service.dart';
 import 'playback_provider_service.dart';
 import 'player_screen.dart';
 import 'services/flox_nav_shell.dart';
+import 'services/media_taxonomy.dart';
 import 'services/parental_control_service.dart';
 import 'services/watchlist_repository.dart';
 import 'settings_screen.dart';
@@ -25,11 +26,11 @@ enum FloxSearchBucket {
   all,
   movies,
   series,
+  soap,
+  shows,
+  liveTv,
   iptvVod,
-  emby,
-  jellyfin,
-  silo,
-  webdav,
+  addons,
 }
 
 class FloxFederatedSearchItem {
@@ -46,6 +47,7 @@ class FloxFederatedSearchItem {
   final FloxSearchBucket bucket;
   final String mediaType; // 'movie' or 'series'
   final FloxVodItem? vodItem;
+  final IptvChannelEntry? liveChannel;
   final FloxMediaServerItemRecord? mediaServerRecord;
 
   const FloxFederatedSearchItem({
@@ -62,6 +64,7 @@ class FloxFederatedSearchItem {
     required this.bucket,
     required this.mediaType,
     this.vodItem,
+    this.liveChannel,
     this.mediaServerRecord,
   });
 
@@ -96,7 +99,8 @@ class FloxSearchScreen extends StatefulWidget {
   State<FloxSearchScreen> createState() => _FloxSearchScreenState();
 }
 
-class _FloxSearchScreenState extends State<FloxSearchScreen> {
+class _FloxSearchScreenState extends State<FloxSearchScreen>
+    with RouteAware {
   static const Color _bg = Color(0xFF090B10);
   static const Color _accentCyan = Color(0xFF00E5FF);
   static const String _recentPrefsKey = 'flox_recent_searches_v1';
@@ -136,11 +140,11 @@ class _FloxSearchScreenState extends State<FloxSearchScreen> {
     (bucket: FloxSearchBucket.all, label: 'All'),
     (bucket: FloxSearchBucket.movies, label: 'Movies'),
     (bucket: FloxSearchBucket.series, label: 'Series'),
+    (bucket: FloxSearchBucket.soap, label: 'Soap'),
+    (bucket: FloxSearchBucket.shows, label: 'Shows'),
+    (bucket: FloxSearchBucket.liveTv, label: 'Live TV'),
     (bucket: FloxSearchBucket.iptvVod, label: 'IPTV VOD'),
-    (bucket: FloxSearchBucket.emby, label: 'Emby'),
-    (bucket: FloxSearchBucket.jellyfin, label: 'Jellyfin'),
-    (bucket: FloxSearchBucket.silo, label: 'Silo'),
-    (bucket: FloxSearchBucket.webdav, label: 'WebDAV'),
+    (bucket: FloxSearchBucket.addons, label: 'Add-ons'),
   ];
 
   String _query = '';
@@ -149,6 +153,7 @@ class _FloxSearchScreenState extends State<FloxSearchScreen> {
   bool _isSearchingNetwork = false;
   int _searchSeq = 0;
   Timer? _debounceTimer;
+  ModalRoute<void>? _subscribedRoute;
 
   List<String> _recentSearches = const [];
   List<_StremioSearchCatalog> _stremioSearchCatalogs = const [];
@@ -156,11 +161,11 @@ class _FloxSearchScreenState extends State<FloxSearchScreen> {
   final Map<FloxSearchBucket, List<FloxFederatedSearchItem>> _resultsByBucket = {
     FloxSearchBucket.movies: [],
     FloxSearchBucket.series: [],
+    FloxSearchBucket.soap: [],
+    FloxSearchBucket.shows: [],
+    FloxSearchBucket.liveTv: [],
     FloxSearchBucket.iptvVod: [],
-    FloxSearchBucket.emby: [],
-    FloxSearchBucket.jellyfin: [],
-    FloxSearchBucket.silo: [],
-    FloxSearchBucket.webdav: [],
+    FloxSearchBucket.addons: [],
   };
 
   int _movieTmdbPageLoaded = 3;
@@ -193,6 +198,7 @@ class _FloxSearchScreenState extends State<FloxSearchScreen> {
     );
     _loadRecentSearches();
     unawaited(_discoverSearchableStremioCatalogs());
+    unawaited(FloxIptvDatabase.instance.harvestAllProvidersVodInBackground());
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && _searchBarFocus.canRequestFocus) {
         _searchBarFocus.requestFocus();
@@ -203,7 +209,37 @@ class _FloxSearchScreenState extends State<FloxSearchScreen> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    if (route != null && route != _subscribedRoute) {
+      if (_subscribedRoute != null) {
+        floxRouteObserver.unsubscribe(this);
+      }
+      _subscribedRoute = route;
+      floxRouteObserver.subscribe(this, route);
+    }
+  }
+
+  @override
+  void didPopNext() {
+    // Returning from Details or Player: preserve active search results & tab.
+  }
+
+  @override
+  void didPop() {
+    // Exiting Search: reset query and active filter tab back to All.
+    _selectedBucket = FloxSearchBucket.all;
+    _query = '';
+    _searchController.clear();
+  }
+
+  @override
   void dispose() {
+    if (_subscribedRoute != null) {
+      floxRouteObserver.unsubscribe(this);
+      _subscribedRoute = null;
+    }
     FloxTvBackCoordinator.unregister(_handleSearchBack);
     FloxNavShell.instance.clearTopLevelFocusAnchor(_focusFirstFallback);
     _debounceTimer?.cancel();
@@ -437,92 +473,98 @@ class _FloxSearchScreenState extends State<FloxSearchScreen> {
 
   Future<void> _runInstantLocalSqliteSearch(String query, int seq) async {
     final db = FloxIptvDatabase.instance;
-    final results = await Future.wait([
-      db.searchVodPrefixRanked(query: query, limit: 60),
-      db.searchMyMediaPrefixRanked(sourceKind: 'emby', query: query, limit: 60),
-      db.searchMyMediaPrefixRanked(
-          sourceKind: 'jellyfin', query: query, limit: 60),
-      db.searchMyMediaPrefixRanked(sourceKind: 'silo', query: query, limit: 60),
-      db.searchMyMediaPrefixRanked(
-          sourceKind: 'webdav', query: query, limit: 60),
-    ]);
+    final variants = FloxMediaTaxonomy.expandSearchQueryVariants(query);
+
+    final vodFutures = variants.map(
+      (v) => db.searchVodPrefixRanked(query: v, limit: 60),
+    );
+    final liveFutures = variants.map(
+      (v) => db.queryLiveChannels(search: v, limit: 40),
+    );
+
+    final vodBatches = await Future.wait(vodFutures);
+    final liveBatches = await Future.wait(liveFutures);
 
     if (!mounted || seq != _searchSeq) return;
 
-    final vodList = results[0] as List<FloxVodItem>;
-    List<FloxFederatedSearchItem> mapMediaRows(
-      List<Map<String, Object?>> rows,
-      FloxSearchBucket bucket,
-      String badge,
-    ) {
-      return rows.map((r) {
-        final rec = FloxMediaServerItemRecord.fromSqlRow(r);
-        return FloxFederatedSearchItem(
-          id: rec.id,
-          imdbId: rec.imdbId,
-          title: rec.name,
-          year: rec.year,
-          meta: rec.subtitle,
-          synopsis: rec.overview.isNotEmpty ? rec.overview : rec.subtitle,
-          posterUrl: rec.posterUrl,
-          backdropUrl: rec.posterUrl,
-          sourceBadge: badge,
-          bucket: bucket,
-          mediaType: rec.mediaKind == 'series' ? 'series' : 'movie',
-          mediaServerRecord: rec,
+    final seenVodIds = <String>{};
+    final vodItems = <FloxFederatedSearchItem>[];
+    for (final batch in vodBatches) {
+      for (final v in batch) {
+        if (!seenVodIds.add(v.id)) continue;
+        if (!ParentalControlService.instance.isAdultUnlocked &&
+            (ParentalControlService.instance.isAdultIptvText(v.name) ||
+                ParentalControlService.instance.isAdultIptvText(v.group))) {
+          continue;
+        }
+        final cat = FloxMediaTaxonomy.classify(
+          mediaType: v.isSeries ? 'series' : 'movie',
+          genreNames: [v.group],
+          title: v.name,
         );
-      }).toList();
+        vodItems.add(
+          FloxFederatedSearchItem(
+            id: v.id,
+            title: v.name,
+            year: v.releaseDate,
+            rating: v.rating,
+            meta: '${cat.cardBadge} • ${v.group}',
+            synopsis: v.plot.isNotEmpty ? v.plot : v.group,
+            posterUrl: v.posterUrl,
+            backdropUrl: v.backdropUrl.isNotEmpty ? v.backdropUrl : v.posterUrl,
+            sourceBadge: 'IPTV VOD',
+            bucket: FloxSearchBucket.iptvVod,
+            mediaType: v.isSeries ? 'series' : 'movie',
+            vodItem: v,
+          ),
+        );
+      }
+    }
+
+    final seenLiveIds = <String>{};
+    final liveItems = <FloxFederatedSearchItem>[];
+    for (final batch in liveBatches) {
+      for (final ch in batch.channels) {
+        if (!seenLiveIds.add(ch.id)) continue;
+        if (!ParentalControlService.instance.isAdultUnlocked &&
+            (ParentalControlService.instance.isAdultIptvText(ch.name) ||
+                ParentalControlService.instance.isAdultIptvText(ch.group))) {
+          continue;
+        }
+        liveItems.add(
+          FloxFederatedSearchItem(
+            id: ch.id,
+            title: ch.name,
+            meta: ch.group.isNotEmpty ? 'Live TV • ${ch.group}' : 'Live TV',
+            synopsis: ch.sourceName.isNotEmpty
+                ? 'Live channel on ${ch.sourceName}'
+                : 'Live IPTV channel',
+            posterUrl: ch.backdropUrl,
+            backdropUrl: ch.backdropUrl,
+            sourceBadge: 'Live TV',
+            bucket: FloxSearchBucket.liveTv,
+            mediaType: 'live',
+            liveChannel: ch,
+          ),
+        );
+      }
     }
 
     setState(() {
-      _resultsByBucket[FloxSearchBucket.iptvVod] = vodList
-          .where((v) =>
-              ParentalControlService.instance.isAdultUnlocked ||
-              (!ParentalControlService.instance.isAdultIptvText(v.name) &&
-                  !ParentalControlService.instance.isAdultIptvText(v.group)))
-          .map((v) => FloxFederatedSearchItem(
-                id: v.id,
-                title: v.name,
-                year: v.releaseDate,
-                rating: v.rating,
-                meta: '${v.isSeries ? 'Series' : 'Movie'} • ${v.group}',
-                synopsis: v.plot.isNotEmpty ? v.plot : v.group,
-                posterUrl: v.posterUrl,
-                backdropUrl:
-                    v.backdropUrl.isNotEmpty ? v.backdropUrl : v.posterUrl,
-                sourceBadge: 'IPTV VOD',
-                bucket: FloxSearchBucket.iptvVod,
-                mediaType: v.isSeries ? 'series' : 'movie',
-                vodItem: v,
-              ))
-          .toList();
-      _resultsByBucket[FloxSearchBucket.emby] = mapMediaRows(
-        results[1] as List<Map<String, Object?>>,
-        FloxSearchBucket.emby,
-        'Emby',
-      );
-      _resultsByBucket[FloxSearchBucket.jellyfin] = mapMediaRows(
-        results[2] as List<Map<String, Object?>>,
-        FloxSearchBucket.jellyfin,
-        'Jellyfin',
-      );
-      _resultsByBucket[FloxSearchBucket.silo] = mapMediaRows(
-        results[3] as List<Map<String, Object?>>,
-        FloxSearchBucket.silo,
-        'Silo',
-      );
-      _resultsByBucket[FloxSearchBucket.webdav] = mapMediaRows(
-        results[4] as List<Map<String, Object?>>,
-        FloxSearchBucket.webdav,
-        'WebDAV',
-      );
+      _resultsByBucket[FloxSearchBucket.iptvVod] = vodItems;
+      _resultsByBucket[FloxSearchBucket.liveTv] = liveItems;
     });
   }
 
   Future<void> _runFederatedNetworkSearch(String query, int seq) async {
     final apiKey = FloxSettingsStore.tmdbApiKey.trim();
+    final variants = FloxMediaTaxonomy.expandSearchQueryVariants(query);
+
     final movieMap = <String, FloxFederatedSearchItem>{};
     final seriesMap = <String, FloxFederatedSearchItem>{};
+    final soapMap = <String, FloxFederatedSearchItem>{};
+    final showsMap = <String, FloxFederatedSearchItem>{};
+    final addonsMap = <String, FloxFederatedSearchItem>{};
 
     void addDeduped(
       Map<String, FloxFederatedSearchItem> target,
@@ -537,31 +579,63 @@ class _FloxSearchScreenState extends State<FloxSearchScreen> {
       }
     }
 
+    void routeTvItem(FloxFederatedSearchItem item) {
+      switch (item.bucket) {
+        case FloxSearchBucket.soap:
+          addDeduped(soapMap, item);
+          break;
+        case FloxSearchBucket.shows:
+          addDeduped(showsMap, item);
+          break;
+        default:
+          addDeduped(seriesMap, item);
+          break;
+      }
+    }
+
     final tasks = <Future<void>>[];
 
-    // 1. Deep Multi-Page TMDB Search (Pages 1-3 in parallel for Movies & TV)
+    // 1. Deep Multi-Page TMDB Search (Movies, TV, and Multi across query variants)
     if (apiKey.isNotEmpty) {
-      for (int page = 1; page <= 3; page++) {
-        tasks.add(_fetchTmdbSearchPage(
+      for (int vIdx = 0; vIdx < variants.length; vIdx++) {
+        final qVariant = variants[vIdx];
+        final maxPages = vIdx == 0 ? 3 : 1;
+        for (int page = 1; page <= maxPages; page++) {
+          tasks.add(_fetchTmdbSearchPage(
+            apiKey: apiKey,
+            query: qVariant,
+            isTv: false,
+            page: page,
+          ).then((res) {
+            if (vIdx == 0 && page == 1) _movieTmdbTotalPages = res.totalPages;
+            for (final item in res.items) {
+              addDeduped(movieMap, item);
+            }
+          }));
+          tasks.add(_fetchTmdbSearchPage(
+            apiKey: apiKey,
+            query: qVariant,
+            isTv: true,
+            page: page,
+          ).then((res) {
+            if (vIdx == 0 && page == 1) _seriesTmdbTotalPages = res.totalPages;
+            for (final item in res.items) {
+              routeTvItem(item);
+            }
+          }));
+        }
+        // Also query /3/search/multi on page 1 so compound reality/talk hits surface cleanly
+        tasks.add(_fetchTmdbMultiSearchPage(
           apiKey: apiKey,
-          query: query,
-          isTv: false,
-          page: page,
-        ).then((res) {
-          if (page == 1) _movieTmdbTotalPages = res.totalPages;
-          for (final item in res.items) {
-            addDeduped(movieMap, item);
-          }
-        }));
-        tasks.add(_fetchTmdbSearchPage(
-          apiKey: apiKey,
-          query: query,
-          isTv: true,
-          page: page,
-        ).then((res) {
-          if (page == 1) _seriesTmdbTotalPages = res.totalPages;
-          for (final item in res.items) {
-            addDeduped(seriesMap, item);
+          query: qVariant,
+          page: 1,
+        ).then((items) {
+          for (final item in items) {
+            if (item.mediaType == 'movie') {
+              addDeduped(movieMap, item);
+            } else {
+              routeTvItem(item);
+            }
           }
         }));
       }
@@ -571,86 +645,34 @@ class _FloxSearchScreenState extends State<FloxSearchScreen> {
 
     // 2. All Installed Stremio Catalog Addons declaring "search"
     for (final cat in _stremioSearchCatalogs) {
-      tasks.add(_fetchStremioSearchCatalog(cat, query).then((items) {
-        for (final item in items) {
-          if (cat.type == 'series') {
-            addDeduped(seriesMap, item);
-          } else {
-            addDeduped(movieMap, item);
+      for (final qVariant in variants.take(2)) {
+        tasks.add(_fetchStremioSearchCatalog(cat, qVariant).then((items) {
+          for (final item in items) {
+            addDeduped(
+              addonsMap,
+              FloxFederatedSearchItem(
+                id: item.id,
+                imdbId: item.imdbId,
+                title: item.title,
+                year: item.year,
+                rating: item.rating,
+                meta: item.meta,
+                synopsis: item.synopsis,
+                posterUrl: item.posterUrl,
+                backdropUrl: item.backdropUrl,
+                sourceBadge: item.sourceBadge,
+                bucket: FloxSearchBucket.addons,
+                mediaType: item.mediaType,
+              ),
+            );
+            if (cat.type == 'series') {
+              routeTvItem(item);
+            } else {
+              addDeduped(movieMap, item);
+            }
           }
-        }
-      }));
-    }
-
-    // 3. Live Connected Emby & Jellyfin Server Search (merged with SQLite)
-    final embyConn = FloxSettingsStore.connectionById('emby');
-    if (embyConn.serverUrl.trim().isNotEmpty) {
-      tasks.add(FloxMediaServerService.instance
-          .searchEmbyOrJellyfinLive(
-            sourceKind: 'emby',
-            server: embyConn,
-            query: query,
-            sourceLabel: 'Emby',
-          )
-          .then((liveRecs) {
-        if (!mounted || seq != _searchSeq || liveRecs.isEmpty) return;
-        final existing = List<FloxFederatedSearchItem>.from(
-            _resultsByBucket[FloxSearchBucket.emby] ?? const []);
-        final seenIds = existing.map((e) => e.id).toSet();
-        for (final rec in liveRecs) {
-          if (!seenIds.add(rec.id)) continue;
-          existing.add(FloxFederatedSearchItem(
-            id: rec.id,
-            imdbId: rec.imdbId,
-            title: rec.name,
-            year: rec.year,
-            meta: rec.subtitle,
-            synopsis: rec.overview.isNotEmpty ? rec.overview : rec.subtitle,
-            posterUrl: rec.posterUrl,
-            backdropUrl: rec.posterUrl,
-            sourceBadge: 'Emby',
-            bucket: FloxSearchBucket.emby,
-            mediaType: rec.mediaKind == 'series' ? 'series' : 'movie',
-            mediaServerRecord: rec,
-          ));
-        }
-        setState(() => _resultsByBucket[FloxSearchBucket.emby] = existing);
-      }));
-    }
-
-    final jellyConn = FloxSettingsStore.connectionById('jellyfin');
-    if (jellyConn.serverUrl.trim().isNotEmpty) {
-      tasks.add(FloxMediaServerService.instance
-          .searchEmbyOrJellyfinLive(
-            sourceKind: 'jellyfin',
-            server: jellyConn,
-            query: query,
-            sourceLabel: 'Jellyfin',
-          )
-          .then((liveRecs) {
-        if (!mounted || seq != _searchSeq || liveRecs.isEmpty) return;
-        final existing = List<FloxFederatedSearchItem>.from(
-            _resultsByBucket[FloxSearchBucket.jellyfin] ?? const []);
-        final seenIds = existing.map((e) => e.id).toSet();
-        for (final rec in liveRecs) {
-          if (!seenIds.add(rec.id)) continue;
-          existing.add(FloxFederatedSearchItem(
-            id: rec.id,
-            imdbId: rec.imdbId,
-            title: rec.name,
-            year: rec.year,
-            meta: rec.subtitle,
-            synopsis: rec.overview.isNotEmpty ? rec.overview : rec.subtitle,
-            posterUrl: rec.posterUrl,
-            backdropUrl: rec.posterUrl,
-            sourceBadge: 'Jellyfin',
-            bucket: FloxSearchBucket.jellyfin,
-            mediaType: rec.mediaKind == 'series' ? 'series' : 'movie',
-            mediaServerRecord: rec,
-          ));
-        }
-        setState(() => _resultsByBucket[FloxSearchBucket.jellyfin] = existing);
-      }));
+        }));
+      }
     }
 
     await Future.wait(tasks);
@@ -658,24 +680,36 @@ class _FloxSearchScreenState extends State<FloxSearchScreen> {
 
     var movieList = movieMap.values.toList();
     var seriesList = seriesMap.values.toList();
+    var soapList = soapMap.values.toList();
+    var showsList = showsMap.values.toList();
+    var addonsList = addonsMap.values.toList();
 
-    // On Flutter Web, proactively resolve Cinemeta/metahub posters for top visible cards
-    if (kIsWeb) {
-      movieList = await _resolveWebPostersForTopItems(movieList, limit: 8);
-      if (!mounted || seq != _searchSeq) return;
-      seriesList = await _resolveWebPostersForTopItems(seriesList, limit: 8);
-      if (!mounted || seq != _searchSeq) return;
-    }
+    // Proactively resolve missing/metahub posters across all platforms so zero cards render blank
+    movieList = await _resolveWebPostersForTopItems(movieList, limit: 12);
+    if (!mounted || seq != _searchSeq) return;
+    seriesList = await _resolveWebPostersForTopItems(seriesList, limit: 12);
+    if (!mounted || seq != _searchSeq) return;
+    soapList = await _resolveWebPostersForTopItems(soapList, limit: 12);
+    if (!mounted || seq != _searchSeq) return;
+    showsList = await _resolveWebPostersForTopItems(showsList, limit: 12);
+    if (!mounted || seq != _searchSeq) return;
+    addonsList = await _resolveWebPostersForTopItems(addonsList, limit: 12);
+    if (!mounted || seq != _searchSeq) return;
 
     setState(() {
       _resultsByBucket[FloxSearchBucket.movies] = movieList;
       _resultsByBucket[FloxSearchBucket.series] = seriesList;
+      _resultsByBucket[FloxSearchBucket.soap] = soapList;
+      _resultsByBucket[FloxSearchBucket.shows] = showsList;
+      _resultsByBucket[FloxSearchBucket.addons] = addonsList;
       _isSearchingNetwork = false;
     });
 
     _precacheTopPosters([
       ...movieList.take(8),
       ...seriesList.take(8),
+      ...soapList.take(6),
+      ...showsList.take(8),
     ]);
   }
 
@@ -796,27 +830,144 @@ class _FloxSearchScreenState extends State<FloxSearchScreen> {
             ? 'https://image.tmdb.org/t/p/w780$backdropPath'
             : posterUrl;
 
+        final rawGenreIds =
+            (raw['genre_ids'] as List?) ?? const [];
+        final cat = isTv
+            ? FloxMediaTaxonomy.classify(
+                mediaType: 'series',
+                genreIds: rawGenreIds,
+                title: title,
+              )
+            : FloxMediaCategory.movies;
+        final bucket = switch (cat) {
+          FloxMediaCategory.soap => FloxSearchBucket.soap,
+          FloxMediaCategory.shows => FloxSearchBucket.shows,
+          FloxMediaCategory.series => FloxSearchBucket.series,
+          _ => FloxSearchBucket.movies,
+        };
+
         out.add(FloxFederatedSearchItem(
           id: id,
           title: title,
           year: year,
           rating: vote == '0.0' ? '' : vote,
           meta: [
-            isTv ? 'Series' : 'Movie',
+            cat.cardBadge,
             if (year.isNotEmpty) year,
             'TMDB',
           ].join(' • '),
           synopsis: (raw['overview'] ?? '').toString().trim(),
           posterUrl: posterUrl,
           backdropUrl: backdropUrl,
-          sourceBadge: isTv ? 'Series' : 'Movies',
-          bucket: isTv ? FloxSearchBucket.series : FloxSearchBucket.movies,
+          sourceBadge: cat.label,
+          bucket: bucket,
           mediaType: isTv ? 'series' : 'movie',
         ));
       }
       return (items: out, totalPages: totalPages);
     } catch (_) {
       return (items: const <FloxFederatedSearchItem>[], totalPages: 1);
+    }
+  }
+
+  Future<List<FloxFederatedSearchItem>> _fetchTmdbMultiSearchPage({
+    required String apiKey,
+    required String query,
+    int page = 1,
+  }) async {
+    try {
+      final req = FloxIptvIngestionService.buildTmdbRequest(
+        '/3/search/multi',
+        queryParameters: {
+          'query': query,
+          'include_adult': 'false',
+          'language': 'en-US',
+          'page': '$page',
+        },
+        apiKeyOrToken: apiKey,
+      );
+      final res = await FloxIptvIngestionService.resilientGet(
+        req.uri.toString(),
+        extraHeaders: req.headers,
+        timeout: const Duration(seconds: 8),
+      );
+      if (res.statusCode != 200) return const [];
+      final decoded =
+          jsonDecode(utf8.decode(res.bodyBytes, allowMalformed: true));
+      final list =
+          (decoded is Map ? decoded['results'] as List? : null) ?? const [];
+      final out = <FloxFederatedSearchItem>[];
+      for (final raw in list) {
+        if (raw is! Map) continue;
+        final mType = (raw['media_type'] ?? '').toString().trim().toLowerCase();
+        if (mType != 'movie' && mType != 'tv') continue;
+        final isTv = mType == 'tv';
+        final rawMap = Map<String, dynamic>.from(raw);
+        if (!ParentalControlService.instance.isAdultUnlocked &&
+            ParentalControlService.instance.isAdultTmdbItem(rawMap)) {
+          continue;
+        }
+        final id = (raw['id'] ?? '').toString().trim();
+        final title = (isTv
+                ? (raw['name'] ?? raw['original_name'] ?? '')
+                : (raw['title'] ?? raw['original_title'] ?? ''))
+            .toString()
+            .trim();
+        if (id.isEmpty || title.isEmpty) continue;
+        final release = (isTv
+                ? (raw['first_air_date'] ?? '')
+                : (raw['release_date'] ?? ''))
+            .toString()
+            .trim();
+        final year = release.length >= 4 ? release.substring(0, 4) : '';
+        final vote = raw['vote_average'] is num
+            ? (raw['vote_average'] as num).toStringAsFixed(1)
+            : '';
+        final posterPath = (raw['poster_path'] ?? '').toString().trim();
+        final backdropPath = (raw['backdrop_path'] ?? '').toString().trim();
+        final posterUrl = posterPath.isNotEmpty
+            ? 'https://image.tmdb.org/t/p/w500$posterPath'
+            : (backdropPath.isNotEmpty
+                ? 'https://image.tmdb.org/t/p/w500$backdropPath'
+                : '');
+        final backdropUrl = backdropPath.isNotEmpty
+            ? 'https://image.tmdb.org/t/p/w780$backdropPath'
+            : posterUrl;
+        final rawGenreIds = (raw['genre_ids'] as List?) ?? const [];
+        final cat = isTv
+            ? FloxMediaTaxonomy.classify(
+                mediaType: 'series',
+                genreIds: rawGenreIds,
+                title: title,
+              )
+            : FloxMediaCategory.movies;
+        final bucket = switch (cat) {
+          FloxMediaCategory.soap => FloxSearchBucket.soap,
+          FloxMediaCategory.shows => FloxSearchBucket.shows,
+          FloxMediaCategory.series => FloxSearchBucket.series,
+          _ => FloxSearchBucket.movies,
+        };
+        out.add(FloxFederatedSearchItem(
+          id: id,
+          title: title,
+          year: year,
+          rating: vote == '0.0' ? '' : vote,
+          meta: [
+            cat.cardBadge,
+            if (year.isNotEmpty) year,
+            'TMDB',
+          ].join(' • '),
+          synopsis: (raw['overview'] ?? '').toString().trim(),
+          posterUrl: posterUrl,
+          backdropUrl: backdropUrl,
+          sourceBadge: cat.label,
+          bucket: bucket,
+          mediaType: isTv ? 'series' : 'movie',
+        ));
+      }
+      return out;
+    } catch (_) {
+      return const [];
     }
   }
 
@@ -931,6 +1082,24 @@ class _FloxSearchScreenState extends State<FloxSearchScreen> {
 
   void _openItem(FloxFederatedSearchItem item) {
     unawaited(_recordRecentSearch(_query));
+
+    if (item.bucket == FloxSearchBucket.liveTv && item.liveChannel != null) {
+      final ch = item.liveChannel!;
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => FloxPlayerScreen(
+            title: ch.name,
+            subtitle: ch.group.isNotEmpty ? ch.group : 'Live TV',
+            streamUrl: ch.streamUrl,
+            posterUrl: ch.backdropUrl,
+            mediaId: ch.id,
+            mediaType: 'live',
+            isLive: true,
+          ),
+        ),
+      );
+      return;
+    }
 
     if (item.bucket == FloxSearchBucket.iptvVod && item.vodItem != null) {
       Navigator.of(context).push(
@@ -1759,8 +1928,7 @@ class _SearchResultPosterCardState extends State<_SearchResultPosterCard> {
       activeUrl = rawImg;
     }
 
-    final bool showFallbackCard =
-        activeUrl.isEmpty && !_resolvingPoster && (_fallbackFailed || _resolvedTmdbPoster == '');
+    final bool showFallbackCard = activeUrl.isEmpty;
 
     return MouseRegion(
       onEnter: (_) => setWebPosterContextMenuSuppressed(true),

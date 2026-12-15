@@ -1,0 +1,398 @@
+/// Canonical 4-category media classification shared across Home, Discover,
+/// Search, and Watchlist.
+enum FloxMediaCategory {
+  all,
+  movies,
+  series,
+  soap,
+  shows,
+}
+
+extension FloxMediaCategoryExt on FloxMediaCategory {
+  String get label => switch (this) {
+        FloxMediaCategory.all => 'All',
+        FloxMediaCategory.movies => 'Movies',
+        FloxMediaCategory.series => 'Series',
+        FloxMediaCategory.soap => 'Soap',
+        FloxMediaCategory.shows => 'Shows',
+      };
+
+  String get cardBadge => switch (this) {
+        FloxMediaCategory.all => 'All',
+        FloxMediaCategory.movies => 'Movie',
+        FloxMediaCategory.series => 'Series',
+        FloxMediaCategory.soap => 'Soap',
+        FloxMediaCategory.shows => 'Show',
+      };
+
+  String get storageKey => switch (this) {
+        FloxMediaCategory.all => 'all',
+        FloxMediaCategory.movies => 'movie',
+        FloxMediaCategory.series => 'series',
+        FloxMediaCategory.soap => 'soap',
+        FloxMediaCategory.shows => 'shows',
+      };
+
+  bool get isTv =>
+      this == FloxMediaCategory.series ||
+      this == FloxMediaCategory.soap ||
+      this == FloxMediaCategory.shows;
+
+  /// Canonical mediaType string passed to `FloxDetailsScreen` ('movie' or 'series').
+  String get detailsMediaType => isTv ? 'series' : 'movie';
+}
+
+class FloxMediaTaxonomy {
+  FloxMediaTaxonomy._();
+
+  static const String soapGenreId = '10766';
+  static const String realityGenreId = '10764';
+  static const String talkGenreId = '10767';
+  static const String showsGenreQuery = '10764|10767';
+  static const String unscriptedExcludedGenres = '10764,10766,10767';
+  static const String soapWithRegionalDramaQuery = '10766|18';
+
+  static const Set<String> regionalSoapLanguages = {
+    'hi',
+    'ta',
+    'te',
+    'kn',
+    'ml',
+    'bn',
+    'mr',
+    'gu',
+    'pa',
+  };
+
+  static const Set<String> regionalSoapCountries = {
+    'IN',
+    'PK',
+    'BD',
+    'TR',
+    'KR',
+    'PH',
+    'MX',
+    'BR',
+    'CO',
+  };
+
+  static FloxMediaCategory fromStorageKey(String? raw) {
+    switch ((raw ?? '').trim().toLowerCase()) {
+      case 'movie':
+      case 'movies':
+        return FloxMediaCategory.movies;
+      case 'series':
+      case 'tv':
+      case 'tv_series':
+        return FloxMediaCategory.series;
+      case 'soap':
+      case 'soaps':
+      case 'telenovela':
+        return FloxMediaCategory.soap;
+      case 'show':
+      case 'shows':
+      case 'reality':
+        return FloxMediaCategory.shows;
+      default:
+        return FloxMediaCategory.all;
+    }
+  }
+
+  /// Classifies a title into `movies`, `series`, `soap`, or `shows` based on
+  /// its raw media type, TMDB genre IDs / genre names, and title heuristics.
+  static FloxMediaCategory classify({
+    required String mediaType,
+    List<dynamic> genreIds = const [],
+    List<String> genreNames = const [],
+    String title = '',
+  }) {
+    final normType = mediaType.trim().toLowerCase();
+    if (normType == 'movie' || normType == 'movies') {
+      return FloxMediaCategory.movies;
+    }
+    if (normType == 'soap') return FloxMediaCategory.soap;
+    if (normType == 'shows' || normType == 'show') {
+      return FloxMediaCategory.shows;
+    }
+
+    final idSet = <int>{};
+    for (final g in genreIds) {
+      if (g is int) {
+        idSet.add(g);
+      } else {
+        final parsed = int.tryParse(g.toString().trim());
+        if (parsed != null) idSet.add(parsed);
+      }
+    }
+
+    final lowerGenres =
+        genreNames.map((g) => g.trim().toLowerCase()).toList(growable: false);
+
+    if (idSet.contains(10766) ||
+        lowerGenres.any((g) => g.contains('soap') || g.contains('telenovela'))) {
+      return FloxMediaCategory.soap;
+    }
+
+    if (idSet.contains(10764) ||
+        idSet.contains(10767) ||
+        lowerGenres.any((g) =>
+            g.contains('reality') ||
+            g.contains('talk') ||
+            g.contains('game show') ||
+            g.contains('variety'))) {
+      return FloxMediaCategory.shows;
+    }
+
+    final lowerTitle = title.trim().toLowerCase();
+    if (_looksLikeRealityOrTalkShow(lowerTitle)) {
+      return FloxMediaCategory.shows;
+    }
+
+    return FloxMediaCategory.series;
+  }
+
+  static bool _looksLikeRealityOrTalkShow(String lowerTitle) {
+    if (lowerTitle.isEmpty) return false;
+    const markers = <String>[
+      'bigg boss',
+      'big boss',
+      'big brother',
+      'koffee with karan',
+      'indian idol',
+      'kaun banega crorepati',
+      'masterchef',
+      'roadies',
+      'splitsvilla',
+      'shark tank',
+      'the kapil sharma show',
+      'kapil sharma',
+      'khatron ke khiladi',
+      'jhalak dikhhla jaa',
+      'dance india dance',
+      'sa re ga ma pa',
+      'american idol',
+      'the voice',
+      'survivor',
+      'got talent',
+      'love island',
+      'bachelor',
+      'bachelorette',
+      'the tonight show',
+      'late show',
+      'jimmy kimmel',
+    ];
+    for (final m in markers) {
+      if (lowerTitle.contains(m)) return true;
+    }
+    return false;
+  }
+
+  /// Normalizes compound queries (e.g. `bigboss` -> `Bigg Boss`) so TMDB and
+  /// addon searches return all reality show editions cleanly.
+  static List<String> expandSearchQueryVariants(String rawQuery) {
+    final trimmed = rawQuery.trim();
+    if (trimmed.isEmpty) return const [];
+    final variants = <String>[trimmed];
+    final compact = trimmed.toLowerCase().replaceAll(RegExp(r'[\s_\-]+'), '');
+
+    const knownAliases = <String, List<String>>{
+      'bigboss': ['Bigg Boss', 'Big Boss'],
+      'biggboss': ['Bigg Boss'],
+      'bigbrother': ['Big Brother'],
+      'koffeewithkaran': ['Koffee with Karan'],
+      'kapilsharma': ['The Kapil Sharma Show', 'Kapil Sharma'],
+      'khatronkekhiladi': ['Khatron Ke Khiladi'],
+      'kaunbanegacrorepati': ['Kaun Banega Crorepati'],
+      'indianidol': ['Indian Idol'],
+      'masterchef': ['MasterChef'],
+      'sharktank': ['Shark Tank'],
+      'saregamapa': ['Sa Re Ga Ma Pa'],
+      'splitsvilla': ['Splitsvilla'],
+      'roadies': ['MTV Roadies', 'Roadies'],
+      'loveisland': ['Love Island'],
+      'gotttalent': ["Got Talent"],
+      'gottalent': ["Got Talent"],
+    };
+
+    final mapped = knownAliases[compact];
+    if (mapped != null) {
+      for (final m in mapped) {
+        if (!variants.any((v) => v.toLowerCase() == m.toLowerCase())) {
+          variants.add(m);
+        }
+      }
+    } else if (trimmed.contains(' ') == false && trimmed.length >= 6) {
+      // Split camelCase / compound words if user typed e.g. "BigBoss"
+      final spaced = trimmed
+          .replaceAllMapped(
+              RegExp(r'([a-z])([A-Z])'), (m) => '${m[1]} ${m[2]}')
+          .trim();
+      if (spaced.toLowerCase() != trimmed.toLowerCase() &&
+          !variants.any((v) => v.toLowerCase() == spaced.toLowerCase())) {
+        variants.add(spaced);
+      }
+    }
+    return variants;
+  }
+}
+
+class FloxCountryOption {
+  final String code; // 'ALL' or ISO 3166-1 alpha-2
+  final String name;
+  final String continent;
+
+  const FloxCountryOption({
+    required this.code,
+    required this.name,
+    required this.continent,
+  });
+}
+
+class FloxContinentGroup {
+  final String continent;
+  final List<FloxCountryOption> countries;
+
+  const FloxContinentGroup({
+    required this.continent,
+    required this.countries,
+  });
+}
+
+/// Continent-grouped country catalog mapped to ISO 3166-1 alpha-2 codes
+/// for TMDB `with_origin_country` filtering.
+class FloxCountryCatalog {
+  FloxCountryCatalog._();
+
+  static const FloxCountryOption allCountries = FloxCountryOption(
+    code: 'ALL',
+    name: 'All Countries',
+    continent: 'All',
+  );
+
+  static const List<FloxContinentGroup> continentGroups = [
+    FloxContinentGroup(
+      continent: 'Asia',
+      countries: [
+        FloxCountryOption(code: 'IN', name: 'India', continent: 'Asia'),
+        FloxCountryOption(code: 'JP', name: 'Japan', continent: 'Asia'),
+        FloxCountryOption(code: 'KR', name: 'South Korea', continent: 'Asia'),
+        FloxCountryOption(code: 'CN', name: 'China', continent: 'Asia'),
+        FloxCountryOption(code: 'HK', name: 'Hong Kong', continent: 'Asia'),
+        FloxCountryOption(code: 'TW', name: 'Taiwan', continent: 'Asia'),
+        FloxCountryOption(code: 'TH', name: 'Thailand', continent: 'Asia'),
+        FloxCountryOption(code: 'ID', name: 'Indonesia', continent: 'Asia'),
+        FloxCountryOption(code: 'PH', name: 'Philippines', continent: 'Asia'),
+        FloxCountryOption(code: 'MY', name: 'Malaysia', continent: 'Asia'),
+        FloxCountryOption(code: 'SG', name: 'Singapore', continent: 'Asia'),
+        FloxCountryOption(code: 'VN', name: 'Vietnam', continent: 'Asia'),
+        FloxCountryOption(code: 'PK', name: 'Pakistan', continent: 'Asia'),
+        FloxCountryOption(code: 'BD', name: 'Bangladesh', continent: 'Asia'),
+        FloxCountryOption(code: 'LK', name: 'Sri Lanka', continent: 'Asia'),
+        FloxCountryOption(code: 'NP', name: 'Nepal', continent: 'Asia'),
+        FloxCountryOption(code: 'TR', name: 'Turkey', continent: 'Asia'),
+        FloxCountryOption(code: 'IR', name: 'Iran', continent: 'Asia'),
+        FloxCountryOption(code: 'IL', name: 'Israel', continent: 'Asia'),
+        FloxCountryOption(code: 'AE', name: 'United Arab Emirates', continent: 'Asia'),
+        FloxCountryOption(code: 'SA', name: 'Saudi Arabia', continent: 'Asia'),
+        FloxCountryOption(code: 'KZ', name: 'Kazakhstan', continent: 'Asia'),
+        FloxCountryOption(code: 'MN', name: 'Mongolia', continent: 'Asia'),
+        FloxCountryOption(code: 'KH', name: 'Cambodia', continent: 'Asia'),
+        FloxCountryOption(code: 'MM', name: 'Myanmar', continent: 'Asia'),
+        FloxCountryOption(code: 'JO', name: 'Jordan', continent: 'Asia'),
+        FloxCountryOption(code: 'LB', name: 'Lebanon', continent: 'Asia'),
+        FloxCountryOption(code: 'QA', name: 'Qatar', continent: 'Asia'),
+      ],
+    ),
+    FloxContinentGroup(
+      continent: 'Europe',
+      countries: [
+        FloxCountryOption(code: 'GB', name: 'United Kingdom', continent: 'Europe'),
+        FloxCountryOption(code: 'FR', name: 'France', continent: 'Europe'),
+        FloxCountryOption(code: 'DE', name: 'Germany', continent: 'Europe'),
+        FloxCountryOption(code: 'ES', name: 'Spain', continent: 'Europe'),
+        FloxCountryOption(code: 'IT', name: 'Italy', continent: 'Europe'),
+        FloxCountryOption(code: 'PT', name: 'Portugal', continent: 'Europe'),
+        FloxCountryOption(code: 'NL', name: 'Netherlands', continent: 'Europe'),
+        FloxCountryOption(code: 'BE', name: 'Belgium', continent: 'Europe'),
+        FloxCountryOption(code: 'SE', name: 'Sweden', continent: 'Europe'),
+        FloxCountryOption(code: 'NO', name: 'Norway', continent: 'Europe'),
+        FloxCountryOption(code: 'DK', name: 'Denmark', continent: 'Europe'),
+        FloxCountryOption(code: 'FI', name: 'Finland', continent: 'Europe'),
+        FloxCountryOption(code: 'IS', name: 'Iceland', continent: 'Europe'),
+        FloxCountryOption(code: 'IE', name: 'Ireland', continent: 'Europe'),
+        FloxCountryOption(code: 'CH', name: 'Switzerland', continent: 'Europe'),
+        FloxCountryOption(code: 'AT', name: 'Austria', continent: 'Europe'),
+        FloxCountryOption(code: 'PL', name: 'Poland', continent: 'Europe'),
+        FloxCountryOption(code: 'CZ', name: 'Czech Republic', continent: 'Europe'),
+        FloxCountryOption(code: 'HU', name: 'Hungary', continent: 'Europe'),
+        FloxCountryOption(code: 'RO', name: 'Romania', continent: 'Europe'),
+        FloxCountryOption(code: 'GR', name: 'Greece', continent: 'Europe'),
+        FloxCountryOption(code: 'RU', name: 'Russia', continent: 'Europe'),
+        FloxCountryOption(code: 'UA', name: 'Ukraine', continent: 'Europe'),
+        FloxCountryOption(code: 'RS', name: 'Serbia', continent: 'Europe'),
+        FloxCountryOption(code: 'HR', name: 'Croatia', continent: 'Europe'),
+        FloxCountryOption(code: 'BG', name: 'Bulgaria', continent: 'Europe'),
+        FloxCountryOption(code: 'SK', name: 'Slovakia', continent: 'Europe'),
+        FloxCountryOption(code: 'LT', name: 'Lithuania', continent: 'Europe'),
+        FloxCountryOption(code: 'LV', name: 'Latvia', continent: 'Europe'),
+        FloxCountryOption(code: 'EE', name: 'Estonia', continent: 'Europe'),
+      ],
+    ),
+    FloxContinentGroup(
+      continent: 'North America',
+      countries: [
+        FloxCountryOption(code: 'US', name: 'United States', continent: 'North America'),
+        FloxCountryOption(code: 'CA', name: 'Canada', continent: 'North America'),
+        FloxCountryOption(code: 'MX', name: 'Mexico', continent: 'North America'),
+        FloxCountryOption(code: 'CU', name: 'Cuba', continent: 'North America'),
+        FloxCountryOption(code: 'DO', name: 'Dominican Republic', continent: 'North America'),
+        FloxCountryOption(code: 'PR', name: 'Puerto Rico', continent: 'North America'),
+        FloxCountryOption(code: 'JM', name: 'Jamaica', continent: 'North America'),
+        FloxCountryOption(code: 'CR', name: 'Costa Rica', continent: 'North America'),
+        FloxCountryOption(code: 'PA', name: 'Panama', continent: 'North America'),
+        FloxCountryOption(code: 'GT', name: 'Guatemala', continent: 'North America'),
+      ],
+    ),
+    FloxContinentGroup(
+      continent: 'South America',
+      countries: [
+        FloxCountryOption(code: 'BR', name: 'Brazil', continent: 'South America'),
+        FloxCountryOption(code: 'AR', name: 'Argentina', continent: 'South America'),
+        FloxCountryOption(code: 'CO', name: 'Colombia', continent: 'South America'),
+        FloxCountryOption(code: 'CL', name: 'Chile', continent: 'South America'),
+        FloxCountryOption(code: 'PE', name: 'Peru', continent: 'South America'),
+        FloxCountryOption(code: 'VE', name: 'Venezuela', continent: 'South America'),
+        FloxCountryOption(code: 'EC', name: 'Ecuador', continent: 'South America'),
+        FloxCountryOption(code: 'UY', name: 'Uruguay', continent: 'South America'),
+        FloxCountryOption(code: 'BO', name: 'Bolivia', continent: 'South America'),
+        FloxCountryOption(code: 'PY', name: 'Paraguay', continent: 'South America'),
+      ],
+    ),
+    FloxContinentGroup(
+      continent: 'Africa',
+      countries: [
+        FloxCountryOption(code: 'ZA', name: 'South Africa', continent: 'Africa'),
+        FloxCountryOption(code: 'NG', name: 'Nigeria', continent: 'Africa'),
+        FloxCountryOption(code: 'EG', name: 'Egypt', continent: 'Africa'),
+        FloxCountryOption(code: 'KE', name: 'Kenya', continent: 'Africa'),
+        FloxCountryOption(code: 'MA', name: 'Morocco', continent: 'Africa'),
+        FloxCountryOption(code: 'GH', name: 'Ghana', continent: 'Africa'),
+        FloxCountryOption(code: 'TN', name: 'Tunisia', continent: 'Africa'),
+        FloxCountryOption(code: 'DZ', name: 'Algeria', continent: 'Africa'),
+        FloxCountryOption(code: 'ET', name: 'Ethiopia', continent: 'Africa'),
+        FloxCountryOption(code: 'SN', name: 'Senegal', continent: 'Africa'),
+        FloxCountryOption(code: 'TZ', name: 'Tanzania', continent: 'Africa'),
+        FloxCountryOption(code: 'UG', name: 'Uganda', continent: 'Africa'),
+      ],
+    ),
+    FloxContinentGroup(
+      continent: 'Oceania',
+      countries: [
+        FloxCountryOption(code: 'AU', name: 'Australia', continent: 'Oceania'),
+        FloxCountryOption(code: 'NZ', name: 'New Zealand', continent: 'Oceania'),
+        FloxCountryOption(code: 'FJ', name: 'Fiji', continent: 'Oceania'),
+        FloxCountryOption(code: 'PG', name: 'Papua New Guinea', continent: 'Oceania'),
+      ],
+    ),
+  ];
+}

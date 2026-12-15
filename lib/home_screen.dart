@@ -23,6 +23,7 @@ import 'player_screen.dart';
 import 'services/content_rating_service.dart';
 import 'services/flox_nav_shell.dart';
 import 'services/home_layout_store.dart';
+import 'services/media_taxonomy.dart';
 import 'services/parental_control_service.dart';
 import 'services/trailer_service.dart';
 import 'services/update_service.dart';
@@ -196,12 +197,18 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
   List<_CinemetaItem> _rawNewMovies = [];
   List<_CinemetaItem> _rawPopularSeries = [];
   List<_CinemetaItem> _rawNewSeries = [];
+  List<_CinemetaItem> _rawPopularSoap = [];
+  List<_CinemetaItem> _rawPopularShows = [];
 
   List<_CinemetaItem> heroItems = [];
   List<_CinemetaItem> popularMovies = [];
   List<_CinemetaItem> newMovies = [];
   List<_CinemetaItem> popularSeries = [];
   List<_CinemetaItem> newSeries = [];
+  List<_CinemetaItem> popularSoap = [];
+  List<_CinemetaItem> popularShows = [];
+
+  FloxMediaCategory _homeCategory = FloxMediaCategory.all;
 
   bool get _canAccessRestricted => ParentalControlService.instance.isAdultUnlocked;
 
@@ -766,9 +773,21 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
   List<String> _visibleHomeRowIds() {
     final order = FloxHomeLayoutStore.instance.homeRowOrder;
     return order.where((id) {
+      if (_homeCategory != FloxMediaCategory.all) {
+        final allowed = switch (_homeCategory) {
+          FloxMediaCategory.movies => id == 'popular_movies' || id == 'new_movies',
+          FloxMediaCategory.series => id == 'popular_series' || id == 'new_series',
+          FloxMediaCategory.soap => id == 'popular_soap',
+          FloxMediaCategory.shows => id == 'popular_shows',
+          FloxMediaCategory.all => true,
+        };
+        if (!allowed) return false;
+      }
       return switch (id) {
         'popular_movies' => popularMovies.isNotEmpty,
         'popular_series' => popularSeries.isNotEmpty,
+        'popular_soap' => popularSoap.isNotEmpty,
+        'popular_shows' => popularShows.isNotEmpty,
         'live_tv' => _homeLiveChannels.isNotEmpty,
         'indian_ott' => true,
         'world_ott' => true,
@@ -794,6 +813,8 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
   int _itemCountForRow(String rowId) => switch (rowId) {
         'popular_movies' => popularMovies.length,
         'popular_series' => popularSeries.length,
+        'popular_soap' => popularSoap.length,
+        'popular_shows' => popularShows.length,
         'live_tv' => _homeLiveChannels.length,
         'new_movies' => newMovies.length,
         'new_series' => newSeries.length,
@@ -917,6 +938,8 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
     newMovies = _filterForProfile(_rawNewMovies);
     popularSeries = _filterForProfile(_rawPopularSeries);
     newSeries = _filterForProfile(_rawNewSeries);
+    popularSoap = _filterForProfile(_rawPopularSoap);
+    popularShows = _filterForProfile(_rawPopularShows);
 
     final combinedHeroes = <_CinemetaItem>[];
     combinedHeroes.addAll(_dynamicHeroSlides);
@@ -1036,6 +1059,7 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
           isLoadingCatalog = false;
         });
         unawaited(_loadDynamicHeroSlides());
+        unawaited(_loadTmdbSoapAndShowsRails());
       }
     } catch (err) {
       if (mounted) {
@@ -1045,6 +1069,162 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
         });
       }
     }
+  }
+
+  Future<void> _loadTmdbSoapAndShowsRails() async {
+    final tmdbKey = FloxSettingsStore.tmdbApiKey.trim();
+    if (tmdbKey.isEmpty) return;
+
+    Future<List<_CinemetaItem>> fetchTmdbTvRail(
+      String genresQuery, {
+      required String label,
+    }) async {
+      try {
+        final req = FloxIptvIngestionService.buildTmdbRequest(
+          '/3/discover/tv',
+          queryParameters: {
+            'language': 'en-US',
+            'page': '1',
+            'sort_by': 'popularity.desc',
+            'with_genres': genresQuery,
+            'include_adult':
+                ParentalControlService.instance.isAdultUnlocked ? 'true' : 'false',
+          },
+          apiKeyOrToken: tmdbKey,
+        );
+        final res = await http
+            .get(req.uri, headers: req.headers)
+            .timeout(const Duration(seconds: 7));
+        if (res.statusCode != 200) return const [];
+        final dec = jsonDecode(res.body);
+        final results =
+            (dec is Map && dec['results'] is List) ? (dec['results'] as List) : const [];
+        final out = <_CinemetaItem>[];
+        for (final raw in results.take(18)) {
+          if (raw is! Map) continue;
+          final rawMap = Map<String, dynamic>.from(raw);
+          if (!ParentalControlService.instance.isAdultUnlocked &&
+              ParentalControlService.instance.isAdultTmdbItem(rawMap)) {
+            continue;
+          }
+          final title = (raw['name'] ?? raw['original_name'] ?? '').toString().trim();
+          final posterPath = (raw['poster_path'] ?? '').toString().trim();
+          final backdropPath = (raw['backdrop_path'] ?? '').toString().trim();
+          if (title.isEmpty || (posterPath.isEmpty && backdropPath.isEmpty)) continue;
+          final dateStr = (raw['first_air_date'] ?? '').toString().trim();
+          final year = dateStr.length >= 4 ? dateStr.substring(0, 4) : '';
+          final vote = raw['vote_average'];
+          final rating = vote is num && vote > 0 ? vote.toStringAsFixed(1) : '';
+          final rawGenreIds = raw['genre_ids'];
+          final mappedGenres = <String>[];
+          if (rawGenreIds is List) {
+            for (final gid in rawGenreIds) {
+              final idInt = gid is int ? gid : int.tryParse(gid.toString());
+              if (idInt != null && _kHomeTmdbGenreNames.containsKey(idInt)) {
+                mappedGenres.add(_kHomeTmdbGenreNames[idInt]!);
+              }
+            }
+          }
+          final posterUrl = posterPath.isNotEmpty
+              ? 'https://image.tmdb.org/t/p/w500$posterPath'
+              : 'https://image.tmdb.org/t/p/w780$backdropPath';
+          final backdropUrl = backdropPath.isNotEmpty
+              ? 'https://image.tmdb.org/t/p/w780$backdropPath'
+              : posterUrl;
+          out.add(
+            _CinemetaItem(
+              id: 'tmdb:${raw['id']}',
+              title: title,
+              rating: rating,
+              maturity: 'TV-14',
+              year: year,
+              meta: '$label${year.isNotEmpty ? ' • $year' : ''}',
+              synopsis: (raw['overview'] ?? '').toString().trim(),
+              posterUrl: posterUrl,
+              backdropUrl: backdropUrl,
+              mediaType: 'series',
+              genres: mappedGenres,
+            ),
+          );
+        }
+        return out;
+      } catch (_) {
+        return const [];
+      }
+    }
+
+    final results = await Future.wait([
+      fetchTmdbTvRail(FloxMediaTaxonomy.soapGenreId, label: 'Soap'),
+      fetchTmdbTvRail(FloxMediaTaxonomy.showsGenreQuery, label: 'Show'),
+    ]);
+
+    if (!mounted) return;
+    setState(() {
+      _rawPopularSoap = results[0];
+      _rawPopularShows = results[1];
+      _applyFilteredCatalogsToState();
+    });
+  }
+
+  Widget _buildHomeCategoryPills() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(44, 16, 44, 4),
+      child: FocusTraversalGroup(
+        policy: OrderedTraversalPolicy(),
+        child: Wrap(
+          spacing: 10,
+          runSpacing: 8,
+          children: [
+            for (final cat in FloxMediaCategory.values)
+              Builder(
+                builder: (context) {
+                  final selected = _homeCategory == cat;
+                  return FloxTvFocusable(
+                    onTap: () {
+                      if (_homeCategory == cat) return;
+                      setState(() => _homeCategory = cat);
+                    },
+                    builder: (context, focused) {
+                      return AnimatedContainer(
+                        duration: const Duration(milliseconds: 120),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 14, vertical: 7),
+                        decoration: BoxDecoration(
+                          color: selected
+                              ? _tvAccent.withValues(alpha: 0.22)
+                              : focused
+                                  ? Colors.white.withValues(alpha: 0.14)
+                                  : const Color(0xCC111827),
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                            color: focused
+                                ? Colors.white
+                                : selected
+                                    ? _tvAccent
+                                    : Colors.white.withValues(alpha: 0.16),
+                            width: focused ? 2 : 1,
+                          ),
+                        ),
+                        child: Text(
+                          cat.label,
+                          style: TextStyle(
+                            color: selected || focused
+                                ? Colors.white
+                                : Colors.white70,
+                            fontSize: 12.5,
+                            fontWeight:
+                                selected ? FontWeight.w800 : FontWeight.w600,
+                          ),
+                        ),
+                      );
+                    },
+                  );
+                },
+              ),
+          ],
+        ),
+      ),
+    );
   }
 
   Future<List<_CinemetaItem>> fetchCinemetaList(
@@ -1989,6 +2169,7 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  _buildHomeCategoryPills(),
                   for (int i = 0; i < visibleRows.length; i++)
                     KeyedSubtree(
                       key: _rowKeyFor(visibleRows[i]),
@@ -2249,6 +2430,26 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
         return buildMediaRow(
           'Popular Series',
           popularSeries,
+          rowId: rowId,
+          visualIndex: visualIndex,
+          isFirstRow: isFirst,
+          prevRowId: prevRowId,
+          nextRowId: nextRowId,
+        );
+      case 'popular_soap':
+        return buildMediaRow(
+          'Popular Soap',
+          popularSoap,
+          rowId: rowId,
+          visualIndex: visualIndex,
+          isFirstRow: isFirst,
+          prevRowId: prevRowId,
+          nextRowId: nextRowId,
+        );
+      case 'popular_shows':
+        return buildMediaRow(
+          'Popular Shows',
+          popularShows,
           rowId: rowId,
           visualIndex: visualIndex,
           isFirstRow: isFirst,
@@ -2564,7 +2765,7 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
   Widget _buildAddonsHubView() {
     return SafeArea(
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(40, 72, 40, 20),
+        padding: const EdgeInsets.fromLTRB(40, 18, 40, 16),
         child: FocusTraversalGroup(
           policy: OrderedTraversalPolicy(),
           child: const FloxAddonsManagerPane(),

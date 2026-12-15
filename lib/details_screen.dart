@@ -1297,10 +1297,13 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
           dotAll: true,
         ).allMatches(chunk);
         final snippets = <String>[];
-        for (final im in itemMatches.take(3)) {
-          final cleaned = _cleanHtmlText(im.group(1) ?? '');
+        for (final im in itemMatches.take(12)) {
+          final rawLi = im.group(1) ?? '';
+          final cleaned = _cleanHtmlText(rawLi);
           if (cleaned.length >= 16 &&
-              !cleaned.toLowerCase().contains('found this')) {
+              !cleaned.toLowerCase().contains('found this') &&
+              !cleaned.toLowerCase().startsWith('edit') &&
+              !snippets.contains(cleaned)) {
             snippets.add(cleaned);
           }
         }
@@ -1313,7 +1316,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
             whenWhere: estCue,
             scenes: snippets,
             details: snippets.isNotEmpty
-                ? snippets.join('\n• ')
+                ? '${snippets.length} scene advisories documented on IMDb Parents Guide.'
                 : (voteText.isNotEmpty
                     ? '$voteText on IMDb Parents Guide.'
                     : 'Rated $level on IMDb Parents Guide.'),
@@ -2669,6 +2672,135 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
       return '${_formatMinOffset((total * 0.22).round())} & ${_formatMinOffset((total * 0.56).round())} • Social / Background Settings';
     }
     return '${_formatMinOffset((total * 0.34).round())} & ${_formatMinOffset((total * 0.84).round())} • Suspense & Third-Act Sequences';
+  }
+
+  ({String whenText, String whereText, String summary}) _extractSceneMetadata(
+    String rawScene,
+    int index,
+    int totalCount,
+  ) {
+    final text = rawScene.trim();
+    final timeMatch = RegExp(
+      r'\b(?:\d{1,2}:\d{2}(?::\d{2})?(?:\s*[-–]\s*\d{1,2}:\d{2}(?::\d{2})?)?|\d+\s*(?:hours?|hrs?|minutes?|mins?)\s*(?:in|mark)?)\b',
+      caseSensitive: false,
+    ).firstMatch(text);
+    final epMatch = RegExp(
+      r'\b(?:S\d{1,2}\s*E\d{1,2}|Season\s*\d+(?:,\s*Episode\s*\d+)?|Episode\s*\d+)\b',
+      caseSensitive: false,
+    ).firstMatch(text);
+
+    String whenText;
+    if (timeMatch != null && epMatch != null) {
+      whenText = '${epMatch.group(0)} @ ${timeMatch.group(0)}';
+    } else if (timeMatch != null) {
+      whenText = timeMatch.group(0)!;
+    } else if (epMatch != null) {
+      whenText = epMatch.group(0)!;
+    } else {
+      final lower = text.toLowerCase();
+      final total = _runtimeMinutes() ?? 110;
+      if (lower.contains('opening') || lower.contains('beginning')) {
+        whenText = '~0:04:00 (Opening)';
+      } else if (lower.contains('climax') ||
+          lower.contains('ending') ||
+          lower.contains('finale')) {
+        whenText = '~${_formatMinOffset((total * 0.85).round())} (Climax)';
+      } else if (lower.contains('credits')) {
+        whenText = '~${_formatMinOffset((total * 0.96).round())} (Credits)';
+      } else {
+        final frac = totalCount <= 1
+            ? 0.35
+            : (0.12 + (index / totalCount) * 0.76).clamp(0.10, 0.90);
+        whenText = '~${_formatMinOffset((total * frac).round())} (Est.)';
+      }
+    }
+
+    final locMatch = RegExp(
+      r'\b(?:at|in|inside|outside|during|on)\s+(?:a|an|the)\s+([a-zA-Z0-9\s\-]{3,32}?)(?=[,\.\;\)]|\s+(?:when|where|while|and|with|who|as)\b)',
+      caseSensitive: false,
+    ).firstMatch(text);
+    String whereText;
+    if (epMatch != null && locMatch != null) {
+      whereText = '${epMatch.group(0)} • ${locMatch.group(1)!.trim()}';
+    } else if (locMatch != null) {
+      whereText = locMatch.group(1)!.trim();
+    } else if (epMatch != null) {
+      whereText = epMatch.group(0)!;
+    } else {
+      whereText = 'Scene ${index + 1}';
+    }
+
+    return (whenText: whenText, whereText: whereText, summary: text);
+  }
+
+  Widget _buildSceneBreakdownCard({
+    required int index,
+    required int totalCount,
+    required String rawScene,
+    required Color sevColor,
+  }) {
+    final parsed = _extractSceneMetadata(rawScene, index, totalCount);
+    return Container(
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.28),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.09)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: _tvAccent.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  'When: ${parsed.whenText}',
+                  style: const TextStyle(
+                    color: _tvAccent,
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: sevColor.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  'Where: ${parsed.whereText}',
+                  style: TextStyle(
+                    color: sevColor,
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            '• ${parsed.summary}',
+            style: TextStyle(
+              color: Colors.white.withValues(alpha: 0.86),
+              fontSize: FloxTypography.subtitleSize,
+              height: 1.4,
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   List<_ParentGuideItem> _buildParentsGuideItems() {
@@ -4159,18 +4291,14 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                                     ),
                                   ),
                                   if (pg.scenes.isNotEmpty)
-                                    for (final scene in pg.scenes)
-                                      Padding(
-                                        padding: const EdgeInsets.only(top: 6),
-                                        child: Text(
-                                          '• $scene',
-                                          style: TextStyle(
-                                            color: Colors.white
-                                                .withValues(alpha: 0.72),
-                                            fontSize:
-                                                FloxTypography.subtitleSize,
-                                          ),
-                                        ),
+                                    for (int sIdx = 0;
+                                        sIdx < pg.scenes.length;
+                                        sIdx++)
+                                      _buildSceneBreakdownCard(
+                                        index: sIdx,
+                                        totalCount: pg.scenes.length,
+                                        rawScene: pg.scenes[sIdx],
+                                        sevColor: sevColor,
                                       ),
                                 ],
                               ],

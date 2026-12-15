@@ -7,12 +7,15 @@ import '../iptv_ingestion.dart';
 import '../profile_storage.dart';
 import 'content_rating_service.dart';
 import 'firebase_vault_service.dart';
+import 'media_taxonomy.dart';
 import 'parental_control_service.dart';
 
 enum WatchlistMediaFilter {
   all,
   movies,
-  tvShows,
+  series,
+  soap,
+  shows,
 }
 
 enum WatchlistSortMode {
@@ -81,6 +84,12 @@ class FloxWatchlistItem {
   String get uniqueKey => '${normalizedMediaType}_${tmdbId.trim()}';
 
   bool get isSeries => normalizedMediaType == 'series';
+
+  FloxMediaCategory get mediaCategory => FloxMediaTaxonomy.classify(
+        mediaType: normalizedMediaType,
+        genreNames: genres,
+        title: title,
+      );
 
   int get numericYear => int.tryParse(releaseYear.trim()) ?? 0;
 
@@ -185,7 +194,14 @@ class FloxWatchlistRepository extends ChangeNotifier {
 
   bool get isLoaded => _loaded;
   int get totalCount => _items.length;
-  int get moviesCount => _items.where((i) => !i.isSeries).length;
+  int get moviesCount =>
+      _items.where((i) => i.mediaCategory == FloxMediaCategory.movies).length;
+  int get seriesCount =>
+      _items.where((i) => i.mediaCategory == FloxMediaCategory.series).length;
+  int get soapCount =>
+      _items.where((i) => i.mediaCategory == FloxMediaCategory.soap).length;
+  int get showsCount =>
+      _items.where((i) => i.mediaCategory == FloxMediaCategory.shows).length;
   int get tvShowsCount => _items.where((i) => i.isSeries).length;
 
   bool contains(String tmdbId, String mediaType) {
@@ -214,9 +230,13 @@ class FloxWatchlistRepository extends ChangeNotifier {
         case WatchlistMediaFilter.all:
           return true;
         case WatchlistMediaFilter.movies:
-          return !item.isSeries;
-        case WatchlistMediaFilter.tvShows:
-          return item.isSeries;
+          return item.mediaCategory == FloxMediaCategory.movies;
+        case WatchlistMediaFilter.series:
+          return item.mediaCategory == FloxMediaCategory.series;
+        case WatchlistMediaFilter.soap:
+          return item.mediaCategory == FloxMediaCategory.soap;
+        case WatchlistMediaFilter.shows:
+          return item.mediaCategory == FloxMediaCategory.shows;
       }
     }).toList();
 
