@@ -25,6 +25,8 @@ class FloxProfile {
   final String tag;
   final ProfileRole role;
   final String? pin;
+  final String? pinSalt;
+  final String? pinHash;
   final bool isDisabled;
   final bool isAdultUnlocked;
   final int color1Value;
@@ -45,6 +47,8 @@ class FloxProfile {
     required this.tag,
     required this.role,
     this.pin,
+    this.pinSalt,
+    this.pinHash,
     this.isDisabled = false,
     this.isAdultUnlocked = false,
     required this.color1Value,
@@ -83,6 +87,8 @@ class FloxProfile {
     String? tag,
     ProfileRole? role,
     String? pin,
+    String? pinSalt,
+    String? pinHash,
     bool clearPin = false,
     bool? isDisabled,
     bool? isAdultUnlocked,
@@ -104,6 +110,8 @@ class FloxProfile {
       tag: tag ?? this.tag,
       role: role ?? this.role,
       pin: clearPin ? null : (pin ?? this.pin),
+      pinSalt: clearPin ? null : (pinSalt ?? this.pinSalt),
+      pinHash: clearPin ? null : (pinHash ?? this.pinHash),
       isDisabled: isDisabled ?? this.isDisabled,
       isAdultUnlocked: isAdultUnlocked ?? this.isAdultUnlocked,
       color1Value: color1Value ?? this.color1Value,
@@ -125,7 +133,10 @@ class FloxProfile {
         'name': name,
         'tag': tag,
         'role': role.name,
+        'isKids': role == ProfileRole.kid,
         'pin': pin,
+        if (pinSalt != null && pinSalt!.isNotEmpty) 'pinSalt': pinSalt,
+        if (pinHash != null && pinHash!.isNotEmpty) 'pinHash': pinHash,
         'isDisabled': isDisabled,
         'isAdultUnlocked': isAdultUnlocked,
         'color1Value': color1Value,
@@ -142,10 +153,12 @@ class FloxProfile {
       };
 
   factory FloxProfile.fromJson(Map<String, dynamic> json) {
-    final roleName = (json['role'] ?? 'member').toString();
+    final roleName = (json['role'] ?? (json['isKids'] == true ? 'kid' : 'member'))
+        .toString();
     final role = ProfileRole.values.firstWhere(
       (r) => r.name == roleName,
-      orElse: () => ProfileRole.member,
+      orElse: () =>
+          json['isKids'] == true ? ProfileRole.kid : ProfileRole.member,
     );
     return FloxProfile(
       id: (json['id'] ?? 'admin').toString(),
@@ -153,6 +166,8 @@ class FloxProfile {
       tag: (json['tag'] ?? 'Member').toString(),
       role: role,
       pin: json['pin'] as String?,
+      pinSalt: json['pinSalt'] as String?,
+      pinHash: json['pinHash'] as String?,
       isDisabled: json['isDisabled'] == true,
       isAdultUnlocked: json['isAdultUnlocked'] == true,
       color1Value: (json['color1Value'] as int?) ?? 0xFFF43F5E,
@@ -198,18 +213,21 @@ class FloxProfileStorage {
   static List<FloxProfile> cachedProfiles = [];
   static final ValueNotifier<FloxProfile?> activeProfileNotifier =
       ValueNotifier<FloxProfile?>(null);
+  static final ValueNotifier<List<FloxProfile>> profilesListNotifier =
+      ValueNotifier<List<FloxProfile>>([]);
 
-  static void _emitActiveProfile() {
+  static void _emitActiveProfile({bool forceNotify = false}) {
     for (final p in cachedProfiles) {
       if (p.id == activeProfileId) {
-        activeProfileNotifier.value = p;
+        activeProfileNotifier.value = forceNotify ? p.copyWith() : p;
         ParentalControlService.instance.syncFromProfile(p);
         return;
       }
     }
     if (cachedProfiles.isNotEmpty) {
-      activeProfileNotifier.value = cachedProfiles.first;
-      ParentalControlService.instance.syncFromProfile(cachedProfiles.first);
+      final first = cachedProfiles.first;
+      activeProfileNotifier.value = forceNotify ? first.copyWith() : first;
+      ParentalControlService.instance.syncFromProfile(first);
     } else {
       ParentalControlService.instance.syncFromProfile(null);
     }
@@ -257,7 +275,7 @@ class FloxProfileStorage {
     if (raw == null || raw.isEmpty) {
       final defaults = defaultProfiles();
       cachedProfiles = defaults;
-      await saveProfiles(defaults);
+      await saveProfiles(defaults, triggerCloudSync: false);
       return defaults;
     }
 
@@ -269,7 +287,7 @@ class FloxProfileStorage {
       if (parsed.isEmpty) {
         final defaults = defaultProfiles();
         cachedProfiles = defaults;
-        await saveProfiles(defaults);
+        await saveProfiles(defaults, triggerCloudSync: false);
         return defaults;
       }
       final savedOrder = prefs.getStringList(_profileOrderKey);
@@ -293,7 +311,10 @@ class FloxProfileStorage {
     }
   }
 
-  static Future<void> saveProfiles(List<FloxProfile> profiles) async {
+  static Future<void> saveProfiles(
+    List<FloxProfile> profiles, {
+    bool triggerCloudSync = true,
+  }) async {
     cachedProfiles = List<FloxProfile>.from(profiles);
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(
@@ -304,8 +325,11 @@ class FloxProfileStorage {
       _profileOrderKey,
       profiles.map((p) => p.id).toList(),
     );
+    profilesListNotifier.value = List<FloxProfile>.from(profiles);
     _emitActiveProfile();
-    FloxFirebaseVaultService.instance.scheduleBackgroundPush();
+    if (triggerCloudSync) {
+      FloxFirebaseVaultService.instance.scheduleBackgroundPush();
+    }
   }
 
   static Future<FloxProfile?> getActiveProfile() async {
@@ -342,11 +366,11 @@ class FloxProfileStorage {
 
     // Immediately reset adult unlock state when switching profiles so the
     // newly selected profile starts locked unless explicitly PIN-verified.
-    if (cachedProfiles.isNotEmpty) {
+    if (cachedProfiles.any((p) => p.isAdultUnlocked)) {
       final resetList = cachedProfiles
           .map((p) => p.isAdultUnlocked ? p.copyWith(isAdultUnlocked: false) : p)
           .toList();
-      await saveProfiles(resetList);
+      await saveProfiles(resetList, triggerCloudSync: false);
     }
 
     activeProfileId = normalizedId;
@@ -1373,5 +1397,171 @@ class FloxProfileStorage {
     await saveProfiles(profiles);
     await loadForProfile(created.id);
     return created;
+  }
+
+  /// Generates a deterministic-fallback or per-profile salt for PIN hashing.
+  static String generatePinSalt(String profileId) {
+    final cleanId = profileId.trim().isEmpty ? 'profile' : profileId.trim();
+    return 'flox_${cleanId}_v1';
+  }
+
+  /// Computes a salted FNV-1a 64-bit hex digest for PIN lock metadata in cloud sync.
+  static String computeSaltedPinHash(String pin, String salt) {
+    final bytes = utf8.encode('$salt:${pin.trim()}');
+    var hash = 0xcbf29ce484222325;
+    const fnvPrime = 0x100000001b3;
+    for (final b in bytes) {
+      hash ^= b;
+      hash = (hash * fnvPrime) & 0xFFFFFFFFFFFFFFFF;
+    }
+    return hash.toRadixString(16).padLeft(16, '0');
+  }
+
+  /// Returns true if the local device only has untouched default profiles
+  /// (e.g. `[Admin, Kids]` or `[PK, Kids]` with no PINs and no configured connections).
+  static bool hasOnlyUntouchedDefaultProfiles(List<FloxProfile> profiles) {
+    if (profiles.isEmpty) return true;
+    if (hasAnyConfiguredConnection()) return false;
+    if (profiles.length > 2) return false;
+    return profiles.every((p) {
+      if (p.hasPin) return false;
+      final lowerId = p.id.trim().toLowerCase();
+      final lowerName = p.name.trim().toLowerCase();
+      return (lowerId == 'admin' || lowerId == 'pk' || lowerId == 'kids') &&
+          (lowerName == 'admin' || lowerName == 'pk' || lowerName == 'kids');
+    });
+  }
+
+  /// Serializes a full [FloxProfile] entry for `users/{uid}/apps/flox` cloud sync,
+  /// including `isKids` and salted/hashed PIN lock metadata.
+  static Map<String, dynamic> buildCloudProfileEntry(FloxProfile profile) {
+    final rawPin = (profile.pin ?? '').trim();
+    final hasPin = rawPin.isNotEmpty;
+    final salt = hasPin
+        ? ((profile.pinSalt ?? '').trim().isNotEmpty
+            ? profile.pinSalt!.trim()
+            : generatePinSalt(profile.id))
+        : '';
+    final hash = hasPin
+        ? ((profile.pinHash ?? '').trim().isNotEmpty
+            ? profile.pinHash!.trim()
+            : computeSaltedPinHash(rawPin, salt))
+        : '';
+
+    return {
+      ...profile.toJson(),
+      'isAdultUnlocked': false,
+      'isKids': profile.role == ProfileRole.kid,
+      'hasPin': hasPin,
+      if (hasPin) ...{
+        'pin': rawPin,
+        'pinSalt': salt,
+        'pinHash': hash,
+      },
+    };
+  }
+
+  /// Merges remote `apps/flox` profiles into local storage by ID/name without
+  /// dropping PIN-protected profiles (e.g. `Kam`) or leaving only local defaults.
+  static Future<FloxProfile?> mergeRemoteProfiles(
+    List<dynamic> remoteList, {
+    String? activeProfileIdHint,
+  }) async {
+    final parsedRemote = <FloxProfile>[];
+    for (final raw in remoteList) {
+      if (raw is! Map) continue;
+      try {
+        final map = Map<String, dynamic>.from(raw);
+        var p = FloxProfile.fromJson(map);
+        if (p.hasPin && (p.pinHash == null || p.pinHash!.isEmpty)) {
+          final salt = (p.pinSalt != null && p.pinSalt!.isNotEmpty)
+              ? p.pinSalt!
+              : generatePinSalt(p.id);
+          p = p.copyWith(
+            pinSalt: salt,
+            pinHash: computeSaltedPinHash(p.pin!, salt),
+            isAdultUnlocked: false,
+          );
+        } else {
+          p = p.copyWith(isAdultUnlocked: false);
+        }
+        parsedRemote.add(p);
+      } catch (_) {}
+    }
+    if (parsedRemote.isEmpty) return null;
+
+    final localProfiles = List<FloxProfile>.from(await loadProfiles());
+    final List<FloxProfile> merged;
+
+    if (hasOnlyUntouchedDefaultProfiles(localProfiles)) {
+      merged = parsedRemote;
+    } else {
+      merged = List<FloxProfile>.from(localProfiles);
+      for (final remote in parsedRemote) {
+        final remoteLowerName = remote.name.trim().toLowerCase();
+        var idx = merged.indexWhere((l) => l.id == remote.id);
+        if (idx < 0 && remoteLowerName.isNotEmpty) {
+          idx = merged.indexWhere(
+            (l) => l.name.trim().toLowerCase() == remoteLowerName,
+          );
+        }
+        if (idx >= 0) {
+          final local = merged[idx];
+          merged[idx] = local.copyWith(
+            name: remote.name,
+            tag: remote.tag,
+            role: remote.role,
+            pin: remote.hasPin ? remote.pin : local.pin,
+            pinSalt: remote.hasPin ? remote.pinSalt : local.pinSalt,
+            pinHash: remote.hasPin ? remote.pinHash : local.pinHash,
+            isDisabled: remote.isDisabled,
+            isAdultUnlocked: false,
+            color1Value: remote.color1Value,
+            color2Value: remote.color2Value,
+            iconCodePoint: remote.iconCodePoint,
+            avatarId: remote.avatarId,
+            customAvatarPath: remote.customAvatarPath,
+            pagesConfig: remote.pagesConfig,
+            abilities: remote.abilities,
+            allowedAddonIds: remote.allowedAddonIds,
+            allowedConnectionIds: remote.allowedConnectionIds,
+            lockOnResume: remote.lockOnResume,
+            autoLockMinutes: remote.autoLockMinutes,
+          );
+        } else {
+          merged.add(remote);
+        }
+      }
+    }
+
+    final prefs = await SharedPreferences.getInstance();
+    final hint = (activeProfileIdHint ?? '').trim();
+    if (hint.isNotEmpty && merged.any((p) => p.id == hint)) {
+      activeProfileId = hint;
+      await prefs.setString(_lastProfileIdKey, activeProfileId);
+    } else if (!merged.any((p) => p.id == activeProfileId) &&
+        merged.isNotEmpty) {
+      activeProfileId = merged.first.id;
+      await prefs.setString(_lastProfileIdKey, activeProfileId);
+    }
+
+    await saveProfiles(merged, triggerCloudSync: false);
+    return activeProfileNotifier.value;
+  }
+
+  /// Reloads `SharedPreferences` from disk and refreshes in-memory profile state,
+  /// `activeProfileNotifier`, `profilesListNotifier`, and `ParentalControlService`.
+  static Future<void> reloadFromDisk() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
+    final profiles = await loadProfiles();
+    final savedId = prefs.getString(_lastProfileIdKey) ?? activeProfileId;
+    if (profiles.any((p) => p.id == savedId)) {
+      activeProfileId = savedId;
+    } else if (profiles.isNotEmpty) {
+      activeProfileId = profiles.first.id;
+    }
+    profilesListNotifier.value = List<FloxProfile>.from(profiles);
+    _emitActiveProfile(forceNotify: true);
   }
 }

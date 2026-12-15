@@ -13,6 +13,15 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.2.29',
+      title: 'Cloud Vault Profile & PIN Lock Sync (Fire TV ↔ Web)',
+      changes: [
+        'Added pull-before-push protection on Firebase Cloud Vault sign-in using server-first Firestore reads (GetOptions(source: Source.server) with offline cache fallback) so fresh Web sessions never overwrite Fire TV backups',
+        'Serialized the full FLOX profiles list (ID, name, avatar/colors, isKids, and salted/hashed PIN lock fields) plus active parental control settings into apps/flox and merged remote profiles by ID/name during Pull Now',
+        'Reloaded SharedPreferences from disk and notified activeProfileNotifier, profilesListNotifier, and ParentalControlService immediately after Pull Now so the Welcome badge and Settings → Profiles update without a browser refresh',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.2.28',
       title: 'Firebase Hosting Migration (flox-tv.web.app)',
       changes: [

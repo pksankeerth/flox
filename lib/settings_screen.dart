@@ -3785,7 +3785,11 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
       context: context,
       builder: (ctx) => FloxFirebaseVaultDialog(
         onStateChanged: () {
-          if (mounted) setState(() {});
+          if (mounted) {
+            setState(() {
+              _activeProfile = FloxProfileStorage.activeProfileNotifier.value;
+            });
+          }
         },
         onShowMessage: (ok, message) {
           if (!mounted) return;
@@ -4683,66 +4687,83 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
   }
 
   Widget buildProfilesPane() {
-    final profileName = _activeProfile?.name ?? 'Admin';
-    return ListView(
-      children: [
-        const Text(
-          'PROFILES',
-          style: TextStyle(
-            color: _tvAccent,
-            fontSize: FloxTypography.badgeSize,
-            fontWeight: FontWeight.w800,
-            letterSpacing: 1.4,
-          ),
-        ),
-        const SizedBox(height: 4),
-        const Text(
-          'One device, many viewers.',
-          style: TextStyle(
-            color: Colors.white,
-            fontSize: FloxTypography.sectionHeaderSize,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-        const SizedBox(height: 16),
-        _ProfileActionTile(
-          icon: Icons.badge_outlined,
-          title: 'Profiles',
-          subtitle: 'Who can use this device',
-          onTap: () => _openProfilesScreen(),
-        ),
-        const SizedBox(height: 10),
-        _ProfileActionTile(
-          icon: Icons.person_add_alt_1_outlined,
-          title: 'Add a profile',
-          subtitle: 'Admin, Member or Kid',
-          onTap: () => _openProfilesScreen(startInCreate: true),
-        ),
-        const SizedBox(height: 10),
-        _ProfileActionTile(
-          icon: Icons.edit_outlined,
-          title: 'Edit this profile',
-          subtitle: 'Name, avatar, PIN & access ($profileName)',
-          onTap: _editCurrentProfileDialog,
-        ),
-        const SizedBox(height: 10),
-        ListenableBuilder(
-          listenable: FloxFirebaseVaultService.instance,
-          builder: (_, _) {
-            final vault = FloxFirebaseVaultService.instance;
-            return _ProfileActionTile(
-              icon: vault.isSignedIn
-                  ? Icons.cloud_done_rounded
-                  : Icons.cloud_sync_rounded,
-              title: 'Shared Cloud Account (Firebase)',
-              subtitle: vault.isSignedIn
-                  ? 'Signed in as ${vault.signedInEmail} • Synced across FLOX, OmniStreamTV & FluxHub'
-                  : 'Sign in with Email & Password to auto-sync connections & profile',
-              onTap: _openFirebaseVaultDialog,
+    return ValueListenableBuilder<FloxProfile?>(
+      valueListenable: FloxProfileStorage.activeProfileNotifier,
+      builder: (_, activeFromNotifier, _) {
+        final profileName =
+            activeFromNotifier?.name ?? _activeProfile?.name ?? 'Admin';
+        return ValueListenableBuilder<List<FloxProfile>>(
+          valueListenable: FloxProfileStorage.profilesListNotifier,
+          builder: (_, syncedProfiles, _) {
+            final profileCount = syncedProfiles.isNotEmpty
+                ? syncedProfiles.length
+                : FloxProfileStorage.cachedProfiles.length;
+            final countLabel = profileCount > 0
+                ? 'Who can use this device ($profileCount profiles)'
+                : 'Who can use this device';
+            return ListView(
+              children: [
+                const Text(
+                  'PROFILES',
+                  style: TextStyle(
+                    color: _tvAccent,
+                    fontSize: FloxTypography.badgeSize,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 1.4,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'One device, many viewers.',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: FloxTypography.sectionHeaderSize,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                _ProfileActionTile(
+                  icon: Icons.badge_outlined,
+                  title: 'Profiles',
+                  subtitle: countLabel,
+                  onTap: () => _openProfilesScreen(),
+                ),
+                const SizedBox(height: 10),
+                _ProfileActionTile(
+                  icon: Icons.person_add_alt_1_outlined,
+                  title: 'Add a profile',
+                  subtitle: 'Admin, Member or Kid',
+                  onTap: () => _openProfilesScreen(startInCreate: true),
+                ),
+                const SizedBox(height: 10),
+                _ProfileActionTile(
+                  icon: Icons.edit_outlined,
+                  title: 'Edit this profile',
+                  subtitle: 'Name, avatar, PIN & access ($profileName)',
+                  onTap: _editCurrentProfileDialog,
+                ),
+                const SizedBox(height: 10),
+                ListenableBuilder(
+                  listenable: FloxFirebaseVaultService.instance,
+                  builder: (_, _) {
+                    final vault = FloxFirebaseVaultService.instance;
+                    return _ProfileActionTile(
+                      icon: vault.isSignedIn
+                          ? Icons.cloud_done_rounded
+                          : Icons.cloud_sync_rounded,
+                      title: 'Shared Cloud Account (Firebase)',
+                      subtitle: vault.isSignedIn
+                          ? 'Signed in as ${vault.signedInEmail} • Synced across FLOX, OmniStreamTV & FluxHub'
+                          : 'Sign in with Email & Password to auto-sync connections & profile',
+                      onTap: _openFirebaseVaultDialog,
+                    );
+                  },
+                ),
+              ],
             );
           },
-        ),
-      ],
+        );
+      },
     );
   }
 
