@@ -13,6 +13,15 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.2.28',
+      title: 'Firebase Hosting Migration (flox-tv.web.app)',
+      changes: [
+        'Configured Firebase Hosting locked exclusively to site flox-tv (https://flox-tv.web.app) via .firebaserc and firebase.json in project my-streaming-apps-cloud',
+        'Ported web/_headers cache-control rules to firebase.json (no-cache on index.html, version.json, flutter_service_worker.js, flutter_bootstrap.js, and manifest.json; immutable long-term caching on hashed JS/WASM/font/image assets)',
+        'Added optional Firebase Hosting auto-deploy step in .github/workflows/release.yml guarded by secrets.FIREBASE_SERVICE_ACCOUNT',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.2.27',
       title: 'Live IPTV & Sports HUB Playback Buffering & Connection-Lock Fix',
       changes: [

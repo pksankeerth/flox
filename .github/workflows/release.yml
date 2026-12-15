@@ -136,6 +136,21 @@ jobs:
         with:
           path: build/web
 
+      - name: Build Flutter Web for Firebase Hosting
+        if: ${{ secrets.FIREBASE_SERVICE_ACCOUNT != '' }}
+        run: |
+          flutter build web --release --no-pub
+          cp -f web/version.json build/web/version.json
+
+      - name: Deploy to Firebase Hosting (flox-tv.web.app)
+        if: ${{ secrets.FIREBASE_SERVICE_ACCOUNT != '' }}
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > /tmp/firebase-sa.json
+          GOOGLE_APPLICATION_CREDENTIALS=/tmp/firebase-sa.json npx --yes firebase-tools deploy --only hosting:flox --project my-streaming-apps-cloud
+          rm -f /tmp/firebase-sa.json
+
   publish-release:
     needs: [build-apk, build-web]
     runs-on: ubuntu-latest

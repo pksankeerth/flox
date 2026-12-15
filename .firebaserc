@@ -1,0 +1,14 @@
+{
+  "projects": {
+    "default": "my-streaming-apps-cloud"
+  },
+  "targets": {
+    "my-streaming-apps-cloud": {
+      "hosting": {
+        "flox": [
+          "flox-tv"
+        ]
+      }
+    }
+  }
+}
