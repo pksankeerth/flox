@@ -1,11 +1,11 @@
 {
   "app_name": "FLOX",
-  "version": "1.2.37",
-  "build_number": "66",
-  "buildNumber": 66,
+  "version": "1.2.38",
+  "build_number": "67",
+  "buildNumber": 67,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.37+66/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.37+66/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.37+66/app-release.apk",
-  "notes": "v1.2.37+66: Wave 2 Player & Subtitles: separate Live IPTV vs. VOD buffer profiles (18s live watchdog, direct D-Pad VOD seek), zero-prompt automatic VOD & IPTV subtitles/CC, isolated Resume/Dismiss FocusScope, and shrink-wrapped centered player control bar."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.38+67/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.38+67/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.38+67/app-release.apk",
+  "notes": "v1.2.38+67: Wave 3 IPTV & SportsHub: Live-only 2-frame IPTV screen rebuild (top filters + 2 full-height frames, no EPG), background Multi-Provider Xtream VOD Harvester (PrimeHub, Flix Stream, and all saved providers), and SportsHub team/broadcaster logos, points-table standings, and full team stats."
 }

@@ -324,12 +324,16 @@ class _SportsMatchDetailScreenState extends State<SportsMatchDetailScreen> {
                       _buildLiveChannelVerificationSection(),
                       const SizedBox(height: 22),
 
-                      // Team Comparison Stats
+                      // Team Comparison Stats & Points-Table Standings
                       if (_loadingDetails)
-                        _buildLoadingCard('Loading ESPN match stats & rosters...')
+                        _buildLoadingCard('Loading match stats, standings & rosters...')
                       else ...[
                         if (_detail != null && _detail!.teamStats.isNotEmpty) ...[
                           _buildTeamStatsSection(_detail!.teamStats),
+                          const SizedBox(height: 22),
+                        ],
+                        if (_detail != null && _detail!.standings.isNotEmpty) ...[
+                          _buildStandingsSection(_detail!),
                           const SizedBox(height: 22),
                         ],
                         _buildRosterSection(),
@@ -486,7 +490,9 @@ class _SportsMatchDetailScreenState extends State<SportsMatchDetailScreen> {
                       Expanded(
                         child: _buildTeamHeroColumn(
                           name: f.awayTeam,
-                          badge: f.awayBadge,
+                          badge: (_detail?.resolvedAwayBadge.isNotEmpty ?? false)
+                              ? _detail!.resolvedAwayBadge
+                              : f.awayBadge,
                           record: f.awayRecord,
                           score: f.awayScore,
                           accent: awayColor,
@@ -552,7 +558,9 @@ class _SportsMatchDetailScreenState extends State<SportsMatchDetailScreen> {
                       Expanded(
                         child: _buildTeamHeroColumn(
                           name: f.homeTeam,
-                          badge: f.homeBadge,
+                          badge: (_detail?.resolvedHomeBadge.isNotEmpty ?? false)
+                              ? _detail!.resolvedHomeBadge
+                              : f.homeBadge,
                           record: f.homeRecord,
                           score: f.homeScore,
                           accent: homeColor,
@@ -562,18 +570,25 @@ class _SportsMatchDetailScreenState extends State<SportsMatchDetailScreen> {
                       ),
                     ],
                   ),
-                  if (venue.isNotEmpty || networks.isNotEmpty) ...[
+                  if (venue.isNotEmpty ||
+                      networks.isNotEmpty ||
+                      (_detail?.tossInfo.isNotEmpty ?? false) ||
+                      (_detail?.sessionInfo.isNotEmpty ?? false)) ...[
                     const SizedBox(height: 16),
                     Wrap(
                       spacing: 10,
                       runSpacing: 8,
                       alignment: WrapAlignment.center,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         if (venue.isNotEmpty)
                           _infoChip(Icons.location_on_outlined, venue),
-                        if (networks.isNotEmpty)
-                          _infoChip(Icons.live_tv_rounded,
-                              'TV: ${networks.take(4).join(', ')}'),
+                        if (_detail?.tossInfo.isNotEmpty ?? false)
+                          _infoChip(Icons.toll_rounded, _detail!.tossInfo),
+                        if (_detail?.sessionInfo.isNotEmpty ?? false)
+                          _infoChip(Icons.schedule_rounded, _detail!.sessionInfo),
+                        for (final net in networks.take(5))
+                          BroadcasterLogoBadge(network: net, compact: false),
                       ],
                     ),
                   ],
@@ -1025,6 +1040,157 @@ class _SportsMatchDetailScreenState extends State<SportsMatchDetailScreen> {
                       ),
                     ),
                   ),
+                ],
+              ),
+            );
+          }),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStandingsSection(SportsMatchDetailData detail) {
+    final rows = detail.standings;
+    if (rows.isEmpty) return const SizedBox.shrink();
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: _cardBg,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.leaderboard_rounded, color: _accentCyan, size: 20),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  detail.standingsTitle.isNotEmpty
+                      ? detail.standingsTitle
+                      : 'Points Table / Standings',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.05),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Row(
+              children: [
+                const SizedBox(
+                  width: 28,
+                  child: Text('#', style: TextStyle(color: Colors.white54, fontSize: 11.5, fontWeight: FontWeight.w800)),
+                ),
+                const Expanded(
+                  child: Text('TEAM', style: TextStyle(color: Colors.white54, fontSize: 11.5, fontWeight: FontWeight.w800)),
+                ),
+                for (final col in const ['P', 'W', 'L', 'PTS', 'DIFF'])
+                  SizedBox(
+                    width: col == 'DIFF' ? 54 : 40,
+                    child: Text(
+                      col,
+                      textAlign: TextAlign.right,
+                      style: const TextStyle(
+                        color: Colors.white54,
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 4),
+          ...rows.take(14).map((r) {
+            return Container(
+              margin: const EdgeInsets.only(top: 3),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+              decoration: BoxDecoration(
+                color: r.isHighlighted
+                    ? _accentCyan.withValues(alpha: 0.14)
+                    : Colors.transparent,
+                borderRadius: BorderRadius.circular(8),
+                border: r.isHighlighted
+                    ? Border.all(color: _accentCyan.withValues(alpha: 0.5))
+                    : null,
+              ),
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: 28,
+                    child: Text(
+                      '${r.rank}',
+                      style: TextStyle(
+                        color: r.isHighlighted ? _accentCyan : Colors.white70,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: Row(
+                      children: [
+                        if (r.teamBadge.isNotEmpty) ...[
+                          TeamLogoWidget(
+                            logoUrl: r.teamBadge,
+                            teamName: r.teamName,
+                            accentColor: r.isHighlighted ? _accentCyan : Colors.white38,
+                            size: 20,
+                            padding: 2,
+                            showGlow: false,
+                          ),
+                          const SizedBox(width: 8),
+                        ],
+                        Expanded(
+                          child: Text(
+                            r.teamName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 12.5,
+                              fontWeight: r.isHighlighted ? FontWeight.w900 : FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  for (final val in [
+                    (text: r.played, w: 40.0, bold: false),
+                    (text: r.won, w: 40.0, bold: false),
+                    (text: r.lost, w: 40.0, bold: false),
+                    (text: r.points, w: 40.0, bold: true),
+                    (text: r.nrrOrDiff, w: 54.0, bold: false),
+                  ])
+                    SizedBox(
+                      width: val.w,
+                      child: Text(
+                        val.text,
+                        textAlign: TextAlign.right,
+                        style: TextStyle(
+                          color: val.bold
+                              ? (r.isHighlighted ? _accentCyan : Colors.white)
+                              : Colors.white70,
+                          fontSize: 12,
+                          fontWeight: val.bold ? FontWeight.w900 : FontWeight.w600,
+                        ),
+                      ),
+                    ),
                 ],
               ),
             );

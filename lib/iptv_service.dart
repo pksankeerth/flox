@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart'
         defaultTargetPlatform,
         kIsWeb;
 import 'package:path/path.dart' as p;
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart';
 import 'iptv_ingestion.dart';
 import 'services/parental_control_service.dart';
@@ -92,6 +93,8 @@ class FloxVodItem {
   final String xtreamStreamId;
   final String xtreamSeriesId;
   final String customHeader;
+  final String tmdbId;
+  final String mediaClass; // 'Movies' | 'Series' | 'Soap' | 'Shows'
   final bool isHidden;
 
   const FloxVodItem({
@@ -117,6 +120,8 @@ class FloxVodItem {
     this.xtreamStreamId = '',
     this.xtreamSeriesId = '',
     this.customHeader = '',
+    this.tmdbId = '',
+    this.mediaClass = '',
     this.isHidden = false,
   });
 
@@ -146,6 +151,8 @@ class FloxVodItem {
       xtreamStreamId: (row['xtream_stream_id'] ?? '').toString(),
       xtreamSeriesId: (row['xtream_series_id'] ?? '').toString(),
       customHeader: (row['custom_header'] ?? '').toString(),
+      tmdbId: (row['tmdb_id'] ?? '').toString(),
+      mediaClass: (row['media_class'] ?? '').toString(),
       isHidden: ((row['is_hidden'] as num?)?.toInt() ?? 0) == 1,
     );
   }
@@ -455,6 +462,85 @@ List<Map<String, Object?>> _parseXtreamLiveSqlRowsIsolate(Map<String, Object> ar
   return rows;
 }
 
+/// Strips Xtream provider prefixes, language/country tags, and quality brackets
+/// (`4K |`, `FHD`, `EN -`, `IN:`, `[MULTI-SUB]`, `[4K]`, `(CAM)`, etc.)
+/// so VOD metadata and TMDB matching resolve cleanly without altering raw titles unnecessarily.
+String normalizeVodTitle(String raw) {
+  var s = raw.trim();
+  if (s.isEmpty) return s;
+
+  // Strip repeated leading provider/quality/language prefixes like "4K | ", "EN - ", "IN: ", "FHD "
+  final prefixRegex = RegExp(
+    r'^(?:\s*(?:4K|8K|UHD|FHD|HD|SD|CAM|TS|HDR|DOLBY|ATMOS|HEVC|H\.?265|EN|ENG|IN|IND|HI|HIN|US|USA|UK|CA|AU|AR|TR|PK|FR|ES|DE|MULTI[\s\-_]?SUB|SUB|DUB)\s*(?:\||:|\-|•|\/)\s*)+',
+    caseSensitive: false,
+  );
+  s = s.replaceFirst(prefixRegex, '');
+
+  // Strip bracketed or parenthesized provider/quality/subtitle tags
+  final bracketTags = RegExp(
+    r'\[(?:4K|8K|UHD|FHD|HD|SD|CAM|HDCAM|TS|HDR|HEVC|MULTI[\s\-_]?SUB|SUB|DUB|ENG|HIN|RAW|NEW|WEB[\s\-_]?DL|BLURAY|BDRIP)[^\]]*\]'
+    r'|\((?:4K|8K|UHD|FHD|HD|SD|CAM|HDCAM|TS|HDR|HEVC|MULTI[\s\-_]?SUB|SUB|DUB|WEB[\s\-_]?DL|BLURAY|BDRIP)\)',
+    caseSensitive: false,
+  );
+  s = s.replaceAll(bracketTags, ' ');
+
+  // Strip standalone trailing quality tokens (e.g. "Movie Title 4K UHD")
+  final trailingQuality = RegExp(
+    r'(?:\s+(?:4K|8K|UHD|FHD|HDR10|DV|HEVC|MULTI[\s\-_]?SUB))+$',
+    caseSensitive: false,
+  );
+  s = s.replaceFirst(trailingQuality, '');
+
+  s = s.replaceAll(RegExp(r'\s{2,}'), ' ').trim();
+  s = s.replaceFirst(RegExp(r'^[\|\:\-]+\s*'), '').trim();
+  return s.isEmpty ? raw.trim() : s;
+}
+
+/// Classifies an Xtream VOD entry into `Movies`, `Series`, `Soap`, or `Shows`.
+String classifyVodMediaType({
+  required String defaultClass,
+  required String name,
+  required String group,
+  required String genre,
+}) {
+  final haystack = '${group.toLowerCase()} ${genre.toLowerCase()} ${name.toLowerCase()}';
+  if (haystack.contains('soap') ||
+      haystack.contains('telenovela') ||
+      haystack.contains('daily serial') ||
+      haystack.contains('indian serial') ||
+      haystack.contains('hindi serial') ||
+      haystack.contains('pakistani drama') ||
+      haystack.contains('turkish drama') ||
+      haystack.contains('tamil serial') ||
+      haystack.contains('telugu serial')) {
+    return 'Soap';
+  }
+  if (haystack.contains('talk show') ||
+      haystack.contains('reality') ||
+      haystack.contains('game show') ||
+      haystack.contains('late night') ||
+      haystack.contains('variety') ||
+      haystack.contains('stand-up') ||
+      haystack.contains('standup') ||
+      haystack.contains('tv show') ||
+      haystack.contains('shows') ||
+      haystack.contains('wwe') ||
+      haystack.contains('ufc') ||
+      haystack.contains('concert') ||
+      haystack.contains('award')) {
+    return 'Shows';
+  }
+  return defaultClass;
+}
+
+String _extractTmdbId(dynamic raw) {
+  final s = (raw ?? '').toString().trim();
+  if (s.isEmpty || s == '0' || s == 'null') return '';
+  final digits = RegExp(r'\d+').firstMatch(s)?.group(0) ?? '';
+  if (digits.isEmpty || digits == '0') return '';
+  return digits;
+}
+
 List<Map<String, Object?>> _parseXtreamVodSqlRowsIsolate(Map<String, Object> args) {
   final bytes = args['bytes'] as List<int>? ?? const [];
   final list = FloxIptvIngestionService.decodeJsonListStatic(bytes);
@@ -474,7 +560,8 @@ List<Map<String, Object?>> _parseXtreamVodSqlRowsIsolate(Map<String, Object> arg
     if (item is! Map) continue;
     final streamId = (item['stream_id'] ?? '').toString().trim();
     if (streamId.isEmpty) continue;
-    final name = (item['name'] ?? 'Movie ${i + 1}').toString().trim();
+    final rawName = (item['name'] ?? 'Movie ${i + 1}').toString().trim();
+    final name = normalizeVodTitle(rawName);
     final extRaw = (item['container_extension'] ?? 'mp4').toString().trim();
     final ext = extRaw.isEmpty ? 'mp4' : extRaw;
     final cid = (item['category_id'] ?? '').toString().trim();
@@ -486,6 +573,13 @@ List<Map<String, Object?>> _parseXtreamVodSqlRowsIsolate(Map<String, Object> arg
     final genre = (item['genre'] ?? group).toString().trim();
     final releaseDate = (item['releasedate'] ?? item['year'] ?? '').toString().trim();
     final duration = (item['duration'] ?? '').toString().trim();
+    final tmdbId = _extractTmdbId(item['tmdb'] ?? item['tmdb_id']);
+    final mediaClass = classifyVodMediaType(
+      defaultClass: 'Movies',
+      name: name,
+      group: group,
+      genre: genre,
+    );
 
     rows.add({
       'id': 'xt-$sourceLabel-vod-$streamId',
@@ -510,6 +604,8 @@ List<Map<String, Object?>> _parseXtreamVodSqlRowsIsolate(Map<String, Object> arg
       'xtream_pass': password,
       'xtream_stream_id': streamId,
       'custom_header': customHeader,
+      'tmdb_id': tmdbId,
+      'media_class': mediaClass,
       'is_hidden': 0,
       'sort_index': startOrder + i,
     });
@@ -534,7 +630,8 @@ List<Map<String, Object?>> _parseXtreamSeriesSqlRowsIsolate(Map<String, Object> 
     if (item is! Map) continue;
     final seriesId = (item['series_id'] ?? '').toString().trim();
     if (seriesId.isEmpty) continue;
-    final name = (item['name'] ?? 'Series ${i + 1}').toString().trim();
+    final rawName = (item['name'] ?? 'Series ${i + 1}').toString().trim();
+    final name = normalizeVodTitle(rawName);
     final cid = (item['category_id'] ?? '').toString().trim();
     final group = catMap[cid] ?? 'VOD Series';
     final cover = (item['cover'] ?? '').toString().trim();
@@ -551,6 +648,13 @@ List<Map<String, Object?>> _parseXtreamSeriesSqlRowsIsolate(Map<String, Object> 
     final releaseDate = (item['releaseDate'] ?? item['releasedate'] ?? item['year'] ?? '').toString().trim();
     final rating = (item['rating'] ?? item['rating_5based'] ?? '').toString().trim();
     final addedTs = int.tryParse((item['last_modified'] ?? '0').toString()) ?? 0;
+    final tmdbId = _extractTmdbId(item['tmdb'] ?? item['tmdb_id']);
+    final mediaClass = classifyVodMediaType(
+      defaultClass: 'Series',
+      name: name,
+      group: group,
+      genre: genre,
+    );
 
     rows.add({
       'id': 'xt-$sourceLabel-series-$seriesId',
@@ -572,6 +676,8 @@ List<Map<String, Object?>> _parseXtreamSeriesSqlRowsIsolate(Map<String, Object> 
       'xtream_pass': password,
       'xtream_series_id': seriesId,
       'custom_header': customHeader,
+      'tmdb_id': tmdbId,
+      'media_class': mediaClass,
       'is_hidden': 0,
       'sort_index': startOrder + i,
     });
@@ -712,12 +818,17 @@ class FloxIptvDatabase {
   static final FloxIptvDatabase instance = FloxIptvDatabase._();
 
   static const String _dbName = 'flox_iptv.db';
-  static const int _dbVersion = 2;
+  static const int _dbVersion = 3;
   static const int _batchChunkSize = 2000;
+  static const int _vodHarvestChunkSize = 400;
+  static const String _vodHarvestCacheKey = 'flox_vod_harvest_cache_v1';
+  static const String _seriesInfoCachePrefPrefix = 'flox_series_info_v1_';
 
   final ValueNotifier<int> revision = ValueNotifier<int>(0);
   final ValueNotifier<bool> isSyncing = ValueNotifier<bool>(false);
   final ValueNotifier<String> syncStatus = ValueNotifier<String>('Ready');
+  final ValueNotifier<bool> isHarvestingVod = ValueNotifier<bool>(false);
+  final ValueNotifier<String> vodHarvestStatus = ValueNotifier<String>('Idle');
 
   Database? _db;
   Future<Database?>? _openFuture;
@@ -735,6 +846,93 @@ class FloxIptvDatabase {
   final Map<String, FloxVodSeriesDetails> _seriesInfoCache = {};
   Future<({int liveCount, int vodCount, int seriesCount, int epgCount, String? error})>?
       _inFlightSync;
+  Future<({int vodCount, int seriesCount, int providerCount, String? error})>?
+      _inFlightVodHarvest;
+
+  /// Resolves ALL enabled IPTV/Xtream providers (`PrimeHub`, `Flix Stream`, and
+  /// any other saved playlists + legacy `'iptv'` connection) regardless of the
+  /// active Live TV playlist filter, so background VOD harvesting covers every
+  /// configured provider simultaneously.
+  List<({
+    IptvPlaylistSource src,
+    String base,
+    String user,
+    String pass,
+    String encUser,
+    String encPass,
+  })> resolveAllXtreamProviders() {
+    final allSources = <IptvPlaylistSource>[
+      ...FloxSettingsStore.iptvSources
+          .where((p) => p.isEnabled && p.serverOrUrl.trim().isNotEmpty),
+    ];
+    final iptvConn = FloxSettingsStore.connectionById('iptv');
+    if (iptvConn.serverUrl.trim().isNotEmpty) {
+      final normLegacy = iptvConn.serverUrl.trim().toLowerCase();
+      final alreadyIncluded = allSources.any(
+        (s) => s.serverOrUrl.trim().toLowerCase() == normLegacy,
+      );
+      if (!alreadyIncluded) {
+        final hasCreds = iptvConn.username.trim().isNotEmpty &&
+            iptvConn.password.trim().isNotEmpty;
+        allSources.add(
+          IptvPlaylistSource(
+            id: 'iptv_default',
+            loginType: hasCreds
+                ? IptvSourceLoginType.xtreamLogin
+                : IptvSourceLoginType.fromUrl,
+            name: 'IPTV Portal',
+            serverOrUrl: iptvConn.serverUrl.trim(),
+            username: iptvConn.username.trim(),
+            password: iptvConn.password.trim(),
+            isEnabled: true,
+          ),
+        );
+      }
+    }
+
+    final resolved = <({
+      IptvPlaylistSource src,
+      String base,
+      String user,
+      String pass,
+      String encUser,
+      String encPass,
+    })>[];
+    final seenKeys = <String>{};
+
+    for (final src in allSources) {
+      final extracted = FloxIptvIngestionService.extractXtreamCredentials(
+        src.serverOrUrl,
+      );
+      final hasExplicitCreds =
+          src.username.trim().isNotEmpty && src.password.trim().isNotEmpty;
+      final isXtream = src.loginType == IptvSourceLoginType.xtreamLogin ||
+          hasExplicitCreds ||
+          extracted != null;
+      if (!isXtream) continue;
+
+      final san = FloxIptvIngestionService.sanitizeXtreamInputs(
+        serverUrl: extracted != null ? extracted.baseUrl : src.serverOrUrl,
+        username:
+            hasExplicitCreds ? src.username : (extracted?.username ?? ''),
+        password:
+            hasExplicitCreds ? src.password : (extracted?.password ?? ''),
+      );
+      if (san.serverUrl.isEmpty || san.username.isEmpty) continue;
+      final dedupeKey = '${san.serverUrl.toLowerCase()}|${san.username}';
+      if (!seenKeys.add(dedupeKey)) continue;
+
+      resolved.add((
+        src: src,
+        base: san.serverUrl,
+        user: san.username,
+        pass: san.password,
+        encUser: Uri.encodeComponent(san.username),
+        encPass: Uri.encodeComponent(san.password),
+      ));
+    }
+    return resolved;
+  }
 
   /// Resolves active IPTV playlists from [FloxSettingsStore.iptvSources] OR the
   /// legacy single `'iptv'` service connection so Live TV always stays synced
@@ -864,6 +1062,8 @@ class FloxIptvDatabase {
             xtream_pass TEXT NOT NULL,
             xtream_stream_id TEXT NOT NULL,
             custom_header TEXT NOT NULL,
+            tmdb_id TEXT NOT NULL DEFAULT '',
+            media_class TEXT NOT NULL DEFAULT 'Movies',
             is_hidden INTEGER NOT NULL DEFAULT 0,
             sort_index INTEGER NOT NULL DEFAULT 0
           )
@@ -896,6 +1096,8 @@ class FloxIptvDatabase {
             xtream_pass TEXT NOT NULL,
             xtream_series_id TEXT NOT NULL,
             custom_header TEXT NOT NULL,
+            tmdb_id TEXT NOT NULL DEFAULT '',
+            media_class TEXT NOT NULL DEFAULT 'Series',
             is_hidden INTEGER NOT NULL DEFAULT 0,
             sort_index INTEGER NOT NULL DEFAULT 0
           )
@@ -971,8 +1173,25 @@ class FloxIptvDatabase {
         if (oldVersion < 2) {
           await _createV2Tables(db);
         }
+        if (oldVersion < 3) {
+          await _upgradeToV3(db);
+        }
       },
     );
+  }
+
+  Future<void> _upgradeToV3(DatabaseExecutor db) async {
+    const alters = <String>[
+      "ALTER TABLE vod_movies ADD COLUMN tmdb_id TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE vod_movies ADD COLUMN media_class TEXT NOT NULL DEFAULT 'Movies'",
+      "ALTER TABLE vod_series ADD COLUMN tmdb_id TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE vod_series ADD COLUMN media_class TEXT NOT NULL DEFAULT 'Series'",
+    ];
+    for (final sql in alters) {
+      try {
+        await db.execute(sql);
+      } catch (_) {}
+    }
   }
 
   Future<void> _createV2Tables(DatabaseExecutor db) async {
@@ -1071,6 +1290,232 @@ class FloxIptvDatabase {
         await batch.commit(noResult: true);
       }
     });
+  }
+
+  /// Replaces VOD/Series rows for a single [sourceName] in non-blocking chunks
+  /// so large multi-provider catalogs (`PrimeHub`, `Flix Stream`, etc.) never
+  /// stall UI rendering or truncate existing items from other providers.
+  Future<void> _batchReplaceProviderTable(
+    String table,
+    String sourceName,
+    List<Map<String, Object?>> rows,
+  ) async {
+    final db = await _getDb();
+    if (db == null) {
+      if (table == 'vod_movies') {
+        _memMovies.removeWhere((r) => (r['source_name'] ?? '') == sourceName);
+        _memMovies.addAll(rows);
+      } else if (table == 'vod_series') {
+        _memSeries.removeWhere((r) => (r['source_name'] ?? '') == sourceName);
+        _memSeries.addAll(rows);
+      }
+      return;
+    }
+
+    await db.delete(table, where: 'source_name = ?', whereArgs: [sourceName]);
+    for (int i = 0; i < rows.length; i += _vodHarvestChunkSize) {
+      final end = (i + _vodHarvestChunkSize < rows.length)
+          ? i + _vodHarvestChunkSize
+          : rows.length;
+      await db.transaction((txn) async {
+        final batch = txn.batch();
+        for (int j = i; j < end; j++) {
+          batch.insert(
+            table,
+            rows[j],
+            conflictAlgorithm: ConflictAlgorithm.replace,
+          );
+        }
+        await batch.commit(noResult: true);
+      });
+      await Future<void>.delayed(Duration.zero);
+    }
+  }
+
+  /// Background Multi-Provider Xtream VOD Harvester (`PrimeHub`, `Flix Stream`,
+  /// and all saved Xtream providers).
+  ///
+  /// Iterates across ALL configured Xtream providers simultaneously, fetches
+  /// `get_vod_categories`, `get_vod_streams`, `get_series_categories`, and
+  /// `get_series`, normalizes titles, preserves `tmdb_id` + `media_class`
+  /// (`Movies | Series | Soap | Shows`), and commits in non-blocking chunks
+  /// with persistent local caching (6h TTL unless [force] is true).
+  Future<({int vodCount, int seriesCount, int providerCount, String? error})>
+      harvestAllProvidersVodInBackground({
+    bool force = false,
+    Duration cacheTtl = const Duration(hours: 6),
+  }) {
+    if (_inFlightVodHarvest != null) {
+      return _inFlightVodHarvest!;
+    }
+    final fut = _executeHarvestAllProvidersVod(force: force, cacheTtl: cacheTtl);
+    _inFlightVodHarvest = fut.whenComplete(() {
+      _inFlightVodHarvest = null;
+    });
+    return _inFlightVodHarvest!;
+  }
+
+  Future<({int vodCount, int seriesCount, int providerCount, String? error})>
+      _executeHarvestAllProvidersVod({
+    required bool force,
+    required Duration cacheTtl,
+  }) async {
+    final providers = resolveAllXtreamProviders();
+    if (providers.isEmpty) {
+      return (vodCount: 0, seriesCount: 0, providerCount: 0, error: null);
+    }
+
+    isHarvestingVod.value = true;
+    vodHarvestStatus.value =
+        'Harvesting VOD across ${providers.length} provider(s)...';
+
+    int totalVod = 0;
+    int totalSeries = 0;
+    int syncedProviders = 0;
+    final errors = <String>[];
+
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final rawCache = prefs.getString(_vodHarvestCacheKey) ?? '';
+      final cacheMap = <String, dynamic>{};
+      if (rawCache.isNotEmpty) {
+        try {
+          final decoded = jsonDecode(rawCache);
+          if (decoded is Map) {
+            cacheMap.addAll(decoded.cast<String, dynamic>());
+          }
+        } catch (_) {}
+      }
+
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      final counts = await getCounts();
+      final dbHasVod = counts.movies > 0 || counts.series > 0;
+
+      final tasks = providers.map((xt) async {
+        final cacheKey = '${xt.base.toLowerCase()}|${xt.user}';
+        final entry = cacheMap[cacheKey];
+        if (!force && dbHasVod && entry is Map) {
+          final lastMs = (entry['ts'] as num?)?.toInt() ?? 0;
+          if (nowMs - lastMs < cacheTtl.inMilliseconds) {
+            totalVod += (entry['movies'] as num?)?.toInt() ?? 0;
+            totalSeries += (entry['series'] as num?)?.toInt() ?? 0;
+            return;
+          }
+        }
+
+        int pMovies = 0;
+        int pSeries = 0;
+
+        // Fetch VOD categories + streams in parallel with Series categories + streams
+        final vodFuture = () async {
+          try {
+            final vodCatMap = await _fetchXtreamCatMap(
+              '${xt.base}/player_api.php?username=${xt.encUser}&password=${xt.encPass}&action=get_vod_categories',
+              customHeader: xt.src.customHeader,
+            );
+            final res = await FloxIptvIngestionService.resilientGet(
+              '${xt.base}/player_api.php?username=${xt.encUser}&password=${xt.encPass}&action=get_vod_streams',
+              customHeader: xt.src.customHeader,
+              useStreamHeaders: true,
+              timeout: const Duration(seconds: 75),
+            );
+            if (res.statusCode == 200) {
+              final rows = await compute(_parseXtreamVodSqlRowsIsolate, <String, Object>{
+                'bytes': res.bodyBytes,
+                'catMap': vodCatMap,
+                'sourceLabel': xt.src.name,
+                'base': xt.base,
+                'pathUser': xt.encUser,
+                'pathPass': xt.encPass,
+                'username': xt.user,
+                'password': xt.pass,
+                'customHeader': xt.src.customHeader,
+                'startOrder': 0,
+              });
+              await _batchReplaceProviderTable('vod_movies', xt.src.name, rows);
+              pMovies = rows.length;
+              xt.src.movieCount = pMovies;
+            } else {
+              errors.add('${xt.src.name} VOD HTTP ${res.statusCode}');
+            }
+          } catch (e) {
+            errors.add('${xt.src.name} VOD: $e');
+          }
+        }();
+
+        final seriesFuture = () async {
+          try {
+            final seriesCatMap = await _fetchXtreamCatMap(
+              '${xt.base}/player_api.php?username=${xt.encUser}&password=${xt.encPass}&action=get_series_categories',
+              customHeader: xt.src.customHeader,
+            );
+            final res = await FloxIptvIngestionService.resilientGet(
+              '${xt.base}/player_api.php?username=${xt.encUser}&password=${xt.encPass}&action=get_series',
+              customHeader: xt.src.customHeader,
+              useStreamHeaders: true,
+              timeout: const Duration(seconds: 75),
+            );
+            if (res.statusCode == 200) {
+              final rows = await compute(_parseXtreamSeriesSqlRowsIsolate, <String, Object>{
+                'bytes': res.bodyBytes,
+                'catMap': seriesCatMap,
+                'sourceLabel': xt.src.name,
+                'base': xt.base,
+                'username': xt.user,
+                'password': xt.pass,
+                'customHeader': xt.src.customHeader,
+                'startOrder': 0,
+              });
+              await _batchReplaceProviderTable('vod_series', xt.src.name, rows);
+              pSeries = rows.length;
+              xt.src.seriesCount = pSeries;
+            } else {
+              errors.add('${xt.src.name} Series HTTP ${res.statusCode}');
+            }
+          } catch (e) {
+            errors.add('${xt.src.name} Series: $e');
+          }
+        }();
+
+        await Future.wait([vodFuture, seriesFuture]);
+
+        if (pMovies > 0 || pSeries > 0) {
+          syncedProviders++;
+          totalVod += pMovies;
+          totalSeries += pSeries;
+          cacheMap[cacheKey] = <String, dynamic>{
+            'ts': nowMs,
+            'name': xt.src.name,
+            'movies': pMovies,
+            'series': pSeries,
+          };
+        }
+      });
+
+      await Future.wait(tasks);
+      await prefs.setString(_vodHarvestCacheKey, jsonEncode(cacheMap));
+      if (syncedProviders > 0) {
+        revision.value++;
+      }
+      vodHarvestStatus.value =
+          'VOD ready: $totalVod movies, $totalSeries series across ${providers.length} providers';
+      return (
+        vodCount: totalVod,
+        seriesCount: totalSeries,
+        providerCount: providers.length,
+        error: errors.isEmpty ? null : errors.join(' • '),
+      );
+    } catch (e) {
+      vodHarvestStatus.value = 'VOD harvest error: $e';
+      return (
+        vodCount: totalVod,
+        seriesCount: totalSeries,
+        providerCount: providers.length,
+        error: e.toString(),
+      );
+    } finally {
+      isHarvestingVod.value = false;
+    }
   }
 
   /// Alias matching [syncConfiguredSources] for auto-hydrating active playlists
@@ -1687,6 +2132,7 @@ class FloxIptvDatabase {
   Future<({List<IptvChannelEntry> channels, int total})> queryLiveChannels({
     String group = 'All',
     String providerName = '',
+    String country = 'All Countries',
     bool favoritesOnly = false,
     bool recentlyWatchedOnly = false,
     bool sportsOnly = false,
@@ -1723,11 +2169,16 @@ class FloxIptvDatabase {
     }
 
     String regionCode = '';
-    if (sportsOnly && sportsRegion != 'All Regions') {
-      regionCode = switch (sportsRegion) {
+    final effectiveRegion = (country.isNotEmpty &&
+            country != 'All' &&
+            country != 'All Countries')
+        ? country
+        : (sportsOnly && sportsRegion != 'All Regions' ? sportsRegion : '');
+    if (effectiveRegion.isNotEmpty) {
+      regionCode = switch (effectiveRegion) {
         'India' => 'IN',
         'Global' => 'GLOBAL',
-        _ => sportsRegion.toUpperCase(),
+        _ => effectiveRegion.toUpperCase(),
       };
     }
 
@@ -1753,15 +2204,15 @@ class FloxIptvDatabase {
       if (recentlyWatchedOnly) {
         list = list.where((r) => _memHistory.containsKey(r['id'])).toList();
       }
+      if (regionCode.isNotEmpty) {
+        list = list
+            .where((r) => (r['region_tag'] ?? '') == regionCode)
+            .toList();
+      }
       if (sportsOnly) {
         list = list
             .where((r) => (r['sports_tags'] ?? '').toString().contains('SPORTS'))
             .toList();
-        if (regionCode.isNotEmpty) {
-          list = list
-              .where((r) => (r['region_tag'] ?? '') == regionCode)
-              .toList();
-        }
         if (leagueToken.isNotEmpty) {
           list = list
               .where((r) => (r['sports_tags'] ?? '').toString().contains(leagueToken))
@@ -1799,12 +2250,12 @@ class FloxIptvDatabase {
     if (recentlyWatchedOnly) {
       whereParts.add("id IN (SELECT item_id FROM watch_history WHERE kind = 'live')");
     }
+    if (regionCode.isNotEmpty) {
+      whereParts.add('region_tag = ?');
+      args.add(regionCode);
+    }
     if (sportsOnly) {
       whereParts.add("sports_tags LIKE '%SPORTS%'");
-      if (regionCode.isNotEmpty) {
-        whereParts.add('region_tag = ?');
-        args.add(regionCode);
-      }
       if (leagueToken.isNotEmpty) {
         whereParts.add('sports_tags LIKE ?');
         args.add('%$leagueToken%');
@@ -2254,7 +2705,8 @@ class FloxIptvDatabase {
     );
   }
 
-  /// Fetches Xtream `get_series_info` seasons + episodes for a Provider Series item.
+  /// Fetches Xtream `get_series_info` seasons + episodes for a Provider Series item,
+  /// using in-memory + persistent [SharedPreferences] caching.
   Future<FloxVodSeriesDetails> fetchSeriesDetails(FloxVodItem series) async {
     final cached = _seriesInfoCache[series.id];
     if (cached != null && cached.seasons.isNotEmpty) return cached;
@@ -2271,16 +2723,29 @@ class FloxIptvDatabase {
         final encUser = Uri.encodeComponent(series.xtreamUsername);
         final encPass = Uri.encodeComponent(series.xtreamPassword);
         final encSid = Uri.encodeComponent(series.xtreamSeriesId);
-        final url =
-            '${series.xtreamBaseUrl}/player_api.php?username=$encUser&password=$encPass&action=get_series_info&series_id=$encSid';
-        final res = await FloxIptvIngestionService.resilientGet(
-          url,
-          customHeader: series.customHeader,
-          useStreamHeaders: true,
-          timeout: const Duration(seconds: 25),
-        );
-        if (res.statusCode == 200) {
-          final decoded = jsonDecode(utf8.decode(res.bodyBytes, allowMalformed: true));
+        final prefKey = '$_seriesInfoCachePrefPrefix${series.id}';
+        final prefs = await SharedPreferences.getInstance();
+        String rawJson = prefs.getString(prefKey) ?? '';
+
+        if (rawJson.isEmpty) {
+          final url =
+              '${series.xtreamBaseUrl}/player_api.php?username=$encUser&password=$encPass&action=get_series_info&series_id=$encSid';
+          final res = await FloxIptvIngestionService.resilientGet(
+            url,
+            customHeader: series.customHeader,
+            useStreamHeaders: true,
+            timeout: const Duration(seconds: 25),
+          );
+          if (res.statusCode == 200) {
+            rawJson = utf8.decode(res.bodyBytes, allowMalformed: true);
+            if (rawJson.length < 512000) {
+              unawaited(prefs.setString(prefKey, rawJson));
+            }
+          }
+        }
+
+        if (rawJson.isNotEmpty) {
+          final decoded = jsonDecode(rawJson);
           if (decoded is Map) {
             final info = decoded['info'];
             if (info is Map) {

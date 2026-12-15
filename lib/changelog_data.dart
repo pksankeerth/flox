@@ -13,6 +13,15 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.2.38',
+      title: 'Wave 3 Live-Only IPTV, Multi-Provider VOD Harvester & SportsHub Pro',
+      changes: [
+        'Rebuilt the IPTV screen into a live-only 2-frame layout with top filters (Provider, Country, Category/Group, Favorites/Recents, FloxSearchBar) and 2 full-height side-by-side frames (Channel List + Live Preview), removing EPG rows',
+        'Added background Multi-Provider Xtream VOD Harvester syncing PrimeHub, Flix Stream, and all saved providers in non-blocking chunks with persistent local caching, title normalization, TMDB ID extraction, and Movies/Series/Soap/Shows classification',
+        'Upgraded SportsHub with TheSportsDB + regional/cricket-board team crests, crisp global broadcaster/EPG network badges (Willow, Star Sports, Sky Sports, Fox Cricket, ESPN, TNT), points-table standings, toss/venue/session status, and full team stats',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.2.37',
       title: 'Wave 2 Player Buffering, Zero-Prompt Subtitles & Focus Polish',
       changes: [

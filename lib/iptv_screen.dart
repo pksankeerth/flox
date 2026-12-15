@@ -114,13 +114,14 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
 
   // Filter state
   String _selectedProvider = 'All';
+  String _selectedCountry = 'All Countries';
   String _selectedGroup = 'All';
   bool _favoritesOnly = false;
+  bool _recentsOnly = false;
   bool _sportsOnly = false;
   String _sportsRegion = 'All Regions';
   String _sportsLeague = 'All Sports';
   String _searchQuery = '';
-  bool _showSearchInput = false;
 
   // Paginated SQLite data
   List<({String providerName, int count})> _providers = const [];
@@ -134,14 +135,13 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
   // Active selection & preview
   IptvChannelEntry? _focusedChannel;
   IptvChannelEntry? _previewChannel;
-  List<FloxEpgProgram> _epgSchedule = const [];
-  bool _loadingEpg = false;
   bool _isFullscreenPushed = false;
+  bool _initialFocusRequested = false;
   String _clockLabel = '';
-  int _epgSeq = 0;
 
   final ScrollController _channelScroll = ScrollController();
   final TextEditingController _searchCtrl = TextEditingController();
+  final FocusNode _searchFocusNode = FocusNode(debugLabel: 'flox_live_search');
   final FocusNode _firstChannelFocus = FocusNode(debugLabel: 'flox_live_first_ch');
   final FocusNode _firstGroupDrawerFocus =
       FocusNode(debugLabel: 'flox_drawer_groups_first');
@@ -177,6 +177,7 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
     _clockTimer?.cancel();
     _channelScroll.dispose();
     _searchCtrl.dispose();
+    _searchFocusNode.dispose();
     _firstChannelFocus.dispose();
     _firstGroupDrawerFocus.dispose();
     _drawerModeLiveFocus.dispose();
@@ -305,7 +306,9 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
       _db.queryLiveChannels(
         group: _selectedGroup,
         providerName: _selectedProvider,
+        country: _selectedCountry,
         favoritesOnly: _favoritesOnly,
+        recentlyWatchedOnly: _recentsOnly,
         sportsOnly: _sportsOnly,
         sportsRegion: _sportsRegion,
         sportsLeague: _sportsLeague,
@@ -342,8 +345,13 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
     if (resetScroll && _channelScroll.hasClients) {
       _channelScroll.jumpTo(0);
     }
-    if (_focusedChannel != null) {
-      unawaited(_loadEpgForChannel(_focusedChannel!));
+    if (!_initialFocusRequested && _channels.isNotEmpty && _drawerStep == 0) {
+      _initialFocusRequested = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _drawerStep == 0 && _firstChannelFocus.canRequestFocus) {
+          _firstChannelFocus.requestFocus();
+        }
+      });
     }
   }
 
@@ -353,7 +361,9 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
     final page = await _db.queryLiveChannels(
       group: _selectedGroup,
       providerName: _selectedProvider,
+      country: _selectedCountry,
       favoritesOnly: _favoritesOnly,
+      recentlyWatchedOnly: _recentsOnly,
       sportsOnly: _sportsOnly,
       sportsRegion: _sportsRegion,
       sportsLeague: _sportsLeague,
@@ -369,23 +379,11 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
     });
   }
 
-  Future<void> _loadEpgForChannel(IptvChannelEntry channel) async {
-    final seq = ++_epgSeq;
-    setState(() => _loadingEpg = true);
-    final list = await _db.queryChannelEpgSchedule(channel, limit: 16);
-    if (!mounted || seq != _epgSeq) return;
-    setState(() {
-      _epgSchedule = list;
-      _loadingEpg = false;
-    });
-  }
-
   Future<void> _playChannelInPreview(IptvChannelEntry ch) async {
     setState(() {
       _previewChannel = ch;
       _focusedChannel = ch;
     });
-    unawaited(_loadEpgForChannel(ch));
 
     // Persist last watched & recent channel history cleanly
     unawaited(
@@ -469,7 +467,6 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
                 _previewChannel = switched;
                 _focusedChannel = switched;
               });
-              unawaited(_loadEpgForChannel(switched));
             }
           },
         ),
@@ -571,21 +568,25 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
 
   String get _activeCategoryHeading {
     if (_favoritesOnly) return 'Favorites';
+    if (_recentsOnly) return 'Recents';
     if (_sportsOnly) {
       final parts = ['Sports'];
       if (_sportsRegion != 'All Regions') parts.add(_sportsRegion);
       if (_sportsLeague != 'All Sports') parts.add(_sportsLeague);
       return parts.join(' • ');
     }
-    return _selectedGroup == 'All' ? 'All channels' : _selectedGroup;
+    final grp = _selectedGroup == 'All' ? 'All channels' : _selectedGroup;
+    if (_selectedCountry != 'All Countries') {
+      return '$grp • $_selectedCountry';
+    }
+    return grp;
   }
 
   @override
   Widget build(BuildContext context) {
-    final layout = FloxExtendedSettingsStore.iptvScreenLayout;
     final topGroups = _groups
         .where((g) => !g.name.toLowerCase().contains('sport'))
-        .take(5)
+        .take(4)
         .toList();
 
     return Scaffold(
@@ -620,11 +621,7 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
                 children: [
                   _buildTopBarAndSportsFilters(topGroups),
                   Expanded(
-                    child: layout == 'Guide grid'
-                        ? _buildGuideGridLayout()
-                        : layout == 'Classic'
-                            ? _buildClassicLayout()
-                            : _buildScheduleBesideListLayout(),
+                    child: _buildTwoFrameLiveLayout(),
                   ),
                 ],
               ),
@@ -695,19 +692,85 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
     }
   }
 
+  Future<void> _openCountryPicker() async {
+    const countries = <String>[
+      'All Countries',
+      'US',
+      'UK',
+      'India',
+      'CA',
+      'AU',
+      'Global',
+    ];
+    final options = [
+      for (final c in countries)
+        FloxTvOption<String>(
+          value: c,
+          label: c,
+          subtitle: c == 'All Countries'
+              ? 'Show channels from every country/region'
+              : 'Filter Live TV channels to $c',
+        ),
+    ];
+    final chosen = await showFloxTvPickerModal<String>(
+      context: context,
+      title: 'Select Country / Region',
+      currentValue: _selectedCountry,
+      options: options,
+    );
+    if (chosen != null && chosen != _selectedCountry && mounted) {
+      setState(() => _selectedCountry = chosen);
+      await _reloadGroupsAndChannels(resetScroll: true);
+    }
+  }
+
+  Future<void> _openGroupPicker() async {
+    final options = <FloxTvOption<String>>[
+      FloxTvOption<String>(
+        value: 'All',
+        label: 'All Categories / Groups',
+        subtitle: 'Show all live channels in the selected provider & country',
+      ),
+      for (final g in _groups)
+        FloxTvOption<String>(
+          value: g.name,
+          label: '${g.name} (${g.count})',
+          subtitle: 'Filter Live TV to ${g.name}',
+        ),
+    ];
+    final chosen = await showFloxTvPickerModal<String>(
+      context: context,
+      title: 'Select Category / Group',
+      currentValue: _selectedGroup,
+      options: options,
+    );
+    if (chosen != null && mounted) {
+      setState(() {
+        _favoritesOnly = false;
+        _recentsOnly = false;
+        _sportsOnly = false;
+        _selectedGroup = chosen;
+      });
+      await _reloadGroupsAndChannels(resetScroll: true);
+    }
+  }
+
   Widget _buildTopBarAndSportsFilters(List<FloxGroupCount> topGroups) {
     final allProviderTotal =
         _providers.fold<int>(0, (sum, p) => sum + p.count);
     final activeProviderCount = _selectedProvider == 'All'
         ? allProviderTotal
         : _providers
-            .where((p) => p.providerName == _selectedProvider)
-            .map((p) => p.count)
-            .firstOrNull ??
+                .where((p) => p.providerName == _selectedProvider)
+                .map((p) => p.count)
+                .firstOrNull ??
             _totalChannels;
     final providerPillLabel = _selectedProvider == 'All'
-        ? 'All Providers ($allProviderTotal)'
+        ? 'Provider: All ($allProviderTotal)'
         : '$_selectedProvider ($activeProviderCount)';
+    final groupPillLabel = _selectedGroup == 'All'
+        ? 'Category: All'
+        : _selectedGroup;
 
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
@@ -720,32 +783,25 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Header strip: Brand + Drawer Hint + Provider Dropdown + Active Category Count + Clock/Sync
+          // Header strip: Brand + Active Category Count + FloxSearchBar + Sync + Clock
           Row(
             children: [
               // Clear outer left Home pill button when embedded in FloxHomeScreen
               if (widget.onBackToChannels != null) const SizedBox(width: 124),
               _LiveChipPill(
                 icon: Icons.menu,
-                label: 'Groups',
+                label: 'Menu',
                 selected: _drawerStep > 0,
                 onPressed: _stepDrawerOut,
               ),
-              const SizedBox(width: 8),
-              _LiveChipPill(
-                icon: Icons.dns_outlined,
-                label: providerPillLabel,
-                selected: _selectedProvider != 'All',
-                onPressed: _openProviderPicker,
-              ),
               const SizedBox(width: 10),
               Text(
-                'FLOX',
+                'FLOX LIVE',
                 style: TextStyle(
                   color: _accentCyan,
-                  fontSize: 17,
+                  fontSize: 16,
                   fontWeight: FontWeight.w900,
-                  letterSpacing: 1.5,
+                  letterSpacing: 1.4,
                 ),
               ),
               const SizedBox(width: 12),
@@ -756,45 +812,29 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     color: Colors.white,
-                    fontSize: 14,
+                    fontSize: 13.5,
                     fontWeight: FontWeight.w800,
                   ),
                 ),
               ),
-              if (_showSearchInput)
-                FloxSearchBar(
-                  width: 240,
-                  height: 36,
-                  controller: _searchCtrl,
-                  hintText: 'Filter channels...',
-                  accentColor: _accentCyan,
-                  onChanged: (v) {
-                    _searchQuery = v.trim();
-                    unawaited(_reloadGroupsAndChannels(resetScroll: true));
-                  },
-                  onSubmitted: (v) {
-                    _searchQuery = v.trim();
-                    unawaited(_reloadGroupsAndChannels(resetScroll: true));
-                  },
-                  onClear: () {
-                    _searchQuery = '';
-                    unawaited(_reloadGroupsAndChannels(resetScroll: true));
-                  },
-                ),
-              const SizedBox(width: 8),
-              _LiveChipPill(
-                icon: Icons.search,
-                label: 'Search',
-                selected: _showSearchInput,
-                onPressed: () {
-                  setState(() {
-                    _showSearchInput = !_showSearchInput;
-                    if (!_showSearchInput && _searchQuery.isNotEmpty) {
-                      _searchQuery = '';
-                      _searchCtrl.clear();
-                      unawaited(_reloadGroupsAndChannels(resetScroll: true));
-                    }
-                  });
+              FloxSearchBar(
+                width: 220,
+                height: 36,
+                controller: _searchCtrl,
+                focusNode: _searchFocusNode,
+                hintText: 'Filter live channels...',
+                accentColor: _accentCyan,
+                onChanged: (v) {
+                  _searchQuery = v.trim();
+                  unawaited(_reloadGroupsAndChannels(resetScroll: true));
+                },
+                onSubmitted: (v) {
+                  _searchQuery = v.trim();
+                  unawaited(_reloadGroupsAndChannels(resetScroll: true));
+                },
+                onClear: () {
+                  _searchQuery = '';
+                  unawaited(_reloadGroupsAndChannels(resetScroll: true));
                 },
               ),
               const SizedBox(width: 8),
@@ -823,19 +863,47 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
           ),
           const SizedBox(height: 8),
 
-          // Row 1: Primary Filter Chips (All, Favorites, Sports, Top Groups)
+          // Live Filter Bar: Provider, Country, Category/Group, All, Favorites, Recents, Sports + Top Groups
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(
               children: [
                 _LiveChipPill(
+                  icon: Icons.dns_outlined,
+                  label: providerPillLabel,
+                  selected: _selectedProvider != 'All',
+                  onPressed: _openProviderPicker,
+                ),
+                const SizedBox(width: 8),
+                _LiveChipPill(
+                  icon: Icons.public,
+                  label: _selectedCountry == 'All Countries'
+                      ? 'Country: All'
+                      : 'Country: $_selectedCountry',
+                  selected: _selectedCountry != 'All Countries',
+                  onPressed: _openCountryPicker,
+                ),
+                const SizedBox(width: 8),
+                _LiveChipPill(
+                  icon: Icons.category_outlined,
+                  label: groupPillLabel,
+                  selected: !_favoritesOnly &&
+                      !_recentsOnly &&
+                      !_sportsOnly &&
+                      _selectedGroup != 'All',
+                  onPressed: _openGroupPicker,
+                ),
+                const SizedBox(width: 8),
+                _LiveChipPill(
                   label: 'All',
                   selected: !_favoritesOnly &&
+                      !_recentsOnly &&
                       !_sportsOnly &&
                       _selectedGroup == 'All',
                   onPressed: () {
                     setState(() {
                       _favoritesOnly = false;
+                      _recentsOnly = false;
                       _sportsOnly = false;
                       _selectedGroup = 'All';
                     });
@@ -849,9 +917,31 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
                   selected: _favoritesOnly,
                   onPressed: () {
                     setState(() {
-                      _favoritesOnly = true;
-                      _sportsOnly = false;
-                      _selectedGroup = 'Favorites';
+                      _favoritesOnly = !_favoritesOnly;
+                      if (_favoritesOnly) {
+                        _recentsOnly = false;
+                        _sportsOnly = false;
+                        _selectedGroup = 'Favorites';
+                      } else {
+                        _selectedGroup = 'All';
+                      }
+                    });
+                    unawaited(_reloadGroupsAndChannels(resetScroll: true));
+                  },
+                ),
+                const SizedBox(width: 8),
+                _LiveChipPill(
+                  icon: Icons.history,
+                  label: 'Recents',
+                  selected: _recentsOnly,
+                  onPressed: () {
+                    setState(() {
+                      _recentsOnly = !_recentsOnly;
+                      if (_recentsOnly) {
+                        _favoritesOnly = false;
+                        _sportsOnly = false;
+                        _selectedGroup = 'All';
+                      }
                     });
                     unawaited(_reloadGroupsAndChannels(resetScroll: true));
                   },
@@ -864,9 +954,14 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
                   accentColor: _accentPink,
                   onPressed: () {
                     setState(() {
-                      _sportsOnly = true;
-                      _favoritesOnly = false;
-                      _selectedGroup = 'Sports';
+                      _sportsOnly = !_sportsOnly;
+                      if (_sportsOnly) {
+                        _favoritesOnly = false;
+                        _recentsOnly = false;
+                        _selectedGroup = 'Sports';
+                      } else {
+                        _selectedGroup = 'All';
+                      }
                     });
                     unawaited(_reloadGroupsAndChannels(resetScroll: true));
                   },
@@ -877,11 +972,13 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
                     label: '${g.name} (${g.count})',
                     selected: !_sportsOnly &&
                         !_favoritesOnly &&
+                        !_recentsOnly &&
                         _selectedGroup == g.name,
                     onPressed: () {
                       setState(() {
                         _sportsOnly = false;
                         _favoritesOnly = false;
+                        _recentsOnly = false;
                         _selectedGroup = g.name;
                       });
                       unawaited(_reloadGroupsAndChannels(resetScroll: true));
@@ -892,7 +989,7 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
             ),
           ),
 
-          // Row 2 & Row 3: Multi-level Cascading Sports Filter (`Region` -> `Sport/League`)
+          // Multi-level Cascading Sports Filter (`Region` -> `Sport/League`)
           if (_sportsOnly) ...[
             const SizedBox(height: 6),
             SingleChildScrollView(
@@ -941,76 +1038,22 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
     );
   }
 
-  /// Default 3-Zone FLOX TV Layout (`Schedule beside the list`):
-  /// Left (~46%): Compact 2-line channel rows
-  /// Top-Right (~54%, 66% height): Clean borderless preview surface
-  /// Bottom-Right (~54%, 34% height): Live EPG Schedule list
-  Widget _buildScheduleBesideListLayout() {
+  /// Live-Only 2-Frame Layout:
+  /// Left Frame (42%): Full-height Live Channel List
+  /// Right Frame (58%): Full-height Live Stream Preview / Player
+  Widget _buildTwoFrameLiveLayout() {
     return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Expanded(
-          flex: 46,
+          flex: 42,
           child: _buildChannelListPane(),
         ),
         Container(width: 1, color: Colors.white.withValues(alpha: 0.08)),
         Expanded(
-          flex: 54,
-          child: Column(
-            children: [
-              Expanded(
-                flex: 66,
-                child: _buildPreviewPane(),
-              ),
-              Container(height: 1, color: Colors.white.withValues(alpha: 0.08)),
-              Expanded(
-                flex: 34,
-                child: _buildEpgSchedulePane(),
-              ),
-            ],
-          ),
+          flex: 58,
+          child: _buildPreviewPane(),
         ),
-      ],
-    );
-  }
-
-  Widget _buildClassicLayout() {
-    return Row(
-      children: [
-        Expanded(
-          flex: 44,
-          child: _buildChannelListPane(),
-        ),
-        Container(width: 1, color: Colors.white.withValues(alpha: 0.08)),
-        Expanded(
-          flex: 56,
-          child: Column(
-            children: [
-              Expanded(flex: 65, child: _buildPreviewPane()),
-              Expanded(
-                flex: 35,
-                child: _buildClassicChannelSummary(),
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildGuideGridLayout() {
-    return Column(
-      children: [
-        SizedBox(
-          height: 220,
-          child: Row(
-            children: [
-              Expanded(flex: 45, child: _buildPreviewPane()),
-              Expanded(flex: 55, child: _buildEpgSchedulePane()),
-            ],
-          ),
-        ),
-        Container(height: 1, color: Colors.white.withValues(alpha: 0.08)),
-        Expanded(child: _buildChannelListPane()),
       ],
     );
   }
@@ -1098,7 +1141,6 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
               onFocusGained: () {
                 if (_focusedChannel?.id != ch.id) {
                   setState(() => _focusedChannel = ch);
-                  unawaited(_loadEpgForChannel(ch));
                 }
               },
               onPlayArrowTap: () => _playChannelInPreview(ch),
@@ -1249,186 +1291,6 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
             ],
           ),
         ),
-      ),
-    );
-  }
-
-  Widget _buildEpgSchedulePane() {
-    final target = _focusedChannel ?? _previewChannel;
-    final nowUtc = DateTime.now().toUtc();
-    return Container(
-      color: _paneDark,
-      padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (target != null)
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    target.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 14.5,
-                      fontWeight: FontWeight.w900,
-                    ),
-                  ),
-                ),
-                Text(
-                  target.group,
-                  style: TextStyle(
-                    color: _accentCyan.withValues(alpha: 0.85),
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ],
-            ),
-          const SizedBox(height: 6),
-          if (_loadingEpg)
-            const Expanded(
-              child: Center(
-                child: SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: _accentCyan,
-                  ),
-                ),
-              ),
-            )
-          else if (_epgSchedule.isEmpty)
-            Expanded(
-              child: Center(
-                child: Text(
-                  'No upcoming EPG guide programs available.',
-                  style: TextStyle(color: Colors.white.withValues(alpha: 0.5)),
-                ),
-              ),
-            )
-          else
-            Expanded(
-              child: ListView.separated(
-                itemCount: _epgSchedule.length,
-                separatorBuilder: (_, __) => const SizedBox(height: 4),
-                itemBuilder: (context, idx) {
-                  final prog = _epgSchedule[idx];
-                  final isCurrent = idx == 0;
-                  final frac = isCurrent ? prog.progressAt(nowUtc) : 0.0;
-                  return Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 10, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: isCurrent
-                          ? _accentCyan.withValues(alpha: 0.1)
-                          : Colors.white.withValues(alpha: 0.03),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(
-                        color: isCurrent
-                            ? _accentCyan.withValues(alpha: 0.4)
-                            : Colors.white10,
-                      ),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Text(
-                              prog.formattedStart(),
-                              style: TextStyle(
-                                color: isCurrent ? _accentCyan : Colors.white54,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                prog.title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: isCurrent
-                                      ? Colors.white
-                                      : Colors.white70,
-                                  fontSize: 12.5,
-                                  fontWeight: isCurrent
-                                      ? FontWeight.w800
-                                      : FontWeight.w600,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        if (isCurrent) ...[
-                          if (prog.description.isNotEmpty) ...[
-                            const SizedBox(height: 2),
-                            Text(
-                              prog.description,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: Colors.white.withValues(alpha: 0.65),
-                                fontSize: 11,
-                              ),
-                            ),
-                          ],
-                          const SizedBox(height: 4),
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(2),
-                            child: LinearProgressIndicator(
-                              value: frac,
-                              minHeight: 2.5,
-                              backgroundColor: Colors.white12,
-                              valueColor: const AlwaysStoppedAnimation<Color>(
-                                  _accentCyan),
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  );
-                },
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildClassicChannelSummary() {
-    final target = _focusedChannel ?? _previewChannel;
-    if (target == null) return const SizedBox.shrink();
-    return Container(
-      color: _paneDark,
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            '${target.number}  ${target.name}',
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 18,
-              fontWeight: FontWeight.w900,
-            ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            'Now: ${target.currentProgram} (${target.currentTimeRange})',
-            style: const TextStyle(color: _accentCyan, fontSize: 13.5, fontWeight: FontWeight.w700),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            'Next: ${target.nextProgram}',
-            style: const TextStyle(color: Colors.white70, fontSize: 13),
-          ),
-        ],
       ),
     );
   }
@@ -1732,9 +1594,11 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
                     icon: Icons.search,
                     label: 'Search',
                     onTap: () {
-                      setState(() {
-                        _drawerStep = 0;
-                        _showSearchInput = true;
+                      setState(() => _drawerStep = 0);
+                      WidgetsBinding.instance.addPostFrameCallback((_) {
+                        if (mounted && _searchFocusNode.canRequestFocus) {
+                          _searchFocusNode.requestFocus();
+                        }
                       });
                     },
                   ),
@@ -2037,38 +1901,22 @@ class _LiveChannelRowState extends State<_LiveChannelRow> {
                         ),
                     ],
                   ),
-                  const SizedBox(height: 4),
+                  const SizedBox(height: 3),
                   Row(
                     children: [
                       const SizedBox(width: 78),
                       Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              ch.currentProgram,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: Colors.white.withValues(alpha: 0.65),
-                                fontSize: 11.5,
-                              ),
-                            ),
-                            const SizedBox(height: 3),
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(2),
-                              child: LinearProgressIndicator(
-                                value: ch.progress.clamp(0.0, 1.0),
-                                minHeight: 2.5,
-                                backgroundColor: Colors.white12,
-                                valueColor: AlwaysStoppedAnimation<Color>(
-                                  widget.isPreviewing
-                                      ? const Color(0xFF00E5FF)
-                                      : const Color(0xFFFF4D8D),
-                                ),
-                              ),
-                            ),
-                          ],
+                        child: Text(
+                          ch.group.trim().isNotEmpty ? ch.group : 'Live TV',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: widget.isPreviewing
+                                ? const Color(0xFF00E5FF).withValues(alpha: 0.85)
+                                : Colors.white.withValues(alpha: 0.58),
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
                     ],

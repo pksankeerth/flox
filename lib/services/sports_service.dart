@@ -509,10 +509,42 @@ class SportsRosterPlayer {
   });
 }
 
+class SportsStandingRow {
+  final int rank;
+  final String teamName;
+  final String teamBadge;
+  final String played;
+  final String won;
+  final String lost;
+  final String drawOrTie;
+  final String points;
+  final String nrrOrDiff;
+  final bool isHighlighted;
+
+  const SportsStandingRow({
+    required this.rank,
+    required this.teamName,
+    this.teamBadge = '',
+    this.played = '-',
+    this.won = '-',
+    this.lost = '-',
+    this.drawOrTie = '-',
+    this.points = '-',
+    this.nrrOrDiff = '-',
+    this.isHighlighted = false,
+  });
+}
+
 class SportsMatchDetailData {
   final String venue;
   final String statusDetail;
   final String headline;
+  final String tossInfo;
+  final String sessionInfo;
+  final String resolvedHomeBadge;
+  final String resolvedAwayBadge;
+  final String standingsTitle;
+  final List<SportsStandingRow> standings;
   final List<String> broadcastNetworks;
   final List<SportsTeamStat> teamStats;
   final List<SportsRosterPlayer> homeRoster;
@@ -522,6 +554,12 @@ class SportsMatchDetailData {
     required this.venue,
     required this.statusDetail,
     required this.headline,
+    this.tossInfo = '',
+    this.sessionInfo = '',
+    this.resolvedHomeBadge = '',
+    this.resolvedAwayBadge = '',
+    this.standingsTitle = '',
+    this.standings = const [],
     required this.broadcastNetworks,
     required this.teamStats,
     required this.homeRoster,
@@ -847,6 +885,120 @@ class FloxSportsService {
 
   /// Fetches full team comparison stats, venue, broadcast networks, and team
   /// rosters from ESPN's `summary` and `teams/{teamId}/roster` endpoints.
+  final Map<String, String> _teamCrestCache = {};
+
+  /// Resolves a team crest URL via TheSportsDB + regional/cricket-board emblem
+  /// fallbacks when ESPN scoreboard artwork is missing (e.g. domestic/regional
+  /// cricket teams such as `Peshawar Region Whites` or `Abbottabad Region`).
+  Future<String> resolveTeamCrest(
+    String teamName, {
+    String sport = '',
+    String existingBadge = '',
+  }) async {
+    if (existingBadge.trim().isNotEmpty) return existingBadge.trim();
+    final norm = teamName.trim();
+    if (norm.isEmpty) return '';
+    final key = '${norm.toLowerCase()}|${sport.toLowerCase()}';
+    final cached = _teamCrestCache[key];
+    if (cached != null) return cached;
+
+    // 1. Try TheSportsDB free team search with cleaned team name
+    final cleaned = norm
+        .replaceAll(RegExp(r'\b(whites|blues|greens|reds|yellows|region|xi|a|u19)\b', caseSensitive: false), '')
+        .replaceAll(RegExp(r'\s{2,}'), ' ')
+        .trim();
+    final queries = <String>{norm, if (cleaned.isNotEmpty) cleaned};
+    final client = FloxIptvIngestionService.createClient(
+      connectionTimeout: const Duration(seconds: 5),
+    );
+    try {
+      for (final q in queries) {
+        final text = await _fetchJsonText(
+          client,
+          'https://www.thesportsdb.com/api/v1/json/3/searchteams.php?t=${Uri.encodeComponent(q)}',
+        );
+        if (text == null) continue;
+        final decoded = jsonDecode(text);
+        if (decoded is Map && decoded['teams'] is List) {
+          final teams = decoded['teams'] as List;
+          for (final t in teams) {
+            if (t is! Map) continue;
+            final badge = (t['strBadge'] ?? t['strTeamBadge'] ?? t['strLogo'] ?? '')
+                .toString()
+                .trim();
+            if (badge.startsWith('http')) {
+              _teamCrestCache[key] = badge;
+              return badge;
+            }
+          }
+        }
+      }
+    } catch (_) {
+    } finally {
+      client.close();
+    }
+
+    // 2. Regional / Cricket-board emblem fallbacks
+    final lower = norm.toLowerCase();
+    String fallback = '';
+    if (lower.contains('peshawar') ||
+        lower.contains('abbottabad') ||
+        lower.contains('lahore') ||
+        lower.contains('karachi') ||
+        lower.contains('islamabad') ||
+        lower.contains('multan') ||
+        lower.contains('rawalpindi') ||
+        lower.contains('faisalabad') ||
+        lower.contains('sialkot') ||
+        lower.contains('quetta') ||
+        lower.contains('bahawalpur') ||
+        lower.contains('hyderabad') ||
+        lower.contains('larkana') ||
+        lower.contains('azad jammu') ||
+        lower.contains('fata') ||
+        lower.contains('pakistan')) {
+      // PCB (Pakistan Cricket Board) emblem on ESPN CDN
+      fallback = 'https://a.espncdn.com/i/teamlogos/cricket/500/7.png';
+    } else if (lower.contains('mumbai') ||
+        lower.contains('delhi') ||
+        lower.contains('karnataka') ||
+        lower.contains('tamil nadu') ||
+        lower.contains('bengal') ||
+        lower.contains('saurashtra') ||
+        lower.contains('vidarbha') ||
+        lower.contains('gujarat') ||
+        lower.contains('punjab') ||
+        lower.contains('india')) {
+      fallback = 'https://a.espncdn.com/i/teamlogos/cricket/500/6.png';
+    } else if (lower.contains('new south wales') ||
+        lower.contains('victoria') ||
+        lower.contains('queensland') ||
+        lower.contains('tasmania') ||
+        lower.contains('western australia') ||
+        lower.contains('south australia') ||
+        lower.contains('australia')) {
+      fallback = 'https://a.espncdn.com/i/teamlogos/cricket/500/2.png';
+    } else if (lower.contains('yorkshire') ||
+        lower.contains('lancashire') ||
+        lower.contains('surrey') ||
+        lower.contains('kent') ||
+        lower.contains('essex') ||
+        lower.contains('somerset') ||
+        lower.contains('warwickshire') ||
+        lower.contains('england')) {
+      fallback = 'https://a.espncdn.com/i/teamlogos/cricket/500/1.png';
+    } else if (lower.contains('titans') ||
+        lower.contains('lions') ||
+        lower.contains('dolphins') ||
+        lower.contains('warriors') ||
+        lower.contains('western province') ||
+        lower.contains('south africa')) {
+      fallback = 'https://a.espncdn.com/i/teamlogos/cricket/500/3.png';
+    }
+    _teamCrestCache[key] = fallback;
+    return fallback;
+  }
+
   Future<SportsMatchDetailData> fetchMatchDetails(SportsFixture fixture) async {
     final cacheKey = '${fixture.id}_${fixture.espnEventId}';
     final cached = _detailCache[cacheKey];
@@ -855,6 +1007,12 @@ class FloxSportsService {
     String venue = fixture.venue;
     String statusDetail = fixture.periodClock;
     String headline = '';
+    String tossInfo = '';
+    String sessionInfo = '';
+    String resolvedHomeBadge = fixture.homeBadge;
+    String resolvedAwayBadge = fixture.awayBadge;
+    String standingsTitle = '${fixture.league} Standings';
+    List<SportsStandingRow> standings = const [];
     final broadcastSet = <String>{...fixture.broadcastNetworks};
     final teamStats = <SportsTeamStat>[];
     List<SportsRosterPlayer> homeRoster = const [];
@@ -862,7 +1020,6 @@ class FloxSportsService {
 
     if (fixture.espnSport.isNotEmpty &&
         fixture.espnLeague.isNotEmpty &&
-        fixture.espnSport != 'cricket' &&
         fixture.espnSport != 'kabaddi') {
       final client = FloxIptvIngestionService.createClient(
         connectionTimeout: const Duration(seconds: 7),
@@ -870,6 +1027,8 @@ class FloxSportsService {
       try {
         final base =
             'https://site.api.espn.com/apis/site/v2/sports/${fixture.espnSport}/${fixture.espnLeague}';
+        final standingsUrl =
+            'https://site.api.espn.com/apis/v2/sports/${fixture.espnSport}/${fixture.espnLeague}/standings';
 
         await Future.wait([
           if (fixture.espnEventId.isNotEmpty)
@@ -904,6 +1063,51 @@ class FloxSportsService {
                       final d = (st['detail'] ?? st['shortDetail'] ?? '').toString().trim();
                       if (d.isNotEmpty) statusDetail = d;
                     }
+                    final statusObj = comp['status'];
+                    if (statusObj is Map) {
+                      final sess = (statusObj['session'] ?? statusObj['period'] ?? '').toString().trim();
+                      if (sess.isNotEmpty && sess != '0') {
+                        sessionInfo = fixture.espnSport == 'cricket' ? 'Session $sess' : '';
+                      }
+                    }
+                    // Notes / Toss info
+                    final notes = comp['notes'];
+                    if (notes is List) {
+                      for (final n in notes) {
+                        if (n is Map) {
+                          final txt = (n['text'] ?? n['headline'] ?? '').toString().trim();
+                          if (txt.toLowerCase().contains('toss')) {
+                            tossInfo = txt;
+                          } else if (txt.isNotEmpty && sessionInfo.isEmpty) {
+                            sessionInfo = txt;
+                          }
+                        }
+                      }
+                    }
+                    // Competitors artwork + cricket innings stats
+                    final competitors = comp['competitors'] as List?;
+                    if (competitors != null) {
+                      for (final c in competitors) {
+                        if (c is! Map) continue;
+                        final ha = (c['homeAway'] ?? '').toString().toLowerCase();
+                        final t = c['team'] is Map ? c['team'] as Map : const {};
+                        final logos = t['logos'] is List ? t['logos'] as List : const [];
+                        final logo = (t['logo'] ??
+                                (logos.isNotEmpty && logos.first is Map
+                                    ? logos.first['href']
+                                    : '') ??
+                                '')
+                            .toString()
+                            .trim();
+                        if (logo.startsWith('http')) {
+                          if (ha == 'home' && resolvedHomeBadge.isEmpty) {
+                            resolvedHomeBadge = logo;
+                          } else if (ha == 'away' && resolvedAwayBadge.isEmpty) {
+                            resolvedAwayBadge = logo;
+                          }
+                        }
+                      }
+                    }
                     final broadcasts = comp['broadcasts'] as List?;
                     if (broadcasts != null) {
                       for (final b in broadcasts) {
@@ -927,7 +1131,7 @@ class FloxSportsService {
                   headline = (article['headline'] ?? '').toString().trim();
                 }
 
-                // Boxscore team comparison statistics
+                // Boxscore team comparison statistics (full stats, no truncation)
                 final boxscore = decoded['boxscore'];
                 if (boxscore is Map && boxscore['teams'] is List) {
                   final teams = boxscore['teams'] as List;
@@ -954,7 +1158,8 @@ class FloxSportsService {
                             (fixture.homeTeamId.isNotEmpty && t0Id == fixture.homeTeamId);
                     final homeMap = extractStats(isT0Home ? t0 : t1);
                     final awayMap = extractStats(isT0Home ? t1 : t0);
-                    for (final label in homeMap.keys.take(10)) {
+                    final allLabels = <String>{...homeMap.keys, ...awayMap.keys};
+                    for (final label in allLabels) {
                       teamStats.add(SportsTeamStat(
                         label: label,
                         homeValue: homeMap[label] ?? '-',
@@ -967,7 +1172,21 @@ class FloxSportsService {
                 debugPrint('[FloxSportsService] summary parse warning: $e');
               }
             }(),
-          if (fixture.homeTeamId.isNotEmpty)
+          () async {
+            final text = await _fetchJsonText(client, standingsUrl);
+            if (text != null) {
+              final parsed = _parseEspnStandingsJson(
+                text,
+                homeTeam: fixture.homeTeam,
+                awayTeam: fixture.awayTeam,
+              );
+              if (parsed.rows.isNotEmpty) {
+                standings = parsed.rows;
+                if (parsed.title.isNotEmpty) standingsTitle = parsed.title;
+              }
+            }
+          }(),
+          if (fixture.homeTeamId.isNotEmpty && fixture.espnSport != 'cricket')
             () async {
               final text = await _fetchJsonText(
                 client,
@@ -977,7 +1196,7 @@ class FloxSportsService {
                 homeRoster = _parseRosterJson(text);
               }
             }(),
-          if (fixture.awayTeamId.isNotEmpty)
+          if (fixture.awayTeamId.isNotEmpty && fixture.espnSport != 'cricket')
             () async {
               final text = await _fetchJsonText(
                 client,
@@ -993,10 +1212,26 @@ class FloxSportsService {
       }
     }
 
+    // Resolve missing team crests via TheSportsDB + regional/cricket-board fallbacks
+    if (resolvedHomeBadge.isEmpty || resolvedAwayBadge.isEmpty) {
+      final badges = await Future.wait([
+        resolveTeamCrest(fixture.homeTeam, sport: fixture.sport, existingBadge: resolvedHomeBadge),
+        resolveTeamCrest(fixture.awayTeam, sport: fixture.sport, existingBadge: resolvedAwayBadge),
+      ]);
+      if (resolvedHomeBadge.isEmpty) resolvedHomeBadge = badges[0];
+      if (resolvedAwayBadge.isEmpty) resolvedAwayBadge = badges[1];
+    }
+
     final result = SportsMatchDetailData(
       venue: venue,
       statusDetail: statusDetail,
       headline: headline,
+      tossInfo: tossInfo,
+      sessionInfo: sessionInfo,
+      resolvedHomeBadge: resolvedHomeBadge,
+      resolvedAwayBadge: resolvedAwayBadge,
+      standingsTitle: standingsTitle,
+      standings: standings,
       broadcastNetworks: broadcastSet.toList(),
       teamStats: teamStats,
       homeRoster: homeRoster,
@@ -1004,6 +1239,88 @@ class FloxSportsService {
     );
     _detailCache[cacheKey] = result;
     return result;
+  }
+
+  ({String title, List<SportsStandingRow> rows}) _parseEspnStandingsJson(
+    String rawJson, {
+    required String homeTeam,
+    required String awayTeam,
+  }) {
+    final rows = <SportsStandingRow>[];
+    String title = '';
+    try {
+      final decoded = jsonDecode(rawJson);
+      if (decoded is! Map) return (title: title, rows: rows);
+      title = (decoded['name'] ?? decoded['shortName'] ?? '').toString().trim();
+
+      List? entries;
+      final children = decoded['children'];
+      if (children is List && children.isNotEmpty && children.first is Map) {
+        final firstGroup = children.first as Map;
+        final groupName = (firstGroup['name'] ?? '').toString().trim();
+        if (groupName.isNotEmpty) {
+          title = title.isNotEmpty ? '$title • $groupName' : groupName;
+        }
+        entries = firstGroup['standings']?['entries'] as List?;
+      }
+      entries ??= decoded['standings']?['entries'] as List?;
+      if (entries == null || entries.isEmpty) return (title: title, rows: rows);
+
+      final homeLow = homeTeam.trim().toLowerCase();
+      final awayLow = awayTeam.trim().toLowerCase();
+
+      for (int i = 0; i < entries.length; i++) {
+        final entry = entries[i];
+        if (entry is! Map) continue;
+        final team = entry['team'] is Map ? entry['team'] as Map : const {};
+        final name = (team['displayName'] ?? team['name'] ?? '').toString().trim();
+        if (name.isEmpty) continue;
+        final logos = team['logos'] is List ? team['logos'] as List : const [];
+        final badge = (logos.isNotEmpty && logos.first is Map)
+            ? (logos.first['href'] ?? '').toString().trim()
+            : '';
+
+        final statMap = <String, String>{};
+        final stats = entry['stats'] as List? ?? const [];
+        for (final s in stats) {
+          if (s is! Map) continue;
+          final k = (s['abbreviation'] ?? s['name'] ?? '').toString().toLowerCase();
+          final v = (s['displayValue'] ?? s['value'] ?? '').toString().trim();
+          if (k.isNotEmpty && v.isNotEmpty) statMap[k] = v;
+        }
+
+        final rankStr = statMap['rk'] ?? statMap['rank'] ?? '${i + 1}';
+        final rank = int.tryParse(rankStr) ?? (i + 1);
+        final played = statMap['gp'] ?? statMap['p'] ?? statMap['m'] ?? '-';
+        final won = statMap['w'] ?? '-';
+        final lost = statMap['l'] ?? '-';
+        final draw = statMap['d'] ?? statMap['t'] ?? statMap['nr'] ?? '-';
+        final pts = statMap['pts'] ?? statMap['pct'] ?? statMap['p'] ?? '-';
+        final diff = statMap['nrr'] ?? statMap['gd'] ?? statMap['diff'] ?? statMap['pd'] ?? '-';
+
+        final nameLow = name.toLowerCase();
+        final isHighlighted = (homeLow.isNotEmpty &&
+                (nameLow.contains(homeLow) || homeLow.contains(nameLow))) ||
+            (awayLow.isNotEmpty &&
+                (nameLow.contains(awayLow) || awayLow.contains(nameLow)));
+
+        rows.add(SportsStandingRow(
+          rank: rank,
+          teamName: name,
+          teamBadge: badge,
+          played: played,
+          won: won,
+          lost: lost,
+          drawOrTie: draw,
+          points: pts,
+          nrrOrDiff: diff,
+          isHighlighted: isHighlighted,
+        ));
+      }
+    } catch (e) {
+      debugPrint('[FloxSportsService] standings parse warning: $e');
+    }
+    return (title: title, rows: rows);
   }
 
   List<SportsRosterPlayer> _parseRosterJson(String rawJson) {

@@ -997,31 +997,72 @@ class _SportsMatchPosterCard extends StatelessWidget {
 
           const Spacer(),
 
-          // Bottom row: Broadcast hint
-          Row(
-            children: [
-              Icon(
-                Icons.live_tv_rounded,
-                size: 13,
-                color: Colors.white.withValues(alpha: 0.55),
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  fixture.broadcastNetworks.isNotEmpty
-                      ? fixture.broadcastNetworks.take(3).join(' • ')
-                      : (fixture.broadcastHint.isNotEmpty
-                          ? fixture.broadcastHint
-                          : 'Click for stats & live IPTV channels'),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.6),
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
+          // Venue / session hint when available
+          if (fixture.venue.isNotEmpty) ...[
+            Row(
+              children: [
+                Icon(
+                  Icons.location_on_outlined,
+                  size: 12,
+                  color: Colors.white.withValues(alpha: 0.48),
+                ),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: Text(
+                    fixture.venue,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.56),
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
+              ],
+            ),
+            const SizedBox(height: 6),
+          ],
+
+          // Bottom row: Crisp Broadcaster Logo Badges + Chevron
+          Row(
+            children: [
+              Expanded(
+                child: fixture.broadcastNetworks.isNotEmpty
+                    ? Wrap(
+                        spacing: 5,
+                        runSpacing: 4,
+                        children: [
+                          for (final net in fixture.broadcastNetworks.take(3))
+                            BroadcasterLogoBadge(network: net, compact: true),
+                        ],
+                      )
+                    : Row(
+                        children: [
+                          Icon(
+                            Icons.live_tv_rounded,
+                            size: 13,
+                            color: Colors.white.withValues(alpha: 0.55),
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              fixture.broadcastHint.isNotEmpty
+                                  ? fixture.broadcastHint
+                                  : 'Stats, Standings & Live Channels',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: Colors.white.withValues(alpha: 0.6),
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
               ),
+              const SizedBox(width: 6),
               const Icon(
                 Icons.chevron_right_rounded,
                 size: 16,
