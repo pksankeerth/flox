@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -395,9 +396,9 @@ class _FloxSearchScreenState extends State<FloxSearchScreen> {
     // 1. Instant 0ms Local SQLite search (IPTV VOD + Emby/Jellyfin/Silo/WebDAV)
     unawaited(_runInstantLocalSqliteSearch(clean, seq));
 
-    // 2. Debounced 200ms Wide Federated Network Search (TMDB Pages 1-3 + Stremio + Live Emby/Jellyfin)
+    // 2. Debounced 350ms Wide Federated Network Search (TMDB Pages 1-3 + Stremio + Live Emby/Jellyfin)
     setState(() => _isSearchingNetwork = true);
-    _debounceTimer = Timer(const Duration(milliseconds: 200), () {
+    _debounceTimer = Timer(const Duration(milliseconds: 350), () {
       if (mounted && seq == _searchSeq) {
         unawaited(_runFederatedNetworkSearch(clean, seq));
       }
@@ -625,11 +626,77 @@ class _FloxSearchScreenState extends State<FloxSearchScreen> {
     await Future.wait(tasks);
     if (!mounted || seq != _searchSeq) return;
 
+    var movieList = movieMap.values.toList();
+    var seriesList = seriesMap.values.toList();
+
+    // On Flutter Web, proactively resolve Cinemeta/metahub posters for top visible cards
+    if (kIsWeb) {
+      movieList = await _resolveWebPostersForTopItems(movieList, limit: 8);
+      if (!mounted || seq != _searchSeq) return;
+      seriesList = await _resolveWebPostersForTopItems(seriesList, limit: 8);
+      if (!mounted || seq != _searchSeq) return;
+    }
+
     setState(() {
-      _resultsByBucket[FloxSearchBucket.movies] = movieMap.values.toList();
-      _resultsByBucket[FloxSearchBucket.series] = seriesMap.values.toList();
+      _resultsByBucket[FloxSearchBucket.movies] = movieList;
+      _resultsByBucket[FloxSearchBucket.series] = seriesList;
       _isSearchingNetwork = false;
     });
+
+    _precacheTopPosters([
+      ...movieList.take(8),
+      ...seriesList.take(8),
+    ]);
+  }
+
+  Future<List<FloxFederatedSearchItem>> _resolveWebPostersForTopItems(
+    List<FloxFederatedSearchItem> items, {
+    int limit = 8,
+  }) async {
+    final head = items.take(limit).toList();
+    final updatedHead = await Future.wait(head.map((item) async {
+      final isMetahub = item.posterUrl.contains('images.metahub.space');
+      if (item.posterUrl.isNotEmpty && !isMetahub) return item;
+      final resolved = await _TmdbPosterResolver.resolvePoster(
+        imdbId: item.imdbId,
+        title: item.title,
+        year: item.year,
+        mediaType: item.mediaType,
+      );
+      if (resolved == null || resolved.isEmpty) return item;
+      return FloxFederatedSearchItem(
+        id: item.id,
+        imdbId: item.imdbId,
+        title: item.title,
+        year: item.year,
+        rating: item.rating,
+        meta: item.meta,
+        synopsis: item.synopsis,
+        posterUrl: resolved,
+        backdropUrl:
+            item.backdropUrl.isEmpty || item.backdropUrl.contains('metahub')
+                ? resolved
+                : item.backdropUrl,
+        sourceBadge: item.sourceBadge,
+        bucket: item.bucket,
+        mediaType: item.mediaType,
+        vodItem: item.vodItem,
+        mediaServerRecord: item.mediaServerRecord,
+      );
+    }));
+    return [...updatedHead, ...items.skip(limit)];
+  }
+
+  void _precacheTopPosters(List<FloxFederatedSearchItem> items) {
+    if (!mounted) return;
+    for (final item in items) {
+      final url = item.posterUrl.trim();
+      if (url.isEmpty) continue;
+      if (kIsWeb && url.contains('images.metahub.space')) continue;
+      unawaited(
+        precacheImage(NetworkImage(url), context).catchError((_) {}),
+      );
+    }
   }
 
   Future<({List<FloxFederatedSearchItem> items, int totalPages})>
@@ -691,7 +758,7 @@ class _FloxSearchScreenState extends State<FloxSearchScreen> {
         final posterPath = (raw['poster_path'] ?? '').toString().trim();
         final backdropPath = (raw['backdrop_path'] ?? '').toString().trim();
         final posterUrl = posterPath.isNotEmpty
-            ? 'https://image.tmdb.org/t/p/w342$posterPath'
+            ? 'https://image.tmdb.org/t/p/w500$posterPath'
             : (backdropPath.isNotEmpty
                 ? 'https://image.tmdb.org/t/p/w500$backdropPath'
                 : '');
@@ -1567,6 +1634,59 @@ class _SearchResultPosterCardState extends State<_SearchResultPosterCard> {
   bool _focused = false;
   Timer? _longPressTimer;
   bool _longPressTriggered = false;
+  String? _resolvedTmdbPoster;
+  bool _resolvingPoster = false;
+  bool _primaryFailed = false;
+  bool _fallbackFailed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _maybeResolvePoster();
+  }
+
+  @override
+  void didUpdateWidget(covariant _SearchResultPosterCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.item.id != widget.item.id ||
+        oldWidget.item.posterUrl != widget.item.posterUrl) {
+      _resolvedTmdbPoster = null;
+      _resolvingPoster = false;
+      _primaryFailed = false;
+      _fallbackFailed = false;
+      _maybeResolvePoster();
+    }
+  }
+
+  void _maybeResolvePoster() {
+    final item = widget.item;
+    final rawImg = item.posterUrl.isNotEmpty ? item.posterUrl : item.backdropUrl;
+    final isMetahub = rawImg.contains('images.metahub.space');
+    final needsWebUpgrade = kIsWeb && (rawImg.isEmpty || isMetahub);
+    if (needsWebUpgrade || rawImg.isEmpty) {
+      _triggerTmdbResolution();
+    }
+  }
+
+  void _triggerTmdbResolution() {
+    if (_resolvingPoster || _resolvedTmdbPoster != null) return;
+    _resolvingPoster = true;
+    final item = widget.item;
+    unawaited(
+      _TmdbPosterResolver.resolvePoster(
+        imdbId: item.imdbId,
+        title: item.title,
+        year: item.year,
+        mediaType: item.mediaType,
+      ).then((url) {
+        if (!mounted) return;
+        setState(() {
+          _resolvingPoster = false;
+          _resolvedTmdbPoster = url ?? '';
+        });
+      }),
+    );
+  }
 
   @override
   void dispose() {
@@ -1622,7 +1742,23 @@ class _SearchResultPosterCardState extends State<_SearchResultPosterCard> {
   @override
   Widget build(BuildContext context) {
     final item = widget.item;
-    final img = item.posterUrl.isNotEmpty ? item.posterUrl : item.backdropUrl;
+    final rawImg = item.posterUrl.isNotEmpty ? item.posterUrl : item.backdropUrl;
+    final isMetahub = rawImg.contains('images.metahub.space');
+
+    // On Web, prefer resolved TMDB w500 URL immediately instead of metahub.
+    final String activeUrl;
+    if (_resolvedTmdbPoster != null && _resolvedTmdbPoster!.isNotEmpty) {
+      activeUrl = _resolvedTmdbPoster!;
+    } else if (kIsWeb && isMetahub) {
+      activeUrl = '';
+    } else if (_primaryFailed) {
+      activeUrl = '';
+    } else {
+      activeUrl = rawImg;
+    }
+
+    final bool showFallbackCard =
+        activeUrl.isEmpty && !_resolvingPoster && (_fallbackFailed || _resolvedTmdbPoster == '');
 
     return MouseRegion(
       onEnter: (_) => setWebPosterContextMenuSuppressed(true),
@@ -1686,21 +1822,44 @@ class _SearchResultPosterCardState extends State<_SearchResultPosterCard> {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  if (img.isNotEmpty)
+                  if (activeUrl.isNotEmpty && !showFallbackCard)
                     Image.network(
-                      img,
+                      activeUrl,
                       fit: BoxFit.cover,
-                      cacheWidth: 280,
-                      errorBuilder: (_, _, _) => const Center(
-                        child: Icon(Icons.movie_outlined,
-                            color: Colors.white38, size: 30),
-                      ),
+                      cacheWidth: 360,
+                      filterQuality: FilterQuality.high,
+                      webHtmlElementStrategy: WebHtmlElementStrategy.prefer,
+                      frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
+                        if (wasSynchronouslyLoaded || frame != null) {
+                          return child;
+                        }
+                        return const _PosterShimmerBox();
+                      },
+                      errorBuilder: (_, _, _) {
+                        if (!_primaryFailed &&
+                            activeUrl == rawImg &&
+                            _resolvedTmdbPoster == null) {
+                          WidgetsBinding.instance.addPostFrameCallback((_) {
+                            if (!mounted) return;
+                            setState(() => _primaryFailed = true);
+                            _triggerTmdbResolution();
+                          });
+                          return const _PosterShimmerBox();
+                        }
+                        if (!_fallbackFailed) {
+                          WidgetsBinding.instance.addPostFrameCallback((_) {
+                            if (mounted) {
+                              setState(() => _fallbackFailed = true);
+                            }
+                          });
+                        }
+                        return _StyledPosterFallback(item: item);
+                      },
                     )
+                  else if (_resolvingPoster)
+                    const _PosterShimmerBox()
                   else
-                    const Center(
-                      child: Icon(Icons.movie_outlined,
-                          color: Colors.white38, size: 30),
-                    ),
+                    _StyledPosterFallback(item: item),
 
                   // Source Badge Top-Left
                   Positioned(
@@ -1847,6 +2006,251 @@ class _LoadMoreCardState extends State<_LoadMoreCard> {
                   ],
                 ),
         ),
+      ),
+    );
+  }
+}
+
+
+class _TmdbPosterResolver {
+  static final Map<String, String> _cache = {};
+  static final Map<String, Future<String?>> _inFlight = {};
+
+  static Future<String?> resolvePoster({
+    required String imdbId,
+    required String title,
+    required String year,
+    required String mediaType,
+  }) async {
+    final cleanImdb = imdbId.trim().toLowerCase();
+    final normTitle = title.trim().toLowerCase();
+    final cleanYear = year.trim();
+    final key = cleanImdb.startsWith('tt')
+        ? '$mediaType:$cleanImdb'
+        : '$mediaType:ty:$normTitle:$cleanYear';
+
+    if (_cache.containsKey(key)) {
+      final cached = _cache[key]!;
+      return cached.isEmpty ? null : cached;
+    }
+    final pending = _inFlight[key];
+    if (pending != null) return pending;
+
+    final future = _fetchFromTmdb(
+      imdbId: cleanImdb,
+      title: title.trim(),
+      year: cleanYear,
+      mediaType: mediaType,
+    ).then((url) {
+      _cache[key] = url ?? '';
+      _inFlight.remove(key);
+      return url;
+    }).catchError((_) {
+      _cache[key] = '';
+      _inFlight.remove(key);
+      return null;
+    });
+
+    _inFlight[key] = future;
+    return future;
+  }
+
+  static Future<String?> _fetchFromTmdb({
+    required String imdbId,
+    required String title,
+    required String year,
+    required String mediaType,
+  }) async {
+    final apiKey = FloxSettingsStore.tmdbApiKey.trim();
+    if (apiKey.isEmpty) return null;
+
+    // 1. Exact IMDb ID lookup via /3/find/{imdb_id}
+    if (imdbId.startsWith('tt')) {
+      try {
+        final req = FloxIptvIngestionService.buildTmdbRequest(
+          '/3/find/$imdbId',
+          queryParameters: const {'external_source': 'imdb_id'},
+          apiKeyOrToken: apiKey,
+        );
+        final res = await FloxIptvIngestionService.resilientGet(
+          req.uri.toString(),
+          extraHeaders: req.headers,
+          timeout: const Duration(seconds: 6),
+        );
+        if (res.statusCode == 200) {
+          final decoded =
+              jsonDecode(utf8.decode(res.bodyBytes, allowMalformed: true));
+          if (decoded is Map) {
+            final primaryKey =
+                mediaType == 'series' ? 'tv_results' : 'movie_results';
+            final secondaryKey =
+                mediaType == 'series' ? 'movie_results' : 'tv_results';
+            for (final k in [primaryKey, secondaryKey]) {
+              final list = (decoded[k] as List?) ?? const [];
+              for (final r in list) {
+                if (r is Map) {
+                  final p = (r['poster_path'] ?? '').toString().trim();
+                  if (p.isNotEmpty) {
+                    return 'https://image.tmdb.org/t/p/w500$p';
+                  }
+                }
+              }
+            }
+          }
+        }
+      } catch (_) {}
+    }
+
+    // 2. Title + release year fallback via /3/search/movie or /3/search/tv
+    if (title.isEmpty) return null;
+    try {
+      final isTv = mediaType == 'series';
+      final qp = <String, String>{
+        'query': title,
+        'include_adult':
+            ParentalControlService.instance.isAdultUnlocked ? 'true' : 'false',
+        'language': 'en-US',
+      };
+      if (year.length == 4 && int.tryParse(year) != null) {
+        qp[isTv ? 'first_air_date_year' : 'primary_release_year'] = year;
+      }
+      final req = FloxIptvIngestionService.buildTmdbRequest(
+        isTv ? '/3/search/tv' : '/3/search/movie',
+        queryParameters: qp,
+        apiKeyOrToken: apiKey,
+      );
+      final res = await FloxIptvIngestionService.resilientGet(
+        req.uri.toString(),
+        extraHeaders: req.headers,
+        timeout: const Duration(seconds: 6),
+      );
+      if (res.statusCode == 200) {
+        final decoded =
+            jsonDecode(utf8.decode(res.bodyBytes, allowMalformed: true));
+        final list =
+            (decoded is Map ? decoded['results'] as List? : null) ?? const [];
+        for (final r in list) {
+          if (r is Map) {
+            final p = (r['poster_path'] ?? '').toString().trim();
+            if (p.isNotEmpty) {
+              return 'https://image.tmdb.org/t/p/w500$p';
+            }
+          }
+        }
+      }
+    } catch (_) {}
+
+    return null;
+  }
+}
+
+class _PosterShimmerBox extends StatefulWidget {
+  const _PosterShimmerBox();
+
+  @override
+  State<_PosterShimmerBox> createState() => _PosterShimmerBoxState();
+}
+
+class _PosterShimmerBoxState extends State<_PosterShimmerBox>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 950),
+  )..repeat(reverse: true);
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _ctrl,
+      builder: (context, _) {
+        final t = _ctrl.value;
+        return Container(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                Color.lerp(const Color(0xFF101624), const Color(0xFF1B2438), t)!,
+                Color.lerp(const Color(0xFF172033), const Color(0xFF0E1420), t)!,
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _StyledPosterFallback extends StatelessWidget {
+  final FloxFederatedSearchItem item;
+
+  const _StyledPosterFallback({required this.item});
+
+  @override
+  Widget build(BuildContext context) {
+    final badge = item.mediaType == 'series' ? 'SERIES' : 'MOVIE';
+    return Container(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF161F33), Color(0xFF0B0F19)],
+        ),
+      ),
+      padding: const EdgeInsets.fromLTRB(10, 36, 10, 56),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+            decoration: BoxDecoration(
+              color: const Color(0xFF00E5FF).withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(6),
+              border: Border.all(
+                color: const Color(0xFF00E5FF).withValues(alpha: 0.4),
+              ),
+            ),
+            child: Text(
+              badge,
+              style: const TextStyle(
+                color: Color(0xFF00E5FF),
+                fontSize: 9.5,
+                fontWeight: FontWeight.w900,
+                letterSpacing: 0.6,
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Text(
+            item.title,
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 13,
+              fontWeight: FontWeight.w800,
+              height: 1.2,
+            ),
+          ),
+          if (item.year.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              item.year,
+              style: TextStyle(
+                color: Colors.white.withValues(alpha: 0.58),
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }

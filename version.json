@@ -1,11 +1,11 @@
 {
   "app_name": "FLOX",
-  "version": "1.2.32",
-  "build_number": "61",
-  "buildNumber": 61,
+  "version": "1.2.33",
+  "build_number": "62",
+  "buildNumber": 62,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.32+61/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.32+61/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.32+61/app-release.apk",
-  "notes": "v1.2.32+61: Redesigned Discover into compact D-pad dropdown pills, fixed cross-media global/regional rating queries (Movies + TV Series + Cinemeta), enforced strict two-layer PIN lockdown, and fixed Home icon overlap on the Discover header."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.33+62/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.33+62/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.33+62/app-release.apk",
+  "notes": "v1.2.33+62: Resolved Cinemeta search posters via cached TMDB w500 lookup (/3/find + title/year fallback), added 350ms query debouncing and top-8 poster precaching, and replaced static clapperboard boxes with dark shimmer skeletons and styled typography fallbacks."
 }

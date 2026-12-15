@@ -13,6 +13,16 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.2.33',
+      title: 'Fast TMDB w500 Search Posters, 350ms Debouncing & Shimmer Fallbacks',
+      changes: [
+        'Added session-cached _TmdbPosterResolver in FloxSearchScreen mapping Cinemeta IMDb IDs via /3/find/{imdb_id}?external_source=imdb_id (with /3/search/movie & /3/search/tv title + year fallback) to crisp TMDB w500 posters',
+        'Preferred resolved TMDB w500 posters immediately on Flutter Web instead of images.metahub.space, and added automatic TMDB w500 retry on Android/Fire TV image errors',
+        'Updated search input debouncing to 350ms and added immediate precacheImage preloading for the first 8 visible Movies and Series posters',
+        'Replaced static clapperboard placeholders with animated dark shimmer skeletons during loading and styled typography fallback cards when no upstream poster exists',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.2.32',
       title: 'Discover Compact D-Pad Dropdowns, Cross-Media Rating Queries & Strict PIN Gating',
       changes: [
