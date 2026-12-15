@@ -1,11 +1,11 @@
 {
   "app_name": "FLOX",
-  "version": "1.2.30",
-  "build_number": "59",
-  "buildNumber": 59,
+  "version": "1.2.31",
+  "build_number": "60",
+  "buildNumber": 60,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.30+59/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.30+59/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.30+59/app-release.apk",
-  "notes": "v1.2.30+59: Added high-contrast D-pad/pointer-focusable player Back button with clean stream stop, isolated Movie/VOD and IPTV preview surfaces to eliminate stale frame/audio bleed, and simplified player controls into a single all-corners-curved 4s auto-hiding container with direct OK/D-pad/Mute remote shortcuts."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.31+60/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.31+60/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.31+60/app-release.apk",
+  "notes": "v1.2.31+60: Added interactive TMDB Actor Profile modal (biography + Movies/Series filmography rails), frosted-glass lower Details cards, full-bleed Cast & Crew portraits, real TMDB studio/network logos, compact Where to watch • IN provider pills, and sleek Sources strip."
 }

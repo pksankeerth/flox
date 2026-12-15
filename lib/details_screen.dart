@@ -14,6 +14,7 @@ import 'iptv_ingestion.dart';
 import 'iptv_service.dart';
 import 'playback_provider_service.dart';
 import 'profile_storage.dart';
+import 'services/parental_control_service.dart';
 import 'services/watchlist_repository.dart';
 import 'settings_screen.dart';
 import 'tv_focus.dart';
@@ -237,16 +238,68 @@ class EpisodeEntry {
 }
 
 class CastCreditEntry {
+  final int? tmdbPersonId;
   final String name;
   final String roleLabel;
   final bool isDirector;
   final String? avatarUrl;
 
   const CastCreditEntry({
+    this.tmdbPersonId,
     required this.name,
     required this.roleLabel,
     this.isDirector = false,
     this.avatarUrl,
+  });
+}
+
+class TmdbPersonCreditItem {
+  final int tmdbId;
+  final String mediaType; // 'movie' | 'series'
+  final String title;
+  final String character;
+  final String releaseYear;
+  final String rating;
+  final String overview;
+  final String posterUrl;
+  final String backdropUrl;
+  final double popularity;
+  final int voteCount;
+
+  const TmdbPersonCreditItem({
+    required this.tmdbId,
+    required this.mediaType,
+    required this.title,
+    required this.character,
+    required this.releaseYear,
+    required this.rating,
+    required this.overview,
+    required this.posterUrl,
+    required this.backdropUrl,
+    required this.popularity,
+    required this.voteCount,
+  });
+}
+
+class TmdbActorProfile {
+  final int personId;
+  final String name;
+  final String biography;
+  final String? birthday;
+  final String? placeOfBirth;
+  final String? profileUrl;
+  final List<TmdbPersonCreditItem> movies;
+  final List<TmdbPersonCreditItem> series;
+
+  const TmdbActorProfile({
+    required this.personId,
+    required this.name,
+    required this.biography,
+    this.birthday,
+    this.placeOfBirth,
+    this.profileUrl,
+    this.movies = const [],
+    this.series = const [],
   });
 }
 
@@ -911,21 +964,32 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
         }
       }
 
+      final networks = (detail['networks'] as List?) ?? [];
       final companies = (detail['production_companies'] as List?) ?? [];
       final parsedStudios = <StudioEntry>[];
-      for (final c in companies.take(6)) {
-        if (c is! Map) continue;
-        final cName = (c['name'] ?? '').toString().trim();
-        if (cName.isEmpty) continue;
-        final logoPath = (c['logo_path'] ?? '').toString().trim();
+      final seenStudioNames = <String>{};
+      void addStudioMap(dynamic raw) {
+        if (raw is! Map) return;
+        final cName = (raw['name'] ?? '').toString().trim();
+        if (cName.isEmpty) return;
+        final key = cName.toLowerCase();
+        if (!seenStudioNames.add(key)) return;
+        final logoPath = (raw['logo_path'] ?? '').toString().trim();
         parsedStudios.add(
           StudioEntry(
             name: cName,
             logoUrl: logoPath.isNotEmpty
-                ? 'https://image.tmdb.org/t/p/w500$logoPath'
+                ? 'https://image.tmdb.org/t/p/w300$logoPath'
                 : null,
           ),
         );
+      }
+
+      for (final n in networks.take(4)) {
+        addStudioMap(n);
+      }
+      for (final c in companies.take(6)) {
+        addStudioMap(c);
       }
 
       final credits = (detail['credits'] as Map?) ?? {};
@@ -941,6 +1005,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
         final pPath = (dMap['profile_path'] ?? '').toString().trim();
         tmdbCastCards.add(
           CastCreditEntry(
+            tmdbPersonId: (dMap['id'] as num?)?.toInt(),
             name: dName,
             roleLabel: 'Director',
             isDirector: true,
@@ -972,6 +1037,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
         final pPath = (actor['profile_path'] ?? '').toString().trim();
         tmdbCastCards.add(
           CastCreditEntry(
+            tmdbPersonId: (actor['id'] as num?)?.toInt(),
             name: aName,
             roleLabel: character.isNotEmpty
                 ? character
@@ -1041,6 +1107,8 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
         }
 
         addGroup('flatrate', 'Subscription');
+        addGroup('ads', 'With Ads');
+        addGroup('free', 'Free');
         addGroup('rent', 'Rent');
         addGroup('buy', 'Buy');
       }
@@ -2391,44 +2459,178 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
     );
   }
 
+  static final Map<String, TmdbActorProfile> _actorProfileCache = {};
+
+  Future<TmdbActorProfile?> _fetchActorProfile(CastCreditEntry person) async {
+    final idKey = person.tmdbPersonId != null && person.tmdbPersonId! > 0
+        ? 'id:${person.tmdbPersonId}'
+        : null;
+    final nameKey = 'name:${person.name.trim().toLowerCase()}';
+    if (idKey != null && _actorProfileCache.containsKey(idKey)) {
+      return _actorProfileCache[idKey];
+    }
+    if (_actorProfileCache.containsKey(nameKey)) {
+      return _actorProfileCache[nameKey];
+    }
+
+    final apiKey = FloxSettingsStore.tmdbApiKey.trim();
+    if (apiKey.isEmpty) return null;
+
+    try {
+      int? personId = person.tmdbPersonId;
+      if (personId == null || personId <= 0) {
+        final searchUri = Uri.https(
+          'api.themoviedb.org',
+          '/3/search/person',
+          {
+            'api_key': apiKey,
+            'query': person.name.trim(),
+            'include_adult':
+                ParentalControlService.instance.isAdultUnlocked.toString(),
+          },
+        );
+        final searchRes =
+            await http.get(searchUri).timeout(const Duration(seconds: 8));
+        if (searchRes.statusCode == 200) {
+          final searchJson = jsonDecode(searchRes.body);
+          final results = (searchJson is Map ? searchJson['results'] : null)
+                  as List? ??
+              const [];
+          if (results.isNotEmpty && results.first is Map) {
+            personId = (results.first['id'] as num?)?.toInt();
+          }
+        }
+      }
+      if (personId == null || personId <= 0) return null;
+
+      final detailUri = Uri.https(
+        'api.themoviedb.org',
+        '/3/person/$personId',
+        {
+          'api_key': apiKey,
+          'append_to_response': 'combined_credits',
+        },
+      );
+      final res =
+          await http.get(detailUri).timeout(const Duration(seconds: 10));
+      if (res.statusCode != 200) return null;
+      final data = jsonDecode(res.body);
+      if (data is! Map) return null;
+
+      final pPath = (data['profile_path'] ?? '').toString().trim();
+      final bio = (data['biography'] ?? '').toString().trim();
+      final birthday = (data['birthday'] ?? '').toString().trim();
+      final birthPlace = (data['place_of_birth'] ?? '').toString().trim();
+      final adultUnlocked = ParentalControlService.instance.isAdultUnlocked;
+
+      final combinedCredits =
+          (data['combined_credits'] as Map?) ?? const <String, dynamic>{};
+      final rawCast = (combinedCredits['cast'] as List?) ?? const [];
+
+      final seenKeys = <String>{};
+      final movies = <TmdbPersonCreditItem>[];
+      final series = <TmdbPersonCreditItem>[];
+
+      for (final raw in rawCast) {
+        if (raw is! Map) continue;
+        if (!adultUnlocked && raw['adult'] == true) continue;
+        final rawType = (raw['media_type'] ?? '').toString().trim().toLowerCase();
+        if (rawType != 'movie' && rawType != 'tv') continue;
+        final tmdbId = (raw['id'] as num?)?.toInt();
+        if (tmdbId == null || tmdbId <= 0) continue;
+        final dedupKey = '${rawType}_$tmdbId';
+        if (!seenKeys.add(dedupKey)) continue;
+
+        final itemTitle =
+            (raw['title'] ?? raw['name'] ?? '').toString().trim();
+        if (itemTitle.isEmpty) continue;
+
+        final posterPath = (raw['poster_path'] ?? '').toString().trim();
+        final backdropPath = (raw['backdrop_path'] ?? '').toString().trim();
+        if (posterPath.isEmpty) continue;
+
+        final rawDate =
+            (raw['release_date'] ?? raw['first_air_date'] ?? '').toString();
+        final year = rawDate.length >= 4 ? rawDate.substring(0, 4) : '';
+        final voteAvg = (raw['vote_average'] as num?)?.toDouble() ?? 0.0;
+        final voteCount = (raw['vote_count'] as num?)?.toInt() ?? 0;
+        final popularity = (raw['popularity'] as num?)?.toDouble() ?? 0.0;
+
+        final item = TmdbPersonCreditItem(
+          tmdbId: tmdbId,
+          mediaType: rawType == 'tv' ? 'series' : 'movie',
+          title: itemTitle,
+          character: (raw['character'] ?? '').toString().trim(),
+          releaseYear: year,
+          rating: voteAvg > 0 ? voteAvg.toStringAsFixed(1) : '',
+          overview: (raw['overview'] ?? '').toString().trim(),
+          posterUrl: 'https://image.tmdb.org/t/p/w500$posterPath',
+          backdropUrl: backdropPath.isNotEmpty
+              ? 'https://image.tmdb.org/t/p/w780$backdropPath'
+              : 'https://image.tmdb.org/t/p/w500$posterPath',
+          popularity: popularity,
+          voteCount: voteCount,
+        );
+        if (rawType == 'tv') {
+          series.add(item);
+        } else {
+          movies.add(item);
+        }
+      }
+
+      int creditComparator(TmdbPersonCreditItem a, TmdbPersonCreditItem b) {
+        final scoreA = a.popularity + (a.voteCount * 0.05);
+        final scoreB = b.popularity + (b.voteCount * 0.05);
+        return scoreB.compareTo(scoreA);
+      }
+
+      movies.sort(creditComparator);
+      series.sort(creditComparator);
+
+      final profile = TmdbActorProfile(
+        personId: personId,
+        name: (data['name'] ?? person.name).toString().trim(),
+        biography: bio,
+        birthday: birthday.isNotEmpty ? birthday : null,
+        placeOfBirth: birthPlace.isNotEmpty ? birthPlace : null,
+        profileUrl: pPath.isNotEmpty
+            ? 'https://image.tmdb.org/t/p/w500$pPath'
+            : person.avatarUrl,
+        movies: movies.take(24).toList(),
+        series: series.take(24).toList(),
+      );
+
+      _actorProfileCache['id:$personId'] = profile;
+      _actorProfileCache[nameKey] = profile;
+      return profile;
+    } catch (_) {
+      return null;
+    }
+  }
+
   void _showCreditSummaryDialog(CastCreditEntry person) {
     showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF131824),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: const BorderSide(color: _tvAccent),
-        ),
-        title: Text(
-          person.name,
-          style: const TextStyle(
-            color: Colors.white,
-            fontSize: FloxTypography.sectionHeaderSize,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-        content: Text(
-          'Credit Role: ${person.roleLabel}\nTitle: $title (${maturityRating}${rating.isNotEmpty ? ' • IMDb $rating/10' : ''})',
-          style: const TextStyle(
-            color: Colors.white70,
-            fontSize: FloxTypography.bodyTitleSize,
-            height: 1.5,
-          ),
-        ),
-        actions: [
-          TextButton(
-            autofocus: true,
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text(
-              'Close',
-              style: TextStyle(
-                color: _tvAccent,
-                fontWeight: FontWeight.w800,
+      barrierColor: Colors.black.withValues(alpha: 0.78),
+      builder: (ctx) => _FloxActorProfileModal(
+        person: person,
+        profileFuture: _fetchActorProfile(person),
+        onOpenTitle: (item) {
+          Navigator.of(ctx).pop();
+          Navigator.of(context).push(
+            MaterialPageRoute(
+              builder: (_) => FloxDetailsScreen(
+                mediaId: 'tmdb:${item.tmdbId}',
+                mediaType: item.mediaType,
+                initialTitle: item.title,
+                initialMeta: item.releaseYear,
+                initialSynopsis: item.overview,
+                initialBackdropUrl: item.backdropUrl,
+                initialRating: item.rating,
               ),
             ),
-          ),
-        ],
+          );
+        },
       ),
     );
   }
@@ -2764,25 +2966,29 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
           ),
           const SizedBox(height: 12),
           Wrap(
-            spacing: 12,
-            runSpacing: 12,
+            spacing: 10,
+            runSpacing: 10,
             children: [
               _TvFocusableCard(
                 onTap: pinnedStream != null
                     ? () => playInFloxPlayer(pinnedStream!)
                     : openChooseSourceScreen,
                 builder: (context, focused) => Container(
-                  constraints: const BoxConstraints(minWidth: 260, maxWidth: 420),
-                  padding: const EdgeInsets.all(14),
+                  height: 56,
+                  constraints: const BoxConstraints(minWidth: 240, maxWidth: 420),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                   decoration: BoxDecoration(
-                    color: focused ? _tvFocusFill : const Color(0xFF131824),
+                    color: focused
+                        ? _tvFocusFill.withValues(alpha: 0.90)
+                        : const Color(0x940D1322),
                     borderRadius: BorderRadius.circular(14),
                     border: Border.all(
                       color: focused
                           ? _tvAccent
                           : (pinnedStream != null
-                              ? const Color(0xFF34D399).withValues(alpha: 0.6)
-                              : Colors.white12),
+                              ? const Color(0xFF34D399).withValues(alpha: 0.55)
+                              : Colors.white.withValues(alpha: 0.10)),
                       width: focused ? 2.2 : 1.0,
                     ),
                   ),
@@ -2791,7 +2997,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                     children: [
                       Icon(
                         Icons.push_pin_rounded,
-                        size: 18,
+                        size: 17,
                         color: pinnedStream != null
                             ? const Color(0xFF34D399)
                             : _tvAccent,
@@ -2799,6 +3005,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                       const SizedBox(width: 10),
                       Flexible(
                         child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             const Text(
@@ -2830,13 +3037,18 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
               _TvFocusableCard(
                 onTap: openChooseSourceScreen,
                 builder: (context, focused) => Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
+                  height: 56,
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  alignment: Alignment.center,
                   decoration: BoxDecoration(
-                    color: focused ? _tvFocusFill : const Color(0xFF131824),
+                    color: focused
+                        ? _tvFocusFill.withValues(alpha: 0.90)
+                        : const Color(0x940D1322),
                     borderRadius: BorderRadius.circular(14),
                     border: Border.all(
-                      color: focused ? _tvAccent : Colors.white24,
+                      color: focused
+                          ? _tvAccent
+                          : Colors.white.withValues(alpha: 0.10),
                       width: focused ? 2.2 : 1.0,
                     ),
                   ),
@@ -2860,13 +3072,18 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
               _TvFocusableCard(
                 onTap: openChooseSourceScreen,
                 builder: (context, focused) => Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
+                  height: 56,
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  alignment: Alignment.center,
                   decoration: BoxDecoration(
-                    color: focused ? _tvFocusFill : const Color(0xFF131824),
+                    color: focused
+                        ? _tvFocusFill.withValues(alpha: 0.90)
+                        : const Color(0x940D1322),
                     borderRadius: BorderRadius.circular(14),
                     border: Border.all(
-                      color: focused ? _tvAccent : Colors.white12,
+                      color: focused
+                          ? _tvAccent
+                          : Colors.white.withValues(alpha: 0.10),
                       width: focused ? 2.2 : 1.0,
                     ),
                   ),
@@ -2918,13 +3135,18 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                   }
                 },
                 builder: (context, focused) => Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
+                  height: 56,
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  alignment: Alignment.center,
                   decoration: BoxDecoration(
-                    color: focused ? _tvFocusFill : const Color(0xFF131824),
+                    color: focused
+                        ? _tvFocusFill.withValues(alpha: 0.90)
+                        : const Color(0x940D1322),
                     borderRadius: BorderRadius.circular(14),
                     border: Border.all(
-                      color: focused ? _tvAccent : Colors.white24,
+                      color: focused
+                          ? _tvAccent
+                          : Colors.white.withValues(alpha: 0.10),
                       width: focused ? 2.2 : 1.0,
                     ),
                   ),
@@ -2975,9 +3197,10 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
               child: Container(
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF131824),
+                  color: const Color(0x940D1322),
                   borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: Colors.white12),
+                  border:
+                      Border.all(color: Colors.white.withValues(alpha: 0.10)),
                 ),
                 child: Text(
                   'Cast & crew credits are not listed for this title.',
@@ -2990,12 +3213,12 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
             )
           else
             SizedBox(
-              height: 170,
+              height: 206,
               child: ListView.separated(
                 padding: const EdgeInsets.symmetric(vertical: 4),
                 scrollDirection: Axis.horizontal,
                 itemCount: castAndDirectorCards.length,
-                separatorBuilder: (_, __) => const SizedBox(width: 18),
+                separatorBuilder: (_, __) => const SizedBox(width: 14),
                 itemBuilder: (context, index) {
                   final person = castAndDirectorCards[index];
                   final initials = person.name
@@ -3010,94 +3233,141 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                     onTap: () => _showCreditSummaryDialog(person),
                     builder: (context, focused) {
                       return Container(
-                        width: 124,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 10,
-                        ),
+                        width: 136,
                         decoration: BoxDecoration(
                           color: focused
-                              ? _tvFocusFill
-                              : const Color(0xFF131824).withValues(alpha: 0.75),
+                              ? _tvFocusFill.withValues(alpha: 0.90)
+                              : const Color(0x940D1322),
                           borderRadius: BorderRadius.circular(16),
                           border: Border.all(
                             color: focused
                                 ? _tvAccent
                                 : (person.isDirector
                                     ? _tvAccent.withValues(alpha: 0.45)
-                                    : Colors.white12),
-                            width: focused ? 2.2 : 1.2,
+                                    : Colors.white.withValues(alpha: 0.10)),
+                            width: focused ? 2.2 : 1.0,
                           ),
                         ),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
+                        clipBehavior: Clip.antiAlias,
+                        child: Stack(
+                          fit: StackFit.expand,
                           children: [
-                            Container(
-                              width: 78,
-                              height: 78,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: Colors.white.withValues(alpha: 0.08),
-                                border: Border.all(
-                                  color: focused ? _tvAccent : Colors.white24,
-                                  width: focused ? 2.0 : 1.2,
-                                ),
-                              ),
-                              clipBehavior: Clip.antiAlias,
-                              child: person.avatarUrl != null &&
-                                      person.avatarUrl!.isNotEmpty
-                                  ? Image.network(
-                                      person.avatarUrl!,
-                                      fit: BoxFit.cover,
-                                      webHtmlElementStrategy:
-                                          WebHtmlElementStrategy.prefer,
-                                      errorBuilder: (_, __, ___) => Center(
-                                        child: Text(
-                                          initials.isEmpty ? '?' : initials,
-                                          style: const TextStyle(
-                                            color: Colors.white,
-                                            fontWeight: FontWeight.w800,
-                                            fontSize: FloxTypography.sectionHeaderSize,
-                                          ),
-                                        ),
-                                      ),
-                                    )
-                                  : Center(
-                                      child: Text(
-                                        initials.isEmpty ? '?' : initials,
-                                        style: const TextStyle(
-                                          color: Colors.white,
-                                          fontWeight: FontWeight.w800,
-                                          fontSize: FloxTypography.sectionHeaderSize,
-                                        ),
+                            if (person.avatarUrl != null &&
+                                person.avatarUrl!.isNotEmpty)
+                              Image.network(
+                                person.avatarUrl!,
+                                fit: BoxFit.cover,
+                                alignment: Alignment.topCenter,
+                                filterQuality: FilterQuality.high,
+                                webHtmlElementStrategy:
+                                    WebHtmlElementStrategy.prefer,
+                                errorBuilder: (_, __, ___) => Container(
+                                  color: Colors.white.withValues(alpha: 0.06),
+                                  child: Center(
+                                    child: Text(
+                                      initials.isEmpty ? '?' : initials,
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.w800,
+                                        fontSize: 26,
                                       ),
                                     ),
-                            ),
-                            const SizedBox(height: 8),
-                            Text(
-                              person.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              textAlign: TextAlign.center,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: FloxTypography.bodyTitleSize,
-                                fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              )
+                            else
+                              Container(
+                                color: Colors.white.withValues(alpha: 0.06),
+                                child: Center(
+                                  child: Text(
+                                    initials.isEmpty ? '?' : initials,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 26,
+                                    ),
+                                  ),
+                                ),
                               ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              person.roleLabel,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                color: focused
-                                    ? _tvAccent
-                                    : Colors.white.withValues(alpha: 0.58),
-                                fontSize: FloxTypography.subtitleSize,
-                                fontWeight:
-                                    focused ? FontWeight.w700 : FontWeight.w500,
+                            if (person.isDirector)
+                              Positioned(
+                                top: 8,
+                                left: 8,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: Colors.black.withValues(alpha: 0.72),
+                                    borderRadius: BorderRadius.circular(6),
+                                    border: Border.all(
+                                      color: _tvAccent.withValues(alpha: 0.5),
+                                    ),
+                                  ),
+                                  child: const Text(
+                                    'DIRECTOR',
+                                    style: TextStyle(
+                                      color: _tvAccent,
+                                      fontSize: 9.5,
+                                      fontWeight: FontWeight.w900,
+                                      letterSpacing: 0.4,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            Positioned(
+                              left: 0,
+                              right: 0,
+                              bottom: 0,
+                              height: 92,
+                              child: Container(
+                                decoration: const BoxDecoration(
+                                  gradient: LinearGradient(
+                                    begin: Alignment.topCenter,
+                                    end: Alignment.bottomCenter,
+                                    stops: [0.0, 0.45, 1.0],
+                                    colors: [
+                                      Colors.transparent,
+                                      Color(0xCC090D18),
+                                      Color(0xF5090D18),
+                                    ],
+                                  ),
+                                ),
+                                padding:
+                                    const EdgeInsets.fromLTRB(10, 20, 10, 9),
+                                child: Column(
+                                  mainAxisAlignment: MainAxisAlignment.end,
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      person.name,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: FloxTypography.bodyTitleSize,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      person.roleLabel,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: focused
+                                            ? _tvAccent
+                                            : Colors.white
+                                                .withValues(alpha: 0.72),
+                                        fontSize: FloxTypography.subtitleSize,
+                                        fontWeight: focused
+                                            ? FontWeight.w700
+                                            : FontWeight.w500,
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
                           ],
@@ -3140,9 +3410,9 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
           ),
           const SizedBox(height: 12),
           SizedBox(
-            height: 86,
+            height: 68,
             child: ListView.separated(
-              padding: const EdgeInsets.symmetric(vertical: 4),
+              padding: const EdgeInsets.symmetric(vertical: 2),
               scrollDirection: Axis.horizontal,
               itemCount: effectiveStudios.length + (hasTmdbKey ? 0 : 1),
               separatorBuilder: (_, __) => const SizedBox(width: 12),
@@ -3151,15 +3421,20 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                   return _TvFocusableCard(
                     onTap: _openSettingsScreen,
                     builder: (context, focused) => Container(
+                      height: 64,
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 18,
-                        vertical: 14,
+                        horizontal: 16,
+                        vertical: 10,
                       ),
                       decoration: BoxDecoration(
-                        color: focused ? _tvFocusFill : const Color(0xFF131824),
+                        color: focused
+                            ? _tvFocusFill.withValues(alpha: 0.90)
+                            : const Color(0x940D1322),
                         borderRadius: BorderRadius.circular(14),
                         border: Border.all(
-                          color: focused ? _tvAccent : Colors.white24,
+                          color: focused
+                              ? _tvAccent
+                              : Colors.white.withValues(alpha: 0.10),
                           width: focused ? 2.2 : 1.0,
                         ),
                       ),
@@ -3183,6 +3458,8 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                 }
 
                 final st = effectiveStudios[index];
+                final hasLogo =
+                    st.logoUrl != null && st.logoUrl!.trim().isNotEmpty;
                 return _TvFocusableCard(
                   onTap: () {
                     ScaffoldMessenger.of(context).showSnackBar(
@@ -3193,38 +3470,70 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                     );
                   },
                   builder: (context, focused) => Container(
-                    constraints: const BoxConstraints(minWidth: 210),
+                    height: 64,
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 18,
-                      vertical: 14,
+                      horizontal: 14,
+                      vertical: 8,
                     ),
                     decoration: BoxDecoration(
-                      color: focused ? _tvFocusFill : const Color(0xFF131824),
+                      color: focused
+                          ? _tvFocusFill.withValues(alpha: 0.90)
+                          : const Color(0x940D1322),
                       borderRadius: BorderRadius.circular(14),
                       border: Border.all(
-                        color: focused ? _tvAccent : Colors.white12,
+                        color: focused
+                            ? _tvAccent
+                            : Colors.white.withValues(alpha: 0.10),
                         width: focused ? 2.2 : 1.0,
                       ),
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Container(
-                          width: 34,
-                          height: 34,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: focused
-                                ? _tvAccent.withValues(alpha: 0.2)
-                                : Colors.white.withValues(alpha: 0.08),
-                            borderRadius: BorderRadius.circular(8),
+                        if (hasLogo)
+                          Container(
+                            height: 40,
+                            constraints: const BoxConstraints(maxWidth: 96),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.90),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Image.network(
+                              st.logoUrl!,
+                              fit: BoxFit.contain,
+                              filterQuality: FilterQuality.high,
+                              webHtmlElementStrategy:
+                                  WebHtmlElementStrategy.prefer,
+                              errorBuilder: (_, __, ___) => Icon(
+                                Icons.business_rounded,
+                                color: focused
+                                    ? _tvAccent
+                                    : const Color(0xFF0D1322),
+                                size: 20,
+                              ),
+                            ),
+                          )
+                        else
+                          Container(
+                            width: 36,
+                            height: 36,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: focused
+                                  ? _tvAccent.withValues(alpha: 0.2)
+                                  : Colors.white.withValues(alpha: 0.08),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Icon(
+                              Icons.business_rounded,
+                              color: focused ? _tvAccent : Colors.white70,
+                              size: 18,
+                            ),
                           ),
-                          child: Icon(
-                            Icons.business_rounded,
-                            color: focused ? _tvAccent : Colors.white70,
-                            size: 18,
-                          ),
-                        ),
                         const SizedBox(width: 12),
                         Text(
                           st.name,
@@ -3245,7 +3554,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
           Row(
             children: [
               Text(
-                'Where to watch Â· $regionCode',
+                'Where to watch • $regionCode',
                 style: const TextStyle(
                   color: Colors.white,
                   fontSize: FloxTypography.sectionHeaderSize,
@@ -3273,9 +3582,9 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
           ),
           const SizedBox(height: 12),
           SizedBox(
-            height: 126,
+            height: 68,
             child: ListView.separated(
-              padding: const EdgeInsets.symmetric(vertical: 4),
+              padding: const EdgeInsets.symmetric(vertical: 2),
               scrollDirection: Axis.horizontal,
               itemCount: effectiveProviders.length,
               separatorBuilder: (_, __) => const SizedBox(width: 12),
@@ -3284,40 +3593,57 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                 return _TvFocusableCard(
                   onTap: openChooseSourceScreen,
                   builder: (context, focused) => Container(
-                    width: 148,
-                    padding: const EdgeInsets.all(12),
+                    height: 64,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
                     decoration: BoxDecoration(
-                      color: focused ? _tvFocusFill : const Color(0xFF131824),
+                      color: focused
+                          ? _tvFocusFill.withValues(alpha: 0.90)
+                          : const Color(0x940D1322),
                       borderRadius: BorderRadius.circular(14),
                       border: Border.all(
-                        color: focused ? _tvAccent : Colors.white12,
+                        color: focused
+                            ? _tvAccent
+                            : Colors.white.withValues(alpha: 0.10),
                         width: focused ? 2.2 : 1.0,
                       ),
                     ),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
                         if (wp.logoUrl.isNotEmpty)
                           ClipRRect(
                             borderRadius: BorderRadius.circular(10),
                             child: Image.network(
                               wp.logoUrl,
-                              width: 44,
-                              height: 44,
+                              width: 42,
+                              height: 42,
                               fit: BoxFit.cover,
+                              filterQuality: FilterQuality.high,
                               webHtmlElementStrategy:
                                   WebHtmlElementStrategy.prefer,
-                              errorBuilder: (_, __, ___) => const Icon(
-                                Icons.tv_rounded,
-                                color: _tvAccent,
-                                size: 26,
+                              errorBuilder: (_, __, ___) => Container(
+                                width: 42,
+                                height: 42,
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  color: _tvAccent.withValues(alpha: 0.14),
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: const Icon(
+                                  Icons.tv_rounded,
+                                  color: _tvAccent,
+                                  size: 22,
+                                ),
                               ),
                             ),
                           )
                         else
                           Container(
-                            width: 44,
-                            height: 44,
+                            width: 42,
+                            height: 42,
                             alignment: Alignment.center,
                             decoration: BoxDecoration(
                               color: _tvAccent.withValues(alpha: 0.14),
@@ -3326,32 +3652,38 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                             child: const Icon(
                               Icons.live_tv_rounded,
                               color: _tvAccent,
-                              size: 24,
+                              size: 22,
                             ),
                           ),
-                        const SizedBox(height: 8),
-                        Text(
-                          wp.providerName,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: FloxTypography.bodyTitleSize,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        Text(
-                          wp.category,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            color: focused
-                                ? _tvAccent
-                                : Colors.white.withValues(alpha: 0.55),
-                            fontSize: FloxTypography.subtitleSize,
-                          ),
+                        const SizedBox(width: 12),
+                        Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              wp.providerName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: FloxTypography.bodyTitleSize,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              wp.category,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: focused
+                                    ? _tvAccent
+                                    : Colors.white.withValues(alpha: 0.62),
+                                fontSize: FloxTypography.subtitleSize,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
                         ),
                       ],
                     ),
@@ -7475,6 +7807,515 @@ class _PlayerOptionTile extends StatelessWidget {
         ),
       ),
       onTap: onTap,
+    );
+  }
+}
+
+
+class _FloxActorProfileModal extends StatefulWidget {
+  final CastCreditEntry person;
+  final Future<TmdbActorProfile?> profileFuture;
+  final ValueChanged<TmdbPersonCreditItem> onOpenTitle;
+
+  const _FloxActorProfileModal({
+    required this.person,
+    required this.profileFuture,
+    required this.onOpenTitle,
+  });
+
+  @override
+  State<_FloxActorProfileModal> createState() => _FloxActorProfileModalState();
+}
+
+class _FloxActorProfileModalState extends State<_FloxActorProfileModal> {
+  static const Color _accent = Color(0xFF38BDF8);
+  bool _bioExpanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final screenSize = MediaQuery.of(context).size;
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
+      child: FocusScope(
+        autofocus: true,
+        child: Focus(
+          canRequestFocus: false,
+          onKeyEvent: (_, event) {
+            if (event is KeyDownEvent && isTvBackKey(event.logicalKey)) {
+              Navigator.of(context).pop();
+              return KeyEventResult.handled;
+            }
+            return KeyEventResult.ignored;
+          },
+          child: Container(
+            constraints: BoxConstraints(
+              maxWidth: 920,
+              maxHeight: (screenSize.height * 0.86).clamp(420.0, 820.0),
+            ),
+            decoration: BoxDecoration(
+              color: const Color(0xEB0D1322),
+              borderRadius: BorderRadius.circular(22),
+              border: Border.all(
+                color: Colors.white.withValues(alpha: 0.14),
+                width: 1.0,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.65),
+                  blurRadius: 36,
+                  offset: const Offset(0, 14),
+                ),
+              ],
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(22),
+              child: FutureBuilder<TmdbActorProfile?>(
+                future: widget.profileFuture,
+                builder: (context, snapshot) {
+                  final loading =
+                      snapshot.connectionState == ConnectionState.waiting;
+                  final profile = snapshot.data;
+                  final displayName = profile?.name.isNotEmpty == true
+                      ? profile!.name
+                      : widget.person.name;
+                  final portraitUrl =
+                      profile?.profileUrl ?? widget.person.avatarUrl;
+                  final bio = profile?.biography ?? '';
+                  final birthParts = <String>[
+                    if (profile?.birthday?.isNotEmpty == true)
+                      'Born ${profile!.birthday}',
+                    if (profile?.placeOfBirth?.isNotEmpty == true)
+                      profile!.placeOfBirth!,
+                  ];
+
+                  return FocusTraversalGroup(
+                    policy: OrderedTraversalPolicy(),
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(14),
+                                child: Container(
+                                  width: 112,
+                                  height: 152,
+                                  color: Colors.white.withValues(alpha: 0.08),
+                                  child: portraitUrl != null &&
+                                          portraitUrl.isNotEmpty
+                                      ? Image.network(
+                                          portraitUrl,
+                                          fit: BoxFit.cover,
+                                          filterQuality: FilterQuality.high,
+                                          webHtmlElementStrategy:
+                                              WebHtmlElementStrategy.prefer,
+                                          errorBuilder: (_, _, _) => Center(
+                                            child: Text(
+                                              displayName.isNotEmpty
+                                                  ? displayName[0].toUpperCase()
+                                                  : '?',
+                                              style: const TextStyle(
+                                                color: Colors.white,
+                                                fontSize: 32,
+                                                fontWeight: FontWeight.w800,
+                                              ),
+                                            ),
+                                          ),
+                                        )
+                                      : Center(
+                                          child: Text(
+                                            displayName.isNotEmpty
+                                                ? displayName[0].toUpperCase()
+                                                : '?',
+                                            style: const TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 32,
+                                              fontWeight: FontWeight.w800,
+                                            ),
+                                          ),
+                                        ),
+                                ),
+                              ),
+                              const SizedBox(width: 20),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Expanded(
+                                          child: Text(
+                                            displayName,
+                                            style: const TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 24,
+                                              fontWeight: FontWeight.w900,
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 12),
+                                        FloxTvFocusable(
+                                          autofocus: true,
+                                          borderRadius:
+                                              BorderRadius.circular(10),
+                                          onTap: () =>
+                                              Navigator.of(context).pop(),
+                                          builder: (context, focused) =>
+                                              Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 14,
+                                              vertical: 8,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: focused
+                                                  ? const Color(0xFF162032)
+                                                  : Colors.white
+                                                      .withValues(alpha: 0.08),
+                                              borderRadius:
+                                                  BorderRadius.circular(10),
+                                              border: Border.all(
+                                                color: focused
+                                                    ? _accent
+                                                    : Colors.white24,
+                                                width: focused ? 2.0 : 1.0,
+                                              ),
+                                            ),
+                                            child: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Icon(
+                                                  Icons.close_rounded,
+                                                  size: 16,
+                                                  color: focused
+                                                      ? _accent
+                                                      : Colors.white,
+                                                ),
+                                                const SizedBox(width: 6),
+                                                const Text(
+                                                  'Close',
+                                                  style: TextStyle(
+                                                    color: Colors.white,
+                                                    fontWeight: FontWeight.w800,
+                                                    fontSize: 13,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 8),
+                                    Wrap(
+                                      spacing: 8,
+                                      runSpacing: 6,
+                                      crossAxisAlignment:
+                                          WrapCrossAlignment.center,
+                                      children: [
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 10,
+                                            vertical: 4,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color:
+                                                _accent.withValues(alpha: 0.16),
+                                            borderRadius:
+                                                BorderRadius.circular(8),
+                                            border: Border.all(
+                                              color: _accent
+                                                  .withValues(alpha: 0.45),
+                                            ),
+                                          ),
+                                          child: Text(
+                                            widget.person.roleLabel,
+                                            style: const TextStyle(
+                                              color: _accent,
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w800,
+                                            ),
+                                          ),
+                                        ),
+                                        if (birthParts.isNotEmpty)
+                                          Text(
+                                            birthParts.join(' • '),
+                                            style: TextStyle(
+                                              color: Colors.white
+                                                  .withValues(alpha: 0.65),
+                                              fontSize: 12.5,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 12),
+                                    if (bio.isNotEmpty) ...[
+                                      Text(
+                                        bio,
+                                        maxLines: _bioExpanded ? null : 4,
+                                        overflow: _bioExpanded
+                                            ? TextOverflow.visible
+                                            : TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          color: Colors.white
+                                              .withValues(alpha: 0.84),
+                                          fontSize: 13.5,
+                                          height: 1.45,
+                                        ),
+                                      ),
+                                      if (bio.length > 180) ...[
+                                        const SizedBox(height: 8),
+                                        FloxTvFocusable(
+                                          borderRadius:
+                                              BorderRadius.circular(8),
+                                          onTap: () => setState(
+                                            () => _bioExpanded = !_bioExpanded,
+                                          ),
+                                          builder: (context, focused) =>
+                                              Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 10,
+                                              vertical: 4,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: focused
+                                                  ? const Color(0xFF162032)
+                                                  : Colors.white
+                                                      .withValues(alpha: 0.06),
+                                              borderRadius:
+                                                  BorderRadius.circular(8),
+                                              border: Border.all(
+                                                color: focused
+                                                    ? _accent
+                                                    : Colors.white24,
+                                              ),
+                                            ),
+                                            child: Text(
+                                              _bioExpanded ? 'Less' : 'More',
+                                              style: TextStyle(
+                                                color: focused
+                                                    ? _accent
+                                                    : Colors.white,
+                                                fontSize: 11.5,
+                                                fontWeight: FontWeight.w800,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ] else if (!loading) ...[
+                                      Text(
+                                        FloxSettingsStore.tmdbApiKey
+                                                .trim()
+                                                .isEmpty
+                                            ? 'Add a TMDB API key in Settings to load full actor biography and filmography.'
+                                            : 'Biography not available on TMDB for this credit.',
+                                        style: TextStyle(
+                                          color: Colors.white
+                                              .withValues(alpha: 0.58),
+                                          fontSize: 13,
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                          if (loading) ...[
+                            const SizedBox(height: 28),
+                            const Center(
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2.2,
+                                      color: _accent,
+                                    ),
+                                  ),
+                                  SizedBox(width: 12),
+                                  Text(
+                                    'Loading actor biography & filmography...',
+                                    style: TextStyle(
+                                      color: Colors.white70,
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ] else if (profile != null) ...[
+                            if (profile.movies.isNotEmpty) ...[
+                              const SizedBox(height: 22),
+                              _buildCreditRail(
+                                heading: 'Movies (${profile.movies.length})',
+                                items: profile.movies,
+                              ),
+                            ],
+                            if (profile.series.isNotEmpty) ...[
+                              const SizedBox(height: 20),
+                              _buildCreditRail(
+                                heading: 'Series (${profile.series.length})',
+                                items: profile.series,
+                              ),
+                            ],
+                          ],
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCreditRail({
+    required String heading,
+    required List<TmdbPersonCreditItem> items,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          heading,
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 16,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        const SizedBox(height: 10),
+        SizedBox(
+          height: 238,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: items.length,
+            separatorBuilder: (_, _) => const SizedBox(width: 12),
+            itemBuilder: (context, index) {
+              final item = items[index];
+              return FloxTvFocusable(
+                borderRadius: BorderRadius.circular(14),
+                onTap: () => widget.onOpenTitle(item),
+                builder: (context, focused) => Container(
+                  width: 126,
+                  decoration: BoxDecoration(
+                    color: focused
+                        ? const Color(0xFF162032)
+                        : const Color(0x940D1322),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: focused
+                          ? _accent
+                          : Colors.white.withValues(alpha: 0.12),
+                      width: focused ? 2.2 : 1.0,
+                    ),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            Image.network(
+                              item.posterUrl,
+                              fit: BoxFit.cover,
+                              filterQuality: FilterQuality.high,
+                              webHtmlElementStrategy:
+                                  WebHtmlElementStrategy.prefer,
+                              errorBuilder: (_, _, _) => Container(
+                                color: Colors.white.withValues(alpha: 0.06),
+                                child: const Icon(
+                                  Icons.movie_outlined,
+                                  color: Colors.white38,
+                                ),
+                              ),
+                            ),
+                            if (item.rating.isNotEmpty)
+                              Positioned(
+                                top: 6,
+                                right: 6,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: Colors.black.withValues(alpha: 0.78),
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(
+                                    '★ ${item.rating}',
+                                    style: const TextStyle(
+                                      color: Color(0xFFFBBF24),
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(8, 7, 8, 8),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              item.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              [
+                                if (item.releaseYear.isNotEmpty)
+                                  item.releaseYear,
+                                if (item.character.isNotEmpty)
+                                  item.character,
+                              ].join(' • '),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: focused
+                                    ? _accent
+                                    : Colors.white.withValues(alpha: 0.6),
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
     );
   }
 }

@@ -13,6 +13,16 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.2.31',
+      title: 'Actor Bio & Filmography Modal, Frosted Details Cards & Studio Logos',
+      changes: [
+        'Replaced the 2-line Cast & Crew popup with a dark-glass Actor Profile modal powered by TMDB /3/person/{person_id}?append_to_response=combined_credits (with name search fallback and session caching), showing w500 portrait, role badge, birth info, expandable Biography, and separate Movies & Series filmography rails that open each title directly',
+        'Filtered adult credits out of actor filmography whenever !ParentalControlService.instance.isAdultUnlocked and added full 4-way Fire TV D-pad navigation across Close, More/Less, Movies, and Series rails',
+        'Redesigned Sources, Cast & Crew, Studios & networks, and Where to watch with translucent frosted glass (#0D1322 at 58% opacity), full-bleed w500 Cast & Crew portrait cards with bottom gradient scrims, and a sleeker Sources pill strip',
+        'Parsed TMDB networks and production_companies logo_path (w300) into compact frosted studio badges with contrast backing plates, fixed Where to watch • IN encoding, and compacted provider cards into 64px horizontal pills',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.2.30',
       title: 'Player Back Button, Cross-Stream Isolation & Curved Auto-Hiding Controls',
       changes: [
