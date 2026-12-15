@@ -1,11 +1,11 @@
 {
   "app_name": "FLOX",
-  "version": "1.2.31",
-  "build_number": "60",
-  "buildNumber": 60,
+  "version": "1.2.32",
+  "build_number": "61",
+  "buildNumber": 61,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.31+60/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.31+60/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.31+60/app-release.apk",
-  "notes": "v1.2.31+60: Added interactive TMDB Actor Profile modal (biography + Movies/Series filmography rails), frosted-glass lower Details cards, full-bleed Cast & Crew portraits, real TMDB studio/network logos, compact Where to watch • IN provider pills, and sleek Sources strip."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.32+61/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.32+61/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.32+61/app-release.apk",
+  "notes": "v1.2.32+61: Redesigned Discover into compact D-pad dropdown pills, fixed cross-media global/regional rating queries (Movies + TV Series + Cinemeta), enforced strict two-layer PIN lockdown, and fixed Home icon overlap on the Discover header."
 }

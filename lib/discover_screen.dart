@@ -75,20 +75,121 @@ class _DiscoverScoreOption {
   });
 }
 
+enum _MaturityTier {
+  kidsAll,
+  pgFamily,
+  teen1316,
+  mature17Plus,
+  unrated,
+}
+
+_MaturityTier _normalizeCertificationToTier(String rawCert) {
+  final c = rawCert.trim().toUpperCase();
+  if (c.isEmpty || c == 'NR' || c == 'UNRATED' || c == 'NOT RATED') {
+    return _MaturityTier.unrated;
+  }
+  const kidsTokens = <String>{
+    'G',
+    'TV-Y',
+    'TV-G',
+    'U',
+    'AL',
+    '0',
+    'ALL',
+    'KIDS',
+    'TP',
+  };
+  if (kidsTokens.contains(c)) return _MaturityTier.kidsAll;
+
+  const pgTokens = <String>{
+    'PG',
+    'TV-Y7',
+    'TV-Y7-FV',
+    'TV-PG',
+    'U/A 7+',
+    'UA 7+',
+    '7',
+    '7+',
+    '6',
+  };
+  if (pgTokens.contains(c)) return _MaturityTier.pgFamily;
+
+  const teenTokens = <String>{
+    'PG-13',
+    'TV-14',
+    'U/A 13+',
+    'UA 13+',
+    'U/A 16+',
+    'UA 16+',
+    'UA',
+    'U/A',
+    '12',
+    '12A',
+    '13',
+    '13+',
+    '14',
+    '15',
+    '16',
+    '16+',
+  };
+  if (teenTokens.contains(c)) return _MaturityTier.teen1316;
+
+  const matureTokens = <String>{
+    'R',
+    'TV-MA',
+    'NC-17',
+    'A',
+    '18',
+    '18+',
+    '21',
+    '21+',
+    'X',
+    'XXX',
+    'MA15+',
+    'R18+',
+    'ADULT',
+  };
+  if (matureTokens.contains(c)) return _MaturityTier.mature17Plus;
+
+  if (c.contains('18') || c.contains('21') || c.contains('MA') || c.contains('NC-17')) {
+    return _MaturityTier.mature17Plus;
+  }
+  if (c.contains('16') || c.contains('14') || c.contains('13') || c.contains('12') || c.contains('15')) {
+    return _MaturityTier.teen1316;
+  }
+  if (c.contains('7') || c.contains('PG')) {
+    return _MaturityTier.pgFamily;
+  }
+  return _MaturityTier.unrated;
+}
+
 class _DiscoverMaturityOption {
   final String id;
   final String label;
-  final String certificationCountry;
-  final String certificationQuery;
+  final _MaturityTier tier;
   final bool includeAdult;
 
   const _DiscoverMaturityOption({
     required this.id,
     required this.label,
-    required this.certificationCountry,
-    required this.certificationQuery,
+    required this.tier,
     this.includeAdult = false,
   });
+
+  List<(String country, String certQuery)> get movieRegionQueries {
+    switch (tier) {
+      case _MaturityTier.kidsAll:
+        return const [('US', 'G'), ('IN', 'U'), ('GB', 'U')];
+      case _MaturityTier.pgFamily:
+        return const [('US', 'PG'), ('IN', 'U|UA'), ('GB', 'PG')];
+      case _MaturityTier.teen1316:
+        return const [('US', 'PG-13'), ('IN', 'UA'), ('GB', '12A|15')];
+      case _MaturityTier.mature17Plus:
+        return const [('US', 'R|NC-17'), ('IN', 'A'), ('GB', '18')];
+      case _MaturityTier.unrated:
+        return const [('US', 'NR')];
+    }
+  }
 }
 
 class _DiscoverSortOption {
@@ -325,82 +426,85 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen> {
   ];
 
   static const List<_DiscoverScoreOption> _scoreOptions = [
-    _DiscoverScoreOption(id: 'all', label: 'All Scores'),
-    _DiscoverScoreOption(id: '6+', label: '6+', minVoteAverage: 6.0),
-    _DiscoverScoreOption(id: '7+', label: '7+', minVoteAverage: 7.0),
-    _DiscoverScoreOption(id: '8+', label: '8+', minVoteAverage: 8.0),
-    _DiscoverScoreOption(id: '9+', label: '9+', minVoteAverage: 9.0),
+    _DiscoverScoreOption(id: 'all', label: 'All'),
+    _DiscoverScoreOption(id: '5+', label: '★ 5+', minVoteAverage: 5.0),
+    _DiscoverScoreOption(id: '6+', label: '★ 6+', minVoteAverage: 6.0),
+    _DiscoverScoreOption(id: '7+', label: '★ 7+', minVoteAverage: 7.0),
+    _DiscoverScoreOption(id: '7.5+', label: '★ 7.5+', minVoteAverage: 7.5),
+    _DiscoverScoreOption(id: '8+', label: '★ 8+', minVoteAverage: 8.0),
+    _DiscoverScoreOption(id: '8.5+', label: '★ 8.5+', minVoteAverage: 8.5),
+    _DiscoverScoreOption(id: '9+', label: '★ 9+', minVoteAverage: 9.0),
   ];
 
   static const List<_DiscoverMaturityOption> _maturityOptions = [
+    // Always Visible
     _DiscoverMaturityOption(
-      id: 'pg',
-      label: 'PG',
-      certificationCountry: 'US',
-      certificationQuery: 'PG',
+      id: 'kids_family',
+      label: 'Kids & Family (G • TV-Y • TV-G • U)',
+      tier: _MaturityTier.kidsAll,
     ),
-    _DiscoverMaturityOption(
-      id: 'pg13',
-      label: 'PG-13',
-      certificationCountry: 'US',
-      certificationQuery: 'PG-13',
-    ),
-    _DiscoverMaturityOption(
-      id: 'tv14',
-      label: 'TV-14',
-      certificationCountry: 'US',
-      certificationQuery: 'TV-14',
-    ),
-    _DiscoverMaturityOption(
-      id: '14',
-      label: '14',
-      certificationCountry: 'US',
-      certificationQuery: 'PG-13|TV-14',
-    ),
+    _DiscoverMaturityOption(id: 'g', label: 'G', tier: _MaturityTier.kidsAll),
+    _DiscoverMaturityOption(id: 'tvy', label: 'TV-Y', tier: _MaturityTier.kidsAll),
+    _DiscoverMaturityOption(id: 'tvy7', label: 'TV-Y7', tier: _MaturityTier.pgFamily),
+    _DiscoverMaturityOption(id: 'tvg', label: 'TV-G', tier: _MaturityTier.kidsAll),
+    _DiscoverMaturityOption(id: 'u', label: 'U', tier: _MaturityTier.kidsAll),
+    _DiscoverMaturityOption(id: 'ua7', label: 'U/A 7+', tier: _MaturityTier.pgFamily),
+    _DiscoverMaturityOption(id: 'pg', label: 'PG', tier: _MaturityTier.pgFamily),
+    _DiscoverMaturityOption(id: 'tvpg', label: 'TV-PG', tier: _MaturityTier.pgFamily),
+    _DiscoverMaturityOption(id: 'pg13', label: 'PG-13', tier: _MaturityTier.teen1316),
+    _DiscoverMaturityOption(id: 'tv14', label: 'TV-14', tier: _MaturityTier.teen1316),
+    _DiscoverMaturityOption(id: 'ua13', label: 'U/A 13+', tier: _MaturityTier.teen1316),
+    _DiscoverMaturityOption(id: '12_12a', label: '12 / 12A', tier: _MaturityTier.teen1316),
+    _DiscoverMaturityOption(id: '14_15', label: '14 / 15', tier: _MaturityTier.teen1316),
+    _DiscoverMaturityOption(id: 'ua16', label: 'U/A 16+', tier: _MaturityTier.teen1316),
+    // PIN-Locked Only (ParentalControlService.instance.isAdultUnlocked == true)
     _DiscoverMaturityOption(
       id: 'r',
       label: 'R',
-      certificationCountry: 'US',
-      certificationQuery: 'R',
+      tier: _MaturityTier.mature17Plus,
+      includeAdult: true,
     ),
     _DiscoverMaturityOption(
       id: 'tvma',
       label: 'TV-MA',
-      certificationCountry: 'US',
-      certificationQuery: 'TV-MA',
+      tier: _MaturityTier.mature17Plus,
+      includeAdult: true,
     ),
     _DiscoverMaturityOption(
       id: 'nc17',
       label: 'NC-17',
-      certificationCountry: 'US',
-      certificationQuery: 'NC-17',
+      tier: _MaturityTier.mature17Plus,
       includeAdult: true,
     ),
     _DiscoverMaturityOption(
-      id: '18',
-      label: '18',
-      certificationCountry: 'IN',
-      certificationQuery: 'A',
+      id: 'a',
+      label: 'A',
+      tier: _MaturityTier.mature17Plus,
+      includeAdult: true,
     ),
     _DiscoverMaturityOption(
-      id: '18+',
-      label: '18+',
-      certificationCountry: 'US',
-      certificationQuery: 'NC-17|R',
+      id: '18_plus',
+      label: '18 / 18+',
+      tier: _MaturityTier.mature17Plus,
       includeAdult: true,
     ),
     _DiscoverMaturityOption(
       id: '21',
       label: '21',
-      certificationCountry: 'US',
-      certificationQuery: 'NC-17',
+      tier: _MaturityTier.mature17Plus,
+      includeAdult: true,
+    ),
+    _DiscoverMaturityOption(
+      id: 'xxx',
+      label: 'X / XXX',
+      tier: _MaturityTier.mature17Plus,
       includeAdult: true,
     ),
     _DiscoverMaturityOption(
       id: 'nr',
-      label: 'NR',
-      certificationCountry: 'US',
-      certificationQuery: 'NR',
+      label: 'NR / Unrated',
+      tier: _MaturityTier.unrated,
+      includeAdult: true,
     ),
   ];
 
@@ -436,6 +540,9 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen> {
   // Dynamic cache of Indian OTT provider IDs resolved from TMDB
   static final Map<String, List<int>> _dynamicIndianProviderIds = {};
   static bool _indianProvidersResolved = false;
+
+  // Session cache for TV content ratings (tmdbId -> normalized tier)
+  static final Map<String, _MaturityTier> _tvCertCache = {};
 
   // 7 Cumulative Filter States
   bool _isTvMode = false; // Row 1: Movies / TV Series
@@ -498,6 +605,8 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen> {
     super.initState();
     FloxTvBackCoordinator.register(_handleDiscoverBack);
     DiscoverStreamProbeService.instance.addListener(_onProbeUpdated);
+    ParentalControlService.instance.isAdultUnlockedNotifier
+        .addListener(_onParentalChanged);
     unawaited(FloxWatchProviderCatalog.ensureProviderLogosLoaded());
     _bootstrap();
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -511,11 +620,42 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen> {
   void dispose() {
     FloxTvBackCoordinator.unregister(_handleDiscoverBack);
     DiscoverStreamProbeService.instance.removeListener(_onProbeUpdated);
+    ParentalControlService.instance.isAdultUnlockedNotifier
+        .removeListener(_onParentalChanged);
     _debounceTimer?.cancel();
     _activeClient?.close();
     _firstFilterNode.dispose();
     _mainScrollCtrl.dispose();
     super.dispose();
+  }
+
+  void _onParentalChanged() {
+    if (!mounted) return;
+    final unlocked = ParentalControlService.instance.isAdultUnlocked;
+    bool changed = false;
+    if (!unlocked) {
+      if (_selectedGenre.includeAdult ||
+          ParentalControlService.instance.isAdultLabel(_selectedGenre.label)) {
+        _selectedGenre = _genreOptions.first;
+        changed = true;
+      }
+      if (_selectedMaturity != null &&
+          (_selectedMaturity!.includeAdult ||
+              _selectedMaturity!.tier == _MaturityTier.mature17Plus ||
+              _selectedMaturity!.tier == _MaturityTier.unrated ||
+              ParentalControlService.instance
+                  .isAdultLabel(_selectedMaturity!.label))) {
+        _selectedMaturity = null;
+        changed = true;
+      }
+      if (_results.any((r) => r.adult)) {
+        _results = _results.where((r) => !r.adult).toList();
+      }
+    }
+    setState(() {});
+    if (changed) {
+      _scheduleQuery(immediate: true);
+    }
   }
 
   void _onProbeUpdated() {
@@ -611,25 +751,6 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen> {
       } else {
         _selectedScore = score;
       }
-    });
-    _scheduleQuery();
-  }
-
-  void _selectMaturity(_DiscoverMaturityOption maturity) {
-    setState(() {
-      if (_selectedMaturity?.id == maturity.id) {
-        _selectedMaturity = null;
-      } else {
-        _selectedMaturity = maturity;
-      }
-    });
-    _scheduleQuery();
-  }
-
-  void _clearRatingAndMaturity() {
-    setState(() {
-      _selectedScore = _scoreOptions.first;
-      _selectedMaturity = null;
     });
     _scheduleQuery();
   }
@@ -736,6 +857,21 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen> {
       return;
     }
 
+    if (!ParentalControlService.instance.isAdultUnlocked) {
+      if (_selectedGenre.includeAdult ||
+          ParentalControlService.instance.isAdultLabel(_selectedGenre.label)) {
+        _selectedGenre = _genreOptions.first;
+      }
+      if (_selectedMaturity != null &&
+          (_selectedMaturity!.includeAdult ||
+              _selectedMaturity!.tier == _MaturityTier.mature17Plus ||
+              _selectedMaturity!.tier == _MaturityTier.unrated ||
+              ParentalControlService.instance
+                  .isAdultLabel(_selectedMaturity!.label))) {
+        _selectedMaturity = null;
+      }
+    }
+
     setState(() {
       if (append) {
         _isLoadingMore = true;
@@ -785,7 +921,7 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen> {
           qp['vote_count.gte'] = '25';
         }
 
-        // Row 2: Genre
+        // Genre
         final genreQuery = isTv
             ? _selectedGenre.tvGenreQuery
             : _selectedGenre.movieGenreQuery;
@@ -795,15 +931,17 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen> {
         if (isTv && _selectedGenre.tvFallbackKeyword != null) {
           qp['with_keywords'] = _selectedGenre.tvFallbackKeyword!;
         }
-        if (_selectedGenre.id == 'erotic') {
+        if (_selectedGenre.id == 'erotic' && _effectiveIncludeAdult) {
           qp['with_keywords'] = '155477|190370';
         }
-        if (_selectedGenre.id == 'adult' && _selectedMaturity == null) {
+        if (_selectedGenre.id == 'adult' &&
+            _effectiveIncludeAdult &&
+            _selectedMaturity == null) {
           qp['certification_country'] = 'US';
           qp['certification'] = isTv ? 'TV-MA' : 'NC-17|R';
         }
 
-        // Row 3: OTT Provider / Network
+        // OTT Provider / Network
         if (provider != null) {
           final settingsRegion =
               FloxSettingsStore.watchRegion.trim().toUpperCase();
@@ -820,12 +958,12 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen> {
           }
         }
 
-        // Row 4: Language
+        // Language
         if (_selectedLanguage.code != 'all') {
           qp['with_original_language'] = _selectedLanguage.code;
         }
 
-        // Row 5: Release Year
+        // Release Year
         if (_selectedYear.exactYear != null) {
           qp[isTv ? 'first_air_date_year' : 'primary_release_year'] =
               '${_selectedYear.exactYear}';
@@ -840,85 +978,178 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen> {
           }
         }
 
-        // Row 6: Rating & Maturity
+        // Score
         if (_selectedScore.minVoteAverage != null) {
           qp['vote_average.gte'] = '${_selectedScore.minVoteAverage}';
           qp['vote_count.gte'] = qp['vote_count.gte'] ?? '15';
         }
-        if (_selectedMaturity != null && !isTv) {
-          qp['certification_country'] =
-              _selectedMaturity!.certificationCountry;
-          qp['certification'] = _selectedMaturity!.certificationQuery;
-        }
       }
 
-      final req = FloxIptvIngestionService.buildTmdbRequest(
-        path,
-        queryParameters: qp,
-        apiKeyOrToken: apiKey,
-      );
-      var res = await _cancelableGet(client, req.uri, req.headers);
-      if (!mounted || seq != _requestSeq) return;
-
-      List<dynamic> rawList = const [];
+      List<_DiscoverTitleItem> parsed = [];
       int totalPages = 1;
-      if (res.statusCode == 200) {
-        final decoded =
-            jsonDecode(utf8.decode(res.bodyBytes, allowMalformed: true));
-        if (decoded is Map) {
-          rawList = (decoded['results'] as List?) ?? const [];
-          totalPages = (decoded['total_pages'] as num?)?.toInt() ?? 1;
-        }
-      }
 
-      // Fallbacks for sparse queries (TV horror keyword, Erotic keyword, or TV network)
-      if (rawList.isEmpty && !canUseTrendingEndpoint) {
-        final fallbackQp = Map<String, String>.from(qp);
-        bool shouldRetry = false;
-        if (isTv && _selectedGenre.tvFallbackKeyword != null) {
-          fallbackQp.remove('with_keywords');
-          shouldRetry = true;
-        } else if (_selectedGenre.id == 'erotic') {
-          fallbackQp.remove('with_keywords');
-          shouldRetry = true;
-        } else if (isTv &&
-            provider != null &&
-            provider.networkQuery().isNotEmpty) {
-          fallbackQp.remove('with_watch_providers');
-          fallbackQp.remove('watch_region');
-          fallbackQp['with_networks'] = provider.networkQuery();
-          shouldRetry = true;
-        } else if (_selectedGenre.id == 'adult' &&
-            fallbackQp.containsKey('certification')) {
-          fallbackQp.remove('certification');
-          fallbackQp.remove('certification_country');
-          shouldRetry = true;
-        }
-        if (shouldRetry) {
-          final fbReq = FloxIptvIngestionService.buildTmdbRequest(
+      if (!canUseTrendingEndpoint && _selectedMaturity != null && !isTv) {
+        // Cross-region movie certification retrieval (US + IN + GB)
+        final regionQueries = _selectedMaturity!.movieRegionQueries;
+        final futures = regionQueries.map((entry) async {
+          final rQp = Map<String, String>.from(qp)
+            ..['certification_country'] = entry.$1
+            ..['certification'] = entry.$2;
+          final req = FloxIptvIngestionService.buildTmdbRequest(
             path,
-            queryParameters: fallbackQp,
+            queryParameters: rQp,
             apiKeyOrToken: apiKey,
           );
-          res = await _cancelableGet(client, fbReq.uri, fbReq.headers);
+          final res = await _cancelableGet(client, req.uri, req.headers);
+          if (res.statusCode != 200) return (const <dynamic>[], 1);
+          final decoded =
+              jsonDecode(utf8.decode(res.bodyBytes, allowMalformed: true));
+          if (decoded is! Map) return (const <dynamic>[], 1);
+          return (
+            (decoded['results'] as List?) ?? const [],
+            (decoded['total_pages'] as num?)?.toInt() ?? 1,
+          );
+        });
+        final responses = await Future.wait(futures);
+        if (!mounted || seq != _requestSeq) return;
+        for (final r in responses) {
+          parsed.addAll(_parseTmdbItems(r.$1, isTv: false));
+          if (r.$2 > totalPages) totalPages = r.$2;
+        }
+      } else if (!canUseTrendingEndpoint && _selectedMaturity != null && isTv) {
+        // TV Series + Maturity: fetch up to 3 candidate pages + Cinemeta fallback,
+        // resolve content_ratings, and filter to selected maturity tier.
+        final targetTier = _selectedMaturity!.tier;
+        final pagesToFetch = page == 1 ? [1, 2, 3] : [page];
+        final pageFutures = pagesToFetch.map((p) async {
+          final tQp = Map<String, String>.from(qp)..['page'] = '$p';
+          final req = FloxIptvIngestionService.buildTmdbRequest(
+            path,
+            queryParameters: tQp,
+            apiKeyOrToken: apiKey,
+          );
+          final res = await _cancelableGet(client, req.uri, req.headers);
+          if (res.statusCode != 200) return (const <dynamic>[], 1);
+          final decoded =
+              jsonDecode(utf8.decode(res.bodyBytes, allowMalformed: true));
+          if (decoded is! Map) return (const <dynamic>[], 1);
+          return (
+            (decoded['results'] as List?) ?? const [],
+            (decoded['total_pages'] as num?)?.toInt() ?? 1,
+          );
+        });
+        final pageResults = await Future.wait(pageFutures);
+        if (!mounted || seq != _requestSeq) return;
+
+        final candidates = <_DiscoverTitleItem>[];
+        for (final r in pageResults) {
+          candidates.addAll(_parseTmdbItems(r.$1, isTv: true));
+          if (r.$2 > totalPages) totalPages = r.$2;
+        }
+
+        // Merge Cinemeta series catalog items when no strict TMDB-only OTT/lang filter blocks them
+        if (page == 1 && provider == null && _selectedLanguage.code == 'all') {
+          final cmItems = await _fetchCinemetaSeriesCandidates(
+            client: client,
+            targetTier: targetTier,
+          );
           if (!mounted || seq != _requestSeq) return;
-          if (res.statusCode == 200) {
-            final decoded =
-                jsonDecode(utf8.decode(res.bodyBytes, allowMalformed: true));
-            if (decoded is Map) {
-              rawList = (decoded['results'] as List?) ?? const [];
-              totalPages = (decoded['total_pages'] as num?)?.toInt() ?? 1;
+          candidates.addAll(cmItems);
+        }
+
+        parsed = await _filterTvSeriesByMaturity(
+          client: client,
+          apiKey: apiKey,
+          candidates: candidates,
+          targetTier: targetTier,
+          seq: seq,
+        );
+        if (!mounted || seq != _requestSeq) return;
+      } else {
+        final req = FloxIptvIngestionService.buildTmdbRequest(
+          path,
+          queryParameters: qp,
+          apiKeyOrToken: apiKey,
+        );
+        var res = await _cancelableGet(client, req.uri, req.headers);
+        if (!mounted || seq != _requestSeq) return;
+
+        List<dynamic> rawList = const [];
+        if (res.statusCode == 200) {
+          final decoded =
+              jsonDecode(utf8.decode(res.bodyBytes, allowMalformed: true));
+          if (decoded is Map) {
+            rawList = (decoded['results'] as List?) ?? const [];
+            totalPages = (decoded['total_pages'] as num?)?.toInt() ?? 1;
+          }
+        }
+
+        // Fallbacks for sparse queries (TV horror keyword, Erotic keyword, or TV network)
+        if (rawList.isEmpty && !canUseTrendingEndpoint) {
+          final fallbackQp = Map<String, String>.from(qp);
+          bool shouldRetry = false;
+          if (isTv && _selectedGenre.tvFallbackKeyword != null) {
+            fallbackQp.remove('with_keywords');
+            shouldRetry = true;
+          } else if (_selectedGenre.id == 'erotic') {
+            fallbackQp.remove('with_keywords');
+            shouldRetry = true;
+          } else if (isTv &&
+              provider != null &&
+              provider.networkQuery().isNotEmpty) {
+            fallbackQp.remove('with_watch_providers');
+            fallbackQp.remove('watch_region');
+            fallbackQp['with_networks'] = provider.networkQuery();
+            shouldRetry = true;
+          } else if (_selectedGenre.id == 'adult' &&
+              fallbackQp.containsKey('certification')) {
+            fallbackQp.remove('certification');
+            fallbackQp.remove('certification_country');
+            shouldRetry = true;
+          }
+          if (shouldRetry) {
+            final fbReq = FloxIptvIngestionService.buildTmdbRequest(
+              path,
+              queryParameters: fallbackQp,
+              apiKeyOrToken: apiKey,
+            );
+            res = await _cancelableGet(client, fbReq.uri, fbReq.headers);
+            if (!mounted || seq != _requestSeq) return;
+            if (res.statusCode == 200) {
+              final decoded =
+                  jsonDecode(utf8.decode(res.bodyBytes, allowMalformed: true));
+              if (decoded is Map) {
+                rawList = (decoded['results'] as List?) ?? const [];
+                totalPages = (decoded['total_pages'] as num?)?.toInt() ?? 1;
+              }
             }
           }
         }
+
+        parsed = _parseTmdbItems(rawList, isTv: isTv);
       }
 
-      var parsed = _parseTmdbItems(rawList, isTv: isTv);
+      if (!ParentalControlService.instance.isAdultUnlocked) {
+        parsed = parsed.where((item) {
+          if (item.adult) return false;
+          final cachedTier = _tvCertCache[item.tmdbId];
+          if (cachedTier == _MaturityTier.mature17Plus) return false;
+          if (ParentalControlService.instance.isAdultLabel(item.canonicalTitle)) {
+            return false;
+          }
+          return true;
+        }).toList();
+      }
+
       if (_selectedGenre.id == 'adult') {
         parsed.sort((a, b) {
           if (a.adult != b.adult) return a.adult ? -1 : 1;
           return b.voteAverage.compareTo(a.voteAverage);
         });
+      } else if (_selectedSort.id == 'top_rated') {
+        parsed.sort((a, b) => b.voteAverage.compareTo(a.voteAverage));
+      } else if (_selectedSort.id == 'latest') {
+        parsed.sort((a, b) => b.releaseDate.compareTo(a.releaseDate));
       }
 
       if (!mounted || seq != _requestSeq) return;
@@ -955,6 +1186,138 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen> {
       }
       client.close();
     }
+  }
+
+  Future<List<_DiscoverTitleItem>> _fetchCinemetaSeriesCandidates({
+    required http.Client client,
+    required _MaturityTier targetTier,
+  }) async {
+    try {
+      final uri = Uri.parse('https://v3-cinemeta.strem.io/catalog/series/top.json');
+      final res = await client.get(uri).timeout(const Duration(seconds: 6));
+      if (res.statusCode != 200) return const [];
+      final decoded = jsonDecode(utf8.decode(res.bodyBytes, allowMalformed: true));
+      final metas = (decoded is Map ? decoded['metas'] : null) as List? ?? const [];
+      final out = <_DiscoverTitleItem>[];
+      final genreLabel = _selectedGenre.id == 'all'
+          ? ''
+          : _selectedGenre.label.toLowerCase();
+      for (final raw in metas) {
+        if (raw is! Map) continue;
+        final id = (raw['imdb_id'] ?? raw['id'] ?? '').toString().trim();
+        final name = (raw['name'] ?? '').toString().trim();
+        final poster = (raw['poster'] ?? '').toString().trim();
+        if (id.isEmpty || name.isEmpty || poster.isEmpty) continue;
+        if (genreLabel.isNotEmpty) {
+          final genres = ((raw['genres'] as List?) ?? const [])
+              .map((g) => g.toString().toLowerCase())
+              .toList();
+          if (!genres.any((g) => g.contains(genreLabel))) continue;
+        }
+        final cert = (raw['certification'] ?? raw['maturity'] ?? '').toString();
+        if (cert.trim().isNotEmpty) {
+          final tier = _normalizeCertificationToTier(cert);
+          _tvCertCache[id] = tier;
+          if (tier != targetTier) continue;
+        } else {
+          continue;
+        }
+        final year = (raw['releaseInfo'] ?? raw['year'] ?? '').toString();
+        final yearMatch = RegExp(r'\b(19|20)\d{2}\b').firstMatch(year);
+        final ry = yearMatch?.group(0) ?? '';
+        final ratingStr = (raw['imdbRating'] ?? '').toString().trim();
+        final voteAvg = double.tryParse(ratingStr) ?? 0.0;
+        out.add(
+          _DiscoverTitleItem(
+            tmdbId: id,
+            mediaType: 'series',
+            canonicalTitle: name,
+            originalTitle: name,
+            originalLanguage: 'en',
+            releaseDate: ry.isNotEmpty ? '$ry-01-01' : '',
+            releaseYear: ry,
+            rating: ratingStr,
+            voteAverage: voteAvg,
+            adult: false,
+            synopsis: (raw['description'] ?? '').toString().trim(),
+            posterUrl: poster,
+            backdropUrl: (raw['background'] ?? poster).toString().trim(),
+          ),
+        );
+      }
+      return out;
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<List<_DiscoverTitleItem>> _filterTvSeriesByMaturity({
+    required http.Client client,
+    required String apiKey,
+    required List<_DiscoverTitleItem> candidates,
+    required _MaturityTier targetTier,
+    required int seq,
+  }) async {
+    final deduped = <_DiscoverTitleItem>[];
+    final seen = <String>{};
+    for (final c in candidates) {
+      if (seen.add(c.tmdbId)) deduped.add(c);
+    }
+
+    final toResolve = deduped
+        .where((c) => !_tvCertCache.containsKey(c.tmdbId) && !c.tmdbId.startsWith('tt'))
+        .take(48)
+        .toList();
+
+    for (var i = 0; i < toResolve.length; i += 6) {
+      if (!mounted || seq != _requestSeq) return const [];
+      final batch = toResolve.skip(i).take(6);
+      await Future.wait(batch.map((item) async {
+        try {
+          final req = FloxIptvIngestionService.buildTmdbRequest(
+            '/3/tv/${item.tmdbId}/content_ratings',
+            queryParameters: const {},
+            apiKeyOrToken: apiKey,
+          );
+          final res = await _cancelableGet(client, req.uri, req.headers);
+          if (res.statusCode != 200) {
+            _tvCertCache[item.tmdbId] = _MaturityTier.unrated;
+            return;
+          }
+          final decoded =
+              jsonDecode(utf8.decode(res.bodyBytes, allowMalformed: true));
+          final results =
+              (decoded is Map ? decoded['results'] : null) as List? ?? const [];
+          String? pickedRating;
+          for (final code in const ['US', 'IN', 'GB']) {
+            for (final r in results) {
+              if (r is Map &&
+                  (r['iso_3166_1'] ?? '').toString().toUpperCase() == code) {
+                final val = (r['rating'] ?? '').toString().trim();
+                if (val.isNotEmpty) {
+                  pickedRating = val;
+                  break;
+                }
+              }
+            }
+            if (pickedRating != null) break;
+          }
+          if (pickedRating == null && results.isNotEmpty && results.first is Map) {
+            final val = (results.first['rating'] ?? '').toString().trim();
+            if (val.isNotEmpty) pickedRating = val;
+          }
+          _tvCertCache[item.tmdbId] =
+              _normalizeCertificationToTier(pickedRating ?? '');
+        } catch (_) {
+          _tvCertCache[item.tmdbId] = _MaturityTier.unrated;
+        }
+      }));
+    }
+
+    return deduped.where((item) {
+      final tier = _tvCertCache[item.tmdbId];
+      return tier == targetTier;
+    }).toList();
   }
 
   List<_DiscoverTitleItem> _parseTmdbItems(
@@ -1140,161 +1503,215 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen> {
               slivers: [
                 SliverPadding(
                   padding: EdgeInsets.fromLTRB(
-                      horizontalPad, 20, horizontalPad, 12),
+                      horizontalPad, 16, horizontalPad, 10),
                   sliver: SliverToBoxAdapter(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
-                          children: [
-                            const Text(
-                              'Discover',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: FloxTypography.screenTitleSize,
-                                fontWeight: FontWeight.w900,
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            if (_isLoading)
-                              const SizedBox(
-                                width: 16,
-                                height: 16,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: _accentCyan,
+                        Padding(
+                          padding: const EdgeInsets.only(left: 56),
+                          child: Row(
+                            children: [
+                              const Text(
+                                'Discover',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: FloxTypography.screenTitleSize,
+                                  fontWeight: FontWeight.w900,
                                 ),
                               ),
-                          ],
+                              const SizedBox(width: 12),
+                              if (_isLoading)
+                                const SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: _accentCyan,
+                                  ),
+                                ),
+                            ],
+                          ),
                         ),
-                        const SizedBox(height: 14),
-                        // Row 1: Media Type
-                        _buildFilterRow(
-                          label: 'Type',
-                          children: [
-                            _DiscoverFilterPill(
-                              focusNode: _firstFilterNode,
-                              autofocus: true,
-                              icon: Icons.movie_rounded,
-                              label: 'Movies',
-                              selected: !_isTvMode,
-                              onTap: () => _selectMediaType(false),
-                            ),
-                            _DiscoverFilterPill(
-                              icon: Icons.tv_rounded,
-                              label: 'TV Series',
-                              selected: _isTvMode,
-                              onTap: () => _selectMediaType(true),
-                            ),
-                          ],
-                        ),
-                        // Row 2: Genre
-                        _buildFilterRow(
-                          label: 'Genre',
-                          children: [
-                            for (final g in _genreOptions.where((g) =>
-                                ParentalControlService.instance.isAdultUnlocked ||
-                                (!g.includeAdult &&
-                                    !ParentalControlService.instance
-                                        .isAdultLabel(g.label))))
-                              _DiscoverFilterPill(
-                                label: g.label,
-                                selected: _selectedGenre.id == g.id,
-                                onTap: () => _selectGenre(g),
+                        const SizedBox(height: 12),
+                        FocusTraversalGroup(
+                          policy: OrderedTraversalPolicy(),
+                          child: Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              _DiscoverDropdownPill<bool>(
+                                focusNode: _firstFilterNode,
+                                autofocus: true,
+                                icon: _isTvMode
+                                    ? Icons.tv_rounded
+                                    : Icons.movie_rounded,
+                                label: 'Type',
+                                valueLabel: _isTvMode ? 'TV Series' : 'Movies',
+                                active: _isTvMode,
+                                options: const [
+                                  _DiscoverDropdownOption(
+                                    value: false,
+                                    label: 'Movies',
+                                  ),
+                                  _DiscoverDropdownOption(
+                                    value: true,
+                                    label: 'TV Series',
+                                  ),
+                                ],
+                                currentValue: _isTvMode,
+                                onSelected: _selectMediaType,
                               ),
-                          ],
-                        ),
-                        // Row 3: OTT Provider / Network
-                        _buildFilterRow(
-                          label: 'OTT',
-                          children: [
-                            _DiscoverFilterPill(
-                              label: 'All Providers',
-                              selected: _selectedProvider == null,
-                              onTap: () => _selectProvider(null),
-                            ),
-                            for (final svc in _ottProviders)
-                              _DiscoverFilterPill(
-                                label: svc.name,
-                                selected: _selectedProvider?.id == svc.id,
-                                onTap: () => _selectProvider(svc),
+                              _DiscoverDropdownPill<_DiscoverGenreOption>(
+                                label: 'Genre',
+                                valueLabel: _selectedGenre.label,
+                                active: _selectedGenre.id != 'all',
+                                options: [
+                                  for (final g in _genreOptions.where((g) =>
+                                      ParentalControlService
+                                          .instance.isAdultUnlocked ||
+                                      (!g.includeAdult &&
+                                          !ParentalControlService.instance
+                                              .isAdultLabel(g.label))))
+                                    _DiscoverDropdownOption(
+                                      value: g,
+                                      label: g.label,
+                                    ),
+                                ],
+                                currentValue: _selectedGenre,
+                                equals: (a, b) => a.id == b.id,
+                                onSelected: _selectGenre,
                               ),
-                          ],
-                        ),
-                        // Row 4: Language
-                        _buildFilterRow(
-                          label: 'Language',
-                          children: [
-                            for (final lang in _languageOptions)
-                              _DiscoverFilterPill(
-                                label: lang.label,
-                                selected: _selectedLanguage.code == lang.code,
-                                onTap: () => _selectLanguage(lang),
+                              _DiscoverDropdownPill<FloxStreamingServiceSpec?>(
+                                label: 'OTT',
+                                valueLabel:
+                                    _selectedProvider?.name ?? 'All Providers',
+                                active: _selectedProvider != null,
+                                options: [
+                                  const _DiscoverDropdownOption(
+                                    value: null,
+                                    label: 'All Providers',
+                                  ),
+                                  for (final svc in _ottProviders)
+                                    _DiscoverDropdownOption(
+                                      value: svc,
+                                      label: svc.name,
+                                    ),
+                                ],
+                                currentValue: _selectedProvider,
+                                equals: (a, b) => a?.id == b?.id,
+                                onSelected: _selectProvider,
                               ),
-                          ],
-                        ),
-                        // Row 5: Release Year
-                        _buildFilterRow(
-                          label: 'Year',
-                          children: [
-                            for (final yr in _yearOptions)
-                              _DiscoverFilterPill(
-                                label: yr.label,
-                                selected: _selectedYear.id == yr.id,
-                                onTap: () => _selectYear(yr),
+                              _DiscoverDropdownPill<_DiscoverLanguageOption>(
+                                label: 'Language',
+                                valueLabel: _selectedLanguage.label,
+                                active: _selectedLanguage.code != 'all',
+                                options: [
+                                  for (final lang in _languageOptions)
+                                    _DiscoverDropdownOption(
+                                      value: lang,
+                                      label: lang.label,
+                                    ),
+                                ],
+                                currentValue: _selectedLanguage,
+                                equals: (a, b) => a.code == b.code,
+                                onSelected: _selectLanguage,
                               ),
-                          ],
-                        ),
-                        // Row 6: Rating & Maturity (Score + Maturity combinable)
-                        _buildFilterRow(
-                          label: 'Rating',
-                          children: [
-                            _DiscoverFilterPill(
-                              label: 'All',
-                              selected: _selectedScore.id == 'all' &&
-                                  _selectedMaturity == null,
-                              onTap: _clearRatingAndMaturity,
-                            ),
-                            for (final s in _scoreOptions.skip(1))
-                              _DiscoverFilterPill(
-                                icon: Icons.star_rounded,
-                                label: s.label,
-                                selected: _selectedScore.id == s.id,
-                                onTap: () => _selectScore(s),
+                              _DiscoverDropdownPill<_DiscoverYearOption>(
+                                label: 'Year',
+                                valueLabel: _selectedYear.label,
+                                active: _selectedYear.id != 'all',
+                                options: [
+                                  for (final yr in _yearOptions)
+                                    _DiscoverDropdownOption(
+                                      value: yr,
+                                      label: yr.label,
+                                    ),
+                                ],
+                                currentValue: _selectedYear,
+                                equals: (a, b) => a.id == b.id,
+                                onSelected: _selectYear,
                               ),
-                            for (final m in _maturityOptions.where((m) =>
-                                ParentalControlService.instance.isAdultUnlocked ||
-                                (!m.includeAdult &&
-                                    !ParentalControlService.instance
-                                        .isAdultLabel(m.label))))
-                              _DiscoverFilterPill(
-                                label: m.label,
-                                selected: _selectedMaturity?.id == m.id,
-                                onTap: () => _selectMaturity(m),
+                              _DiscoverDropdownPill<_DiscoverScoreOption>(
+                                label: 'Score',
+                                valueLabel: _selectedScore.label,
+                                active: _selectedScore.id != 'all',
+                                options: [
+                                  for (final s in _scoreOptions)
+                                    _DiscoverDropdownOption(
+                                      value: s,
+                                      label: s.label,
+                                    ),
+                                ],
+                                currentValue: _selectedScore,
+                                equals: (a, b) => a.id == b.id,
+                                onSelected: (s) {
+                                  if (s.id == 'all') {
+                                    setState(
+                                        () => _selectedScore = _scoreOptions.first);
+                                    _scheduleQuery();
+                                  } else {
+                                    _selectScore(s);
+                                  }
+                                },
                               ),
-                          ],
-                        ),
-                        // Row 7: Sort
-                        _buildFilterRow(
-                          label: 'Sort',
-                          children: [
-                            for (final sort in _sortOptions)
-                              _DiscoverFilterPill(
-                                label: sort.label,
-                                selected: _selectedSort.id == sort.id,
-                                onTap: () => _selectSort(sort),
+                              _DiscoverDropdownPill<_DiscoverMaturityOption?>(
+                                label: 'Maturity',
+                                valueLabel: _selectedMaturity?.label ?? 'All',
+                                active: _selectedMaturity != null,
+                                options: [
+                                  const _DiscoverDropdownOption(
+                                    value: null,
+                                    label: 'All',
+                                  ),
+                                  for (final m in _maturityOptions.where((m) =>
+                                      ParentalControlService
+                                          .instance.isAdultUnlocked ||
+                                      (!m.includeAdult &&
+                                          !ParentalControlService.instance
+                                              .isAdultLabel(m.label))))
+                                    _DiscoverDropdownOption(
+                                      value: m,
+                                      label: m.label,
+                                    ),
+                                ],
+                                currentValue: _selectedMaturity,
+                                equals: (a, b) => a?.id == b?.id,
+                                onSelected: (m) {
+                                  setState(() => _selectedMaturity = m);
+                                  _scheduleQuery();
+                                },
                               ),
-                          ],
+                              _DiscoverDropdownPill<_DiscoverSortOption>(
+                                label: 'Sort',
+                                valueLabel: _selectedSort.label,
+                                active: _selectedSort.id != 'popularity',
+                                options: [
+                                  for (final sort in _sortOptions)
+                                    _DiscoverDropdownOption(
+                                      value: sort,
+                                      label: sort.label,
+                                    ),
+                                ],
+                                currentValue: _selectedSort,
+                                equals: (a, b) => a.id == b.id,
+                                onSelected: _selectSort,
+                              ),
+                            ],
+                          ),
                         ),
-                        const SizedBox(height: 8),
-                        // Compact Active-Filter Summary Bar
+                        const SizedBox(height: 10),
+                        // Sleek Inline Utility Bar directly above the poster grid
                         Container(
                           padding: const EdgeInsets.symmetric(
-                              horizontal: 14, vertical: 10),
+                              horizontal: 14, vertical: 8),
                           decoration: BoxDecoration(
-                            color: const Color(0xFF101622),
+                            color: const Color(0xB8101624),
                             borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: Colors.white12),
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.10),
+                            ),
                           ),
                           child: FocusTraversalGroup(
                             policy: OrderedTraversalPolicy(),
@@ -1489,44 +1906,6 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen> {
     );
   }
 
-  Widget _buildFilterRow({
-    required String label,
-    required List<Widget> children,
-  }) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          SizedBox(
-            width: 72,
-            child: Text(
-              label,
-              style: const TextStyle(
-                color: Colors.white60,
-                fontSize: 12,
-                fontWeight: FontWeight.w800,
-              ),
-            ),
-          ),
-          Expanded(
-            child: SizedBox(
-              height: 36,
-              child: FocusTraversalGroup(
-                policy: OrderedTraversalPolicy(),
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  itemCount: children.length,
-                  separatorBuilder: (_, _) => const SizedBox(width: 8),
-                  itemBuilder: (_, idx) => children[idx],
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 }
 
 class _DiscoverPosterCard extends StatefulWidget {
@@ -2239,7 +2618,6 @@ class _DiscoverUnifiedDetailModalState
 }
 
 class _DiscoverFilterPill extends StatefulWidget {
-  final FocusNode? focusNode;
   final bool autofocus;
   final IconData? icon;
   final String label;
@@ -2248,7 +2626,6 @@ class _DiscoverFilterPill extends StatefulWidget {
   final VoidCallback onTap;
 
   const _DiscoverFilterPill({
-    this.focusNode,
     this.autofocus = false,
     this.icon,
     required this.label,
@@ -2273,7 +2650,6 @@ class _DiscoverFilterPillState extends State<_DiscoverFilterPill> {
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
       child: FloxTvFocusable(
-        focusNode: widget.focusNode,
         autofocus: widget.autofocus,
         onFocusChange: (f) => setState(() => _focused = f),
         onTap: widget.onTap,
@@ -2336,6 +2712,301 @@ class _DiscoverFilterPillState extends State<_DiscoverFilterPill> {
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+
+class _DiscoverDropdownOption<T> {
+  final T value;
+  final String label;
+
+  const _DiscoverDropdownOption({
+    required this.value,
+    required this.label,
+  });
+}
+
+class _DiscoverDropdownPill<T> extends StatelessWidget {
+  final FocusNode? focusNode;
+  final bool autofocus;
+  final IconData? icon;
+  final String label;
+  final String valueLabel;
+  final bool active;
+  final List<_DiscoverDropdownOption<T>> options;
+  final T currentValue;
+  final bool Function(T a, T b)? equals;
+  final ValueChanged<T> onSelected;
+
+  const _DiscoverDropdownPill({
+    this.focusNode,
+    this.autofocus = false,
+    this.icon,
+    required this.label,
+    required this.valueLabel,
+    required this.active,
+    required this.options,
+    required this.currentValue,
+    this.equals,
+    required this.onSelected,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    const cyan = Color(0xFF00E5FF);
+    return FloxTvFocusable(
+      focusNode: focusNode,
+      autofocus: autofocus,
+      borderRadius: BorderRadius.circular(12),
+      onTap: () async {
+        final chosen =
+            await showFloxDialogWithFocusRestore<_DiscoverDropdownSelection<T>>(
+          context: context,
+          returnFocusNode: focusNode,
+          builder: (ctx) => _DiscoverDropdownMenuDialog<T>(
+            title: label,
+            options: options,
+            currentValue: currentValue,
+            equals: equals,
+          ),
+        );
+        if (chosen != null) {
+          onSelected(chosen.value);
+        }
+      },
+      builder: (context, focused) {
+        return AnimatedContainer(
+          duration: const Duration(milliseconds: 110),
+          height: 40,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          decoration: BoxDecoration(
+            color: focused
+                ? const Color(0xFF162032)
+                : (active ? cyan.withValues(alpha: 0.14) : const Color(0xB8101624)),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: focused
+                  ? cyan
+                  : (active
+                      ? cyan.withValues(alpha: 0.55)
+                      : Colors.white.withValues(alpha: 0.14)),
+              width: focused ? 2.2 : 1.0,
+            ),
+            boxShadow: focused
+                ? [
+                    BoxShadow(
+                      color: cyan.withValues(alpha: 0.35),
+                      blurRadius: 12,
+                    ),
+                  ]
+                : null,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (icon != null) ...[
+                Icon(
+                  icon,
+                  size: 15,
+                  color: focused || active ? cyan : Colors.white70,
+                ),
+                const SizedBox(width: 6),
+              ],
+              Text(
+                '$label: ',
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.58),
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 180),
+                child: Text(
+                  valueLabel,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: focused || active ? cyan : Colors.white,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 4),
+              Icon(
+                Icons.keyboard_arrow_down_rounded,
+                size: 17,
+                color: focused || active ? cyan : Colors.white60,
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _DiscoverDropdownSelection<T> {
+  final T value;
+  const _DiscoverDropdownSelection(this.value);
+}
+
+class _DiscoverDropdownMenuDialog<T> extends StatelessWidget {
+  final String title;
+  final List<_DiscoverDropdownOption<T>> options;
+  final T currentValue;
+  final bool Function(T a, T b)? equals;
+
+  const _DiscoverDropdownMenuDialog({
+    required this.title,
+    required this.options,
+    required this.currentValue,
+    this.equals,
+  });
+
+  bool _isSame(T a, T b) {
+    if (equals != null) return equals!(a, b);
+    return a == b;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const cyan = Color(0xFF00E5FF);
+    final selectedIdx =
+        options.indexWhere((o) => _isSame(o.value, currentValue));
+    final focusIdx = selectedIdx >= 0 ? selectedIdx : 0;
+
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 28, vertical: 32),
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 400, maxHeight: 520),
+        decoration: BoxDecoration(
+          color: const Color(0xEB0D1322),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(
+            color: Colors.white.withValues(alpha: 0.14),
+            width: 1.0,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.65),
+              blurRadius: 28,
+              offset: const Offset(0, 12),
+            ),
+          ],
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 16, 14, 12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Select $title',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    'BACK to close',
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.45),
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Divider(height: 1, color: Colors.white.withValues(alpha: 0.10)),
+            Flexible(
+              child: ListView.separated(
+                shrinkWrap: true,
+                padding: const EdgeInsets.all(10),
+                itemCount: options.length,
+                separatorBuilder: (_, _) => const SizedBox(height: 4),
+                itemBuilder: (ctx, idx) {
+                  final opt = options[idx];
+                  final isSelected = _isSame(opt.value, currentValue);
+                  return Builder(
+                    builder: (itemCtx) => FloxTvFocusable(
+                      autofocus: idx == focusIdx,
+                      borderRadius: BorderRadius.circular(10),
+                      onFocusChange: (f) {
+                        if (f) {
+                          Scrollable.ensureVisible(
+                            itemCtx,
+                            alignment: 0.4,
+                            duration: const Duration(milliseconds: 120),
+                          );
+                        }
+                      },
+                      onTap: () => Navigator.of(context).pop(
+                        _DiscoverDropdownSelection<T>(opt.value),
+                      ),
+                      builder: (context, focused) => Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 11,
+                        ),
+                        decoration: BoxDecoration(
+                          color: focused
+                              ? const Color(0xFF162032)
+                              : (isSelected
+                                  ? cyan.withValues(alpha: 0.12)
+                                  : Colors.transparent),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: focused
+                                ? cyan
+                                : (isSelected
+                                    ? cyan.withValues(alpha: 0.4)
+                                    : Colors.transparent),
+                            width: focused ? 2.0 : 1.0,
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                opt.label,
+                                style: TextStyle(
+                                  color: focused || isSelected
+                                      ? cyan
+                                      : Colors.white,
+                                  fontSize: 13.5,
+                                  fontWeight: isSelected || focused
+                                      ? FontWeight.w800
+                                      : FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                            if (isSelected)
+                              const Icon(
+                                Icons.check_rounded,
+                                color: cyan,
+                                size: 18,
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
         ),
       ),
     );

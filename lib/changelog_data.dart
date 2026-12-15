@@ -13,6 +13,16 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.2.32',
+      title: 'Discover Compact D-Pad Dropdowns, Cross-Media Rating Queries & Strict PIN Gating',
+      changes: [
+        'Replaced the 7 stacked filter chip rows in FloxDiscoverScreen with a single compact wrap of 40px dark-glass D-pad dropdown pills (Type, Genre, OTT, Language, Year, Score, Maturity, Sort) and added left clearance beside the floating Home button so Discover never overlaps',
+        'Fixed cross-media certification queries: normalized US MPAA, US TV, India CBFC, and UK/Intl ratings into canonical maturity tiers; mapped Movie maturity queries across US/IN/GB (/3/discover/movie) and merged up to 3 pages of /3/discover/tv + Cinemeta series candidates resolved via /3/tv/{id}/content_ratings',
+        'Enforced strict two-layer PIN lockdown via ParentalControlService: hides 17+/18+/21+/NR/Adult options when locked, auto-resets restricted filters on profile lock, forces include_adult=false, and strips mature/adult items post-fetch',
+        'Added FocusScope-trapped dark-glass dropdown dialogs with auto-focus on the active selection, smooth D-pad Up/Down scrolling, and Back dismissal returning focus to the trigger pill',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.2.31',
       title: 'Actor Bio & Filmography Modal, Frosted Details Cards & Studio Logos',
       changes: [
