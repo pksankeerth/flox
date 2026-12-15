@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+import 'package:video_player/video_player.dart';
 import 'addons_manager_pane.dart';
 import 'details_screen.dart';
 import 'profile_screen.dart';
@@ -22,6 +23,7 @@ import 'player_screen.dart';
 import 'services/content_rating_service.dart';
 import 'services/home_layout_store.dart';
 import 'services/parental_control_service.dart';
+import 'services/trailer_service.dart';
 import 'services/update_service.dart';
 import 'services/watchlist_repository.dart';
 import 'sports_hub_screen.dart';
@@ -44,6 +46,7 @@ class _CinemetaItem {
   final String? trailerYoutubeId;
   final bool isRestricted;
   final String heroBadge;
+  final List<String> genres;
 
   const _CinemetaItem({
     required this.id,
@@ -59,8 +62,41 @@ class _CinemetaItem {
     this.trailerYoutubeId,
     this.isRestricted = false,
     this.heroBadge = '',
+    this.genres = const [],
   });
+
+  String get displayGenres => genres.take(2).join(' • ');
 }
+
+const Map<int, String> _kHomeTmdbGenreNames = {
+  28: 'Action',
+  12: 'Adventure',
+  16: 'Animation',
+  35: 'Comedy',
+  80: 'Crime',
+  99: 'Documentary',
+  18: 'Drama',
+  10751: 'Family',
+  14: 'Fantasy',
+  36: 'History',
+  27: 'Horror',
+  10402: 'Music',
+  9648: 'Mystery',
+  10749: 'Romance',
+  878: 'Sci-Fi',
+  10770: 'TV Movie',
+  53: 'Thriller',
+  10752: 'War',
+  37: 'Western',
+  10759: 'Action & Adventure',
+  10762: 'Kids',
+  10763: 'News',
+  10764: 'Reality',
+  10765: 'Sci-Fi & Fantasy',
+  10766: 'Soap',
+  10767: 'Talk',
+  10768: 'War & Politics',
+};
 
 class _HomeLiveChannelItem {
   final String id;
@@ -626,6 +662,16 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
             final fmtDate = _formatDateBadge(dateStr);
             final vote = raw['vote_average'];
             final rating = vote is num && vote > 0 ? vote.toStringAsFixed(1) : '';
+            final rawGenreIds = raw['genre_ids'];
+            final mappedGenres = <String>[];
+            if (rawGenreIds is List) {
+              for (final gid in rawGenreIds) {
+                final idInt = gid is int ? gid : int.tryParse(gid.toString());
+                if (idInt != null && _kHomeTmdbGenreNames.containsKey(idInt)) {
+                  mappedGenres.add(_kHomeTmdbGenreNames[idInt]!);
+                }
+              }
+            }
             slides.add(
               _CinemetaItem(
                 id: 'tmdb:${raw['id']}',
@@ -641,6 +687,7 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
                 backdropUrl: 'https://image.tmdb.org/t/p/w1280$backdropPath',
                 mediaType: mediaType,
                 heroBadge: fmtDate.isNotEmpty ? '$prefix $fmtDate' : prefix,
+                genres: mappedGenres.take(2).toList(),
               ),
             );
           }
@@ -1060,13 +1107,13 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
       final poster = (m['poster'] ??
               Uri.https(
                 'images.metahub.space',
-                '/poster/medium/$id/img',
+                '/poster/large/$id/img',
               ).toString())
           .toString();
       final backdrop = (m['background'] ??
               Uri.https(
                 'images.metahub.space',
-                '/background/medium/$id/img',
+                '/background/large/$id/img',
               ).toString())
           .toString();
 
@@ -1083,6 +1130,7 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
         mediaType: mediaType,
         trailerYoutubeId: trailerId,
         isRestricted: restricted,
+        genres: genresList.take(2).toList(),
       );
     }).toList();
   }
@@ -1112,7 +1160,11 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
         }
       }
     } catch (_) {}
-    return null;
+    return FloxTrailerService.instance.resolveTrailerKey(
+      mediaId: item.id,
+      isTv: item.mediaType == 'series',
+      knownYoutubeId: item.trailerYoutubeId,
+    );
   }
 
   void openDetails(_CinemetaItem item) {
@@ -1640,35 +1692,40 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
                       fit: BoxFit.cover,
                       width: double.infinity,
                       height: double.infinity,
+                      filterQuality: FilterQuality.high,
                       webHtmlElementStrategy: WebHtmlElementStrategy.prefer,
-                      errorBuilder: (ctx, err, stack) =>
-                          const SizedBox.shrink(),
+                      errorBuilder: (ctx, err, stack) {
+                        final origUrl = currentHero.backdropUrl.replaceFirst(
+                          RegExp(r'/t/p/w\d+/'),
+                          '/t/p/original/',
+                        );
+                        if (origUrl != currentHero.backdropUrl) {
+                          return Image.network(
+                            origUrl,
+                            fit: BoxFit.cover,
+                            width: double.infinity,
+                            height: double.infinity,
+                            filterQuality: FilterQuality.high,
+                            webHtmlElementStrategy:
+                                WebHtmlElementStrategy.prefer,
+                            errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                          );
+                        }
+                        return const SizedBox.shrink();
+                      },
                     ),
                   ),
                 Container(
                   decoration: const BoxDecoration(
                     gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      stops: [0.0, 0.25, 0.62, 1.0],
+                      begin: Alignment.bottomCenter,
+                      end: Alignment.topCenter,
+                      stops: [0.0, 0.24, 0.46, 0.68, 1.0],
                       colors: [
-                        Color(0x55090B10),
+                        Color(0xFF080A0F),
+                        Color(0xE6080A0F),
+                        Color(0x88080A0F),
                         Colors.transparent,
-                        Color(0xD8090B10),
-                        Color(0xFF090B10),
-                      ],
-                    ),
-                  ),
-                ),
-                Container(
-                  decoration: const BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.centerLeft,
-                      end: Alignment.centerRight,
-                      stops: [0.0, 0.65, 1.0],
-                      colors: [
-                        Color(0xCC090B10),
-                        Color(0x44090B10),
                         Colors.transparent,
                       ],
                     ),
@@ -3155,12 +3212,20 @@ class _HomePosterCard extends StatefulWidget {
 
 class _HomePosterCardState extends State<_HomePosterCard> {
   bool isFocused = false;
-  bool _trailerPreviewActive = false;
-  bool _loadingTrailer = false;
-  String? _resolvedTrailerId;
+  bool _trailerExpanded = false;
+  bool _muted = true;
+  VideoPlayerController? _videoController;
   Timer? _hoverTimer;
   Timer? _longPressTimer;
   bool _longPressTriggered = false;
+
+  void _disposeTrailerController() {
+    final c = _videoController;
+    _videoController = null;
+    if (c != null) {
+      unawaited(c.dispose());
+    }
+  }
 
   void _openPosterActions() {
     unawaited(
@@ -3202,14 +3267,17 @@ class _HomePosterCardState extends State<_HomePosterCard> {
 
   void _setActiveState(bool active) {
     if (isFocused == active) return;
+    _hoverTimer?.cancel();
+    if (!active) {
+      _disposeTrailerController();
+    }
     setState(() {
       isFocused = active;
       if (!active) {
-        _trailerPreviewActive = false;
+        _trailerExpanded = false;
       }
     });
 
-    _hoverTimer?.cancel();
     if (active) {
       widget.onFocused?.call();
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -3221,17 +3289,56 @@ class _HomePosterCardState extends State<_HomePosterCard> {
           curve: Curves.easeOut,
         );
       });
-      _hoverTimer = Timer(const Duration(milliseconds: 350), () async {
+      _hoverTimer = Timer(const Duration(milliseconds: 800), () async {
         if (!mounted || !isFocused) return;
-        setState(() {
-          _trailerPreviewActive = true;
-          _loadingTrailer = _resolvedTrailerId == null;
-        });
         final ytId = await widget.resolveTrailerId();
         if (!mounted || !isFocused) return;
+        if (ytId == null || ytId.isEmpty) return;
+
+        VideoPlayerController? controller;
+        if (!kIsWeb) {
+          final streamUrl =
+              await FloxTrailerService.instance.resolveDirectStreamUrl(ytId);
+          if (!mounted || !isFocused) return;
+          if (streamUrl != null && streamUrl.isNotEmpty) {
+            try {
+              final vc = VideoPlayerController.networkUrl(
+                Uri.parse(streamUrl),
+                httpHeaders: const {
+                  'User-Agent':
+                      'Mozilla/5.0 (Linux; Android 11; AFTMM) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36',
+                },
+              );
+              await vc.initialize();
+              if (!mounted || !isFocused) {
+                unawaited(vc.dispose());
+                return;
+              }
+              await vc.setLooping(true);
+              await vc.setVolume(_muted ? 0.0 : 1.0);
+              await vc.play();
+              controller = vc;
+            } catch (_) {
+              controller = null;
+            }
+          }
+        }
+        if (!mounted || !isFocused) {
+          if (controller != null) unawaited(controller.dispose());
+          return;
+        }
         setState(() {
-          _resolvedTrailerId = ytId;
-          _loadingTrailer = false;
+          _videoController = controller;
+          _trailerExpanded = true;
+        });
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || !isFocused) return;
+          Scrollable.ensureVisible(
+            context,
+            alignment: 0.45,
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
+          );
         });
       });
     }
@@ -3241,6 +3348,7 @@ class _HomePosterCardState extends State<_HomePosterCard> {
   void dispose() {
     _hoverTimer?.cancel();
     _longPressTimer?.cancel();
+    _disposeTrailerController();
     super.dispose();
   }
 
@@ -3249,10 +3357,14 @@ class _HomePosterCardState extends State<_HomePosterCard> {
     const accent = Color(0xFF38BDF8);
     const mint = Color(0xFF34D399);
     final active = isFocused;
-    const cardWidth = 148.0;
-    final primaryImageUrl = widget.item.posterUrl.isNotEmpty
-        ? widget.item.posterUrl
-        : widget.item.backdropUrl;
+    final cardWidth = _trailerExpanded ? 396.0 : 148.0;
+    final primaryImageUrl = _trailerExpanded &&
+            widget.item.backdropUrl.isNotEmpty
+        ? widget.item.backdropUrl
+        : (widget.item.posterUrl.isNotEmpty
+            ? widget.item.posterUrl
+            : widget.item.backdropUrl);
+    final genreLine = widget.item.displayGenres;
 
     return MouseRegion(
       onEnter: (_) {
@@ -3309,12 +3421,12 @@ class _HomePosterCardState extends State<_HomePosterCard> {
           onLongPress: _openPosterActions,
           onSecondaryTapDown: (_) => _openPosterActions(),
           child: AnimatedScale(
-            scale: active ? 1.08 : 1.0,
-            duration: const Duration(milliseconds: 140),
+            scale: active ? (_trailerExpanded ? 1.04 : 1.08) : 1.0,
+            duration: const Duration(milliseconds: 180),
             curve: Curves.easeOutCubic,
             child: AnimatedContainer(
-              duration: const Duration(milliseconds: 130),
-              curve: Curves.easeOut,
+              duration: const Duration(milliseconds: 260),
+              curve: Curves.easeOutCubic,
               width: cardWidth,
               padding: EdgeInsets.all(active ? 2.4 : 1.0),
               decoration: BoxDecoration(
@@ -3353,6 +3465,7 @@ class _HomePosterCardState extends State<_HomePosterCard> {
                         primaryImageUrl,
                         fit: BoxFit.cover,
                         alignment: Alignment.topCenter,
+                        filterQuality: FilterQuality.high,
                         webHtmlElementStrategy: WebHtmlElementStrategy.prefer,
                         errorBuilder: (ctx, err, stack) =>
                             widget.item.backdropUrl.isNotEmpty &&
@@ -3360,6 +3473,9 @@ class _HomePosterCardState extends State<_HomePosterCard> {
                                 ? Image.network(
                                     widget.item.backdropUrl,
                                     fit: BoxFit.cover,
+                                    filterQuality: FilterQuality.high,
+                                    webHtmlElementStrategy:
+                                        WebHtmlElementStrategy.prefer,
                                     errorBuilder: (_, _, _) => Container(
                                       color: const Color(0xFF1A2030),
                                       alignment: Alignment.center,
@@ -3380,6 +3496,24 @@ class _HomePosterCardState extends State<_HomePosterCard> {
                                     ),
                                   ),
                       ),
+                      if (_trailerExpanded &&
+                          _videoController != null &&
+                          _videoController!.value.isInitialized)
+                        Positioned.fill(
+                          child: FittedBox(
+                            fit: BoxFit.cover,
+                            clipBehavior: Clip.hardEdge,
+                            child: SizedBox(
+                              width: _videoController!.value.size.width > 0
+                                  ? _videoController!.value.size.width
+                                  : 396,
+                              height: _videoController!.value.size.height > 0
+                                  ? _videoController!.value.size.height
+                                  : 224,
+                              child: VideoPlayer(_videoController!),
+                            ),
+                          ),
+                        ),
                       Container(
                         decoration: BoxDecoration(
                           gradient: LinearGradient(
@@ -3403,10 +3537,45 @@ class _HomePosterCardState extends State<_HomePosterCard> {
                       Positioned(
                         top: 7,
                         right: 7,
-                        child: FloxPosterMaturityOverlay(
-                          mediaId: widget.item.id,
-                          isTv: widget.item.mediaType == 'series',
-                          fallbackRating: widget.item.maturity,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (_trailerExpanded && _videoController != null) ...[
+                              GestureDetector(
+                                onTap: () {
+                                  setState(() => _muted = !_muted);
+                                  unawaited(
+                                    _videoController?.setVolume(
+                                      _muted ? 0.0 : 1.0,
+                                    ),
+                                  );
+                                },
+                                child: Container(
+                                  padding: const EdgeInsets.all(4),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xCC090B10),
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: Colors.white24,
+                                    ),
+                                  ),
+                                  child: Icon(
+                                    _muted
+                                        ? Icons.volume_off_rounded
+                                        : Icons.volume_up_rounded,
+                                    color: Colors.white,
+                                    size: 13,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 5),
+                            ],
+                            FloxPosterMaturityOverlay(
+                              mediaId: widget.item.id,
+                              isTv: widget.item.mediaType == 'series',
+                              fallbackRating: widget.item.maturity,
+                            ),
+                          ],
                         ),
                       ),
                       Positioned(
@@ -3416,75 +3585,42 @@ class _HomePosterCardState extends State<_HomePosterCard> {
                           onTap: _openPosterActions,
                         ),
                       ),
-                      if (active)
+                      if (active && widget.item.rating.isNotEmpty)
                         Positioned(
                           top: 7,
                           left: 7,
-                          right: 7,
-                          child: Row(
-                            children: [
-                              if (widget.item.rating.isNotEmpty)
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 6,
-                                    vertical: 2,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xE6090B10),
-                                    borderRadius: BorderRadius.circular(5),
-                                    border: Border.all(
-                                      color: const Color(0xFFFBBF24)
-                                          .withValues(alpha: 0.6),
-                                    ),
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      const Icon(
-                                        Icons.star_rounded,
-                                        color: Color(0xFFFBBF24),
-                                        size: 10,
-                                      ),
-                                      const SizedBox(width: 2),
-                                      Text(
-                                        widget.item.rating,
-                                        style: const TextStyle(
-                                          color: Color(0xFFFDE68A),
-                                          fontSize: 10,
-                                          fontWeight: FontWeight.w800,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              const Spacer(),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 5,
-                                  vertical: 2,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xE6090B10),
-                                  borderRadius: BorderRadius.circular(5),
-                                  border: Border.all(
-                                    color: accent.withValues(alpha: 0.65),
-                                  ),
-                                ),
-                                child: Text(
-                                  _trailerPreviewActive &&
-                                          !_loadingTrailer &&
-                                          _resolvedTrailerId != null &&
-                                          _resolvedTrailerId!.isNotEmpty
-                                      ? 'TRAILER'
-                                      : '4K • HD',
-                                  style: const TextStyle(
-                                    color: accent,
-                                    fontSize: 9,
-                                    fontWeight: FontWeight.w900,
-                                  ),
-                                ),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xE6090B10),
+                              borderRadius: BorderRadius.circular(5),
+                              border: Border.all(
+                                color: const Color(0xFFFBBF24)
+                                    .withValues(alpha: 0.6),
                               ),
-                            ],
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.star_rounded,
+                                  color: Color(0xFFFBBF24),
+                                  size: 10,
+                                ),
+                                const SizedBox(width: 2),
+                                Text(
+                                  widget.item.rating,
+                                  style: const TextStyle(
+                                    color: Color(0xFFFDE68A),
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       Positioned(
@@ -3506,6 +3642,19 @@ class _HomePosterCardState extends State<_HomePosterCard> {
                                 height: 1.2,
                               ),
                             ),
+                            if (genreLine.isNotEmpty) ...[
+                              const SizedBox(height: 3),
+                              Text(
+                                genreLine,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: accent.withValues(alpha: 0.92),
+                                  fontSize: 9.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
                             if (active) ...[
                               const SizedBox(height: 4),
                               Row(

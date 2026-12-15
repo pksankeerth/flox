@@ -11,6 +11,7 @@ import 'addons_screen.dart';
 import 'flox_media_engine.dart';
 import 'flox_typography.dart';
 import 'iptv_ingestion.dart';
+import 'iptv_service.dart';
 import 'playback_provider_service.dart';
 import 'profile_storage.dart';
 import 'services/watchlist_repository.dart';
@@ -381,6 +382,9 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
   Map<int, List<EpisodeEntry>> episodesBySeason = {};
   int selectedSeason = 1;
   EpisodeEntry? selectedEpisode;
+  String? _resolvedTmdbSeriesId;
+  final Set<int> _fetchedTmdbSeasons = {};
+  Map<String, FloxWatchHistoryItem> _episodeWatchHistory = {};
 
   List<ResolvedStreamOption> resolvedStreams = [];
   ResolvedStreamOption? pinnedStream;
@@ -468,7 +472,153 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
     if (mounted) {
       setState(() => _activeProfile = profile);
     }
+    unawaited(_loadEpisodeWatchHistory());
     await loadFullMetadataAndAddonStreams();
+  }
+
+  Future<void> _loadEpisodeWatchHistory() async {
+    try {
+      final hist = await FloxIptvDatabase.instance
+          .getWatchHistoryForParent(widget.mediaId);
+      if (!mounted) return;
+      final byEp = <String, FloxWatchHistoryItem>{};
+      for (final item in hist.values) {
+        if (item.seasonNum > 0 && item.episodeNum > 0) {
+          byEp['${item.seasonNum}:${item.episodeNum}'] = item;
+        }
+        byEp[item.itemId] = item;
+      }
+      setState(() => _episodeWatchHistory = byEp);
+    } catch (_) {}
+  }
+
+  Future<void> _fetchTmdbSeasonEpisodes(int seasonNumber) async {
+    final tmdbId = _resolvedTmdbSeriesId;
+    if (tmdbId == null ||
+        tmdbId.isEmpty ||
+        seasonNumber <= 0 ||
+        _fetchedTmdbSeasons.contains(seasonNumber)) {
+      return;
+    }
+    final apiKey = FloxSettingsStore.tmdbApiKey.trim();
+    if (apiKey.isEmpty) return;
+    _fetchedTmdbSeasons.add(seasonNumber);
+
+    try {
+      final req = FloxIptvIngestionService.buildTmdbRequest(
+        '/3/tv/$tmdbId/season/$seasonNumber',
+        queryParameters: const {'language': 'en-US'},
+        apiKeyOrToken: apiKey,
+      );
+      final res = await FloxIptvIngestionService.resilientGet(
+        req.uri.toString(),
+        extraHeaders: req.headers,
+        timeout: const Duration(seconds: 6),
+      );
+      if (res.statusCode != 200) return;
+      final dec = jsonDecode(res.body);
+      if (dec is! Map<String, dynamic>) return;
+      final rawEps = dec['episodes'];
+      if (rawEps is! List || rawEps.isEmpty) return;
+
+      final existingList =
+          List<EpisodeEntry>.from(episodesBySeason[seasonNumber] ?? const []);
+      final byEpNum = <int, EpisodeEntry>{
+        for (final ep in existingList) ep.episode: ep,
+      };
+
+      for (final raw in rawEps) {
+        if (raw is! Map) continue;
+        final epNum = (raw['episode_number'] as num?)?.toInt() ?? 0;
+        if (epNum <= 0) continue;
+        final stillPath = (raw['still_path'] ?? '').toString().trim();
+        final stillUrl = stillPath.isNotEmpty
+            ? 'https://image.tmdb.org/t/p/w500$stillPath'
+            : '';
+        final epTitle = (raw['name'] ?? '').toString().trim();
+        final epOverview = (raw['overview'] ?? '').toString().trim();
+        final airDate = (raw['air_date'] ?? '').toString().trim();
+
+        final prev = byEpNum[epNum];
+        if (prev != null) {
+          byEpNum[epNum] = EpisodeEntry(
+            id: prev.id,
+            season: seasonNumber,
+            episode: epNum,
+            title: prev.title.isNotEmpty && !prev.title.startsWith('Episode ')
+                ? prev.title
+                : (epTitle.isNotEmpty ? epTitle : prev.title),
+            overview: prev.overview.isNotEmpty ? prev.overview : epOverview,
+            thumbnail: stillUrl.isNotEmpty ? stillUrl : prev.thumbnail,
+            released: prev.released.isNotEmpty ? prev.released : airDate,
+          );
+        } else {
+          byEpNum[epNum] = EpisodeEntry(
+            id: '${widget.mediaId}:$seasonNumber:$epNum',
+            season: seasonNumber,
+            episode: epNum,
+            title: epTitle.isNotEmpty ? epTitle : 'Episode $epNum',
+            overview: epOverview,
+            thumbnail: stillUrl,
+            released: airDate,
+          );
+        }
+      }
+
+      final updated = byEpNum.values.toList()
+        ..sort((a, b) => a.episode.compareTo(b.episode));
+      if (!mounted || updated.isEmpty) return;
+      setState(() {
+        episodesBySeason[seasonNumber] = updated;
+        if (selectedSeason == seasonNumber && selectedEpisode == null) {
+          selectedEpisode = updated.first;
+        } else if (selectedSeason == seasonNumber && selectedEpisode != null) {
+          selectedEpisode = updated.firstWhere(
+            (e) => e.episode == selectedEpisode!.episode,
+            orElse: () => updated.first,
+          );
+        }
+      });
+    } catch (_) {}
+  }
+
+  Widget _buildEpisodeStillFallback(String epLabel) {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        if (backdropUrl.isNotEmpty)
+          Image.network(
+            backdropUrl,
+            fit: BoxFit.cover,
+            filterQuality: FilterQuality.high,
+            webHtmlElementStrategy: WebHtmlElementStrategy.prefer,
+            errorBuilder: (_, _, _) => Container(color: const Color(0xFF1A2233)),
+          )
+        else
+          Container(color: const Color(0xFF1A2233)),
+        Container(
+          color: const Color(0x99090B10),
+          alignment: Alignment.center,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            decoration: BoxDecoration(
+              color: const Color(0xCC090B10),
+              borderRadius: BorderRadius.circular(7),
+              border: Border.all(color: Colors.white24),
+            ),
+            child: Text(
+              epLabel,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 12,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 0.6,
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
   }
 
   @override
@@ -772,7 +922,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
           StudioEntry(
             name: cName,
             logoUrl: logoPath.isNotEmpty
-                ? 'https://image.tmdb.org/t/p/w200$logoPath'
+                ? 'https://image.tmdb.org/t/p/w500$logoPath'
                 : null,
           ),
         );
@@ -795,7 +945,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
             roleLabel: 'Director',
             isDirector: true,
             avatarUrl: pPath.isNotEmpty
-                ? 'https://image.tmdb.org/t/p/w185$pPath'
+                ? 'https://image.tmdb.org/t/p/w500$pPath'
                 : null,
           ),
         );
@@ -828,7 +978,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                 : (isSeries ? 'Series Cast' : 'Featured Cast'),
             isDirector: false,
             avatarUrl: pPath.isNotEmpty
-                ? 'https://image.tmdb.org/t/p/w185$pPath'
+                ? 'https://image.tmdb.org/t/p/w500$pPath'
                 : null,
           ),
         );
@@ -882,7 +1032,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
               parsedWatchProviders.add(
                 WatchProviderEntry(
                   providerName: pName,
-                  logoUrl: 'https://image.tmdb.org/t/p/w154$logo',
+                  logoUrl: 'https://image.tmdb.org/t/p/w500$logo',
                   category: catLabel,
                 ),
               );
@@ -945,7 +1095,27 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
         if (parsedCreators.isNotEmpty) creatorsList = parsedCreators;
         if (status.isNotEmpty) productionStatus = status;
         if (parsedWriters.isNotEmpty) writersList = parsedWriters;
+        if (isSeries) {
+          _resolvedTmdbSeriesId = tmdbId;
+          final rawSeasons = detail['seasons'];
+          if (episodesBySeason.isEmpty && rawSeasons is List) {
+            for (final rs in rawSeasons) {
+              if (rs is! Map) continue;
+              final sNum = (rs['season_number'] as num?)?.toInt() ?? 0;
+              if (sNum > 0) {
+                episodesBySeason.putIfAbsent(sNum, () => <EpisodeEntry>[]);
+              }
+            }
+            if (episodesBySeason.isNotEmpty &&
+                !episodesBySeason.containsKey(selectedSeason)) {
+              selectedSeason = episodesBySeason.keys.first;
+            }
+          }
+        }
       });
+      if (isSeries) {
+        unawaited(_fetchTmdbSeasonEpisodes(selectedSeason));
+      }
     } catch (_) {}
   }
 
@@ -1313,7 +1483,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                 title: (rawEp['title'] ?? rawEp['name'] ?? 'Episode $e')
                     .toString(),
                 overview: (rawEp['overview'] ?? '').toString(),
-                thumbnail: (rawEp['thumbnail'] ?? fetchedBg).toString(),
+                thumbnail: (rawEp['thumbnail'] ?? '').toString(),
                 released: (rawEp['released'] ?? '').toString().split('T').first,
               );
               seasonMap.putIfAbsent(s, () => []).add(epEntry);
@@ -3394,6 +3564,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                             Image.network(
                               sim.backdropUrl,
                               fit: BoxFit.cover,
+                              filterQuality: FilterQuality.high,
                               webHtmlElementStrategy:
                                   WebHtmlElementStrategy.prefer,
                               errorBuilder: (_, __, ___) =>
@@ -3912,6 +4083,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                   child: Image.network(
                     backdropUrl,
                     fit: BoxFit.cover,
+                    filterQuality: FilterQuality.high,
                     webHtmlElementStrategy: WebHtmlElementStrategy.prefer,
                     errorBuilder: (_, __, ___) => const SizedBox.shrink(),
                   ),
@@ -3948,10 +4120,28 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                               backdropUrl,
                               fit: BoxFit.cover,
                               alignment: Alignment.topCenter,
+                              filterQuality: FilterQuality.high,
                               webHtmlElementStrategy:
                                   WebHtmlElementStrategy.prefer,
-                              errorBuilder: (ctx, err, stack) =>
-                                  const SizedBox.shrink(),
+                              errorBuilder: (ctx, err, stack) {
+                                final orig = backdropUrl.replaceFirst(
+                                  RegExp(r'/t/p/w\d+/'),
+                                  '/t/p/original/',
+                                );
+                                if (orig != backdropUrl) {
+                                  return Image.network(
+                                    orig,
+                                    fit: BoxFit.cover,
+                                    alignment: Alignment.topCenter,
+                                    filterQuality: FilterQuality.high,
+                                    webHtmlElementStrategy:
+                                        WebHtmlElementStrategy.prefer,
+                                    errorBuilder: (_, _, _) =>
+                                        const SizedBox.shrink(),
+                                  );
+                                }
+                                return const SizedBox.shrink();
+                              },
                             ),
                           ),
                         Positioned.fill(
@@ -4392,10 +4582,18 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                                             if (chosen != null && mounted) {
                                               setState(() {
                                                 selectedSeason = chosen;
+                                                final list =
+                                                    episodesBySeason[chosen];
                                                 selectedEpisode =
-                                                    episodesBySeason[chosen]
-                                                        ?.first;
+                                                    (list != null &&
+                                                            list.isNotEmpty)
+                                                        ? list.first
+                                                        : null;
                                               });
+                                              unawaited(
+                                                _fetchTmdbSeasonEpisodes(
+                                                    chosen),
+                                              );
                                               queryInstalledStreamAddons();
                                             }
                                           },
@@ -4547,9 +4745,13 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                                   onSelected: (_) {
                                     setState(() {
                                       selectedSeason = sNum;
+                                      final list = episodesBySeason[sNum];
                                       selectedEpisode =
-                                          episodesBySeason[sNum]?.first;
+                                          (list != null && list.isNotEmpty)
+                                              ? list.first
+                                              : null;
                                     });
+                                    unawaited(_fetchTmdbSeasonEpisodes(sNum));
                                     queryInstalledStreamAddons();
                                   },
                                 );
@@ -4561,15 +4763,25 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                     ),
                   ),
                   SizedBox(
-                    height: 126,
+                    height: 204,
                     child: ListView.separated(
                       padding: const EdgeInsets.symmetric(horizontal: 44),
                       scrollDirection: Axis.horizontal,
                       itemCount: currentEpisodes.length,
-                      separatorBuilder: (ctx, idx) => const SizedBox(width: 12),
+                      separatorBuilder: (ctx, idx) => const SizedBox(width: 14),
                       itemBuilder: (context, index) {
                         final ep = currentEpisodes[index];
                         final isSelected = selectedEpisode?.id == ep.id;
+                        final epLabel =
+                            'S${ep.season.toString().padLeft(2, '0')} E${ep.episode.toString().padLeft(2, '0')}';
+                        final hist =
+                            _episodeWatchHistory['${ep.season}:${ep.episode}'] ??
+                                _episodeWatchHistory[ep.id];
+                        final epProgress = hist == null
+                            ? 0.0
+                            : (hist.watched ? 1.0 : hist.progress);
+                        final hasStill = ep.thumbnail.trim().isNotEmpty;
+
                         return _TvFocusableCard(
                           onTap: () async {
                             setState(() => selectedEpisode = ep);
@@ -4578,8 +4790,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                             await _handleSmartPlayback();
                           },
                           builder: (context, focused) => Container(
-                            width: 240,
-                            padding: const EdgeInsets.all(12),
+                            width: 244,
                             decoration: BoxDecoration(
                               color: isSelected
                                   ? const Color(0xFFF43F5E)
@@ -4594,35 +4805,176 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                                     : (isSelected
                                         ? const Color(0xFFF43F5E)
                                         : Colors.white12),
-                                width: focused || isSelected ? 2.0 : 1,
+                                width: focused || isSelected ? 2.2 : 1,
                               ),
                             ),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(
-                                  'E${ep.episode} • ${ep.title}',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.w700,
-                                    fontSize: FloxTypography.bodyTitleSize,
+                                ClipRRect(
+                                  borderRadius: const BorderRadius.vertical(
+                                    top: Radius.circular(10),
+                                  ),
+                                  child: AspectRatio(
+                                    aspectRatio: 16 / 9,
+                                    child: Stack(
+                                      fit: StackFit.expand,
+                                      children: [
+                                        if (hasStill)
+                                          Image.network(
+                                            ep.thumbnail,
+                                            fit: BoxFit.cover,
+                                            filterQuality: FilterQuality.high,
+                                            webHtmlElementStrategy:
+                                                WebHtmlElementStrategy.prefer,
+                                            errorBuilder: (_, _, _) {
+                                              final orig =
+                                                  ep.thumbnail.replaceFirst(
+                                                RegExp(r'/t/p/w\d+/'),
+                                                '/t/p/original/',
+                                              );
+                                              if (orig != ep.thumbnail) {
+                                                return Image.network(
+                                                  orig,
+                                                  fit: BoxFit.cover,
+                                                  filterQuality:
+                                                      FilterQuality.high,
+                                                  webHtmlElementStrategy:
+                                                      WebHtmlElementStrategy
+                                                          .prefer,
+                                                  errorBuilder: (_, _, _) =>
+                                                      _buildEpisodeStillFallback(
+                                                    epLabel,
+                                                  ),
+                                                );
+                                              }
+                                              return _buildEpisodeStillFallback(
+                                                epLabel,
+                                              );
+                                            },
+                                          )
+                                        else
+                                          _buildEpisodeStillFallback(epLabel),
+                                        Positioned(
+                                          left: 0,
+                                          right: 0,
+                                          bottom: 0,
+                                          child: Container(
+                                            height: 28,
+                                            decoration: const BoxDecoration(
+                                              gradient: LinearGradient(
+                                                begin: Alignment.bottomCenter,
+                                                end: Alignment.topCenter,
+                                                colors: [
+                                                  Color(0xCC090B10),
+                                                  Colors.transparent,
+                                                ],
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                        if (epProgress > 0.01)
+                                          Positioned(
+                                            left: 0,
+                                            right: 0,
+                                            bottom: 0,
+                                            child: Container(
+                                              height: 3.5,
+                                              color: Colors.white
+                                                  .withValues(alpha: 0.18),
+                                              alignment: Alignment.centerLeft,
+                                              child: FractionallySizedBox(
+                                                widthFactor: epProgress.clamp(
+                                                  0.04,
+                                                  1.0,
+                                                ),
+                                                child: Container(
+                                                  color: hist?.watched == true
+                                                      ? const Color(0xFF34D399)
+                                                      : _tvAccent,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                      ],
+                                    ),
                                   ),
                                 ),
-                                const SizedBox(height: 6),
                                 Expanded(
-                                  child: Text(
-                                    ep.overview.isNotEmpty
-                                        ? ep.overview
-                                        : 'Released ${ep.released}',
-                                    maxLines: 3,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      color:
-                                          Colors.white.withValues(alpha: 0.65),
-                                      fontSize: FloxTypography.subtitleSize,
-                                      height: 1.35,
+                                  child: Padding(
+                                    padding: const EdgeInsets.fromLTRB(
+                                      10,
+                                      7,
+                                      10,
+                                      7,
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      children: [
+                                        Row(
+                                          children: [
+                                            Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                horizontal: 6,
+                                                vertical: 2,
+                                              ),
+                                              decoration: BoxDecoration(
+                                                color: (isSelected
+                                                        ? const Color(
+                                                            0xFFF43F5E)
+                                                        : _tvAccent)
+                                                    .withValues(alpha: 0.18),
+                                                borderRadius:
+                                                    BorderRadius.circular(4),
+                                              ),
+                                              child: Text(
+                                                epLabel,
+                                                style: TextStyle(
+                                                  color: isSelected
+                                                      ? const Color(0xFFFDA4AF)
+                                                      : _tvAccent,
+                                                  fontSize: 10,
+                                                  fontWeight: FontWeight.w800,
+                                                  letterSpacing: 0.3,
+                                                ),
+                                              ),
+                                            ),
+                                            if (ep.released.isNotEmpty) ...[
+                                              const SizedBox(width: 6),
+                                              Expanded(
+                                                child: Text(
+                                                  ep.released,
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: TextStyle(
+                                                    color: Colors.white
+                                                        .withValues(alpha: 0.5),
+                                                    fontSize: 10,
+                                                    fontWeight: FontWeight.w600,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ],
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          ep.title,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontWeight: FontWeight.w700,
+                                            fontSize:
+                                                FloxTypography.bodyTitleSize,
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                   ),
                                 ),

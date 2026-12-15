@@ -59,6 +59,8 @@ class _FloxWatchlistScreenState extends State<FloxWatchlistScreen> {
     super.initState();
     if (!FloxWatchlistRepository.instance.isLoaded) {
       unawaited(FloxWatchlistRepository.instance.load());
+    } else {
+      unawaited(FloxWatchlistRepository.instance.backfillMissingMetadata());
     }
   }
 
@@ -923,9 +925,28 @@ class _WatchlistPosterCardState extends State<_WatchlistPosterCard> {
                                 posterUrl,
                                 fit: BoxFit.cover,
                                 alignment: Alignment.topCenter,
+                                filterQuality: FilterQuality.high,
                                 webHtmlElementStrategy:
                                     WebHtmlElementStrategy.prefer,
-                                errorBuilder: (_, _, _) => _posterPlaceholder(),
+                                errorBuilder: (_, _, _) {
+                                  final orig = posterUrl.replaceFirst(
+                                    RegExp(r'/t/p/w\d+/'),
+                                    '/t/p/original/',
+                                  );
+                                  if (orig != posterUrl) {
+                                    return Image.network(
+                                      orig,
+                                      fit: BoxFit.cover,
+                                      alignment: Alignment.topCenter,
+                                      filterQuality: FilterQuality.high,
+                                      webHtmlElementStrategy:
+                                          WebHtmlElementStrategy.prefer,
+                                      errorBuilder: (_, _, _) =>
+                                          _posterPlaceholder(),
+                                    );
+                                  }
+                                  return _posterPlaceholder();
+                                },
                               )
                             else
                               _posterPlaceholder(),
@@ -958,8 +979,50 @@ class _WatchlistPosterCardState extends State<_WatchlistPosterCard> {
                               child: FloxPosterMaturityOverlay(
                                 mediaId: widget.item.tmdbId,
                                 isTv: widget.item.isSeries,
+                                fallbackRating:
+                                    widget.item.certification.isNotEmpty
+                                        ? widget.item.certification
+                                        : null,
                               ),
                             ),
+                            if (widget.item.voteAverage.isNotEmpty)
+                              Positioned(
+                                right: 7,
+                                bottom: 7,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 2.5,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: Colors.black.withValues(alpha: 0.78),
+                                    borderRadius: BorderRadius.circular(5),
+                                    border: Border.all(
+                                      color: const Color(0xFFFBBF24)
+                                          .withValues(alpha: 0.6),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const Icon(
+                                        Icons.star_rounded,
+                                        color: Color(0xFFFBBF24),
+                                        size: 11,
+                                      ),
+                                      const SizedBox(width: 2.5),
+                                      Text(
+                                        widget.item.voteAverage,
+                                        style: const TextStyle(
+                                          color: Color(0xFFFDE68A),
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
                             Positioned(
                               left: 7,
                               bottom: 7,
@@ -1007,6 +1070,20 @@ class _WatchlistPosterCardState extends State<_WatchlistPosterCard> {
                   fontWeight: active ? FontWeight.w800 : FontWeight.w600,
                 ),
               ),
+              if (widget.item.genres.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Text(
+                    widget.item.genres.take(2).join(' • '),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: _accent.withValues(alpha: 0.90),
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
               if (widget.item.releaseYear.isNotEmpty)
                 Text(
                   widget.item.releaseYear,
@@ -1027,12 +1104,36 @@ class _WatchlistPosterCardState extends State<_WatchlistPosterCard> {
 
   Widget _posterPlaceholder() {
     return Container(
-      color: const Color(0xFF1A2030),
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF1A2233), Color(0xFF0E131D)],
+        ),
+      ),
+      padding: const EdgeInsets.all(12),
       alignment: Alignment.center,
-      child: const Icon(
-        Icons.movie_creation_outlined,
-        color: Colors.white24,
-        size: 28,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(
+            Icons.movie_creation_outlined,
+            color: Colors.white24,
+            size: 28,
+          ),
+          const SizedBox(height: 8),
+          Text(
+            widget.item.title,
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              color: Colors.white54,
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
       ),
     );
   }

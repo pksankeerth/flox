@@ -13,6 +13,16 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.2.26',
+      title: 'Wave 6 UI Clarity: High-Res Artwork, Inline Poster Trailers, 16:9 Episode Stills & Watchlist Metadata',
+      changes: [
+        'Upgraded TMDB image resolution tiers across Home, Details, and Watchlist (w1280/original backdrops, w500 posters/stills, FilterQuality.high) and replaced full-image Hero haze with a targeted bottom-to-top #080A0F reading gradient',
+        'Added primary genre tags to Home poster cards, removed static Trailer text labels, and added ~800ms D-pad dwell-triggered 16:9 horizontal expansion with inline trailer playback and mute/unmute toggle',
+        'Upgraded Series Details episode cards to 16:9 widescreen episode stills (TMDB /tv/{id}/season/{n} still_path and Cinemeta thumbnails) with bottom watched-progress bars and S01 E01 metadata',
+        'Added rating badges, primary genre tags, parental certification pills, and automatic metadata backfill to Watchlist cards and FloxWatchlistRepository',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.2.25',
       title: 'Addons Wave 5: Compact Layout, Guidance Banner & Live Community Catalog',
       changes: [

@@ -1,11 +1,11 @@
 {
   "app_name": "FLOX",
-  "version": "1.2.25",
-  "build_number": "54",
-  "buildNumber": 54,
+  "version": "1.2.26",
+  "build_number": "55",
+  "buildNumber": 55,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.25+54/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.25+54/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.25+54/app-release.apk",
-  "notes": "v1.2.25+54: Compact Addons top layout, Stremio & Torrent user guidance banner, and full live stremio-addons.net community catalog loader with cursor pagination, 28-addon fallback, and Parental Control filtering."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.26+55/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.26+55/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.26+55/app-release.apk",
+  "notes": "v1.2.26+55: Wave 6 UI Clarity — high-res crisp banners/posters, targeted bottom-to-top hero reading gradient, Home poster genre tags & inline expanding 16:9 trailer playback, 16:9 episode stills in Series Details, and full Watchlist metadata with auto-backfill."
 }
