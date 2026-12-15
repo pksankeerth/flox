@@ -407,6 +407,8 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
     final headers = FloxPlayerService.buildPlaybackHeaders(
       customHeader: ch.customHeader,
     );
+    await _player.stop();
+    if (!mounted) return;
     await _player.openStream(
       rawUrl: ch.streamUrl,
       ownerId: _previewOwnerId,
@@ -1136,7 +1138,28 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
             fit: StackFit.expand,
             children: [
               if (_previewChannel != null)
-                _player.buildVideoSurface(aspectMode: FloxVideoAspectMode.fit)
+                ValueListenableBuilder<String>(
+                  valueListenable: _player.activeOwnerId,
+                  builder: (context, ownerId, _) {
+                    return ValueListenableBuilder<String>(
+                      valueListenable: _player.activeUrl,
+                      builder: (context, activeUrl, __) {
+                        final isPreviewActive = _previewChannel != null &&
+                            ownerId == _previewOwnerId &&
+                            activeUrl.trim().isNotEmpty;
+                        if (!isPreviewActive) {
+                          return const ColoredBox(color: Colors.black);
+                        }
+                        return _player.buildVideoSurface(
+                          aspectMode: FloxVideoAspectMode.fit,
+                          surfaceKey: ValueKey(
+                            'iptv_preview_${_previewChannel!.streamUrl}',
+                          ),
+                        );
+                      },
+                    );
+                  },
+                )
               else
                 Center(
                   child: Column(

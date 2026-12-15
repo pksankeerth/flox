@@ -13,6 +13,16 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.2.30',
+      title: 'Player Back Button, Cross-Stream Isolation & Curved Auto-Hiding Controls',
+      changes: [
+        'Added a high-contrast, D-pad- and pointer-focusable top-left Back button inside FloxPlayerScreen (visible whenever the overlay is awake or paused) that immediately stops playback, clears active media state, and exits cleanly',
+        'Prevented stale video/audio bleed between Movie/VOD streams and the IPTV inline preview by calling stop() before opening any stream or on exit/dispose, keying video surfaces by stream URL, and rendering a clean dark placeholder when inactive',
+        'Removed redundant -10s, +10s, Play/Pause, Mute, Vol -, and Vol + pills from the player overlay and wrapped the remaining utility controls in a single all-corners-curved glass container (BorderRadius 24) that wakes on D-Pad Up/Down and auto-hides after 4s',
+        'Added direct remote shortcuts: OK/Select toggles Pause/Play when hidden with a centered Paused • Press OK to Play badge, D-Pad Left/Right seeks -10s/+10s on seekable VOD streams with an OSD badge, and Mute/M toggles mute while Volume Up/Down pass through to the system',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.2.29',
       title: 'Cloud Vault Profile & PIN Lock Sync (Fire TV ↔ Web)',
       changes: [

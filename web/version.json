@@ -1,11 +1,11 @@
 {
   "app_name": "FLOX",
-  "version": "1.2.29",
-  "build_number": "58",
-  "buildNumber": 58,
+  "version": "1.2.30",
+  "build_number": "59",
+  "buildNumber": 59,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.29+58/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.29+58/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.29+58/app-release.apk",
-  "notes": "v1.2.29+58: Synced full FLOX user profiles (avatars/colors, isKids flags, and salted/hashed PIN locks) across Fire TV and Web via apps/flox, added pull-before-push protection on sign-in, and reloaded SharedPreferences + profile notifiers immediately after Pull Now."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.30+59/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.30+59/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.30+59/app-release.apk",
+  "notes": "v1.2.30+59: Added high-contrast D-pad/pointer-focusable player Back button with clean stream stop, isolated Movie/VOD and IPTV preview surfaces to eliminate stale frame/audio bleed, and simplified player controls into a single all-corners-curved 4s auto-hiding container with direct OK/D-pad/Mute remote shortcuts."
 }
