@@ -533,15 +533,28 @@ class FloxSubtitleAutoSelect {
         .trim();
   }
 
-  /// Translates non-English subtitle cues to English via Gemini `gemini-2.5-flash`
-  /// while preserving exact timestamps.
+  /// Optional server-side Cloudflare Worker / Firebase relay URL for zero-prompt
+  /// AI subtitle generation and translation (injected at build time via
+  /// `--dart-define=FLOX_AI_SUBTITLE_RELAY_URL=...`).
+  static const String serverAiRelayUrl = String.fromEnvironment(
+    'FLOX_AI_SUBTITLE_RELAY_URL',
+    defaultValue: '',
+  );
+
+  /// Translates non-English subtitle cues to English via the server-side AI
+  /// relay (or direct Gemini API when configured) while preserving exact timestamps.
   static Future<List<FloxSubtitleCue>> translateCuesToEnglishWithGemini({
     required List<FloxSubtitleCue> sourceCues,
-    required String apiKey,
+    String apiKey = '',
+    String relayUrl = serverAiRelayUrl,
     http.Client? client,
   }) async {
     final cleanKey = apiKey.trim();
-    if (cleanKey.isEmpty || sourceCues.isEmpty) return const [];
+    final cleanRelay = relayUrl.trim();
+    if (sourceCues.isEmpty) return const [];
+    if (cleanKey.isEmpty && cleanRelay.isEmpty) {
+      throw Exception('AI subtitle translation service is currently unavailable.');
+    }
 
     final httpClient = client ?? http.Client();
     final shouldClose = client == null;
@@ -555,9 +568,11 @@ class FloxSubtitleAutoSelect {
           (i + batchSize) > sourceCues.length ? sourceCues.length : i + batchSize,
         );
         final vttChunk = FloxSubtitleCueParser.formatAsVtt(chunk);
-        final uri = Uri.parse(
-          'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$cleanKey',
-        );
+        final uri = cleanRelay.isNotEmpty
+            ? Uri.parse(cleanRelay)
+            : Uri.parse(
+                'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$cleanKey',
+              );
         final body = jsonEncode({
           'contents': [
             {
@@ -603,18 +618,19 @@ class FloxSubtitleAutoSelect {
     return translated;
   }
 
-  /// Transcribes stream audio via Gemini (`gemini-transcribe-1` with word-level
-  /// timestamps, falling back to `gemini-2.5-flash` audio input) into timestamped
-  /// `.vtt` cues.
+  /// Transcribes stream audio via the server-side AI relay (or Gemini when
+  /// configured) into timestamped `.vtt` cues without prompting for an API key.
   static Future<List<FloxSubtitleCue>> generateAiEnglishSubtitlesFromAudio({
     required String streamUrl,
-    required String apiKey,
+    String apiKey = '',
+    String relayUrl = serverAiRelayUrl,
     Map<String, String> headers = const {},
     http.Client? client,
   }) async {
     final cleanKey = apiKey.trim();
-    if (cleanKey.isEmpty) {
-      throw Exception('Gemini API key is not configured');
+    final cleanRelay = relayUrl.trim();
+    if (cleanKey.isEmpty && cleanRelay.isEmpty) {
+      throw Exception('AI subtitle generation service is currently unavailable.');
     }
     final cleanStream = streamUrl.trim();
     if (!cleanStream.startsWith('http')) {
@@ -652,9 +668,11 @@ class FloxSubtitleAutoSelect {
       final b64 = base64Encode(bytes);
 
       Future<List<FloxSubtitleCue>> callModel(String model, String prompt) async {
-        final uri = Uri.parse(
-          'https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$cleanKey',
-        );
+        final uri = cleanRelay.isNotEmpty
+            ? Uri.parse(cleanRelay)
+            : Uri.parse(
+                'https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$cleanKey',
+              );
         final res = await httpClient
             .post(
               uri,

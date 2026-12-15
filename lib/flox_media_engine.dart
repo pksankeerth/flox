@@ -773,12 +773,32 @@ class FloxPlayerService {
   }
 
   /// Auto-selects English audio when several audio tracks exist, then prefers
-  /// an embedded English subtitle; otherwise schedules an OpenSubtitles lookup.
+  /// an embedded English subtitle (or provider-default CC on Live IPTV);
+  /// otherwise schedules an OpenSubtitles lookup for VOD.
   void _applyEnglishPreferences() {
-    if (_isLiveStream || !isAndroidNative) return;
+    if (_isLiveStream) {
+      if (_userDisabledSubtitles || !FloxExtendedSettingsStore.autoSelectSubtitles) {
+        return;
+      }
+      final subs = subtitleTracks.value;
+      if (!_englishSubApplied && subs.isNotEmpty) {
+        final pick = FloxSubtitleAutoSelect.pickEnglishSubtitle(subs) ??
+            (subs.any((t) => t.selected) ? null : subs.first);
+        if (pick != null) {
+          _englishSubApplied = true;
+          if (!pick.selected) {
+            unawaited(_selectSubtitleInternal(pick.groupIndex, pick.trackIndex));
+          }
+        }
+      }
+      return;
+    }
 
     final audio = audioTracks.value;
-    if (!_englishAudioApplied && !_userPickedAudio && audio.length > 1) {
+    if (isAndroidNative &&
+        !_englishAudioApplied &&
+        !_userPickedAudio &&
+        audio.length > 1) {
       _englishAudioApplied = true;
       final pick = FloxSubtitleAutoSelect.pickEnglishAudio(audio);
       if (pick != null) {
@@ -786,9 +806,7 @@ class FloxPlayerService {
       }
     }
 
-    if (_userDisabledSubtitles ||
-        !FloxExtendedSettingsStore.autoSelectSubtitles ||
-        audio.isEmpty) {
+    if (_userDisabledSubtitles || !FloxExtendedSettingsStore.autoSelectSubtitles) {
       return;
     }
 

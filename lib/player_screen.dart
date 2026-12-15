@@ -175,13 +175,15 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
   Timer? _upNextCountdownTimer;
   Timer? _stallWatchdogTimer;
   Timer? _actionBadgeTimer;
+  Timer? _resumePromptTimer;
   int _upNextSecondsLeft = 0;
   String? _actionBadgeText;
   IconData? _actionBadgeIcon;
 
-  static const int _maxStallRetries = 3;
-  static const int _vodStallThresholdTicks = 3; // 9s (3 * 3s) for seekable VOD
-  static const int _liveStallThresholdTicks = 5; // 15s (5 * 3s) live jitter tolerance
+  static const int _maxVodStallRetries = 3;
+  static const int _maxLiveStallRetries = 1;
+  static const int _vodStallThresholdTicks = 4; // 12s (4 * 3s) for seekable VOD
+  static const int _liveStallThresholdTicks = 6; // 18s (6 * 3s) live jitter tolerance
   static const Map<String, String> _liveDemuxerReconnectFlags = {
     'reconnect': '1',
     'reconnect_streamed': '1',
@@ -213,6 +215,10 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
   final FocusNode _osdAspectFocusNode = FocusNode(debugLabel: 'OsdAspectButton');
   final FocusNode _osdVlcFocusNode = FocusNode(debugLabel: 'OsdVlcButton');
   final FocusNode _osdBackFocusNode = FocusNode(debugLabel: 'OsdBackButton');
+  final FocusScopeNode _resumeFocusScopeNode =
+      FocusScopeNode(debugLabel: 'ResumePromptScope');
+  final FocusNode _resumeBtnFocusNode = FocusNode(debugLabel: 'ResumeButton');
+  final FocusNode _dismissBtnFocusNode = FocusNode(debugLabel: 'DismissButton');
 
   bool get _isLiveMode =>
       widget.isLive ??
@@ -365,6 +371,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
     _historyTimer?.cancel();
     _upNextCountdownTimer?.cancel();
     _actionBadgeTimer?.cancel();
+    _resumePromptTimer?.cancel();
     _stopStallWatchdog();
     _player.isCompleted.removeListener(_onPlayerCompleted);
     _player.errorMessage.removeListener(_onPlayerError);
@@ -388,6 +395,9 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
     _osdAspectFocusNode.dispose();
     _osdVlcFocusNode.dispose();
     _osdBackFocusNode.dispose();
+    _resumeFocusScopeNode.dispose();
+    _resumeBtnFocusNode.dispose();
+    _dismissBtnFocusNode.dispose();
     super.dispose();
   }
 
@@ -461,9 +471,9 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
     if (!_showOsd && mounted) {
       setState(() => _showOsd = true);
     }
-    if (wasHidden || requestControlsFocus) {
+    if ((wasHidden || requestControlsFocus) && _resumePromptMs == null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || !_showOsd) return;
+        if (!mounted || !_showOsd || _resumePromptMs != null) return;
         final target = _firstUtilityFocusNode;
         if (target.canRequestFocus) {
           target.requestFocus();
@@ -471,6 +481,43 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
       });
     }
     _scheduleOsdHide();
+  }
+
+  void _showResumePrompt(int positionMs) {
+    _resumePromptTimer?.cancel();
+    setState(() => _resumePromptMs = positionMs);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted &&
+          _resumePromptMs != null &&
+          _resumeBtnFocusNode.canRequestFocus) {
+        _resumeBtnFocusNode.requestFocus();
+      }
+    });
+    _resumePromptTimer = Timer(const Duration(seconds: 12), () {
+      if (mounted && _resumePromptMs != null) {
+        _dismissResumePrompt();
+      }
+    });
+  }
+
+  void _dismissResumePrompt() {
+    _resumePromptTimer?.cancel();
+    _resumePromptTimer = null;
+    if (_resumePromptMs == null) return;
+    setState(() => _resumePromptMs = null);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (_showOsd) {
+        final target = _firstUtilityFocusNode;
+        if (target.canRequestFocus) {
+          target.requestFocus();
+          return;
+        }
+      }
+      if (_rootFocus.canRequestFocus) {
+        _rootFocus.requestFocus();
+      }
+    });
   }
 
   Future<FloxMediaOpenResult> _stopAndOpenStream({
@@ -522,7 +569,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
       final hist = await FloxIptvDatabase.instance.getWatchHistory(_activeHistoryId);
       if (hist != null && !hist.watched && hist.positionMs > 10000) {
         if (mounted) {
-          setState(() => _resumePromptMs = hist.positionMs);
+          _showResumePrompt(hist.positionMs);
         }
       }
     }
@@ -619,7 +666,9 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
     }
 
     final currentPos = _player.position.value;
-    if (currentPos > _lastWatchdogPos) {
+    if (currentPos > Duration.zero &&
+        (currentPos - _lastWatchdogPos).abs() >=
+            const Duration(milliseconds: 250)) {
       _lastWatchdogPos = currentPos;
       _frozenWatchdogTicks = 0;
       _stallRetryCount = 0;
@@ -634,8 +683,8 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
           isLiveTarget ? _liveStallThresholdTicks : _vodStallThresholdTicks;
       if (_frozenWatchdogTicks >= threshold) {
         final reason = isLiveTarget
-            ? 'Live stream stalled for 15s'
-            : 'Playback stalled for 9s';
+            ? 'Live stream stalled for 18s'
+            : 'Playback stalled for 12s';
         unawaited(_attemptAutoRecovery(reason: reason));
       }
     }
@@ -649,7 +698,10 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
         _activeUrl.trim().isEmpty) {
       return;
     }
-    if (_stallRetryCount >= _maxStallRetries) {
+    final isLiveTarget = _isLiveWatchdogTarget;
+    final maxRetries =
+        isLiveTarget ? _maxLiveStallRetries : _maxVodStallRetries;
+    if (_stallRetryCount >= maxRetries) {
       _stopStallWatchdog();
       _player.reconnectingStatus.value = null;
       if (_player.errorMessage.value == null) {
@@ -661,15 +713,16 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
     _isAutoRecovering = true;
     _stallRetryCount++;
     _frozenWatchdogTicks = 0;
-    final isLiveTarget = _isLiveWatchdogTarget;
     final resumePos = isLiveTarget
         ? null
         : (_player.position.value > _lastWatchdogPos
             ? _player.position.value
             : _lastWatchdogPos);
 
-    _player.reconnectingStatus.value =
-        'Reconnecting stream ($_stallRetryCount/$_maxStallRetries)...';
+    if (!isLiveTarget) {
+      _player.reconnectingStatus.value =
+          'Reconnecting stream ($_stallRetryCount/$maxRetries)...';
+    }
     _player.errorMessage.value = null;
     _player.isCompleted.value = false;
 
@@ -721,7 +774,10 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
         !_exiting &&
         !_isAutoRecovering &&
         _activeUrl.trim().isNotEmpty &&
-        _stallRetryCount < _maxStallRetries) {
+        _stallRetryCount <
+            (_isLiveWatchdogTarget
+                ? _maxLiveStallRetries
+                : _maxVodStallRetries)) {
       if (_isLiveMode) {
         _player.isCompleted.value = false;
         unawaited(_attemptAutoRecovery(reason: 'Live stream interrupted'));
@@ -773,7 +829,10 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
         !_exiting &&
         !_isAutoRecovering &&
         _activeUrl.trim().isNotEmpty &&
-        _stallRetryCount < _maxStallRetries) {
+        _stallRetryCount <
+            (_isLiveWatchdogTarget
+                ? _maxLiveStallRetries
+                : _maxVodStallRetries)) {
       _player.errorMessage.value = null;
       unawaited(_attemptAutoRecovery(reason: err));
       return;
@@ -1437,13 +1496,6 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
             FloxExternalSubtitleOption sourceOpt,
           ) async {
             final apiKey = FloxSettingsStore.geminiApiKey.trim();
-            if (apiKey.isEmpty) {
-              setDialogState(() {
-                aiError =
-                    'Gemini API key not configured. Add it in Settings → Subtitles.';
-              });
-              return;
-            }
             setDialogState(() {
               aiBusy = true;
               aiError = null;
@@ -1485,13 +1537,6 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
 
           Future<void> runGenerateAiEnglishSubtitles() async {
             final apiKey = FloxSettingsStore.geminiApiKey.trim();
-            if (apiKey.isEmpty) {
-              setDialogState(() {
-                aiError =
-                    'Gemini API key not configured. Add it in Settings → Subtitles.';
-              });
-              return;
-            }
             setDialogState(() {
               aiBusy = true;
               aiError = null;
@@ -1653,43 +1698,12 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
                                     color: Colors.redAccent.withValues(alpha: 0.5),
                                   ),
                                 ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      aiError!,
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 12,
-                                      ),
-                                    ),
-                                    if (FloxSettingsStore.geminiApiKey
-                                        .trim()
-                                        .isEmpty) ...[
-                                      const SizedBox(height: 6),
-                                      TextButton(
-                                        onPressed: () async {
-                                          await showFloxGeminiKeyDialog(ctx);
-                                          if (ctx.mounted) {
-                                            setDialogState(() {
-                                              if (FloxSettingsStore.geminiApiKey
-                                                  .trim()
-                                                  .isNotEmpty) {
-                                                aiError = null;
-                                              }
-                                            });
-                                          }
-                                        },
-                                        child: const Text(
-                                          'Configure Gemini API Key in Settings',
-                                          style: TextStyle(
-                                            color: _accentCyan,
-                                            fontWeight: FontWeight.w700,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ],
+                                child: Text(
+                                  aiError!,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 12,
+                                  ),
                                 ),
                               ),
                             ListTile(
@@ -2174,12 +2188,24 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
                     return KeyEventResult.handled;
                   }
                 }
+                if (_resumePromptMs != null) {
+                  if (isTvBackKey(key)) {
+                    _dismissResumePrompt();
+                    return KeyEventResult.handled;
+                  }
+                  if (key == LogicalKeyboardKey.arrowLeft ||
+                      key == LogicalKeyboardKey.arrowRight) {
+                    return KeyEventResult.ignored;
+                  }
+                }
                 if (!_isLiveMode && !_isLiveWatchdogTarget && !_showOsd) {
                   if (key == LogicalKeyboardKey.arrowRight) {
                     final dur = _player.duration.value;
                     var target =
                         _player.position.value + const Duration(seconds: 10);
                     if (dur > Duration.zero && target > dur) target = dur;
+                    _lastWatchdogPos = target;
+                    _frozenWatchdogTicks = 0;
                     _player.seekTo(target);
                     _showActionBadge('+10s', Icons.forward_10_rounded);
                     return KeyEventResult.handled;
@@ -2188,6 +2214,8 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
                     var target =
                         _player.position.value - const Duration(seconds: 10);
                     if (target < Duration.zero) target = Duration.zero;
+                    _lastWatchdogPos = target;
+                    _frozenWatchdogTicks = 0;
                     _player.seekTo(target);
                     _showActionBadge('-10s', Icons.replay_10_rounded);
                     return KeyEventResult.handled;
@@ -2369,48 +2397,78 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
                     },
                   ),
 
-                  // Resume Prompt Toast
+                  // Resume Prompt Toast (isolated FocusScope above bottom control bar)
                   if (_resumePromptMs != null)
                     Positioned(
                       left: 28,
-                      bottom: _showOsd ? 136 : 36,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 16, vertical: 10),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF111827).withValues(alpha: 0.94),
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(
-                              color: _accentCyan.withValues(alpha: 0.6)),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              'Resume from ${_formatDuration(Duration(milliseconds: _resumePromptMs!))}?',
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.w700,
+                      bottom: _showOsd ? 168 : 36,
+                      child: FocusScope(
+                        node: _resumeFocusScopeNode,
+                        autofocus: true,
+                        onKeyEvent: (node, event) {
+                          if (event is! KeyDownEvent) {
+                            return KeyEventResult.ignored;
+                          }
+                          final k = event.logicalKey;
+                          if (k == LogicalKeyboardKey.arrowRight) {
+                            _dismissBtnFocusNode.requestFocus();
+                            return KeyEventResult.handled;
+                          }
+                          if (k == LogicalKeyboardKey.arrowLeft) {
+                            _resumeBtnFocusNode.requestFocus();
+                            return KeyEventResult.handled;
+                          }
+                          if (isTvBackKey(k)) {
+                            _dismissResumePrompt();
+                            return KeyEventResult.handled;
+                          }
+                          return KeyEventResult.ignored;
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 16, vertical: 10),
+                          decoration: BoxDecoration(
+                            color:
+                                const Color(0xFF111827).withValues(alpha: 0.94),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                                color: _accentCyan.withValues(alpha: 0.6)),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                'Resume from ${_formatDuration(Duration(milliseconds: _resumePromptMs!))}?',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w700,
+                                ),
                               ),
-                            ),
-                            const SizedBox(width: 12),
-                            _OsdChipButton(
-                              label: 'Resume',
-                              highlight: true,
-                              onPressed: () {
-                                final target =
-                                    Duration(milliseconds: _resumePromptMs!);
-                                setState(() => _resumePromptMs = null);
-                                _player.seekTo(target);
-                              },
-                            ),
-                            const SizedBox(width: 8),
-                            _OsdChipButton(
-                              label: 'Dismiss',
-                              onPressed: () =>
-                                  setState(() => _resumePromptMs = null),
-                            ),
-                          ],
+                              const SizedBox(width: 12),
+                              _OsdChipButton(
+                                focusNode: _resumeBtnFocusNode,
+                                autofocus: true,
+                                label: 'Resume',
+                                highlight: true,
+                                onPressed: () {
+                                  final ms = _resumePromptMs;
+                                  _dismissResumePrompt();
+                                  if (ms != null) {
+                                    final target = Duration(milliseconds: ms);
+                                    _lastWatchdogPos = target;
+                                    _frozenWatchdogTicks = 0;
+                                    _player.seekTo(target);
+                                  }
+                                },
+                              ),
+                              const SizedBox(width: 8),
+                              _OsdChipButton(
+                                focusNode: _dismissBtnFocusNode,
+                                label: 'Dismiss',
+                                onPressed: _dismissResumePrompt,
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
@@ -2729,9 +2787,10 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
           ),
 
           // Bottom Control Bar (Single all-corners-curved glass container)
-          Container(
-            margin: const EdgeInsets.fromLTRB(28, 0, 28, 22),
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+          Center(
+            child: Container(
+              margin: const EdgeInsets.fromLTRB(28, 0, 28, 22),
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
             decoration: BoxDecoration(
               color: const Color(0xFF0E131F).withValues(alpha: 0.88),
               borderRadius: BorderRadius.circular(24),
@@ -2848,14 +2907,23 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
                         onNextChannel: () => _zapChannel(1),
                         onSeekBackward: () {
                           if (_isLiveWatchdogTarget) return;
-                          _player.seekTo(_player.position.value -
-                              const Duration(seconds: 10));
+                          var target = _player.position.value -
+                              const Duration(seconds: 10);
+                          if (target < Duration.zero) target = Duration.zero;
+                          _lastWatchdogPos = target;
+                          _frozenWatchdogTicks = 0;
+                          _player.seekTo(target);
                           _scheduleOsdHide();
                         },
                         onSeekForward: () {
                           if (_isLiveWatchdogTarget) return;
-                          _player.seekTo(_player.position.value +
-                              const Duration(seconds: 10));
+                          final dur = _player.duration.value;
+                          var target = _player.position.value +
+                              const Duration(seconds: 10);
+                          if (dur > Duration.zero && target > dur) target = dur;
+                          _lastWatchdogPos = target;
+                          _frozenWatchdogTicks = 0;
+                          _player.seekTo(target);
                           _scheduleOsdHide();
                         },
                         onPrevEpisode: _playPrevInQueue,
@@ -2875,6 +2943,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
                 ),
               ],
             ),
+          ),
           ),
         ],
       ),
@@ -3210,23 +3279,20 @@ class FloxPlayerBottomControlBar extends StatelessWidget {
 
     return FocusTraversalGroup(
       policy: OrderedTraversalPolicy(),
-      child: SizedBox(
-        width: double.infinity,
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            if (constraints.maxWidth < 560) {
-              return SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: singleRow,
-              );
-            }
-            return FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          if (constraints.maxWidth < 560) {
+            return SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
               child: singleRow,
             );
-          },
-        ),
+          }
+          return FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.center,
+            child: singleRow,
+          );
+        },
       ),
     );
   }

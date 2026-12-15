@@ -1,11 +1,11 @@
 {
   "app_name": "FLOX",
-  "version": "1.2.36",
-  "build_number": "65",
-  "buildNumber": 65,
+  "version": "1.2.37",
+  "build_number": "66",
+  "buildNumber": 66,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.36+65/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.36+65/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.36+65/app-release.apk",
-  "notes": "v1.2.36+65: Wave 1 TV navigation overhaul: 1x/2x/3x Back state machine, anywhere-in-app Menu Drawer with D-Pad Right focus restoration, 26px bottom hint bar, standardized FloxSearchBar, deterministic SportsHub traversal, 600ms poster expansion, and <=1.5s Fire TV inline trailers."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.37+66/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.37+66/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.37+66/app-release.apk",
+  "notes": "v1.2.37+66: Wave 2 Player & Subtitles: separate Live IPTV vs. VOD buffer profiles (18s live watchdog, direct D-Pad VOD seek), zero-prompt automatic VOD & IPTV subtitles/CC, isolated Resume/Dismiss FocusScope, and shrink-wrapped centered player control bar."
 }

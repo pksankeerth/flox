@@ -56,11 +56,12 @@ private class FloxAdaptiveLoadControl : LoadControl {
     private val liveControl = DefaultLoadControl.Builder()
         .setAllocator(sharedAllocator)
         .setBufferDurationsMs(
-            8_000,   // minBufferMs (absorbs brief IPTV jitter)
-            30_000,  // maxBufferMs (read-ahead demuxer cache)
+            12_000,  // minBufferMs (warm 12s IPTV read-ahead buffer)
+            36_000,  // maxBufferMs (absorbs segment boundary jitter)
             1_500,   // bufferForPlaybackMs
             3_000,   // bufferForPlaybackAfterRebufferMs
         )
+        .setTargetBufferBytes(64 * 1024 * 1024)
         .setPrioritizeTimeOverSizeThresholds(true)
         .setBackBuffer(15_000, true)
         .build()
@@ -68,13 +69,14 @@ private class FloxAdaptiveLoadControl : LoadControl {
     private val vodControl = DefaultLoadControl.Builder()
         .setAllocator(sharedAllocator)
         .setBufferDurationsMs(
-            25_000,  // minBufferMs
-            90_000,  // maxBufferMs (expanded read-ahead demuxer cache for raw-IP VOD)
+            30_000,  // minBufferMs
+            120_000, // maxBufferMs (120s forward demuxer cache for VOD)
             2_500,   // bufferForPlaybackMs
             5_000,   // bufferForPlaybackAfterRebufferMs
         )
+        .setTargetBufferBytes(256 * 1024 * 1024)
         .setPrioritizeTimeOverSizeThresholds(true)
-        .setBackBuffer(45_000, true)
+        .setBackBuffer(60_000, true)
         .build()
 
     @Volatile
@@ -132,8 +134,9 @@ object FloxExoPlayerBridge : SurfaceProducer.Callback, Player.Listener {
     private const val EVENT_CHANNEL = "com.flox.app.flox/player_events"
     private const val DEFAULT_USER_AGENT = "VLC/3.0.20 LibVLC/3.0.20"
     private const val MAX_RECONNECT_ATTEMPTS = 3
-    private const val STALL_TIMEOUT_MS = 8_000L
-    private const val VOD_STALL_TIMEOUT_MS = 15_000L
+    private const val MAX_LIVE_RECONNECT_ATTEMPTS = 1
+    private const val STALL_TIMEOUT_MS = 18_000L
+    private const val VOD_STALL_TIMEOUT_MS = 20_000L
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var appContext: Context? = null
@@ -173,7 +176,7 @@ object FloxExoPlayerBridge : SurfaceProducer.Callback, Player.Listener {
             return@Runnable
         }
         val reason = when {
-            currentIsLive -> "Live stream stalled (>8s buffering)"
+            currentIsLive -> "Live stream stalled (>18s buffering)"
             player.currentPosition > 500L -> "Stream stalled mid-playback (network timeout)"
             else -> "Stream stalled at 00:00 (codec or server timeout)"
         }
@@ -271,6 +274,8 @@ object FloxExoPlayerBridge : SurfaceProducer.Callback, Player.Listener {
             .setAllowVideoMixedMimeTypeAdaptiveness(true)
             .setAllowAudioMixedMimeTypeAdaptiveness(true)
             .setAllowAudioMixedChannelCountAdaptiveness(true)
+            .setPreferredTextLanguages("en", "eng")
+            .setSelectUndeterminedTextLanguage(true)
             .build()
         selector.setParameters(selectorParams)
 
@@ -686,7 +691,8 @@ object FloxExoPlayerBridge : SurfaceProducer.Callback, Player.Listener {
 
     private fun triggerAutoReconnect(reason: String): Boolean {
         if (!hasActiveMedia || currentUrl.isEmpty()) return false
-        if (reconnectAttempts >= MAX_RECONNECT_ATTEMPTS) {
+        val maxAttempts = if (currentIsLive) MAX_LIVE_RECONNECT_ATTEMPTS else MAX_RECONNECT_ATTEMPTS
+        if (reconnectAttempts >= maxAttempts) {
             return false
         }
         reconnectAttempts += 1

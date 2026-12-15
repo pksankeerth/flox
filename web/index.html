@@ -285,13 +285,26 @@
           }
         }
         if (isHls && window.Hls && typeof window.Hls.isSupported === 'function' && window.Hls.isSupported()) {
-          var hls = new window.Hls({
-            enableWorker: true,
-            lowLatencyMode: false,
-            backBufferLength: 60,
-            maxBufferLength: 30,
-            abrEwmaDefaultEstimate: 3000000
-          });
+          var hlsConfig = isLive
+            ? {
+                enableWorker: true,
+                lowLatencyMode: false,
+                backBufferLength: 15,
+                maxBufferLength: 12,
+                maxMaxBufferLength: 24,
+                maxBufferSize: 64 * 1024 * 1024,
+                abrEwmaDefaultEstimate: 3000000
+              }
+            : {
+                enableWorker: true,
+                lowLatencyMode: false,
+                backBufferLength: 60,
+                maxBufferLength: 120,
+                maxMaxBufferLength: 120,
+                maxBufferSize: 256 * 1024 * 1024,
+                abrEwmaDefaultEstimate: 3000000
+              };
+          var hls = new window.Hls(hlsConfig);
           _floxHlsInstances[vt] = hls;
           hls.on(window.Hls.Events.MANIFEST_PARSED, function () {
             if (_floxHlsInstances[vt] !== hls) return;

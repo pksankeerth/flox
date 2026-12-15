@@ -13,6 +13,16 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.2.37',
+      title: 'Wave 2 Player Buffering, Zero-Prompt Subtitles & Focus Polish',
+      changes: [
+        'Separated Live IPTV (12s warm read-ahead buffer, 64 MiB cap, 18s stall watchdog with max 1 silent reconnect) and VOD (120s forward / 60s back buffer, 256 MiB cap, direct relative D-Pad seek) profiles across ExoPlayer and Web hls.js',
+        'Removed the Gemini API key prompt from the player Subtitles dialog; auto-resolved free embedded and OpenSubtitles v3 VOD subtitles plus Live IPTV / US Sports embedded CEA-608/708, DVB, and WebVTT closed captions',
+        'Isolated the Resume from MM:SS? (Resume / Dismiss) pill in its own autofocus FocusScope cleanly above the bottom player bar',
+        'Shrink-wrapped and centered the curved bottom player control pill around its visible action buttons',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.2.36',
       title: 'Wave 1 TV Navigation, Menu Focus Memory & Snappy Trailers',
       changes: [
