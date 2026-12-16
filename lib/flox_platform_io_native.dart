@@ -927,3 +927,9 @@ Future<String?> readExternalConnectionsBackup() async {
   }
   return null;
 }
+
+void exitFloxApp() {
+  if (Platform.isAndroid) {
+    exit(0);
+  }
+}

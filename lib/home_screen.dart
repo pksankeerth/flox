@@ -17,6 +17,7 @@ import 'iptv_screen.dart';
 import 'iptv_service.dart';
 import 'discover_screen.dart';
 import 'flox_logo.dart';
+import 'flox_media_engine.dart';
 import 'flox_services_rail.dart';
 import 'flox_version_service.dart';
 import 'player_screen.dart';
@@ -168,6 +169,8 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
       FocusNode(debugLabel: 'home_world_ott_first');
   final FocusNode _genresFirstNode =
       FocusNode(debugLabel: 'home_genres_first');
+  final FocusNode _homeCategoryFirstNode =
+      FocusNode(debugLabel: 'home_category_first');
   final Map<String, Map<int, FocusNode>> _rowCardNodes = {};
   final Map<String, GlobalKey> _rowContainerKeys = {};
   final Map<String, int> _lastColByRow = {};
@@ -281,6 +284,7 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
     _homeMenuPillNode.dispose();
     _homeSettingsPillNode.dispose();
     _homeReorderPillNode.dispose();
+    _homeCategoryFirstNode.dispose();
     _updateBannerPrimaryNode.dispose();
     _heroPlayNode.dispose();
     _heroStreamsNode.dispose();
@@ -311,7 +315,7 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
     }
   }
 
-  void _moveUpToTopNav() {
+  void _moveUpToHeaderActions() {
     _scrollHomeToTop();
     if (!mounted || isMenuOpen) return;
     if (_homeMenuPillNode.canRequestFocus) {
@@ -319,13 +323,17 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
     }
   }
 
-  void _moveDownFromTopNav() {
-    if (selectedMenuIndex != 1) {
-      if (!FocusScope.of(context).focusInDirection(TraversalDirection.down)) {
-        FocusScope.of(context).nextFocus();
-      }
-      return;
+  void _moveUpToTopNav() {
+    _scrollHomeToTop();
+    if (!mounted || isMenuOpen) return;
+    if (selectedMenuIndex == 1 && _homeCategoryFirstNode.canRequestFocus) {
+      _homeCategoryFirstNode.requestFocus();
+    } else if (_homeMenuPillNode.canRequestFocus) {
+      _homeMenuPillNode.requestFocus();
     }
+  }
+
+  void _moveDownFromCategoryPills() {
     _scrollHomeToTop();
     if (!mounted || isMenuOpen) return;
     if (UpdateService.instance.shouldShowBanner &&
@@ -338,6 +346,22 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
     } else {
       FocusScope.of(context).focusInDirection(TraversalDirection.down);
     }
+  }
+
+  void _moveDownFromTopNav() {
+    if (selectedMenuIndex != 1) {
+      if (!FocusScope.of(context).focusInDirection(TraversalDirection.down)) {
+        FocusScope.of(context).nextFocus();
+      }
+      return;
+    }
+    _scrollHomeToTop();
+    if (!mounted || isMenuOpen) return;
+    if (_homeCategoryFirstNode.canRequestFocus) {
+      _homeCategoryFirstNode.requestFocus();
+      return;
+    }
+    _moveDownFromCategoryPills();
   }
 
   void _handleUpFromFirstRow() {
@@ -417,6 +441,10 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
   }
 
   void _selectMenuIndex(int index) {
+    if (selectedMenuIndex == 3 && index != 3) {
+      FloxPlayerService.instance.cancelPendingOpens();
+      unawaited(FloxPlayerService.instance.stop());
+    }
     FloxNavShell.instance.setSelectedMenuIndex(index);
     setState(() {
       selectedMenuIndex = index;
@@ -1166,23 +1194,40 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
     });
   }
 
-  Widget _buildHomeCategoryPills() {
+  Widget _buildHomeCategoryPills({
+    EdgeInsetsGeometry padding = const EdgeInsets.fromLTRB(44, 16, 44, 4),
+  }) {
+    final cats = FloxMediaCategory.values;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(44, 16, 44, 4),
+      padding: padding,
       child: FocusTraversalGroup(
         policy: OrderedTraversalPolicy(),
         child: Wrap(
           spacing: 10,
           runSpacing: 8,
           children: [
-            for (final cat in FloxMediaCategory.values)
+            for (int i = 0; i < cats.length; i++)
               Builder(
                 builder: (context) {
+                  final cat = cats[i];
                   final selected = _homeCategory == cat;
                   return FloxTvFocusable(
+                    focusNode: i == 0 ? _homeCategoryFirstNode : null,
                     onTap: () {
                       if (_homeCategory == cat) return;
                       setState(() => _homeCategory = cat);
+                    },
+                    onKeyEvent: (_, event) {
+                      if (event is! KeyDownEvent) return KeyEventResult.ignored;
+                      if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
+                        _moveUpToHeaderActions();
+                        return KeyEventResult.handled;
+                      }
+                      if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
+                        _moveDownFromCategoryPills();
+                        return KeyEventResult.handled;
+                      }
+                      return KeyEventResult.ignored;
                     },
                     builder: (context, focused) {
                       return AnimatedContainer(
@@ -1388,6 +1433,7 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
   }
 
   void _handleRootBackRequest() {
+    if (FloxNavShell.instance.isExitingApp) return;
     final now = DateTime.now();
     if (_lastBackHandledAt != null &&
         now.difference(_lastBackHandledAt!) <
@@ -1428,7 +1474,7 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
         _activeProfile?.name ?? FloxProfileStorage.activeProfileId;
 
     return PopScope(
-      canPop: false,
+      canPop: FloxNavShell.instance.isExitingApp,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) {
           _handleRootBackRequest();
@@ -1523,9 +1569,13 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
                     order: const NumericFocusOrder(0),
                     child: FocusTraversalGroup(
                       policy: OrderedTraversalPolicy(),
-                      child: Row(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisSize: MainAxisSize.min,
                         children: [
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
                           FocusTraversalOrder(
                             order: const NumericFocusOrder(0),
                             child: _FloatingPillButton(
@@ -1643,6 +1693,12 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
                                 ),
                               ),
                             ],
+                          ],
+                          ],
+                          ),
+                          if (selectedMenuIndex == 1) ...[
+                            const SizedBox(height: 12),
+                            _buildHomeCategoryPills(padding: EdgeInsets.zero),
                           ],
                         ],
                       ),
@@ -1859,7 +1915,7 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
                   ),
                 ),
                 Positioned(
-                  top: 74,
+                  top: 120,
                   left: 32,
                   right: 32,
                   child: SafeArea(
@@ -2169,7 +2225,6 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _buildHomeCategoryPills(),
                   for (int i = 0; i < visibleRows.length; i++)
                     KeyedSubtree(
                       key: _rowKeyFor(visibleRows[i]),

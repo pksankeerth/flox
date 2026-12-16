@@ -2,6 +2,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../flox_logo.dart';
+import '../flox_media_engine.dart';
+import '../flox_platform_io.dart';
 import '../flox_typography.dart';
 import '../flox_version_service.dart';
 import '../iptv_ingestion.dart';
@@ -61,6 +63,8 @@ class FloxNavShell extends ChangeNotifier {
   int _backStreak = 0;
   bool _openedMenuViaBack = false;
   bool _exitDialogOpen = false;
+  bool _isExitingApp = false;
+  bool get isExitingApp => _isExitingApp;
 
   void attachHomeShell({
     required GlobalKey<NavigatorState> navKey,
@@ -343,7 +347,7 @@ class FloxNavShell extends ChangeNotifier {
               focusBorderColor: const Color(0xFFFCA5A5),
               onTap: () {
                 Navigator.of(dialogCtx).pop();
-                SystemNavigator.pop();
+                unawaited(exitApplication());
               },
               child: const Text(
                 'Exit',
@@ -361,6 +365,24 @@ class FloxNavShell extends ChangeNotifier {
       _exitDialogOpen = false;
       resetBackStreak();
     }
+  }
+
+  /// Bypasses any swallowing PopScope, stops active playback, and cleanly exits
+  /// the application on Android / Fire TV without requiring Force Stop.
+  Future<void> exitApplication() async {
+    _isExitingApp = true;
+    _exitDialogOpen = false;
+    resetBackStreak();
+    if (_isMenuOpen) {
+      closeMenuDrawer(restoreFocus: false);
+    }
+    notifyListeners();
+    try {
+      FloxPlayerService.instance.cancelPendingOpens();
+      await FloxPlayerService.instance.stop();
+    } catch (_) {}
+    await SystemNavigator.pop();
+    exitFloxApp();
   }
 }
 

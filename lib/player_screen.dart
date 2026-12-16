@@ -134,11 +134,12 @@ class FloxPlayerScreen extends StatefulWidget {
   State<FloxPlayerScreen> createState() => _FloxPlayerScreenState();
 }
 
-class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
+class _FloxPlayerScreenState extends State<FloxPlayerScreen> with RouteAware {
   static const Color _accentCyan = Color(0xFF00E5FF);
 
   final FloxPlayerService _player = FloxPlayerService.instance;
   late final String _ownerId = 'fullscreen_${identityHashCode(this)}';
+  ModalRoute<void>? _subscribedRoute;
 
   late String _activeTitle;
   late String _activeSubtitle;
@@ -364,7 +365,42 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    if (route != null && route != _subscribedRoute) {
+      if (_subscribedRoute != null) {
+        floxRouteObserver.unsubscribe(this);
+      }
+      _subscribedRoute = route;
+      floxRouteObserver.subscribe(this, route);
+    }
+  }
+
+  @override
+  void didPushNext() {
+    // Only stop if a new full-page route was pushed over the player (not an in-player modal sheet/dialog).
+    if (!_showingModalSheet && !_exiting) {
+      _player.cancelPendingOpens();
+      if (mounted) {
+        setState(() {
+          _activeUrl = '';
+          _activeChannelEntry = null;
+        });
+      } else {
+        _activeUrl = '';
+        _activeChannelEntry = null;
+      }
+      unawaited(_player.stop());
+    }
+  }
+
+  @override
   void dispose() {
+    if (_subscribedRoute != null) {
+      floxRouteObserver.unsubscribe(this);
+      _subscribedRoute = null;
+    }
     FloxNavShell.instance.popFullScreenVideo();
     _osdTimer?.cancel();
     _clockTimer?.cancel();
@@ -375,9 +411,10 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
     _stopStallWatchdog();
     _player.isCompleted.removeListener(_onPlayerCompleted);
     _player.errorMessage.removeListener(_onPlayerError);
-    if (widget.returnToPreviewOwnerId == null) {
-      unawaited(_player.stop(ifOwnerId: _ownerId));
-    }
+    _player.cancelPendingOpens();
+    _activeUrl = '';
+    _activeChannelEntry = null;
+    unawaited(_player.stop());
     _rootFocus.dispose();
     _errorVlcFocusNode.dispose();
     _osdPlayFocusNode.dispose();
@@ -1403,16 +1440,20 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
     _exiting = true;
     _stopStallWatchdog();
     _upNextCountdownTimer?.cancel();
+    _player.cancelPendingOpens();
     await _persistWatchProgress();
 
-    if (widget.returnToPreviewOwnerId != null) {
-      _player.transferOwnership(widget.returnToPreviewOwnerId!);
-      if (widget.pausePreviewOnExit) {
-        await _player.pause(ifOwnerId: widget.returnToPreviewOwnerId);
-      }
+    if (mounted) {
+      setState(() {
+        _activeUrl = '';
+        _activeChannelEntry = null;
+      });
     } else {
-      await _player.stop(ifOwnerId: _ownerId);
+      _activeUrl = '';
+      _activeChannelEntry = null;
     }
+
+    await _player.stop();
 
     if (mounted) {
       Navigator.of(context).pop();
@@ -2122,7 +2163,14 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> {
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _exitPlayer();
+        if (!didPop) {
+          _exitPlayer();
+        } else {
+          _player.cancelPendingOpens();
+          _activeUrl = '';
+          _activeChannelEntry = null;
+          unawaited(_player.stop());
+        }
       },
       child: Scaffold(
         backgroundColor: Colors.black,

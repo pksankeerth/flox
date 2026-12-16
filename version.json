@@ -1,11 +1,11 @@
 {
   "app_name": "FLOX",
-  "version": "1.2.39",
-  "build_number": "68",
-  "buildNumber": 68,
+  "version": "1.2.40",
+  "build_number": "69",
+  "buildNumber": 69,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.39+68/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.39+68/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.39+68/app-release.apk",
-  "notes": "v1.2.39+68: Wave 4 Taxonomy, Multi-Page Discover & Cloud Vault: Global Movies | Series | Soap | Shows taxonomy across Home/Discover/Search/Watchlist with auto-reset to All on exit, 100+ title multi-page Discover with Continent-grouped Country dropdown & cache-busted Refresh Streams, Bigg Boss & zero-blank-poster Search with unified IPTV VOD, Add-ons cleanup, multi-user Cloud Vault Sign Up/Sign In, and scene-by-scene Parents Guide."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.40+69/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.40+69/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.40+69/app-release.apk",
+  "notes": "v1.2.40+69: Wave 5 Lifecycle & Layout Polish: Hard stop & blank canvas on exiting Player or IPTV, clean 3x Back app exit on Fire TV/Android TV, non-overlapping Home top header & category pills, dedicated Details top bar with deterministic index-0 Cast & Crew focus, and compact horizontal source action pills next to Pinned Sources."
 }

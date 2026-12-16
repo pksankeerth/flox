@@ -7,6 +7,7 @@ import 'iptv_ingestion.dart';
 import 'iptv_service.dart';
 import 'player_screen.dart';
 import 'profile_storage.dart';
+import 'services/flox_nav_shell.dart';
 import 'settings_screen.dart';
 import 'settings_theme_store.dart';
 import 'tv_focus.dart';
@@ -98,7 +99,7 @@ class FloxIptvScreen extends StatefulWidget {
   State<FloxIptvScreen> createState() => _FloxIptvScreenState();
 }
 
-class _FloxIptvScreenState extends State<FloxIptvScreen> {
+class _FloxIptvScreenState extends State<FloxIptvScreen> with RouteAware {
   static const Color _bgDark = Color(0xFF070B12);
   static const Color _paneDark = Color(0xFF0C121E);
   static const Color _accentCyan = Color(0xFF00E5FF);
@@ -108,6 +109,7 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
 
   final FloxPlayerService _player = FloxPlayerService.instance;
   final FloxIptvDatabase _db = FloxIptvDatabase.instance;
+  ModalRoute<void>? _subscribedRoute;
 
   late int _activeTab; // 0 = Live TV, 1 = Sports Hub
   int _drawerStep = 0; // 0 = Closed, 1 = Groups Drawer, 2 = Main App Rail
@@ -173,7 +175,45 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    if (route != null && route != _subscribedRoute) {
+      if (_subscribedRoute != null) {
+        floxRouteObserver.unsubscribe(this);
+      }
+      _subscribedRoute = route;
+      floxRouteObserver.subscribe(this, route);
+    }
+  }
+
+  @override
+  void didPushNext() {
+    if (!_isFullscreenPushed) {
+      unawaited(_stopAndBlankPlayback());
+    }
+  }
+
+  Future<void> _stopAndBlankPlayback() async {
+    _player.cancelPendingOpens();
+    if (mounted) {
+      setState(() {
+        _previewChannel = null;
+        _isFullscreenPushed = false;
+      });
+    } else {
+      _previewChannel = null;
+      _isFullscreenPushed = false;
+    }
+    await _player.stop();
+  }
+
+  @override
   void dispose() {
+    if (_subscribedRoute != null) {
+      floxRouteObserver.unsubscribe(this);
+      _subscribedRoute = null;
+    }
     _clockTimer?.cancel();
     _channelScroll.dispose();
     _searchCtrl.dispose();
@@ -188,9 +228,8 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
     _db.isSyncing.removeListener(_onSyncStateChanged);
     FloxExtendedSettingsStore.revision.removeListener(_onSettingsChanged);
     _player.cancelPendingOpens();
-    if (!_isFullscreenPushed) {
-      unawaited(_player.stop(ifOwnerId: _previewOwnerId));
-    }
+    _previewChannel = null;
+    unawaited(_player.stop());
     super.dispose();
   }
 
@@ -458,8 +497,6 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
             customHeader: ch.customHeader,
           ),
           promoteActivePreview: true,
-          returnToPreviewOwnerId: _previewOwnerId,
-          pausePreviewOnExit: false,
           onChannelIndexChanged: (nextIdx) {
             if (nextIdx >= 0 && nextIdx < _channels.length && mounted) {
               final switched = _channels[nextIdx];
@@ -472,7 +509,7 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
         ),
       ),
     );
-    _isFullscreenPushed = false;
+    await _stopAndBlankPlayback();
   }
 
   Future<void> _showChannelContextMenu(IptvChannelEntry ch) async {
@@ -589,26 +626,38 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
         .take(4)
         .toList();
 
-    return Scaffold(
+    return PopScope(
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) {
+          unawaited(_stopAndBlankPlayback());
+        }
+      },
+      child: Scaffold(
       backgroundColor: _bgDark,
       body: CallbackShortcuts(
         bindings: {
           const SingleActivator(LogicalKeyboardKey.escape): () {
             if (_drawerStep > 0) {
               _stepDrawerIn();
-            } else if (widget.onBackToChannels != null) {
-              widget.onBackToChannels!();
             } else {
-              Navigator.of(context).maybePop();
+              unawaited(_stopAndBlankPlayback());
+              if (widget.onBackToChannels != null) {
+                widget.onBackToChannels!();
+              } else {
+                Navigator.of(context).maybePop();
+              }
             }
           },
           const SingleActivator(LogicalKeyboardKey.goBack): () {
             if (_drawerStep > 0) {
               _stepDrawerIn();
-            } else if (widget.onBackToChannels != null) {
-              widget.onBackToChannels!();
             } else {
-              Navigator.of(context).maybePop();
+              unawaited(_stopAndBlankPlayback());
+              if (widget.onBackToChannels != null) {
+                widget.onBackToChannels!();
+              } else {
+                Navigator.of(context).maybePop();
+              }
             }
           },
         },
@@ -658,6 +707,7 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> {
           ),
         ),
       ),
+    ),
     );
   }
 

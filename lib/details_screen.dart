@@ -3098,209 +3098,214 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
             ],
           ),
           const SizedBox(height: 12),
-          Wrap(
-            spacing: 10,
-            runSpacing: 10,
-            children: [
-              _TvFocusableCard(
-                onTap: pinnedStream != null
-                    ? () => playInFloxPlayer(pinnedStream!)
-                    : openChooseSourceScreen,
-                builder: (context, focused) => Container(
-                  height: 56,
-                  constraints: const BoxConstraints(minWidth: 240, maxWidth: 420),
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: focused
-                        ? _tvFocusFill.withValues(alpha: 0.90)
-                        : const Color(0x940D1322),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _TvFocusableCard(
+                  onTap: pinnedStream != null
+                      ? () => playInFloxPlayer(pinnedStream!)
+                      : openChooseSourceScreen,
+                  builder: (context, focused) => Container(
+                    height: 46,
+                    constraints: const BoxConstraints(minWidth: 210, maxWidth: 340),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    decoration: BoxDecoration(
                       color: focused
-                          ? _tvAccent
-                          : (pinnedStream != null
-                              ? const Color(0xFF34D399).withValues(alpha: 0.55)
-                              : Colors.white.withValues(alpha: 0.10)),
-                      width: focused ? 2.2 : 1.0,
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.push_pin_rounded,
-                        size: 17,
-                        color: pinnedStream != null
-                            ? const Color(0xFF34D399)
-                            : _tvAccent,
+                          ? _tvFocusFill.withValues(alpha: 0.90)
+                          : const Color(0x940D1322),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: focused
+                            ? _tvAccent
+                            : (pinnedStream != null
+                                ? const Color(0xFF34D399).withValues(alpha: 0.55)
+                                : Colors.white.withValues(alpha: 0.10)),
+                        width: focused ? 2.2 : 1.0,
                       ),
-                      const SizedBox(width: 10),
-                      Flexible(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text(
-                              'Pinned sources',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: FloxTypography.bodyTitleSize,
-                                fontWeight: FontWeight.w800,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.push_pin_rounded,
+                          size: 16,
+                          color: pinnedStream != null
+                              ? const Color(0xFF34D399)
+                              : _tvAccent,
+                        ),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'Pinned sources',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: FloxTypography.subtitleSize,
+                                  fontWeight: FontWeight.w800,
+                                ),
                               ),
-                            ),
-                            Text(
-                              pinnedStream != null
-                                  ? '${pinnedStream!.providerName} • ${pinnedStream!.title}'
-                                  : 'None pinned yet — Start Watching uses best match',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: Colors.white.withValues(alpha: 0.6),
-                                fontSize: FloxTypography.subtitleSize,
+                              Text(
+                                pinnedStream != null
+                                    ? '${pinnedStream!.providerName} • ${pinnedStream!.title}'
+                                    : 'None pinned yet — Start Watching uses best match',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: Colors.white.withValues(alpha: 0.6),
+                                  fontSize: 11,
+                                ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              _TvFocusableCard(
-                onTap: openChooseSourceScreen,
-                builder: (context, focused) => Container(
-                  height: 56,
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: focused
-                        ? _tvFocusFill.withValues(alpha: 0.90)
-                        : const Color(0x940D1322),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
-                      color: focused
-                          ? _tvAccent
-                          : Colors.white.withValues(alpha: 0.10),
-                      width: focused ? 2.2 : 1.0,
+                      ],
                     ),
                   ),
-                  child: const Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.add_rounded, color: _tvAccent, size: 18),
-                      SizedBox(width: 6),
-                      Text(
-                        '+ Pin source',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: FloxTypography.bodyTitleSize,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                    ],
-                  ),
                 ),
-              ),
-              _TvFocusableCard(
-                onTap: openChooseSourceScreen,
-                builder: (context, focused) => Container(
-                  height: 56,
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: focused
-                        ? _tvFocusFill.withValues(alpha: 0.90)
-                        : const Color(0x940D1322),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
+                const SizedBox(width: 8),
+                _TvFocusableCard(
+                  onTap: openChooseSourceScreen,
+                  builder: (context, focused) => Container(
+                    height: 38,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
                       color: focused
-                          ? _tvAccent
-                          : Colors.white.withValues(alpha: 0.10),
-                      width: focused ? 2.2 : 1.0,
+                          ? _tvFocusFill.withValues(alpha: 0.90)
+                          : const Color(0x940D1322),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(
+                        color: focused
+                            ? _tvAccent
+                            : Colors.white.withValues(alpha: 0.14),
+                        width: focused ? 2.2 : 1.0,
+                      ),
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.add_rounded, color: _tvAccent, size: 15),
+                        SizedBox(width: 5),
+                        Text(
+                          '+ Pin source',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: FloxTypography.subtitleSize,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(
-                        Icons.inventory_2_outlined,
-                        color: Color(0xFFFBBF24),
-                        size: 17,
+                ),
+                const SizedBox(width: 8),
+                _TvFocusableCard(
+                  onTap: openChooseSourceScreen,
+                  builder: (context, focused) => Container(
+                    height: 38,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: focused
+                          ? _tvFocusFill.withValues(alpha: 0.90)
+                          : const Color(0x940D1322),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(
+                        color: focused
+                            ? _tvAccent
+                            : Colors.white.withValues(alpha: 0.14),
+                        width: focused ? 2.2 : 1.0,
                       ),
-                      const SizedBox(width: 8),
-                      Text(
-                        'Season packs (${seasonPackStreams.length})',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: FloxTypography.bodyTitleSize,
-                          fontWeight: FontWeight.w800,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.inventory_2_outlined,
+                          color: Color(0xFFFBBF24),
+                          size: 14,
                         ),
-                      ),
-                    ],
+                        const SizedBox(width: 6),
+                        Text(
+                          'Season packs (${seasonPackStreams.length})',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: FloxTypography.subtitleSize,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-              ),
-              _TvFocusableCard(
-                onTap: () async {
-                  final picked =
-                      await FloxPlaybackProviderService.showUnifiedMultiSourcePicker(
-                    context,
-                    title: title,
-                    mediaType: widget.mediaType,
-                    mediaId: widget.mediaId,
-                    imdbId: _resolvedImdbId,
-                    season: selectedEpisode?.season,
-                    episode: selectedEpisode?.episode,
-                  );
-                  if (picked != null && mounted) {
-                    await playInFloxPlayer(
-                      ResolvedStreamOption(
-                        providerName: picked.providerLabel,
-                        addonName: picked.providerLabel,
-                        title: picked.title,
-                        description: 'More Sources (Addons / Debrid)',
-                        url: picked.url,
-                        qualityBadges: const ['ADDONS / DEBRID', 'DIRECT'],
-                        httpHeaders: picked.headers,
-                      ),
+                const SizedBox(width: 8),
+                _TvFocusableCard(
+                  onTap: () async {
+                    final picked =
+                        await FloxPlaybackProviderService.showUnifiedMultiSourcePicker(
+                      context,
+                      title: title,
+                      mediaType: widget.mediaType,
+                      mediaId: widget.mediaId,
+                      imdbId: _resolvedImdbId,
+                      season: selectedEpisode?.season,
+                      episode: selectedEpisode?.episode,
                     );
-                  }
-                },
-                builder: (context, focused) => Container(
-                  height: 56,
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: focused
-                        ? _tvFocusFill.withValues(alpha: 0.90)
-                        : const Color(0x940D1322),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
+                    if (picked != null && mounted) {
+                      await playInFloxPlayer(
+                        ResolvedStreamOption(
+                          providerName: picked.providerLabel,
+                          addonName: picked.providerLabel,
+                          title: picked.title,
+                          description: 'More Sources (Addons / Debrid)',
+                          url: picked.url,
+                          qualityBadges: const ['ADDONS / DEBRID', 'DIRECT'],
+                          httpHeaders: picked.headers,
+                        ),
+                      );
+                    }
+                  },
+                  builder: (context, focused) => Container(
+                    height: 38,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
                       color: focused
-                          ? _tvAccent
-                          : Colors.white.withValues(alpha: 0.10),
-                      width: focused ? 2.2 : 1.0,
+                          ? _tvFocusFill.withValues(alpha: 0.90)
+                          : const Color(0x940D1322),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(
+                        color: focused
+                            ? _tvAccent
+                            : Colors.white.withValues(alpha: 0.14),
+                        width: focused ? 2.2 : 1.0,
+                      ),
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.layers_rounded, color: _tvAccent, size: 14),
+                        SizedBox(width: 6),
+                        Text(
+                          'More Sources (Addons / Debrid)',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: FloxTypography.subtitleSize,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  child: const Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.layers_rounded, color: _tvAccent, size: 17),
-                      SizedBox(width: 8),
-                      Text(
-                        'More Sources (Addons / Debrid)',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: FloxTypography.bodyTitleSize,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                    ],
-                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
           const SizedBox(height: 26),
           Row(
@@ -3345,25 +3350,27 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
               ),
             )
           else
-            SizedBox(
-              height: 206,
-              child: ListView.separated(
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                scrollDirection: Axis.horizontal,
-                itemCount: castAndDirectorCards.length,
-                separatorBuilder: (_, __) => const SizedBox(width: 14),
-                itemBuilder: (context, index) {
-                  final person = castAndDirectorCards[index];
-                  final initials = person.name
-                      .trim()
-                      .split(RegExp(r'\s+'))
-                      .where((p) => p.isNotEmpty)
-                      .take(2)
-                      .map((p) => p[0].toUpperCase())
-                      .join();
+            _TvCarouselFirstItemGuard(
+              builder: (context, firstNode) => SizedBox(
+                height: 206,
+                child: ListView.separated(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  scrollDirection: Axis.horizontal,
+                  itemCount: castAndDirectorCards.length,
+                  separatorBuilder: (_, __) => const SizedBox(width: 14),
+                  itemBuilder: (context, index) {
+                    final person = castAndDirectorCards[index];
+                    final initials = person.name
+                        .trim()
+                        .split(RegExp(r'\s+'))
+                        .where((p) => p.isNotEmpty)
+                        .take(2)
+                        .map((p) => p[0].toUpperCase())
+                        .join();
 
-                  return _TvFocusableCard(
-                    onTap: () => _showCreditSummaryDialog(person),
+                    return _TvFocusableCard(
+                      focusNode: index == 0 ? firstNode : null,
+                      onTap: () => _showCreditSummaryDialog(person),
                     builder: (context, focused) {
                       return Container(
                         width: 136,
@@ -3511,6 +3518,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                 },
               ),
             ),
+            ),
           const SizedBox(height: 26),
           Row(
             children: [
@@ -3542,17 +3550,19 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
             ],
           ),
           const SizedBox(height: 12),
-          SizedBox(
-            height: 68,
-            child: ListView.separated(
-              padding: const EdgeInsets.symmetric(vertical: 2),
-              scrollDirection: Axis.horizontal,
-              itemCount: effectiveStudios.length + (hasTmdbKey ? 0 : 1),
-              separatorBuilder: (_, __) => const SizedBox(width: 12),
-              itemBuilder: (context, index) {
-                if (!hasTmdbKey && index == effectiveStudios.length) {
-                  return _TvFocusableCard(
-                    onTap: _openSettingsScreen,
+          _TvCarouselFirstItemGuard(
+            builder: (context, firstNode) => SizedBox(
+              height: 68,
+              child: ListView.separated(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                scrollDirection: Axis.horizontal,
+                itemCount: effectiveStudios.length + (hasTmdbKey ? 0 : 1),
+                separatorBuilder: (_, __) => const SizedBox(width: 12),
+                itemBuilder: (context, index) {
+                  if (!hasTmdbKey && index == effectiveStudios.length) {
+                    return _TvFocusableCard(
+                      focusNode: index == 0 ? firstNode : null,
+                      onTap: _openSettingsScreen,
                     builder: (context, focused) => Container(
                       height: 64,
                       padding: const EdgeInsets.symmetric(
@@ -3594,6 +3604,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                 final hasLogo =
                     st.logoUrl != null && st.logoUrl!.trim().isNotEmpty;
                 return _TvFocusableCard(
+                  focusNode: index == 0 ? firstNode : null,
                   onTap: () {
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
@@ -3683,6 +3694,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
               },
             ),
           ),
+          ),
           const SizedBox(height: 26),
           Row(
             children: [
@@ -3714,17 +3726,19 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
             ],
           ),
           const SizedBox(height: 12),
-          SizedBox(
-            height: 68,
-            child: ListView.separated(
-              padding: const EdgeInsets.symmetric(vertical: 2),
-              scrollDirection: Axis.horizontal,
-              itemCount: effectiveProviders.length,
-              separatorBuilder: (_, __) => const SizedBox(width: 12),
-              itemBuilder: (context, index) {
-                final wp = effectiveProviders[index];
-                return _TvFocusableCard(
-                  onTap: openChooseSourceScreen,
+          _TvCarouselFirstItemGuard(
+            builder: (context, firstNode) => SizedBox(
+              height: 68,
+              child: ListView.separated(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                scrollDirection: Axis.horizontal,
+                itemCount: effectiveProviders.length,
+                separatorBuilder: (_, __) => const SizedBox(width: 12),
+                itemBuilder: (context, index) {
+                  final wp = effectiveProviders[index];
+                  return _TvFocusableCard(
+                    focusNode: index == 0 ? firstNode : null,
+                    onTap: openChooseSourceScreen,
                   builder: (context, focused) => Container(
                     height: 64,
                     padding: const EdgeInsets.symmetric(
@@ -3824,6 +3838,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                 );
               },
             ),
+          ),
           ),
           const SizedBox(height: 26),
           Row(
@@ -3986,17 +4001,19 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
               ),
             )
           else
-            SizedBox(
-              height: 170,
-              child: ListView.separated(
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                scrollDirection: Axis.horizontal,
-                itemCount: similarTitles.length,
-                separatorBuilder: (_, __) => const SizedBox(width: 14),
-                itemBuilder: (context, index) {
-                  final sim = similarTitles[index];
-                  return _TvFocusableCard(
-                    onTap: () {
+            _TvCarouselFirstItemGuard(
+              builder: (context, firstNode) => SizedBox(
+                height: 170,
+                child: ListView.separated(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  scrollDirection: Axis.horizontal,
+                  itemCount: similarTitles.length,
+                  separatorBuilder: (_, __) => const SizedBox(width: 14),
+                  itemBuilder: (context, index) {
+                    final sim = similarTitles[index];
+                    return _TvFocusableCard(
+                      focusNode: index == 0 ? firstNode : null,
+                      onTap: () {
                       Navigator.of(context).push(
                         MaterialPageRoute(
                           builder: (context) => FloxDetailsScreen(
@@ -4085,6 +4102,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                   );
                 },
               ),
+            ),
             ),
           const SizedBox(height: 28),
           Row(
@@ -4551,8 +4569,35 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                 ),
               ),
             ),
-          SingleChildScrollView(
-            controller: scrollController,
+          Column(
+            children: [
+              SafeArea(
+                bottom: false,
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.fromLTRB(24, 14, 24, 10),
+                  decoration: BoxDecoration(
+                    color: _tvBg.withValues(alpha: 0.72),
+                    border: Border(
+                      bottom: BorderSide(
+                        color: Colors.white.withValues(alpha: 0.06),
+                      ),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      FloxBackHeaderButton(
+                        onPressed: () => Navigator.of(context).pop(),
+                      ),
+                      const SizedBox(width: 8),
+                      const FloxMenuHeaderButton(),
+                    ],
+                  ),
+                ),
+              ),
+              Expanded(
+                child: SingleChildScrollView(
+                  controller: scrollController,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -5223,28 +5268,30 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                       ],
                     ),
                   ),
-                  SizedBox(
-                    height: 204,
-                    child: ListView.separated(
-                      padding: const EdgeInsets.symmetric(horizontal: 44),
-                      scrollDirection: Axis.horizontal,
-                      itemCount: currentEpisodes.length,
-                      separatorBuilder: (ctx, idx) => const SizedBox(width: 14),
-                      itemBuilder: (context, index) {
-                        final ep = currentEpisodes[index];
-                        final isSelected = selectedEpisode?.id == ep.id;
-                        final epLabel =
-                            'S${ep.season.toString().padLeft(2, '0')} E${ep.episode.toString().padLeft(2, '0')}';
-                        final hist =
-                            _episodeWatchHistory['${ep.season}:${ep.episode}'] ??
-                                _episodeWatchHistory[ep.id];
-                        final epProgress = hist == null
-                            ? 0.0
-                            : (hist.watched ? 1.0 : hist.progress);
-                        final hasStill = ep.thumbnail.trim().isNotEmpty;
+                  _TvCarouselFirstItemGuard(
+                    builder: (context, firstNode) => SizedBox(
+                      height: 204,
+                      child: ListView.separated(
+                        padding: const EdgeInsets.symmetric(horizontal: 44),
+                        scrollDirection: Axis.horizontal,
+                        itemCount: currentEpisodes.length,
+                        separatorBuilder: (ctx, idx) => const SizedBox(width: 14),
+                        itemBuilder: (context, index) {
+                          final ep = currentEpisodes[index];
+                          final isSelected = selectedEpisode?.id == ep.id;
+                          final epLabel =
+                              'S${ep.season.toString().padLeft(2, '0')} E${ep.episode.toString().padLeft(2, '0')}';
+                          final hist =
+                              _episodeWatchHistory['${ep.season}:${ep.episode}'] ??
+                                  _episodeWatchHistory[ep.id];
+                          final epProgress = hist == null
+                              ? 0.0
+                              : (hist.watched ? 1.0 : hist.progress);
+                          final hasStill = ep.thumbnail.trim().isNotEmpty;
 
-                        return _TvFocusableCard(
-                          onTap: () async {
+                          return _TvFocusableCard(
+                            focusNode: index == 0 ? firstNode : null,
+                            onTap: () async {
                             setState(() => selectedEpisode = ep);
                             await queryInstalledStreamAddons();
                             if (!mounted) return;
@@ -5446,27 +5493,15 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                       },
                     ),
                   ),
+                  ),
                   const SizedBox(height: 20),
                 ],
                 _buildExploreSection(isSeries),
               ],
             ),
           ),
-          Positioned(
-            top: 22,
-            left: 24,
-            child: SafeArea(
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  FloxBackHeaderButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                  ),
-                  const SizedBox(width: 8),
-                  const FloxMenuHeaderButton(),
-                ],
               ),
-            ),
+            ],
           ),
         ],
       ),
@@ -5476,13 +5511,59 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
   }
 }
 
+class _TvCarouselFirstItemGuard extends StatefulWidget {
+  final Widget Function(BuildContext context, FocusNode firstItemNode) builder;
+  const _TvCarouselFirstItemGuard({required this.builder});
+
+  @override
+  State<_TvCarouselFirstItemGuard> createState() =>
+      _TvCarouselFirstItemGuardState();
+}
+
+class _TvCarouselFirstItemGuardState extends State<_TvCarouselFirstItemGuard> {
+  final FocusNode _firstItemNode = FocusNode(debugLabel: 'carousel_first_item');
+  bool _hadFocus = false;
+
+  @override
+  void dispose() {
+    _firstItemNode.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Focus(
+      canRequestFocus: false,
+      onFocusChange: (hasFocus) {
+        if (hasFocus && !_hadFocus) {
+          _hadFocus = true;
+          if (FocusManager.instance.highlightMode ==
+              FocusHighlightMode.traditional) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (!mounted) return;
+              if (_firstItemNode.canRequestFocus && !_firstItemNode.hasFocus) {
+                _firstItemNode.requestFocus();
+              }
+            });
+          }
+        } else if (!hasFocus) {
+          _hadFocus = false;
+        }
+      },
+      child: widget.builder(context, _firstItemNode),
+    );
+  }
+}
+
 class _TvFocusableCard extends StatefulWidget {
   final VoidCallback onTap;
+  final FocusNode? focusNode;
   final Widget? child;
   final Widget Function(BuildContext context, bool focused)? builder;
 
   const _TvFocusableCard({
     required this.onTap,
+    this.focusNode,
     this.child,
     this.builder,
   });
@@ -5517,6 +5598,7 @@ class _TvFocusableCardState extends State<_TvFocusableCard> {
     const focusFill = Color(0xFF162032);
 
     return Focus(
+      focusNode: widget.focusNode,
       onFocusChange: _handleFocusChange,
       onKeyEvent: (node, event) {
         if (event is KeyDownEvent && isTvSelectKey(event.logicalKey)) {

@@ -13,6 +13,17 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.2.40',
+      title: 'Wave 5 Playback Lifecycle, Clean Exit & TV Layout Alignment',
+      changes: [
+        'Enforced hard stop and blank video canvas in FloxPlayerScreen and FloxIptvScreen on PopScope, RouteAware.didPushNext, dispose, and tab/screen switches so no lingering audio or frozen frames remain',
+        'Fixed 3x Back and Exit FLOX confirmation on Fire TV / Android TV to stop playback, bypass swallowing PopScopes, and invoke SystemNavigator.pop() + exit(0) for clean app termination',
+        'Fixed Home top header vertical overlap by stacking Menu/Settings/Reorder Rows above All/Movies/Series/Soap/Shows in a properly spaced Column with clean D-Pad Up/Down traversal',
+        'Moved Back and Menu into a dedicated top header bar on Details so scrolled sections never slide underneath, and added deterministic index-0 focus entry on Cast & Crew and horizontal carousels',
+        'Replaced the three full-width source bars on Details with a single compact horizontal row of inline action pills beside Pinned Sources',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.2.39',
       title: 'Wave 4 Global Taxonomy, Deep Discover, Unified Search & Multi-User Vault',
       changes: [

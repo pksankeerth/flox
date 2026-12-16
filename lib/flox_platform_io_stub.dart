@@ -467,3 +467,5 @@ Future<String?> readExternalConnectionsBackup() async {
     return null;
   }
 }
+
+void exitFloxApp() {}
