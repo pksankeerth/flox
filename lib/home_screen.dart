@@ -34,6 +34,7 @@ import 'trailer_player_screen.dart';
 import 'tv_focus.dart';
 import 'watchlist_screen.dart';
 import 'widgets/flox_poster_action_menu.dart';
+import 'widgets/flox_poster_artwork.dart';
 
 class _CinemetaItem {
   final String id;
@@ -3647,42 +3648,16 @@ class _HomePosterCardState extends State<_HomePosterCard> {
                     child: Stack(
                       fit: StackFit.expand,
                       children: [
-                        Image.network(
-                          primaryImageUrl,
-                          fit: BoxFit.cover,
+                        FloxPosterArtwork(
+                          primaryUrl: primaryImageUrl,
+                          fallbackBackdropUrl: widget.item.backdropUrl,
+                          title: widget.item.title,
+                          badge: widget.item.mediaType == 'series'
+                              ? 'Series'
+                              : 'Movie',
+                          year: widget.item.year,
                           alignment: Alignment.topCenter,
-                          cacheWidth: _trailerExpanded ? 640 : 280,
-                          filterQuality: FilterQuality.medium,
-                          webHtmlElementStrategy: WebHtmlElementStrategy.prefer,
-                        errorBuilder: (ctx, err, stack) =>
-                            widget.item.backdropUrl.isNotEmpty &&
-                                    primaryImageUrl != widget.item.backdropUrl
-                                ? Image.network(
-                                    widget.item.backdropUrl,
-                                    fit: BoxFit.cover,
-                                    filterQuality: FilterQuality.high,
-                                    webHtmlElementStrategy:
-                                        WebHtmlElementStrategy.prefer,
-                                    errorBuilder: (_, _, _) => Container(
-                                      color: const Color(0xFF1A2030),
-                                      alignment: Alignment.center,
-                                      child: const Icon(
-                                        Icons.movie_creation_outlined,
-                                        color: Colors.white24,
-                                        size: 26,
-                                      ),
-                                    ),
-                                  )
-                                : Container(
-                                    color: const Color(0xFF1A2030),
-                                    alignment: Alignment.center,
-                                    child: const Icon(
-                                      Icons.movie_creation_outlined,
-                                      color: Colors.white24,
-                                      size: 26,
-                                    ),
-                                  ),
-                      ),
+                        ),
                       if (_trailerExpanded &&
                           _videoController != null &&
                           _videoController!.value.isInitialized)

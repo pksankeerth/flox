@@ -18,27 +18,9 @@ import 'services/parental_control_service.dart';
 import 'services/watchlist_repository.dart';
 import 'settings_screen.dart';
 import 'tv_focus.dart';
+import 'widgets/flox_filter_box_dialog.dart';
 import 'widgets/flox_poster_action_menu.dart';
-
-class _DiscoverGenreOption {
-  final String id;
-  final String label;
-  final String movieGenreQuery;
-  final String tvGenreQuery;
-  final bool forceTv;
-  final bool includeAdult;
-  final String? tvFallbackKeyword;
-
-  const _DiscoverGenreOption({
-    required this.id,
-    required this.label,
-    required this.movieGenreQuery,
-    required this.tvGenreQuery,
-    this.forceTv = false,
-    this.includeAdult = false,
-    this.tvFallbackKeyword,
-  });
-}
+import 'widgets/flox_poster_artwork.dart';
 
 class _DiscoverLanguageOption {
   final String code;
@@ -277,114 +259,7 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
   static const Color _bg = Color(0xFF090B10);
   static const Color _accentCyan = Color(0xFF00E5FF);
 
-  static const List<_DiscoverGenreOption> _genreOptions = [
-    _DiscoverGenreOption(
-      id: 'all',
-      label: 'All',
-      movieGenreQuery: '',
-      tvGenreQuery: '',
-    ),
-    _DiscoverGenreOption(
-      id: 'action',
-      label: 'Action',
-      movieGenreQuery: '28',
-      tvGenreQuery: '10759',
-    ),
-    _DiscoverGenreOption(
-      id: 'thriller',
-      label: 'Thriller',
-      movieGenreQuery: '53',
-      tvGenreQuery: '9648|80',
-    ),
-    _DiscoverGenreOption(
-      id: 'drama',
-      label: 'Drama',
-      movieGenreQuery: '18',
-      tvGenreQuery: '18',
-    ),
-    _DiscoverGenreOption(
-      id: 'comedy',
-      label: 'Comedy',
-      movieGenreQuery: '35',
-      tvGenreQuery: '35',
-    ),
-    _DiscoverGenreOption(
-      id: 'scifi',
-      label: 'Sci-Fi',
-      movieGenreQuery: '878',
-      tvGenreQuery: '10765',
-    ),
-    _DiscoverGenreOption(
-      id: 'crime',
-      label: 'Crime',
-      movieGenreQuery: '80',
-      tvGenreQuery: '80',
-    ),
-    _DiscoverGenreOption(
-      id: 'romance',
-      label: 'Romance',
-      movieGenreQuery: '10749',
-      tvGenreQuery: '10749',
-    ),
-    _DiscoverGenreOption(
-      id: 'documentary',
-      label: 'Documentary',
-      movieGenreQuery: '99',
-      tvGenreQuery: '99',
-    ),
-    _DiscoverGenreOption(
-      id: 'animation',
-      label: 'Animation',
-      movieGenreQuery: '16',
-      tvGenreQuery: '16',
-    ),
-    _DiscoverGenreOption(
-      id: 'family',
-      label: 'Family',
-      movieGenreQuery: '10751',
-      tvGenreQuery: '10751',
-    ),
-    _DiscoverGenreOption(
-      id: 'war',
-      label: 'War',
-      movieGenreQuery: '10752',
-      tvGenreQuery: '10768',
-    ),
-    _DiscoverGenreOption(
-      id: 'western',
-      label: 'Western',
-      movieGenreQuery: '37',
-      tvGenreQuery: '37',
-    ),
-    _DiscoverGenreOption(
-      id: 'reality',
-      label: 'Reality',
-      movieGenreQuery: '10764',
-      tvGenreQuery: '10764',
-      forceTv: true,
-    ),
-    _DiscoverGenreOption(
-      id: 'horror',
-      label: 'Horror',
-      movieGenreQuery: '27',
-      tvGenreQuery: '10765|9648',
-      tvFallbackKeyword: '10224',
-    ),
-    _DiscoverGenreOption(
-      id: 'erotic',
-      label: 'Erotic',
-      movieGenreQuery: '10749',
-      tvGenreQuery: '10749',
-      includeAdult: true,
-    ),
-    _DiscoverGenreOption(
-      id: 'adult',
-      label: 'Adult',
-      movieGenreQuery: '',
-      tvGenreQuery: '',
-      includeAdult: true,
-    ),
-  ];
+  static const List<FloxGenreOption> _genreOptions = FloxGenres.options;
 
   static const List<_DiscoverLanguageOption> _languageOptions = [
     _DiscoverLanguageOption(code: 'all', label: 'All'),
@@ -560,7 +435,7 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
 
   // Cumulative Filter States
   FloxMediaCategory _selectedCategory = FloxMediaCategory.all; // Type
-  _DiscoverGenreOption _selectedGenre = _genreOptions.first; // Genre
+  FloxGenreOption _selectedGenre = FloxGenres.all; // Genre
   FloxStreamingServiceSpec? _selectedProvider; // OTT (null = All)
   FloxCountryOption _selectedCountry = FloxCountryCatalog.allCountries; // Country
   _DiscoverLanguageOption _selectedLanguage = _languageOptions.first; // Language
@@ -783,7 +658,7 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
     _scheduleQuery();
   }
 
-  void _selectGenre(_DiscoverGenreOption genre) {
+  void _selectGenre(FloxGenreOption genre) {
     if (_selectedGenre.id == genre.id) return;
     setState(() {
       _selectedGenre = genre;
@@ -1611,7 +1486,7 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
       final posterPath = (raw['poster_path'] ?? '').toString().trim();
       final backdropPath = (raw['backdrop_path'] ?? '').toString().trim();
       final posterUrl = posterPath.isNotEmpty
-          ? 'https://image.tmdb.org/t/p/w342$posterPath'
+          ? 'https://image.tmdb.org/t/p/w500$posterPath'
           : '';
       final backdropUrl = backdropPath.isNotEmpty
           ? 'https://image.tmdb.org/t/p/w780$backdropPath'
@@ -1687,11 +1562,26 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
   }
 
   Future<void> _openCountryPickerDialog() async {
-    final picked = await showFloxDialogWithFocusRestore<FloxCountryOption>(
-      context: context,
-      builder: (dialogCtx) => _DiscoverCountryPickerDialog(
-        current: _selectedCountry,
+    final options = <FloxFilterBoxOption<FloxCountryOption>>[
+      FloxFilterBoxOption<FloxCountryOption>(
+        value: FloxCountryCatalog.allCountries,
+        label: FloxCountryCatalog.allCountries.name,
+        subtitle: 'Global',
       ),
+      for (final group in FloxCountryCatalog.continentGroups)
+        for (final country in group.countries)
+          FloxFilterBoxOption<FloxCountryOption>(
+            value: country,
+            label: '${country.name} (${country.code})',
+            subtitle: group.continent,
+          ),
+    ];
+    final picked = await showFloxFilterBoxDialog<FloxCountryOption>(
+      context: context,
+      title: 'Select Country',
+      options: options,
+      currentValue: _selectedCountry,
+      equals: (a, b) => a.code == b.code,
     );
     if (picked != null && mounted) {
       _selectCountry(picked);
@@ -1847,7 +1737,7 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
                                 equals: (a, b) => a == b,
                                 onSelected: _selectCategory,
                               ),
-                              _DiscoverDropdownPill<_DiscoverGenreOption>(
+                              _DiscoverDropdownPill<FloxGenreOption>(
                                 label: 'Genre',
                                 valueLabel: _selectedGenre.label,
                                 active: _selectedGenre.id != 'all',
@@ -2438,21 +2328,13 @@ class _DiscoverPosterCardState extends State<_DiscoverPosterCard> {
                     child: Stack(
                       fit: StackFit.expand,
                       children: [
-                        if (img.isNotEmpty)
-                          Image.network(
-                            img,
-                            fit: BoxFit.cover,
-                            cacheWidth: 320,
-                            errorBuilder: (_, _, _) => const Center(
-                              child: Icon(Icons.movie_outlined,
-                                  color: Colors.white38, size: 30),
-                            ),
-                          )
-                        else
-                          const Center(
-                            child: Icon(Icons.movie_outlined,
-                                color: Colors.white38, size: 30),
-                          ),
+                        FloxPosterArtwork(
+                          primaryUrl: img,
+                          fallbackBackdropUrl: item.backdropUrl,
+                          title: item.canonicalTitle,
+                          badge: item.mediaType == 'series' ? 'Series' : 'Movie',
+                          year: item.releaseYear,
+                        ),
                         Positioned(
                           top: 6,
                           left: 6,
@@ -3092,19 +2974,22 @@ class _DiscoverDropdownPill<T> extends StatelessWidget {
       autofocus: autofocus,
       borderRadius: BorderRadius.circular(12),
       onTap: () async {
-        final chosen =
-            await showFloxDialogWithFocusRestore<_DiscoverDropdownSelection<T>>(
+        final chosen = await showFloxFilterBoxDialog<T>(
           context: context,
+          title: 'Select $label',
           returnFocusNode: focusNode,
-          builder: (ctx) => _DiscoverDropdownMenuDialog<T>(
-            title: label,
-            options: options,
-            currentValue: currentValue,
-            equals: equals,
-          ),
+          options: [
+            for (final opt in options)
+              FloxFilterBoxOption<T>(
+                value: opt.value,
+                label: opt.label,
+              ),
+          ],
+          currentValue: currentValue,
+          equals: equals,
         );
         if (chosen != null) {
-          onSelected(chosen.value);
+          onSelected(chosen);
         }
       },
       builder: (context, focused) {
@@ -3173,307 +3058,6 @@ class _DiscoverDropdownPill<T> extends StatelessWidget {
                 color: focused || active ? cyan : Colors.white60,
               ),
             ],
-          ),
-        );
-      },
-    );
-  }
-}
-
-class _DiscoverDropdownSelection<T> {
-  final T value;
-  const _DiscoverDropdownSelection(this.value);
-}
-
-class _DiscoverDropdownMenuDialog<T> extends StatelessWidget {
-  final String title;
-  final List<_DiscoverDropdownOption<T>> options;
-  final T currentValue;
-  final bool Function(T a, T b)? equals;
-
-  const _DiscoverDropdownMenuDialog({
-    required this.title,
-    required this.options,
-    required this.currentValue,
-    this.equals,
-  });
-
-  bool _isSame(T a, T b) {
-    if (equals != null) return equals!(a, b);
-    return a == b;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    const cyan = Color(0xFF00E5FF);
-    final selectedIdx =
-        options.indexWhere((o) => _isSame(o.value, currentValue));
-    final focusIdx = selectedIdx >= 0 ? selectedIdx : 0;
-
-    return Dialog(
-      backgroundColor: Colors.transparent,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 28, vertical: 32),
-      child: Container(
-        constraints: const BoxConstraints(maxWidth: 400, maxHeight: 520),
-        decoration: BoxDecoration(
-          color: const Color(0xEB0D1322),
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(
-            color: Colors.white.withValues(alpha: 0.14),
-            width: 1.0,
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.65),
-              blurRadius: 28,
-              offset: const Offset(0, 12),
-            ),
-          ],
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(18, 16, 14, 12),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Select $title',
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 16,
-                        fontWeight: FontWeight.w900,
-                      ),
-                    ),
-                  ),
-                  Text(
-                    'BACK to close',
-                    style: TextStyle(
-                      color: Colors.white.withValues(alpha: 0.45),
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Divider(height: 1, color: Colors.white.withValues(alpha: 0.10)),
-            Flexible(
-              child: ListView.separated(
-                shrinkWrap: true,
-                padding: const EdgeInsets.all(10),
-                itemCount: options.length,
-                separatorBuilder: (_, _) => const SizedBox(height: 4),
-                itemBuilder: (ctx, idx) {
-                  final opt = options[idx];
-                  final isSelected = _isSame(opt.value, currentValue);
-                  return Builder(
-                    builder: (itemCtx) => FloxTvFocusable(
-                      autofocus: idx == focusIdx,
-                      borderRadius: BorderRadius.circular(10),
-                      onFocusChange: (f) {
-                        if (f) {
-                          Scrollable.ensureVisible(
-                            itemCtx,
-                            alignment: 0.4,
-                            duration: const Duration(milliseconds: 120),
-                          );
-                        }
-                      },
-                      onTap: () => Navigator.of(context).pop(
-                        _DiscoverDropdownSelection<T>(opt.value),
-                      ),
-                      builder: (context, focused) => Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 11,
-                        ),
-                        decoration: BoxDecoration(
-                          color: focused
-                              ? const Color(0xFF162032)
-                              : (isSelected
-                                  ? cyan.withValues(alpha: 0.12)
-                                  : Colors.transparent),
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(
-                            color: focused
-                                ? cyan
-                                : (isSelected
-                                    ? cyan.withValues(alpha: 0.4)
-                                    : Colors.transparent),
-                            width: focused ? 2.0 : 1.0,
-                          ),
-                        ),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                opt.label,
-                                style: TextStyle(
-                                  color: focused || isSelected
-                                      ? cyan
-                                      : Colors.white,
-                                  fontSize: 13.5,
-                                  fontWeight: isSelected || focused
-                                      ? FontWeight.w800
-                                      : FontWeight.w600,
-                                ),
-                              ),
-                            ),
-                            if (isSelected)
-                              const Icon(
-                                Icons.check_rounded,
-                                color: cyan,
-                                size: 18,
-                              ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _DiscoverCountryPickerDialog extends StatelessWidget {
-  final FloxCountryOption current;
-
-  const _DiscoverCountryPickerDialog({required this.current});
-
-  @override
-  Widget build(BuildContext context) {
-    const cyan = Color(0xFF00E5FF);
-    return Dialog(
-      backgroundColor: const Color(0xFF0D1320),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18),
-        side: BorderSide(color: Colors.white.withValues(alpha: 0.14)),
-      ),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 680, maxHeight: 560),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 16, 16, 12),
-              child: Row(
-                children: [
-                  const Icon(Icons.public_rounded, color: cyan, size: 20),
-                  const SizedBox(width: 10),
-                  const Expanded(
-                    child: Text(
-                      'Select Country (Grouped by Continent)',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 16,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.close_rounded, color: Colors.white70),
-                    onPressed: () => Navigator.of(context).pop(),
-                  ),
-                ],
-              ),
-            ),
-            const Divider(height: 1, color: Colors.white12),
-            Expanded(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _buildCountryChip(
-                      context,
-                      FloxCountryCatalog.allCountries,
-                      autofocus: current.code == 'ALL',
-                    ),
-                    const SizedBox(height: 14),
-                    for (final group in FloxCountryCatalog.continentGroups) ...[
-                      Padding(
-                        padding: const EdgeInsets.only(top: 6, bottom: 8),
-                        child: Text(
-                          group.continent.toUpperCase(),
-                          style: const TextStyle(
-                            color: cyan,
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w900,
-                            letterSpacing: 1.0,
-                          ),
-                        ),
-                      ),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          for (final country in group.countries)
-                            _buildCountryChip(
-                              context,
-                              country,
-                              autofocus: current.code == country.code,
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildCountryChip(
-    BuildContext context,
-    FloxCountryOption country, {
-    bool autofocus = false,
-  }) {
-    const cyan = Color(0xFF00E5FF);
-    final selected = current.code == country.code;
-    return FloxTvFocusable(
-      autofocus: autofocus,
-      onTap: () => Navigator.of(context).pop(country),
-      builder: (ctx, focused) {
-        return AnimatedContainer(
-          duration: const Duration(milliseconds: 110),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-          decoration: BoxDecoration(
-            color: selected
-                ? cyan.withValues(alpha: 0.22)
-                : focused
-                    ? Colors.white.withValues(alpha: 0.14)
-                    : const Color(0xFF141B2B),
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(
-              color: focused
-                  ? Colors.white
-                  : selected
-                      ? cyan
-                      : Colors.white.withValues(alpha: 0.14),
-              width: focused ? 2 : 1,
-            ),
-          ),
-          child: Text(
-            country.code == 'ALL'
-                ? country.name
-                : '${country.name} (${country.code})',
-            style: TextStyle(
-              color: selected || focused ? Colors.white : Colors.white70,
-              fontSize: 12.5,
-              fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
-            ),
           ),
         );
       },

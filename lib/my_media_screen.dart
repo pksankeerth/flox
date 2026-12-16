@@ -2173,9 +2173,9 @@ class _MyMediaCard extends StatelessWidget {
                   item.posterUrl.isNotEmpty
                       ? Image.network(
                           item.posterUrl,
-                          cacheWidth: 320,
                           fit: BoxFit.cover,
                           alignment: Alignment.topCenter,
+                          filterQuality: FilterQuality.medium,
                           errorBuilder: (context, error, stackTrace) =>
                               Container(
                             color: const Color(0xFF141A29),

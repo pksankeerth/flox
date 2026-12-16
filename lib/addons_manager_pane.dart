@@ -10,6 +10,7 @@ import 'services/stremio_addons_catalog_service.dart';
 import 'settings_screen.dart';
 import 'settings_theme_store.dart';
 import 'tv_focus.dart';
+import 'widgets/flox_filter_box_dialog.dart';
 
 enum _AddonSourceTab {
   installed,
@@ -395,119 +396,17 @@ class _FloxAddonsManagerPaneState extends State<FloxAddonsManagerPane> {
     required List<({T value, String label})> options,
     required T selected,
   }) {
-    final accent = FloxExtendedSettingsStore.effectiveAccent;
-    return showFloxDialogWithFocusRestore<T>(
+    return showFloxFilterBoxDialog<T>(
       context: context,
-      barrierDismissible: true,
-      builder: (ctx) => PopScope(
-        canPop: true,
-        child: Focus(
-          canRequestFocus: false,
-          onKeyEvent: (_, event) {
-            if (event is KeyDownEvent && isTvBackKey(event.logicalKey)) {
-              Navigator.pop(ctx);
-              return KeyEventResult.handled;
-            }
-            return KeyEventResult.ignored;
-          },
-          child: Center(
-            child: Material(
-              color: Colors.transparent,
-              child: FocusTraversalGroup(
-                policy: OrderedTraversalPolicy(),
-                child: Container(
-                  width: 420,
-                  padding: const EdgeInsets.all(20),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF131824),
-                    borderRadius: BorderRadius.circular(18),
-                    border: Border.all(color: Colors.white12),
-                    boxShadow: const [
-                      BoxShadow(
-                        color: Colors.black87,
-                        blurRadius: 24,
-                        offset: Offset(0, 10),
-                      ),
-                    ],
-                  ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        style: TextStyle(
-                          color: accent,
-                          fontSize: FloxTypography.badgeSize,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 1.4,
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      for (int i = 0; i < options.length; i++) ...[
-                        if (i > 0) const SizedBox(height: 8),
-                        FloxTvFocusable(
-                          autofocus: options[i].value == selected || i == 0,
-                          borderRadius: BorderRadius.circular(12),
-                          onTap: () => Navigator.pop(ctx, options[i].value),
-                          builder: (_, focused) {
-                            final isSelected = options[i].value == selected;
-                            return Container(
-                              width: double.infinity,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                                vertical: 12,
-                              ),
-                              decoration: BoxDecoration(
-                                color: focused
-                                    ? kFloxTvFocusFill
-                                    : (isSelected
-                                        ? accent.withValues(alpha: 0.14)
-                                        : _cardSurface),
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(
-                                  color: focused
-                                      ? accent
-                                      : (isSelected
-                                          ? accent.withValues(alpha: 0.55)
-                                          : Colors.white12),
-                                  width: focused ? 2.0 : 1.0,
-                                ),
-                              ),
-                              child: Row(
-                                children: [
-                                  Icon(
-                                    isSelected
-                                        ? Icons.radio_button_checked_rounded
-                                        : Icons.radio_button_off_rounded,
-                                    size: 18,
-                                    color: isSelected ? accent : Colors.white38,
-                                  ),
-                                  const SizedBox(width: 10),
-                                  Expanded(
-                                    child: Text(
-                                      options[i].label,
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontSize: FloxTypography.bodyTitleSize,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            );
-                          },
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-              ),
-            ),
+      title: title,
+      currentValue: selected,
+      options: [
+        for (final opt in options)
+          FloxFilterBoxOption<T>(
+            value: opt.value,
+            label: opt.label,
           ),
-        ),
-      ),
+      ],
     );
   }
 

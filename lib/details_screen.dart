@@ -20,6 +20,7 @@ import 'services/watchlist_repository.dart';
 import 'settings_screen.dart';
 import 'tv_focus.dart';
 import 'trailer_player_screen.dart';
+import 'widgets/flox_poster_artwork.dart';
 
 class FloxProviderSourceStatus {
   final String name;
@@ -3360,13 +3361,6 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                   separatorBuilder: (_, __) => const SizedBox(width: 14),
                   itemBuilder: (context, index) {
                     final person = castAndDirectorCards[index];
-                    final initials = person.name
-                        .trim()
-                        .split(RegExp(r'\s+'))
-                        .where((p) => p.isNotEmpty)
-                        .take(2)
-                        .map((p) => p[0].toUpperCase())
-                        .join();
 
                     return _TvFocusableCard(
                       focusNode: index == 0 ? firstNode : null,
@@ -3392,43 +3386,13 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                         child: Stack(
                           fit: StackFit.expand,
                           children: [
-                            if (person.avatarUrl != null &&
-                                person.avatarUrl!.isNotEmpty)
-                              Image.network(
-                                person.avatarUrl!,
-                                fit: BoxFit.cover,
-                                alignment: Alignment.topCenter,
-                                filterQuality: FilterQuality.high,
-                                webHtmlElementStrategy:
-                                    WebHtmlElementStrategy.prefer,
-                                errorBuilder: (_, __, ___) => Container(
-                                  color: Colors.white.withValues(alpha: 0.06),
-                                  child: Center(
-                                    child: Text(
-                                      initials.isEmpty ? '?' : initials,
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontWeight: FontWeight.w800,
-                                        fontSize: 26,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              )
-                            else
-                              Container(
-                                color: Colors.white.withValues(alpha: 0.06),
-                                child: Center(
-                                  child: Text(
-                                    initials.isEmpty ? '?' : initials,
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontWeight: FontWeight.w800,
-                                      fontSize: 26,
-                                    ),
-                                  ),
-                                ),
-                              ),
+                            FloxProfileArtwork(
+                              avatarUrl: person.avatarUrl,
+                              name: person.name,
+                              roleLabel: person.roleLabel,
+                              isDirector: person.isDirector,
+                              accentColor: _tvAccent,
+                            ),
                             if (person.isDirector)
                               Positioned(
                                 top: 8,

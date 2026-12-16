@@ -13,6 +13,17 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.2.41',
+      title: 'Wave 6 Universal Modal Filters, FanCode Sports & 4K Artwork',
+      changes: [
+        'Extracted shared centered cyan-bordered FloxFilterBoxDialog (UP/DOWN • SELECT, rounded active-check tiles, exclusive D-pad trap, Back dismissal) and standardized it across Discover, OTT Catalogs, IPTV, SportsHub, Watchlist, and Add-ons',
+        'Unified canonical FloxGenres matching Discover across Discover, OTT / Provider Catalogs, and Watchlist',
+        'Upgraded FanCode with a crisp vector sports crest emblem, original network logo resolution, and a sports-only live/upcoming/replay/IPTV channel feed',
+        'Standardized the 5-pill All | Movies | Series | Soap | Shows category bar across all OTT & provider catalog screens alongside Home, Discover, Search, and Watchlist',
+        'Removed aggressive cacheWidth thumbnail downsampling, upgraded posters to TMDB w500/w780 with FilterQuality.medium and BoxFit.cover, and replaced blank poster boxes across Cast & Crew and every media grid with chained fallbacks and styled gradient artwork cards',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.2.40',
       title: 'Wave 5 Playback Lifecycle, Clean Exit & TV Layout Alignment',
       changes: [

@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'services/sports_service.dart';
 import 'sports_match_detail_screen.dart';
 import 'tv_focus.dart';
+import 'widgets/flox_filter_box_dialog.dart';
 import 'widgets/live_clock_widget.dart';
 import 'widgets/team_logo_widget.dart';
 
@@ -185,6 +186,58 @@ class _FloxSportsHubScreenState extends State<FloxSportsHubScreen>
       case 'soccer':
       default:
         return Icons.sports_soccer_rounded;
+    }
+  }
+
+  Future<void> _openCountryModalPicker() async {
+    const countries = <({String code, String label})>[
+      (code: 'ALL', label: 'All Countries'),
+      (code: 'US', label: 'United States (US)'),
+      (code: 'UK', label: 'United Kingdom (UK)'),
+      (code: 'IN', label: 'India (IN)'),
+      (code: 'AU', label: 'Australia (AU)'),
+      (code: 'NL', label: 'Netherlands (NL)'),
+    ];
+    final chosen = await showFloxFilterBoxDialog<String>(
+      context: context,
+      title: 'Select Country',
+      currentValue: _selectedCountry,
+      options: [
+        for (final c in countries)
+          FloxFilterBoxOption<String>(
+            value: c.code,
+            label: c.label,
+          ),
+      ],
+    );
+    if (chosen != null && chosen != _selectedCountry && mounted) {
+      setState(() {
+        _selectedCountry = chosen;
+        _selectedLeagueKey = 'all';
+      });
+    }
+  }
+
+  Future<void> _openLeagueModalPicker() async {
+    final countryLeagues = SportsCatalog.leaguesForCountry(_selectedCountry);
+    final chosen = await showFloxFilterBoxDialog<String>(
+      context: context,
+      title: 'Select League',
+      currentValue: _selectedLeagueKey,
+      options: [
+        FloxFilterBoxOption<String>(
+          value: 'all',
+          label: 'All $_selectedCountry Leagues (${_countForLeague('all')})',
+        ),
+        for (final lg in countryLeagues)
+          FloxFilterBoxOption<String>(
+            value: lg.key,
+            label: '${lg.label} (${_countForLeague(lg.key)})',
+          ),
+      ],
+    );
+    if (chosen != null && chosen != _selectedLeagueKey && mounted) {
+      setState(() => _selectedLeagueKey = chosen);
     }
   }
 
@@ -576,6 +629,72 @@ class _FloxSportsHubScreenState extends State<FloxSportsHubScreen>
             ),
           ),
 
+          const SizedBox(width: 8),
+          FloxTvFocusable(
+            onTap: _openCountryModalPicker,
+            borderRadius: BorderRadius.circular(10),
+            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+            idleFillColor: Colors.white.withValues(alpha: 0.06),
+            idleBorderColor: Colors.white.withValues(alpha: 0.12),
+            focusBorderColor: _accentCyan,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'Region: $_selectedCountry',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(width: 4),
+                const Icon(
+                  Icons.keyboard_arrow_down_rounded,
+                  color: Colors.white70,
+                  size: 16,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          FloxTvFocusable(
+            onTap: _openLeagueModalPicker,
+            borderRadius: BorderRadius.circular(10),
+            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+            idleFillColor: _selectedLeagueKey != 'all'
+                ? _accentCyan.withValues(alpha: 0.16)
+                : Colors.white.withValues(alpha: 0.06),
+            idleBorderColor: _selectedLeagueKey != 'all'
+                ? _accentCyan.withValues(alpha: 0.55)
+                : Colors.white.withValues(alpha: 0.12),
+            focusBorderColor: _accentCyan,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  _selectedLeagueKey == 'all'
+                      ? 'League: All'
+                      : 'League: ${SportsCatalog.byKey(_selectedLeagueKey)?.label ?? _selectedLeagueKey}',
+                  style: TextStyle(
+                    color: _selectedLeagueKey != 'all'
+                        ? _accentCyan
+                        : Colors.white,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(width: 4),
+                Icon(
+                  Icons.keyboard_arrow_down_rounded,
+                  color: _selectedLeagueKey != 'all'
+                      ? _accentCyan
+                      : Colors.white70,
+                  size: 16,
+                ),
+              ],
+            ),
+          ),
           const SizedBox(width: 10),
           FloxTvFocusable(
             onTap: _isRefreshing ? null : () => _refreshScoreboards(),

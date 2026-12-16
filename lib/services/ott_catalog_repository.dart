@@ -129,6 +129,7 @@ class FloxOttCatalogRepository {
     String sortMode = 'newest',
     bool includeAdult = false,
     String? genreId,
+    String? withoutGenres,
     String? originCountry,
     String? providerOverride,
   }) {
@@ -158,6 +159,9 @@ class FloxOttCatalogRepository {
     if (genreId != null && genreId.trim().isNotEmpty) {
       qp['with_genres'] = genreId.trim();
     }
+    if (withoutGenres != null && withoutGenres.trim().isNotEmpty) {
+      qp['without_genres'] = withoutGenres.trim();
+    }
     final normOrigin = (originCountry ?? '').trim().toUpperCase();
     if (normOrigin.isNotEmpty && normOrigin != 'ALL') {
       qp['with_origin_country'] = normOrigin;
@@ -178,6 +182,7 @@ class FloxOttCatalogRepository {
     String sortMode = 'newest',
     bool includeAdult = false,
     String? genreId,
+    String? withoutGenres,
   }) {
     final networks = service.networkQuery();
     if (networks.isEmpty) return null;
@@ -196,6 +201,9 @@ class FloxOttCatalogRepository {
     }
     if (genreId != null && genreId.trim().isNotEmpty) {
       qp['with_genres'] = genreId.trim();
+    }
+    if (withoutGenres != null && withoutGenres.trim().isNotEmpty) {
+      qp['without_genres'] = withoutGenres.trim();
     }
     return FloxIptvIngestionService.buildTmdbRequest(
       '/3/discover/tv',

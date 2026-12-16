@@ -6,13 +6,20 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'details_screen.dart';
 import 'flox_typography.dart';
 import 'iptv_ingestion.dart';
+import 'iptv_service.dart';
+import 'player_screen.dart';
 import 'profile_storage.dart';
 import 'services/content_rating_service.dart';
 import 'services/home_layout_store.dart';
+import 'services/media_taxonomy.dart';
 import 'services/ott_catalog_repository.dart';
 import 'services/parental_control_service.dart';
+import 'services/sports_service.dart';
 import 'settings_screen.dart';
+import 'sports_match_detail_screen.dart';
 import 'tv_focus.dart';
+import 'widgets/flox_filter_box_dialog.dart';
+import 'widgets/flox_poster_artwork.dart';
 
 /// Definition of a streaming service / channel shown in the FLOX Services rail
 /// and backed by TMDB Watch Provider discovery.
@@ -707,7 +714,7 @@ class FloxWatchProviderCatalog {
       supportedRegions: ['IN'],
       defaultProviderIds: [2337],
       languageTag: 'Live Sports',
-      useTypographicCard: true,
+      useTypographicCard: false,
     ),
     // Telugu & Tamil
     FloxStreamingServiceSpec(
@@ -1615,7 +1622,7 @@ class FloxWatchProviderCatalog {
                   if (pid == null || !wantedIds.contains(pid)) continue;
                   final logoPath = (raw['logo_path'] ?? '').toString().trim();
                   if (logoPath.isEmpty) continue;
-                  merged[pid] = 'https://image.tmdb.org/t/p/w185$logoPath';
+                  merged[pid] = 'https://image.tmdb.org/t/p/original$logoPath';
                 }
               } catch (_) {}
             }(),
@@ -2075,7 +2082,9 @@ class _ServiceBrandCard extends StatelessWidget {
                     alignment: Alignment.center,
                     child: service.id == 'jiohotstar'
                         ? const _JioHotstarVibrantBadge()
-                        : (!service.useTypographicCard &&
+                        : service.id == 'fancode'
+                            ? const _FanCodeSportsEmblem()
+                            : (!service.useTypographicCard &&
                                 ((service.localLogoAsset != null &&
                                         service.localLogoAsset!.isNotEmpty) ||
                                     (logoUrl != null && logoUrl!.isNotEmpty)))
@@ -2174,6 +2183,121 @@ class _ServiceBrandCard extends StatelessWidget {
       ),
     );
   }
+}
+
+class _FanCodeSportsEmblem extends StatelessWidget {
+  final bool compact;
+  const _FanCodeSportsEmblem({this.compact = false});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      height: double.infinity,
+      padding: EdgeInsets.symmetric(
+        horizontal: compact ? 4 : 6,
+        vertical: compact ? 4 : 6,
+      ),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(compact ? 10 : 11),
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Color(0xFF1F0A14),
+            Color(0xFF7F1D1D),
+            Color(0xFFDC2626),
+          ],
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFFEF4444).withValues(alpha: 0.34),
+            blurRadius: 10,
+            spreadRadius: 0.5,
+          ),
+        ],
+      ),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          SizedBox(
+            width: compact ? 22 : 30,
+            height: compact ? 22 : 30,
+            child: CustomPaint(
+              painter: _FanCodeCrestPainter(),
+            ),
+          ),
+          if (!compact) ...[
+            const SizedBox(height: 5),
+            const Text(
+              'FanCode',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 12.5,
+                fontWeight: FontWeight.w900,
+                letterSpacing: 0.3,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              'LIVE SPORTS',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: Colors.white.withValues(alpha: 0.85),
+                fontSize: 8.5,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 0.7,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _FanCodeCrestPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final shield = Path()
+      ..moveTo(w * 0.5, h * 0.06)
+      ..lineTo(w * 0.90, h * 0.22)
+      ..lineTo(w * 0.84, h * 0.64)
+      ..quadraticBezierTo(w * 0.74, h * 0.88, w * 0.50, h * 0.96)
+      ..quadraticBezierTo(w * 0.26, h * 0.88, w * 0.16, h * 0.64)
+      ..lineTo(w * 0.10, h * 0.22)
+      ..close();
+
+    final shieldPaint = Paint()
+      ..shader = const LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [Color(0xFFFFFFFF), Color(0xFFFCA5A5)],
+      ).createShader(Rect.fromLTWH(0, 0, w, h));
+    canvas.drawPath(shield, shieldPaint);
+
+    // Crisp red sports bolt / play-wing inside crest
+    final bolt = Path()
+      ..moveTo(w * 0.56, h * 0.22)
+      ..lineTo(w * 0.34, h * 0.54)
+      ..lineTo(w * 0.50, h * 0.54)
+      ..lineTo(w * 0.42, h * 0.80)
+      ..lineTo(w * 0.68, h * 0.45)
+      ..lineTo(w * 0.52, h * 0.45)
+      ..close();
+    canvas.drawPath(
+      bolt,
+      Paint()..color = const Color(0xFFB91C1C),
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
 class _JioHotstarVibrantBadge extends StatelessWidget {
@@ -2753,6 +2877,8 @@ class _TmdbDiscoverTitle {
   final String synopsis;
   final String posterUrl;
   final String backdropUrl;
+  final String categoryBadge;
+  final String year;
 
   const _TmdbDiscoverTitle({
     required this.tmdbId,
@@ -2763,6 +2889,8 @@ class _TmdbDiscoverTitle {
     required this.synopsis,
     required this.posterUrl,
     required this.backdropUrl,
+    this.categoryBadge = '',
+    this.year = '',
   });
 }
 
@@ -2814,14 +2942,16 @@ class FloxServiceCatalogScreen extends StatefulWidget {
 
 class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
   final ScrollController _scrollController = ScrollController();
-  final FocusNode _moviesTabNode = FocusNode(debugLabel: 'svc_movies_tab');
-  final FocusNode _tvTabNode = FocusNode(debugLabel: 'svc_tv_tab');
+  final Map<FloxMediaCategory, FocusNode> _categoryTabNodes = {
+    for (final c in FloxMediaCategory.values)
+      c: FocusNode(debugLabel: 'svc_cat_${c.name}'),
+  };
 
-  bool _isTvTab = false;
+  FloxMediaCategory _selectedCategory = FloxMediaCategory.all;
   late String _activeRegion;
   String _sortMode = 'newest';
   String _selectedCountry = '';
-  FloxGenrePreset? _selectedGenre;
+  FloxGenreOption _selectedGenreOption = FloxGenres.all;
   bool _isLoading = true;
   bool _isLoadingMore = false;
   String? _errorText;
@@ -2831,6 +2961,14 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
   final List<_TmdbDiscoverTitle> _items = [];
   final Map<String, ({List<_TmdbDiscoverTitle> items, int page, int totalPages})>
       _tabCache = {};
+
+  // FanCode Sports-Only state
+  String _fanCodeTab = 'all'; // 'all', 'live', 'upcoming', 'replays'
+  String _fanCodeSportFilter = 'All Sports';
+  List<SportsFixture> _fanCodeFixtures = const [];
+  List<IptvChannelEntry> _fanCodeIptvChannels = const [];
+
+  bool get _isFanCode => widget.service?.id == 'fancode';
 
   static const List<({String code, String label})> _countryOptions = [
     (code: '', label: 'All Countries'),
@@ -2853,12 +2991,17 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
     (id: 'top_rated', label: 'Top Rated'),
   ];
 
-  FloxGenrePreset? get _effectiveGenre => widget.genre ?? _selectedGenre;
+  FloxGenreOption get _effectiveGenreOption {
+    if (widget.genre != null) {
+      return FloxGenres.byId(widget.genre!.id);
+    }
+    return _selectedGenreOption;
+  }
 
   bool get _hasActiveDropdownFilters =>
       _sortMode != 'newest' ||
       _selectedCountry.isNotEmpty ||
-      (widget.genre == null && _selectedGenre != null);
+      (widget.genre == null && !_selectedGenreOption.isAll);
 
   String get _sortLabel => _sortOptions
       .firstWhere((o) => o.id == _sortMode, orElse: () => _sortOptions.first)
@@ -2871,12 +3014,13 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
       )
       .label;
 
-  String get _genreLabel => _effectiveGenre?.name ?? 'All Genres';
+  String get _genreLabel => _effectiveGenreOption.label;
 
   String get _headerTitle {
     final base = widget.service?.name ?? widget.genre?.name ?? 'Catalog';
     final tags = <String>[
-      if (widget.genre == null && _selectedGenre != null) _selectedGenre!.name,
+      if (widget.genre == null && !_selectedGenreOption.isAll)
+        _selectedGenreOption.label,
       if (_selectedCountry.isNotEmpty) _selectedCountry,
     ];
     return tags.isEmpty ? base : '$base • ${tags.join(' · ')}';
@@ -2893,9 +3037,9 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
     return FloxOttCatalogRepository.buildCacheKey(
       providerId: '${providerId}_$providerIds',
       watchRegion: _activeRegion,
-      mediaType: _isTvTab ? 'tv' : 'movie',
+      mediaType: _selectedCategory.storageKey,
       sortMode: _sortMode,
-      genreId: _effectiveGenre?.id ?? '',
+      genreId: _effectiveGenreOption.id,
       originCountry: _selectedCountry,
     );
   }
@@ -2925,8 +3069,11 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
     super.initState();
     // Bypass stale cross-session cache on OTT provider screen open.
     FloxOttCatalogRepository.instance.clearCache();
-    _isTvTab = widget.initialIsTv;
-    _selectedGenre = widget.filterGenre;
+    _selectedCategory =
+        widget.initialIsTv ? FloxMediaCategory.series : FloxMediaCategory.all;
+    _selectedGenreOption = widget.filterGenre != null
+        ? FloxGenres.byId(widget.filterGenre!.id)
+        : FloxGenres.all;
     final svc = widget.service;
     final normOrigin = (widget.originCountry ?? '').trim().toUpperCase();
     _selectedCountry =
@@ -2949,17 +3096,61 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
   void dispose() {
     _scrollController.removeListener(_onScrollNearEnd);
     _scrollController.dispose();
-    _moviesTabNode.dispose();
-    _tvTabNode.dispose();
+    for (final node in _categoryTabNodes.values) {
+      node.dispose();
+    }
     super.dispose();
   }
 
   Future<void> _initAndFetchFirstPage() async {
     _allowRestricted = ParentalControlService.instance.isAdultUnlocked;
+    if (_isFanCode) {
+      await _loadFanCodeSportsFeed();
+      return;
+    }
     await _loadPage(reset: true);
   }
 
+  Future<void> _loadFanCodeSportsFeed({bool forceRefresh = false}) async {
+    setState(() {
+      _isLoading = true;
+      _errorText = null;
+    });
+    try {
+      if (forceRefresh) {
+        await FloxSportsService.instance.refreshAllFixtures();
+      }
+      var fixtures = await FloxSportsService.instance.queryAllCachedFixtures();
+      if (fixtures.isEmpty) {
+        await FloxSportsService.instance.refreshAllFixtures();
+        fixtures = await FloxSportsService.instance.queryAllCachedFixtures();
+      }
+      final matchingChannels =
+          await FloxIptvDatabase.instance.findSportsBroadcastChannels(
+        sport: 'cricket',
+        league: 'fancode sports',
+        homeTeam: '',
+        awayTeam: '',
+        limit: 40,
+      );
+
+      if (!mounted) return;
+      setState(() {
+        _fanCodeFixtures = fixtures;
+        _fanCodeIptvChannels = matchingChannels;
+        _isLoading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isLoading = false;
+        _errorText = 'Could not load FanCode sports feed: $e';
+      });
+    }
+  }
+
   void _onScrollNearEnd() {
+    if (_isFanCode) return;
     if (!_scrollController.hasClients) return;
     if (_scrollController.position.extentAfter < 360 &&
         !_isLoading &&
@@ -2969,9 +3160,9 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
     }
   }
 
-  void _switchTab(bool tvTab) {
-    if (_isTvTab == tvTab) return;
-    setState(() => _isTvTab = tvTab);
+  void _switchCategory(FloxMediaCategory cat) {
+    if (_selectedCategory == cat) return;
+    setState(() => _selectedCategory = cat);
     final cached = _tabCache[_cacheKey];
     if (cached != null) {
       setState(() {
@@ -2995,19 +3186,23 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
   }
 
   void _refreshCatalog() {
+    if (_isFanCode) {
+      unawaited(_loadFanCodeSportsFeed(forceRefresh: true));
+      return;
+    }
     _tabCache.clear();
     FloxOttCatalogRepository.instance.clearCache();
     unawaited(_loadPage(reset: true));
   }
 
   Future<void> _pickSortMode() async {
-    final chosen = await showFloxTvPickerModal<String>(
+    final chosen = await showFloxFilterBoxDialog<String>(
       context: context,
       title: 'Sort Catalog',
       currentValue: _sortMode,
       options: [
         for (final o in _sortOptions)
-          FloxTvOption(value: o.id, label: o.label),
+          FloxFilterBoxOption(value: o.id, label: o.label),
       ],
     );
     if (!mounted || chosen == null || chosen == _sortMode) return;
@@ -3016,13 +3211,13 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
   }
 
   Future<void> _pickCountryFilter() async {
-    final chosen = await showFloxTvPickerModal<String>(
+    final chosen = await showFloxFilterBoxDialog<String>(
       context: context,
       title: 'Filter by Country',
       currentValue: _selectedCountry,
       options: [
         for (final c in _countryOptions)
-          FloxTvOption(value: c.code, label: c.label),
+          FloxFilterBoxOption(value: c.code, label: c.label),
       ],
     );
     if (!mounted || chosen == null || chosen == _selectedCountry) return;
@@ -3031,31 +3226,53 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
   }
 
   Future<void> _pickGenreFilter() async {
-    final allowedGenres = FloxWatchProviderCatalog.genres.where((g) {
-      if (ParentalControlService.instance.isAdultUnlocked) return true;
-      return !ParentalControlService.instance.isAdultLabel(g.name) &&
-          !ParentalControlService.instance.isAdultLabel(g.id);
-    }).toList();
-    final chosenId = await showFloxTvPickerModal<String>(
+    final allowedGenres = FloxGenres.allowed(
+      adultUnlocked: ParentalControlService.instance.isAdultUnlocked,
+    );
+    final chosen = await showFloxFilterBoxDialog<FloxGenreOption>(
       context: context,
       title: 'Filter by Genre',
-      currentValue: _selectedGenre?.id ?? '',
+      currentValue: _selectedGenreOption,
+      equals: (a, b) => a.id == b.id,
       options: [
-        const FloxTvOption(value: '', label: 'All Genres'),
         for (final g in allowedGenres)
-          FloxTvOption(value: g.id, label: g.name),
+          FloxFilterBoxOption(value: g, label: g.label),
       ],
     );
-    if (!mounted || chosenId == null) return;
-    final nextGenre = chosenId.isEmpty
-        ? null
-        : allowedGenres.firstWhere(
-            (g) => g.id == chosenId,
-            orElse: () => allowedGenres.first,
-          );
-    if (nextGenre?.id == _selectedGenre?.id) return;
-    setState(() => _selectedGenre = nextGenre);
+    if (!mounted || chosen == null || chosen.id == _selectedGenreOption.id) {
+      return;
+    }
+    setState(() {
+      _selectedGenreOption = chosen;
+      if (chosen.forceTv && _selectedCategory == FloxMediaCategory.movies) {
+        _selectedCategory = FloxMediaCategory.shows;
+      }
+    });
     unawaited(_loadPage(reset: true));
+  }
+
+  Future<void> _pickFanCodeSportFilter() async {
+    final sportNames = <String>{'All Sports'};
+    for (final f in _fanCodeFixtures) {
+      final cfg = SportsCatalog.byKey(f.leagueKey);
+      if (cfg != null && cfg.label.isNotEmpty) {
+        sportNames.add(cfg.label);
+      } else if (f.league.isNotEmpty) {
+        sportNames.add(f.league);
+      }
+    }
+    final chosen = await showFloxFilterBoxDialog<String>(
+      context: context,
+      title: 'Filter Sport / League',
+      currentValue: _fanCodeSportFilter,
+      options: [
+        for (final s in sportNames)
+          FloxFilterBoxOption<String>(value: s, label: s),
+      ],
+    );
+    if (chosen != null && chosen != _fanCodeSportFilter && mounted) {
+      setState(() => _fanCodeSportFilter = chosen);
+    }
   }
 
   void _resetDropdownFilters() {
@@ -3063,13 +3280,17 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
       _sortMode = 'newest';
       _selectedCountry = '';
       if (widget.genre == null) {
-        _selectedGenre = null;
+        _selectedGenreOption = FloxGenres.all;
       }
     });
     unawaited(_loadPage(reset: true));
   }
 
   Future<void> _loadPage({required bool reset}) async {
+    if (_isFanCode) {
+      await _loadFanCodeSportsFeed(forceRefresh: reset);
+      return;
+    }
     final targetKey = _cacheKey;
     final nextPage = reset ? 1 : (_page + 1);
     if (!reset && (_isLoadingMore || nextPage > _totalPages)) return;
@@ -3098,31 +3319,58 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
     }
 
     try {
-      Future<({int statusCode, List results, int totalPages})> fetchDiscover(
-        String region,
-        String providerQuery,
-      ) async {
-        final activeGenre = _effectiveGenre;
+      final activeGenre = _effectiveGenreOption;
+      final includeAdult =
+          _allowRestricted && activeGenre.includeAdult;
+
+      Future<({int statusCode, List<Map<String, dynamic>> results, int totalPages})>
+          fetchDiscoverForType({
+        required bool isTv,
+        required String region,
+        required String providerQuery,
+      }) async {
+        final rawGenreQuery =
+            isTv ? activeGenre.tvGenreQuery : activeGenre.movieGenreQuery;
         String? genreStr;
-        if (activeGenre != null) {
-          final genreId = _isTvTab
-              ? (activeGenre.tmdbTvGenreId > 0
-                  ? activeGenre.tmdbTvGenreId
-                  : FloxWatchProviderCatalog.tvGenreIdForMovieGenre(
-                      activeGenre.tmdbMovieGenreId,
-                    ))
-              : activeGenre.tmdbMovieGenreId;
-          genreStr = genreId.toString();
+        String? withoutGenres;
+
+        if (isTv && _selectedCategory == FloxMediaCategory.soap) {
+          final isRegionalSoap =
+              FloxMediaTaxonomy.regionalSoapCountries.contains(_selectedCountry) ||
+              FloxMediaTaxonomy.regionalSoapCountries.contains(region) ||
+              FloxMediaTaxonomy.regionalSoapLanguages
+                  .contains(widget.service?.originalLanguageCode);
+          final baseSoap = isRegionalSoap
+              ? FloxMediaTaxonomy.soapWithRegionalDramaQuery
+              : FloxMediaTaxonomy.soapGenreId;
+          genreStr = rawGenreQuery.isNotEmpty
+              ? '$baseSoap,$rawGenreQuery'
+              : baseSoap;
+        } else if (isTv && _selectedCategory == FloxMediaCategory.shows) {
+          genreStr = rawGenreQuery.isNotEmpty
+              ? '${FloxMediaTaxonomy.showsGenreQuery},$rawGenreQuery'
+              : FloxMediaTaxonomy.showsGenreQuery;
+        } else {
+          if (rawGenreQuery.isNotEmpty) {
+            genreStr = rawGenreQuery;
+          }
+          if (isTv &&
+              _selectedCategory == FloxMediaCategory.series &&
+              activeGenre.id != 'reality') {
+            withoutGenres = FloxMediaTaxonomy.unscriptedExcludedGenres;
+          }
         }
+
         final req = FloxOttCatalogRepository.buildDiscoverRequest(
           service: widget.service,
           watchRegion: region,
-          isTv: _isTvTab,
+          isTv: isTv,
           apiKeyOrToken: apiKey,
           page: nextPage,
           sortMode: _sortMode,
-          includeAdult: _allowRestricted,
+          includeAdult: includeAdult,
           genreId: genreStr,
+          withoutGenres: withoutGenres,
           originCountry: _selectedCountry,
           providerOverride: providerQuery,
         );
@@ -3132,7 +3380,11 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
           timeout: const Duration(seconds: 8),
         );
         if (res.statusCode != 200) {
-          return (statusCode: res.statusCode, results: const [], totalPages: 1);
+          return (
+            statusCode: res.statusCode,
+            results: const <Map<String, dynamic>>[],
+            totalPages: 1,
+          );
         }
         final decoded =
             jsonDecode(utf8.decode(res.bodyBytes, allowMalformed: true));
@@ -3141,35 +3393,99 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
         final pages = decoded is Map && decoded['total_pages'] is int
             ? (decoded['total_pages'] as int).clamp(1, 50)
             : 1;
-        return (statusCode: 200, results: list, totalPages: pages);
+        return (
+          statusCode: 200,
+          results: [
+            for (final r in list)
+              if (r is Map)
+                {
+                  ...Map<String, dynamic>.from(r),
+                  '_flox_is_tv': isTv,
+                },
+          ],
+          totalPages: pages,
+        );
       }
 
       var effectiveRegion = _activeRegion;
-      var fetchResult = await fetchDiscover(
-        effectiveRegion,
-        widget.service?.providerQueryForRegion(effectiveRegion) ?? '',
-      );
-      if (!mounted || targetKey != _cacheKey) return;
+      final defaultProviderQuery =
+          widget.service?.providerQueryForRegion(effectiveRegion) ?? '';
 
-      // Automatic watch_region fallback to US if regional query returns 0 results.
-      if (fetchResult.statusCode == 200 &&
-          fetchResult.results.isEmpty &&
-          reset &&
-          widget.service != null &&
-          effectiveRegion != 'US') {
-        final usQuery = widget.service!.providerQueryForRegion('US');
-        final fallback = await fetchDiscover('US', usQuery);
+      late ({int statusCode, List<Map<String, dynamic>> results, int totalPages})
+          fetchResult;
+
+      if (_selectedCategory == FloxMediaCategory.all && !activeGenre.forceTv) {
+        final pair = await Future.wait([
+          fetchDiscoverForType(
+            isTv: false,
+            region: effectiveRegion,
+            providerQuery: defaultProviderQuery,
+          ),
+          fetchDiscoverForType(
+            isTv: true,
+            region: effectiveRegion,
+            providerQuery: defaultProviderQuery,
+          ),
+        ]);
         if (!mounted || targetKey != _cacheKey) return;
-        if (fallback.statusCode == 200 && fallback.results.isNotEmpty) {
-          fetchResult = fallback;
-          effectiveRegion = 'US';
-        } else if (widget.service!.defaultProviderIds.length > 1) {
-          final allIdsQuery = widget.service!.defaultProviderIds.join('|');
-          final broad = await fetchDiscover('US', allIdsQuery);
+        final moviesRes = pair[0];
+        final tvRes = pair[1];
+        if (moviesRes.statusCode != 200 && tvRes.statusCode != 200) {
+          fetchResult = moviesRes;
+        } else {
+          final merged = <Map<String, dynamic>>[];
+          final maxLen = moviesRes.results.length > tvRes.results.length
+              ? moviesRes.results.length
+              : tvRes.results.length;
+          for (int i = 0; i < maxLen; i++) {
+            if (i < moviesRes.results.length) merged.add(moviesRes.results[i]);
+            if (i < tvRes.results.length) merged.add(tvRes.results[i]);
+          }
+          fetchResult = (
+            statusCode: 200,
+            results: merged,
+            totalPages: moviesRes.totalPages > tvRes.totalPages
+                ? moviesRes.totalPages
+                : tvRes.totalPages,
+          );
+        }
+      } else {
+        final isTv = _selectedCategory.isTv || activeGenre.forceTv;
+        fetchResult = await fetchDiscoverForType(
+          isTv: isTv,
+          region: effectiveRegion,
+          providerQuery: defaultProviderQuery,
+        );
+        if (!mounted || targetKey != _cacheKey) return;
+
+        // Automatic watch_region fallback to US if regional query returns 0 results.
+        if (fetchResult.statusCode == 200 &&
+            fetchResult.results.isEmpty &&
+            reset &&
+            widget.service != null &&
+            effectiveRegion != 'US') {
+          final usQuery = widget.service!.providerQueryForRegion('US');
+          final fallback = await fetchDiscoverForType(
+            isTv: isTv,
+            region: 'US',
+            providerQuery: usQuery,
+          );
           if (!mounted || targetKey != _cacheKey) return;
-          if (broad.statusCode == 200 && broad.results.isNotEmpty) {
-            fetchResult = broad;
+          if (fallback.statusCode == 200 && fallback.results.isNotEmpty) {
+            fetchResult = fallback;
             effectiveRegion = 'US';
+          } else if (widget.service!.defaultProviderIds.length > 1) {
+            final allIdsQuery = widget.service!.defaultProviderIds.join('|');
+            final broad = await fetchDiscoverForType(
+              isTv: isTv,
+              region: 'US',
+              providerQuery: allIdsQuery,
+            );
+            if (!mounted || targetKey != _cacheKey) return;
+            if (broad.statusCode == 200 && broad.results.isNotEmpty) {
+              fetchResult = broad;
+              effectiveRegion = 'US';
+            }
           }
         }
       }
@@ -3185,26 +3501,32 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
         return;
       }
 
-      final combinedRaw = <dynamic>[...fetchResult.results];
+      final combinedRaw = <Map<String, dynamic>>[...fetchResult.results];
       final seenRawIds = <String>{
         for (final r in combinedRaw)
-          if (r is Map && r['id'] != null) r['id'].toString(),
+          if (r['id'] != null) '${r['_flox_is_tv']}_${r['id']}',
       };
 
       // Network-exclusive originals fallback (`with_networks`) for TV when
       // watch-provider results are sparse.
-      if (_isTvTab &&
+      final useTvFallback = _selectedCategory.isTv || activeGenre.forceTv;
+      if (useTvFallback &&
           widget.service != null &&
           widget.service!.networkIds.isNotEmpty &&
           combinedRaw.length < 10) {
-        final activeGenre = _effectiveGenre;
         final netReq = FloxOttCatalogRepository.buildNetworkFallbackRequest(
           service: widget.service!,
           apiKeyOrToken: apiKey,
           page: nextPage,
           sortMode: _sortMode,
-          includeAdult: _allowRestricted,
-          genreId: activeGenre?.tmdbTvGenreId.toString(),
+          includeAdult: includeAdult,
+          genreId: activeGenre.tvGenreQuery.isNotEmpty
+              ? activeGenre.tvGenreQuery
+              : null,
+          withoutGenres: _selectedCategory == FloxMediaCategory.series &&
+                  activeGenre.id != 'reality'
+              ? FloxMediaTaxonomy.unscriptedExcludedGenres
+              : null,
         );
         if (netReq != null) {
           try {
@@ -3218,8 +3540,8 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
                 netRes.bodyBytes,
               );
               for (final r in extra) {
-                if (r['id'] != null && seenRawIds.add(r['id'].toString())) {
-                  combinedRaw.add(r);
+                if (r['id'] != null && seenRawIds.add('true_${r['id']}')) {
+                  combinedRaw.add({...r, '_flox_is_tv': true});
                 }
               }
             }
@@ -3234,35 +3556,30 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
       if (regionalLang != null &&
           regionalLang.isNotEmpty &&
           combinedRaw.length < 10) {
+        final langIsTv = _selectedCategory.isTv || activeGenre.forceTv;
         try {
           final langQp = <String, String>{
             'language': 'en-US',
             'region': 'IN',
             'with_original_language': regionalLang,
-            'include_adult': _allowRestricted ? 'true' : 'false',
+            'include_adult': includeAdult ? 'true' : 'false',
             'page': '$nextPage',
           };
           FloxOttCatalogRepository.applySortParams(
             langQp,
-            isTv: _isTvTab,
+            isTv: langIsTv,
             sortMode: _sortMode,
           );
           if (_selectedCountry.isNotEmpty) {
             langQp['with_origin_country'] = _selectedCountry;
           }
-          final activeGenre = _effectiveGenre;
-          if (activeGenre != null) {
-            final genreId = _isTvTab
-                ? (activeGenre.tmdbTvGenreId > 0
-                    ? activeGenre.tmdbTvGenreId
-                    : FloxWatchProviderCatalog.tvGenreIdForMovieGenre(
-                        activeGenre.tmdbMovieGenreId,
-                      ))
-                : activeGenre.tmdbMovieGenreId;
-            langQp['with_genres'] = genreId.toString();
+          final gQuery =
+              langIsTv ? activeGenre.tvGenreQuery : activeGenre.movieGenreQuery;
+          if (gQuery.isNotEmpty) {
+            langQp['with_genres'] = gQuery;
           }
           final langReq = FloxIptvIngestionService.buildTmdbRequest(
-            _isTvTab ? '/3/discover/tv' : '/3/discover/movie',
+            langIsTv ? '/3/discover/tv' : '/3/discover/movie',
             queryParameters: langQp,
             apiKeyOrToken: apiKey,
           );
@@ -3280,8 +3597,11 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
             for (final r in extra) {
               if (r is Map && r['id'] != null) {
                 final rid = r['id'].toString();
-                if (seenRawIds.add(rid)) {
-                  combinedRaw.add(r);
+                if (seenRawIds.add('${langIsTv}_$rid')) {
+                  combinedRaw.add({
+                    ...Map<String, dynamic>.from(r),
+                    '_flox_is_tv': langIsTv,
+                  });
                 }
               }
             }
@@ -3295,49 +3615,58 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
       final totalPages = fetchResult.totalPages;
 
       final parsed = <_TmdbDiscoverTitle>[];
-      for (final raw in results) {
-        if (raw is! Map) continue;
-        final rawMap = Map<String, dynamic>.from(raw);
+      for (final rawMap in results) {
         if (!ParentalControlService.instance.isAdultUnlocked &&
             ParentalControlService.instance.isAdultTmdbItem(rawMap)) {
           continue;
         }
-        final id = (raw['id'] ?? '').toString().trim();
+        final id = (rawMap['id'] ?? '').toString().trim();
         if (id.isEmpty) continue;
-        final title = (_isTvTab
-                ? (raw['name'] ?? raw['original_name'] ?? 'Untitled')
-                : (raw['title'] ?? raw['original_title'] ?? 'Untitled'))
+        final itemIsTv = rawMap['_flox_is_tv'] == true;
+        final title = (itemIsTv
+                ? (rawMap['name'] ?? rawMap['original_name'] ?? 'Untitled')
+                : (rawMap['title'] ?? rawMap['original_title'] ?? 'Untitled'))
             .toString()
             .trim();
-        final release = (_isTvTab
-                ? (raw['first_air_date'] ?? '')
-                : (raw['release_date'] ?? ''))
+        final release = (itemIsTv
+                ? (rawMap['first_air_date'] ?? '')
+                : (rawMap['release_date'] ?? ''))
             .toString()
             .trim();
         final year = release.length >= 4 ? release.substring(0, 4) : '';
-        final vote = raw['vote_average'] is num
-            ? (raw['vote_average'] as num).toStringAsFixed(1)
+        final vote = rawMap['vote_average'] is num
+            ? (rawMap['vote_average'] as num).toStringAsFixed(1)
             : '';
-        final posterPath = (raw['poster_path'] ?? '').toString().trim();
-        final backdropPath = (raw['backdrop_path'] ?? '').toString().trim();
+        final posterPath = (rawMap['poster_path'] ?? '').toString().trim();
+        final backdropPath = (rawMap['backdrop_path'] ?? '').toString().trim();
         final posterUrl = posterPath.isNotEmpty
-            ? 'https://image.tmdb.org/t/p/w342$posterPath'
+            ? 'https://image.tmdb.org/t/p/w500$posterPath'
             : (backdropPath.isNotEmpty
-                ? 'https://image.tmdb.org/t/p/w500$backdropPath'
+                ? 'https://image.tmdb.org/t/p/w780$backdropPath'
                 : '');
         final backdropUrl = backdropPath.isNotEmpty
             ? 'https://image.tmdb.org/t/p/w780$backdropPath'
             : posterUrl;
-        final synopsis = (raw['overview'] ?? '').toString().trim();
+        final synopsis = (rawMap['overview'] ?? '').toString().trim();
+        final classified = FloxMediaTaxonomy.classify(
+          mediaType: itemIsTv ? 'series' : 'movie',
+          genreIds: (rawMap['genre_ids'] as List?) ?? const [],
+          title: title,
+        );
+        final badge = (_selectedCategory == FloxMediaCategory.soap && itemIsTv)
+            ? 'Soap'
+            : (_selectedCategory == FloxMediaCategory.shows && itemIsTv)
+                ? 'Show'
+                : classified.cardBadge;
 
         parsed.add(
           _TmdbDiscoverTitle(
             tmdbId: id,
-            mediaType: _isTvTab ? 'series' : 'movie',
+            mediaType: itemIsTv ? 'series' : 'movie',
             title: title,
             rating: vote == '0.0' ? '' : vote,
             meta: [
-              _isTvTab ? 'Series' : 'Movie',
+              badge,
               if (year.isNotEmpty) year,
               if (widget.service != null) widget.service!.name,
             ].join(' • '),
@@ -3346,6 +3675,8 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
                 : 'Stream on $_headerTitle via FLOX.',
             posterUrl: posterUrl,
             backdropUrl: backdropUrl,
+            categoryBadge: badge,
+            year: year,
           ),
         );
       }
@@ -3381,7 +3712,7 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
     required String targetKey,
   }) async {
     try {
-      final type = _isTvTab ? 'series' : 'movie';
+      final type = _selectedCategory.isTv ? 'series' : 'movie';
       final uri = Uri.https(
         'v3-cinemeta.strem.io',
         '/catalog/$type/top.json',
@@ -3417,13 +3748,14 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
             title: name,
             rating: (raw['imdbRating'] ?? '').toString().trim(),
             meta: [
-              _isTvTab ? 'Series' : 'Movie',
+              _selectedCategory.isTv ? 'Series' : 'Movie',
               if (widget.service != null) widget.service!.name,
               (raw['releaseInfo'] ?? '').toString().trim(),
             ].where((s) => s.isNotEmpty).join(' • '),
             synopsis: (raw['description'] ?? '').toString().trim(),
             posterUrl: poster,
             backdropUrl: bg,
+            categoryBadge: _selectedCategory.isTv ? 'Series' : 'Movie',
           ),
         );
       }
@@ -3456,7 +3788,7 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
     required String targetKey,
   }) async {
     try {
-      final type = _isTvTab ? 'series' : 'movie';
+      final type = _selectedCategory.isTv ? 'series' : 'movie';
       final uri = Uri.https(
         'v3-cinemeta.strem.io',
         '/catalog/$type/top/genre=${Uri.encodeComponent(genre.name)}.json',
@@ -3490,7 +3822,7 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
             title: name,
             rating: (raw['imdbRating'] ?? '').toString().trim(),
             meta: [
-              _isTvTab ? 'Series' : 'Movie',
+              _selectedCategory.isTv ? 'Series' : 'Movie',
               genre.name,
               (raw['releaseInfo'] ?? '').toString().trim(),
             ].where((s) => s.isNotEmpty).join(' • '),
@@ -3592,30 +3924,36 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
                               color: const Color(0xFF14161D),
                               padding: const EdgeInsets.all(4),
                               alignment: Alignment.center,
-                              child: (svc.localLogoAsset != null &&
-                                      svc.localLogoAsset!.isNotEmpty)
-                                  ? Image.asset(
-                                      svc.localLogoAsset!,
-                                      width: 36,
-                                      height: 36,
-                                      fit: BoxFit.contain,
-                                      errorBuilder: (_, _, _) =>
-                                          _ServiceFallbackWordmark(service: svc),
-                                    )
-                                  : (url != null && url.isNotEmpty)
-                                      ? Image.network(
-                                          url,
+                              child: svc.id == 'fancode'
+                                  ? const _FanCodeSportsEmblem(compact: true)
+                                  : (svc.localLogoAsset != null &&
+                                          svc.localLogoAsset!.isNotEmpty)
+                                      ? Image.asset(
+                                          svc.localLogoAsset!,
                                           width: 36,
                                           height: 36,
                                           fit: BoxFit.contain,
-                                          webHtmlElementStrategy:
-                                              WebHtmlElementStrategy.prefer,
                                           errorBuilder: (_, _, _) =>
                                               _ServiceFallbackWordmark(
                                             service: svc,
                                           ),
                                         )
-                                      : _ServiceFallbackWordmark(service: svc),
+                                      : (url != null && url.isNotEmpty)
+                                          ? Image.network(
+                                              url,
+                                              width: 36,
+                                              height: 36,
+                                              fit: BoxFit.contain,
+                                              webHtmlElementStrategy:
+                                                  WebHtmlElementStrategy.prefer,
+                                              errorBuilder: (_, _, _) =>
+                                                  _ServiceFallbackWordmark(
+                                                service: svc,
+                                              ),
+                                            )
+                                          : _ServiceFallbackWordmark(
+                                              service: svc,
+                                            ),
                             ),
                           );
                         },
@@ -3637,7 +3975,9 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
                             ),
                           ),
                           Text(
-                            '${_items.length} titles • ${_isTvTab ? 'TV Shows' : 'Movies'} • Region $_activeRegion',
+                            _isFanCode
+                                ? '${_filteredFanCodeFixtures.length} matches • ${_fanCodeIptvChannels.length} sports channels • Live Sports'
+                                : '${_items.length} titles • ${_selectedCategory.label} • Region $_activeRegion',
                             style: TextStyle(
                               color: Colors.white.withValues(alpha: 0.62),
                               fontSize: FloxTypography.subtitleSize,
@@ -3648,24 +3988,39 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
                       ),
                     ),
                     const SizedBox(width: 12),
-                    _ServiceHeaderTabPill(
-                      focusNode: _moviesTabNode,
-                      autofocus: true,
-                      label: 'Movies',
-                      active: !_isTvTab,
-                      accentColor: _accentColor,
-                      onTap: () => _switchTab(false),
-                    ),
-                    const SizedBox(width: 8),
-                    _ServiceHeaderTabPill(
-                      focusNode: _tvTabNode,
-                      label: 'TV Shows',
-                      active: _isTvTab,
-                      accentColor: _accentColor,
-                      onTap: () => _switchTab(true),
-                    ),
-                    if (svc != null && svc.supportedRegions.length > 1) ...[
-                      const SizedBox(width: 10),
+                    if (_isFanCode) ...[
+                      for (final tab in const [
+                        (id: 'all', label: 'All Sports'),
+                        (id: 'live', label: 'Live Now'),
+                        (id: 'upcoming', label: 'Upcoming'),
+                        (id: 'replays', label: 'Replays & Channels'),
+                      ]) ...[
+                        _ServiceHeaderTabPill(
+                          autofocus: tab.id == 'all',
+                          label: tab.label,
+                          active: _fanCodeTab == tab.id,
+                          accentColor: _accentColor,
+                          onTap: () => setState(() => _fanCodeTab = tab.id),
+                        ),
+                        const SizedBox(width: 8),
+                      ],
+                    ] else ...[
+                      for (final cat in FloxMediaCategory.values) ...[
+                        _ServiceHeaderTabPill(
+                          focusNode: _categoryTabNodes[cat],
+                          autofocus: cat == _selectedCategory,
+                          label: cat.label,
+                          active: _selectedCategory == cat,
+                          accentColor: _accentColor,
+                          onTap: () => _switchCategory(cat),
+                        ),
+                        const SizedBox(width: 6),
+                      ],
+                    ],
+                    if (!_isFanCode &&
+                        svc != null &&
+                        svc.supportedRegions.length > 1) ...[
+                      const SizedBox(width: 6),
                       for (final r in svc.supportedRegions) ...[
                         const SizedBox(width: 6),
                         _ServiceHeaderTabPill(
@@ -3693,39 +4048,59 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
                   spacing: 10,
                   runSpacing: 8,
                   crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    _ServiceDropdownPill(
-                      label: 'Sort: $_sortLabel',
-                      active: _sortMode != 'newest',
-                      accentColor: _accentColor,
-                      onTap: _pickSortMode,
-                    ),
-                    _ServiceDropdownPill(
-                      label: 'Country: $_countryLabel',
-                      active: _selectedCountry.isNotEmpty,
-                      accentColor: _accentColor,
-                      onTap: _pickCountryFilter,
-                    ),
-                    if (widget.genre == null)
-                      _ServiceDropdownPill(
-                        label: 'Genre: $_genreLabel',
-                        active: _selectedGenre != null,
-                        accentColor: _accentColor,
-                        onTap: _pickGenreFilter,
-                      ),
-                    if (_hasActiveDropdownFilters)
-                      _ServiceHeaderTabPill(
-                        label: 'Reset',
-                        active: true,
-                        accentColor: const Color(0xFFF59E0B),
-                        onTap: _resetDropdownFilters,
-                      ),
-                  ],
+                  children: _isFanCode
+                      ? [
+                          _ServiceDropdownPill(
+                            label: 'Sport: $_fanCodeSportFilter',
+                            active: _fanCodeSportFilter != 'All Sports',
+                            accentColor: _accentColor,
+                            onTap: _pickFanCodeSportFilter,
+                          ),
+                          if (_fanCodeSportFilter != 'All Sports')
+                            _ServiceHeaderTabPill(
+                              label: 'Reset',
+                              active: true,
+                              accentColor: const Color(0xFFF59E0B),
+                              onTap: () => setState(
+                                () => _fanCodeSportFilter = 'All Sports',
+                              ),
+                            ),
+                        ]
+                      : [
+                          _ServiceDropdownPill(
+                            label: 'Sort: $_sortLabel',
+                            active: _sortMode != 'newest',
+                            accentColor: _accentColor,
+                            onTap: _pickSortMode,
+                          ),
+                          _ServiceDropdownPill(
+                            label: 'Country: $_countryLabel',
+                            active: _selectedCountry.isNotEmpty,
+                            accentColor: _accentColor,
+                            onTap: _pickCountryFilter,
+                          ),
+                          if (widget.genre == null)
+                            _ServiceDropdownPill(
+                              label: 'Genre: $_genreLabel',
+                              active: !_selectedGenreOption.isAll,
+                              accentColor: _accentColor,
+                              onTap: _pickGenreFilter,
+                            ),
+                          if (_hasActiveDropdownFilters)
+                            _ServiceHeaderTabPill(
+                              label: 'Reset',
+                              active: true,
+                              accentColor: const Color(0xFFF59E0B),
+                              onTap: _resetDropdownFilters,
+                            ),
+                        ],
                 ),
               ),
               const SizedBox(height: 14),
               Expanded(
-                child: _isLoading
+                child: _isFanCode
+                    ? _buildFanCodeSportsBody()
+                    : _isLoading
                     ? Center(
                         child: CircularProgressIndicator(color: _accentColor),
                       )
@@ -3928,6 +4303,326 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
       ),
     );
   }
+
+  List<SportsFixture> get _filteredFanCodeFixtures {
+    return _fanCodeFixtures.where((f) {
+      if (_fanCodeSportFilter != 'All Sports') {
+        final cfg = SportsCatalog.byKey(f.leagueKey);
+        final label = cfg?.label ?? f.league;
+        if (label != _fanCodeSportFilter) return false;
+      }
+      switch (_fanCodeTab) {
+        case 'live':
+          return f.isLive;
+        case 'upcoming':
+          return f.isUpcoming;
+        case 'replays':
+          return f.isFinal;
+        case 'all':
+        default:
+          return true;
+      }
+    }).toList(growable: false);
+  }
+
+  Widget _buildFanCodeSportsBody() {
+    if (_isLoading) {
+      return Center(
+        child: CircularProgressIndicator(color: _accentColor),
+      );
+    }
+    final fixtures = _filteredFanCodeFixtures;
+    final showChannels = _fanCodeTab == 'all' || _fanCodeTab == 'replays';
+    final channels =
+        showChannels ? _fanCodeIptvChannels : const <IptvChannelEntry>[];
+
+    if (fixtures.isEmpty && channels.isEmpty) {
+      return Center(
+        child: Container(
+          constraints: const BoxConstraints(maxWidth: 480),
+          padding: const EdgeInsets.all(24),
+          decoration: BoxDecoration(
+            color: const Color(0xFF14161D),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: Colors.white12),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.sports_cricket_rounded,
+                color: Color(0xFFEF4444),
+                size: 38,
+              ),
+              const SizedBox(height: 12),
+              Text(
+                _errorText ??
+                    'No live or upcoming sports matches found for this filter.',
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: Colors.white70,
+                  fontSize: FloxTypography.bodyTitleSize,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return ListView(
+      padding: const EdgeInsets.only(bottom: 24),
+      children: [
+        if (fixtures.isNotEmpty) ...[
+          Text(
+            _fanCodeTab == 'live'
+                ? 'LIVE MATCHES'
+                : _fanCodeTab == 'upcoming'
+                    ? 'UPCOMING FIXTURES'
+                    : _fanCodeTab == 'replays'
+                        ? 'RECENT RESULTS & REPLAYS'
+                        : 'LIVE & UPCOMING SPORTS',
+            style: TextStyle(
+              color: Colors.white.withValues(alpha: 0.65),
+              fontSize: 11.5,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 1.0,
+            ),
+          ),
+          const SizedBox(height: 10),
+          GridView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+              maxCrossAxisExtent: 340,
+              mainAxisSpacing: 14,
+              crossAxisSpacing: 14,
+              childAspectRatio: 1.85,
+            ),
+            itemCount: fixtures.length,
+            itemBuilder: (context, index) {
+              final f = fixtures[index];
+              final isLive = f.isLive;
+              return FloxTvFocusable(
+                borderRadius: BorderRadius.circular(14),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => SportsMatchDetailScreen(fixture: f),
+                  ),
+                ),
+                builder: (_, focused) => AnimatedContainer(
+                  duration: const Duration(milliseconds: 90),
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: focused
+                        ? const Color(0xFF1A2234)
+                        : const Color(0xFF121723),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: focused
+                          ? const Color(0xFF38BDF8)
+                          : (isLive
+                              ? const Color(0xFFEF4444).withValues(alpha: 0.55)
+                              : Colors.white12),
+                      width: focused ? 2.2 : 1.2,
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: isLive
+                                  ? const Color(0xFFEF4444)
+                                      .withValues(alpha: 0.22)
+                                  : Colors.white.withValues(alpha: 0.08),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              isLive
+                                  ? '● LIVE'
+                                  : (f.isFinal ? 'FINAL' : 'UPCOMING'),
+                              style: TextStyle(
+                                color: isLive
+                                    ? const Color(0xFFFCA5A5)
+                                    : Colors.white70,
+                                fontSize: 10,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              f.league,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: Colors.white.withValues(alpha: 0.65),
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      Text(
+                        '${f.awayTeam} vs ${f.homeTeam}',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      Row(
+                        children: [
+                          if (f.awayScore.isNotEmpty || f.homeScore.isNotEmpty)
+                            Text(
+                              '${f.awayScore} - ${f.homeScore}',
+                              style: const TextStyle(
+                                color: Color(0xFF38BDF8),
+                                fontSize: 13,
+                                fontWeight: FontWeight.w900,
+                              ),
+                            )
+                          else
+                            Text(
+                              f.periodClock.isNotEmpty
+                                  ? f.periodClock
+                                  : 'Scheduled',
+                              style: TextStyle(
+                                color: Colors.white.withValues(alpha: 0.6),
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          const Spacer(),
+                          const Text(
+                            'Details & Streams →',
+                            style: TextStyle(
+                              color: Color(0xFF7DD3FC),
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ],
+        if (channels.isNotEmpty) ...[
+          SizedBox(height: fixtures.isNotEmpty ? 24 : 0),
+          Text(
+            'FANCODE & SPORTS IPTV CHANNELS',
+            style: TextStyle(
+              color: Colors.white.withValues(alpha: 0.65),
+              fontSize: 11.5,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 1.0,
+            ),
+          ),
+          const SizedBox(height: 10),
+          GridView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+              maxCrossAxisExtent: 260,
+              mainAxisSpacing: 12,
+              crossAxisSpacing: 12,
+              childAspectRatio: 2.3,
+            ),
+            itemCount: channels.length,
+            itemBuilder: (context, index) {
+              final ch = channels[index];
+              return FloxTvFocusable(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => FloxPlayerScreen(
+                      title: ch.name,
+                      streamUrl: ch.streamUrl,
+                      isLive: true,
+                    ),
+                  ),
+                ),
+                builder: (_, focused) => AnimatedContainer(
+                  duration: const Duration(milliseconds: 90),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: focused
+                        ? const Color(0xFF1A2234)
+                        : const Color(0xFF121723),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: focused
+                          ? const Color(0xFF38BDF8)
+                          : Colors.white12,
+                      width: focused ? 2.0 : 1.0,
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.live_tv_rounded,
+                        color: Color(0xFFEF4444),
+                        size: 22,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              ch.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            if (ch.group.isNotEmpty)
+                              Text(
+                                ch.group,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: Colors.white.withValues(alpha: 0.55),
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ],
+      ],
+    );
+  }
 }
 
 class _ServiceDropdownPill extends StatelessWidget {
@@ -4084,21 +4779,15 @@ class _ServicePosterCard extends StatelessWidget {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            if (item.posterUrl.isNotEmpty)
-              Image.network(
-                item.posterUrl,
-                fit: BoxFit.cover,
-                webHtmlElementStrategy: WebHtmlElementStrategy.prefer,
-                errorBuilder: (_, _, _) => Container(
-                  color: const Color(0xFF1A202D),
-                  alignment: Alignment.center,
-                  child: const Icon(
-                    Icons.movie_outlined,
-                    color: Colors.white24,
-                    size: 32,
-                  ),
-                ),
-              ),
+            FloxPosterArtwork(
+              primaryUrl: item.posterUrl,
+              fallbackBackdropUrl: item.backdropUrl,
+              title: item.title,
+              badge: item.categoryBadge.isNotEmpty
+                  ? item.categoryBadge
+                  : (item.mediaType == 'series' ? 'Series' : 'Movie'),
+              year: item.year,
+            ),
             Container(
               decoration: BoxDecoration(
                 gradient: LinearGradient(

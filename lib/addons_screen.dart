@@ -9,6 +9,7 @@ import 'profile_storage.dart';
 import 'services/stremio_addons_catalog_service.dart';
 import 'settings_screen.dart';
 import 'tv_focus.dart';
+import 'widgets/flox_filter_box_dialog.dart';
 
 enum AddonCategory { stremio, torrentEngines, cloudStreamRepos, externalAddons }
 
@@ -2345,22 +2346,52 @@ class _AddonsManagerScreenState extends State<AddonsManagerScreen> {
                       ),
                     ),
                   ),
-                  PopupMenuButton<String>(
-                    color: const Color(0xFF181E2E),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      side: const BorderSide(color: Colors.white12),
-                    ),
-                    onSelected: (value) {
+                  FloxTvFocusable(
+                    borderRadius: BorderRadius.circular(10),
+                    onTap: () async {
+                      final value = await showFloxFilterBoxDialog<String>(
+                        context: context,
+                        title: 'Add-on Actions',
+                        currentValue: '',
+                        options: [
+                          if (uninstalledMatchingCount > 0)
+                            FloxFilterBoxOption(
+                              value: 'install_all',
+                              label: 'Install all ($uninstalledMatchingCount)',
+                              labelColor: _tvAccent,
+                            ),
+                          const FloxFilterBoxOption(
+                            value: 'import_json',
+                            label: 'Import from JSON',
+                          ),
+                          const FloxFilterBoxOption(
+                            value: 'update_all',
+                            label: 'Update all',
+                          ),
+                          FloxFilterBoxOption(
+                            value: 'auto_update',
+                            label: 'Auto-update: ${autoUpdateEnabled ? 'on' : 'off'}',
+                          ),
+                          const FloxFilterBoxOption(
+                            value: 'export_json',
+                            label: 'Export Installed JSON',
+                          ),
+                          const FloxFilterBoxOption(
+                            value: 'delete_all',
+                            label: 'Delete all',
+                            labelColor: Color(0xFFF87171),
+                          ),
+                        ],
+                      );
+                      if (!mounted || value == null) return;
                       if (value == 'install_all') {
                         installAllMatching(filteredItems);
-                      }
-                      if (value == 'import_json') importExternalJsonDialog();
-                      if (value == 'update_all') {
+                      } else if (value == 'import_json') {
+                        importExternalJsonDialog();
+                      } else if (value == 'update_all') {
                         updateAllInstalledAddons();
                         syncAllCommunityCatalogs(silent: true);
-                      }
-                      if (value == 'auto_update') {
+                      } else if (value == 'auto_update') {
                         setState(() => autoUpdateEnabled = !autoUpdateEnabled);
                         ScaffoldMessenger.of(context).showSnackBar(
                           SnackBar(
@@ -2370,145 +2401,26 @@ class _AddonsManagerScreenState extends State<AddonsManagerScreen> {
                             ),
                           ),
                         );
+                      } else if (value == 'export_json') {
+                        copyBackupToClipboard();
+                      } else if (value == 'delete_all') {
+                        confirmDeleteAllAddons();
                       }
-                      if (value == 'export_json') copyBackupToClipboard();
-                      if (value == 'delete_all') confirmDeleteAllAddons();
                     },
-                    itemBuilder: (context) => [
-                      if (uninstalledMatchingCount > 0)
-                        PopupMenuItem(
-                          value: 'install_all',
-                          child: Row(
-                            children: [
-                              const Icon(
-                                Icons.download_done_rounded,
-                                color: _tvAccent,
-                                size: 16,
-                              ),
-                              const SizedBox(width: 10),
-                              Text(
-                                'Install all ($uninstalledMatchingCount)',
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: FloxTypography.bodyTitleSize,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      const PopupMenuItem(
-                        value: 'import_json',
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.file_upload_outlined,
-                              color: Colors.white,
-                              size: 16,
-                            ),
-                            SizedBox(width: 10),
-                            Text(
-                              'Import from JSON',
-                              style:
-                                  TextStyle(color: Colors.white, fontSize: FloxTypography.bodyTitleSize),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const PopupMenuItem(
-                        value: 'update_all',
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.sync_rounded,
-                              color: Colors.white,
-                              size: 16,
-                            ),
-                            SizedBox(width: 10),
-                            Text(
-                              'Update all',
-                              style:
-                                  TextStyle(color: Colors.white, fontSize: FloxTypography.bodyTitleSize),
-                            ),
-                          ],
-                        ),
-                      ),
-                      PopupMenuItem(
-                        value: 'auto_update',
-                        child: Row(
-                          children: [
-                            Icon(
-                              autoUpdateEnabled
-                                  ? Icons.toggle_on_rounded
-                                  : Icons.toggle_off_outlined,
-                              color: autoUpdateEnabled
-                                  ? const Color(0xFF34D399)
-                                  : Colors.white54,
-                              size: 18,
-                            ),
-                            const SizedBox(width: 10),
-                            Text(
-                              'Auto-update: ${autoUpdateEnabled ? 'on' : 'off'}',
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: FloxTypography.bodyTitleSize,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const PopupMenuItem(
-                        value: 'export_json',
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.copy_all_rounded,
-                              color: Colors.white70,
-                              size: 16,
-                            ),
-                            SizedBox(width: 10),
-                            Text(
-                              'Export Installed JSON',
-                              style:
-                                  TextStyle(color: Colors.white, fontSize: FloxTypography.bodyTitleSize),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const PopupMenuDivider(),
-                      const PopupMenuItem(
-                        value: 'delete_all',
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.delete_outline_rounded,
-                              color: Color(0xFFF87171),
-                              size: 16,
-                            ),
-                            SizedBox(width: 10),
-                            Text(
-                              'Delete all',
-                              style: TextStyle(
-                                color: Color(0xFFF87171),
-                                fontSize: FloxTypography.bodyTitleSize,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                    child: Container(
+                    builder: (_, focused) => Container(
                       width: 40,
                       height: 40,
                       decoration: BoxDecoration(
-                        color: const Color(0xFF141824),
+                        color: focused ? _tvFocusFill : const Color(0xFF141824),
                         borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: Colors.white12),
+                        border: Border.all(
+                          color: focused ? _tvAccent : Colors.white12,
+                          width: focused ? 2.0 : 1.0,
+                        ),
                       ),
-                      child: const Icon(
+                      child: Icon(
                         Icons.more_horiz_rounded,
-                        color: Colors.white,
+                        color: focused ? _tvAccent : Colors.white,
                         size: 18,
                       ),
                     ),

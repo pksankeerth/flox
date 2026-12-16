@@ -1,11 +1,11 @@
 {
   "app_name": "FLOX",
-  "version": "1.2.40",
-  "build_number": "69",
-  "buildNumber": 69,
+  "version": "1.2.41",
+  "build_number": "70",
+  "buildNumber": 70,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.40+69/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.40+69/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.40+69/app-release.apk",
-  "notes": "v1.2.40+69: Wave 5 Lifecycle & Layout Polish: Hard stop & blank canvas on exiting Player or IPTV, clean 3x Back app exit on Fire TV/Android TV, non-overlapping Home top header & category pills, dedicated Details top bar with deterministic index-0 Cast & Crew focus, and compact horizontal source action pills next to Pinned Sources."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.41+70/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.41+70/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.41+70/app-release.apk",
+  "notes": "v1.2.41+70: Wave 6 Universal Modal Box Filters, Unified Genres, FanCode Sports & 4K Artwork: Standardized centered cyan-bordered FloxFilterBoxDialog and canonical FloxGenres across Discover, OTT Catalogs, IPTV, SportsHub, Watchlist, and Add-ons; upgraded FanCode with crisp sports emblem and sports-only live/upcoming/replay/IPTV feed; enforced All | Movies | Series | Soap | Shows across all OTT catalogs; restored 4K-crisp w500/w780 posters and styled gradient fallbacks across Cast & Crew and every media grid."
 }

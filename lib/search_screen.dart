@@ -1996,8 +1996,7 @@ class _SearchResultPosterCardState extends State<_SearchResultPosterCard> {
                     Image.network(
                       activeUrl,
                       fit: BoxFit.cover,
-                      cacheWidth: 360,
-                      filterQuality: FilterQuality.high,
+                      filterQuality: FilterQuality.medium,
                       webHtmlElementStrategy: WebHtmlElementStrategy.prefer,
                       frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
                         if (wasSynchronouslyLoaded || frame != null) {

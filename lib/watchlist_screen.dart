@@ -5,9 +5,12 @@ import 'details_screen.dart';
 import 'flox_typography.dart';
 import 'services/content_rating_service.dart';
 import 'services/media_taxonomy.dart';
+import 'services/parental_control_service.dart';
 import 'services/watchlist_repository.dart';
 import 'tv_focus.dart';
+import 'widgets/flox_filter_box_dialog.dart';
 import 'widgets/flox_poster_action_menu.dart';
+import 'widgets/flox_poster_artwork.dart';
 
 class FloxWatchlistScreen extends StatefulWidget {
   final VoidCallback? onBackToHome;
@@ -47,6 +50,8 @@ class _FloxWatchlistScreenState extends State<FloxWatchlistScreen> {
       FocusNode(debugLabel: 'watchlist_filter_soap');
   final FocusNode _showsFilterNode =
       FocusNode(debugLabel: 'watchlist_filter_shows');
+  final FocusNode _genreFilterNode =
+      FocusNode(debugLabel: 'watchlist_filter_genre');
   final FocusNode _sortToggleNode = FocusNode(debugLabel: 'watchlist_sort');
   final FocusNode _backToHomeNode =
       FocusNode(debugLabel: 'watchlist_back_to_home');
@@ -56,6 +61,7 @@ class _FloxWatchlistScreenState extends State<FloxWatchlistScreen> {
 
   WatchlistMediaFilter _activeFilter = WatchlistMediaFilter.all;
   WatchlistSortMode _sortMode = WatchlistSortMode.recentlyAdded;
+  FloxGenreOption _selectedGenre = FloxGenres.all;
 
   FloxWatchlistItem? _lastRemovedItem;
   Timer? _undoTimer;
@@ -79,6 +85,7 @@ class _FloxWatchlistScreenState extends State<FloxWatchlistScreen> {
     _seriesFilterNode.dispose();
     _soapFilterNode.dispose();
     _showsFilterNode.dispose();
+    _genreFilterNode.dispose();
     _sortToggleNode.dispose();
     _backToHomeNode.dispose();
     _undoButtonNode.dispose();
@@ -239,10 +246,46 @@ class _FloxWatchlistScreenState extends State<FloxWatchlistScreen> {
     });
   }
 
-  void _cycleSortMode() {
-    setState(() {
-      _sortMode = _sortMode.next;
-    });
+  Future<void> _openGenrePicker() async {
+    final allowed = FloxGenres.allowed(
+      adultUnlocked: ParentalControlService.instance.isAdultUnlocked,
+    );
+    final chosen = await showFloxFilterBoxDialog<FloxGenreOption>(
+      context: context,
+      title: 'Select Genre',
+      currentValue: _selectedGenre,
+      returnFocusNode: _genreFilterNode,
+      equals: (a, b) => a.id == b.id,
+      options: [
+        for (final g in allowed)
+          FloxFilterBoxOption<FloxGenreOption>(
+            value: g,
+            label: g.label,
+          ),
+      ],
+    );
+    if (chosen != null && chosen.id != _selectedGenre.id && mounted) {
+      setState(() => _selectedGenre = chosen);
+    }
+  }
+
+  Future<void> _openSortPicker() async {
+    final chosen = await showFloxFilterBoxDialog<WatchlistSortMode>(
+      context: context,
+      title: 'Sort Watchlist',
+      currentValue: _sortMode,
+      returnFocusNode: _sortToggleNode,
+      options: [
+        for (final mode in WatchlistSortMode.values)
+          FloxFilterBoxOption<WatchlistSortMode>(
+            value: mode,
+            label: mode.label,
+          ),
+      ],
+    );
+    if (chosen != null && chosen != _sortMode && mounted) {
+      setState(() => _sortMode = chosen);
+    }
   }
 
   @override
@@ -254,10 +297,27 @@ class _FloxWatchlistScreenState extends State<FloxWatchlistScreen> {
           listenable: FloxWatchlistRepository.instance,
           builder: (context, _) {
             final repo = FloxWatchlistRepository.instance;
-            final visibleItems = repo.queryItems(
+            final rawItems = repo.queryItems(
               filter: _activeFilter,
               sort: _sortMode,
             );
+            final visibleItems = _selectedGenre.isAll
+                ? rawItems
+                : rawItems.where((item) {
+                    final target = _selectedGenre.label.toLowerCase();
+                    return item.genres.any((g) {
+                      final lower = g.toLowerCase();
+                      if (target == 'sci-fi') {
+                        return lower.contains('sci-fi') ||
+                            lower.contains('science fiction');
+                      }
+                      if (target == 'action') {
+                        return lower.contains('action') ||
+                            lower.contains('adventure');
+                      }
+                      return lower.contains(target);
+                    });
+                  }).toList(growable: false);
 
             return LayoutBuilder(
               builder: (context, constraints) {
@@ -377,6 +437,17 @@ class _FloxWatchlistScreenState extends State<FloxWatchlistScreen> {
           onMoveUp: widget.onMoveUpToNav,
           onMoveDown: () => _moveDownFromFilterBar(visibleItems),
           onMoveLeft: () => _focusNode(_soapFilterNode),
+          onMoveRight: () => _focusNode(_genreFilterNode),
+        ),
+        _WatchlistHeaderPill(
+          focusNode: _genreFilterNode,
+          label: 'Genre: ${_selectedGenre.label}',
+          icon: Icons.category_rounded,
+          selected: !_selectedGenre.isAll,
+          onTap: _openGenrePicker,
+          onMoveUp: widget.onMoveUpToNav,
+          onMoveDown: () => _moveDownFromFilterBar(visibleItems),
+          onMoveLeft: () => _focusNode(_showsFilterNode),
           onMoveRight: () => _focusNode(_sortToggleNode),
         ),
         _WatchlistHeaderPill(
@@ -385,10 +456,10 @@ class _FloxWatchlistScreenState extends State<FloxWatchlistScreen> {
           icon: Icons.swap_vert_rounded,
           selected: false,
           accentColor: _mint,
-          onTap: _cycleSortMode,
+          onTap: _openSortPicker,
           onMoveUp: widget.onMoveUpToNav,
           onMoveDown: () => _moveDownFromFilterBar(visibleItems),
-          onMoveLeft: () => _focusNode(_showsFilterNode),
+          onMoveLeft: () => _focusNode(_genreFilterNode),
         ),
       ],
     );
@@ -962,36 +1033,17 @@ class _WatchlistPosterCardState extends State<_WatchlistPosterCard> {
                         child: Stack(
                           fit: StackFit.expand,
                           children: [
-                            if (posterUrl.isNotEmpty)
-                              Image.network(
-                                posterUrl,
-                                fit: BoxFit.cover,
-                                alignment: Alignment.topCenter,
-                                filterQuality: FilterQuality.high,
-                                webHtmlElementStrategy:
-                                    WebHtmlElementStrategy.prefer,
-                                errorBuilder: (_, _, _) {
-                                  final orig = posterUrl.replaceFirst(
-                                    RegExp(r'/t/p/w\d+/'),
-                                    '/t/p/original/',
-                                  );
-                                  if (orig != posterUrl) {
-                                    return Image.network(
-                                      orig,
-                                      fit: BoxFit.cover,
-                                      alignment: Alignment.topCenter,
-                                      filterQuality: FilterQuality.high,
-                                      webHtmlElementStrategy:
-                                          WebHtmlElementStrategy.prefer,
-                                      errorBuilder: (_, _, _) =>
-                                          _posterPlaceholder(),
-                                    );
-                                  }
-                                  return _posterPlaceholder();
-                                },
-                              )
-                            else
-                              _posterPlaceholder(),
+                            FloxPosterArtwork(
+                              primaryUrl: posterUrl,
+                              secondaryUrl: posterUrl.replaceFirst(
+                                RegExp(r'/t/p/w\d+/'),
+                                '/t/p/original/',
+                              ),
+                              title: widget.item.title,
+                              badge: widget.item.mediaCategory.cardBadge,
+                              year: widget.item.releaseYear,
+                              alignment: Alignment.topCenter,
+                            ),
                             Container(
                               decoration: BoxDecoration(
                                 gradient: LinearGradient(
@@ -1140,42 +1192,6 @@ class _WatchlistPosterCardState extends State<_WatchlistPosterCard> {
             ],
           ),
         ),
-      ),
-    );
-  }
-
-  Widget _posterPlaceholder() {
-    return Container(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xFF1A2233), Color(0xFF0E131D)],
-        ),
-      ),
-      padding: const EdgeInsets.all(12),
-      alignment: Alignment.center,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(
-            Icons.movie_creation_outlined,
-            color: Colors.white24,
-            size: 28,
-          ),
-          const SizedBox(height: 8),
-          Text(
-            widget.item.title,
-            maxLines: 3,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              color: Colors.white54,
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-        ],
       ),
     );
   }
