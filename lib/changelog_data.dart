@@ -13,6 +13,15 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.2.42',
+      title: 'Wave 7 Sticky 3x Back Exit Dialog & Clean Exit',
+      changes: [
+        'Guarded the 3x Back exit trigger with a 400ms post-open debounce timestamp and _isExitDialogOpen singleton flag so trailing KeyUpEvent and PopScope callbacks cannot dismiss the popup',
+        'Rendered Exit FLOX? with barrierDismissible: false and PopScope(canPop: false) with no auto-dismiss timer so the dialog stays visible until user action',
+        'Autofocused Exit (Exit | Stay) to stop FloxPlayerService, call SystemNavigator.pop(), and invoke exit(0) cleanly on Fire TV / Android TV; Stay or Back after 400ms resets the Back counter to 0',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.2.41',
       title: 'Wave 6 Universal Modal Filters, FanCode Sports & 4K Artwork',
       changes: [

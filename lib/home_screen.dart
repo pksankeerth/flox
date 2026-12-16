@@ -1434,7 +1434,11 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
   }
 
   void _handleRootBackRequest() {
-    if (FloxNavShell.instance.isExitingApp) return;
+    if (FloxNavShell.instance.isExitingApp ||
+        FloxNavShell.instance.isExitDialogOpen ||
+        FloxNavShell.instance.isExitDialogWithinDebounce) {
+      return;
+    }
     final now = DateTime.now();
     if (_lastBackHandledAt != null &&
         now.difference(_lastBackHandledAt!) <
@@ -1457,6 +1461,10 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
   }
 
   bool _handleRemoteBackKey(KeyEvent event) {
+    if (FloxNavShell.instance.isExitDialogOpen ||
+        FloxNavShell.instance.isExitDialogWithinDebounce) {
+      return isTvBackKey(event.logicalKey);
+    }
     if (event is! KeyDownEvent) return false;
     if (ModalRoute.of(context)?.isCurrent != true) return false;
     final isBackKey = event.logicalKey == LogicalKeyboardKey.goBack ||

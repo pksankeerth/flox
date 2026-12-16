@@ -1,11 +1,11 @@
 {
   "app_name": "FLOX",
-  "version": "1.2.41",
-  "build_number": "70",
-  "buildNumber": 70,
+  "version": "1.2.42",
+  "build_number": "71",
+  "buildNumber": 71,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.41+70/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.41+70/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.41+70/app-release.apk",
-  "notes": "v1.2.41+70: Wave 6 Universal Modal Box Filters, Unified Genres, FanCode Sports & 4K Artwork: Standardized centered cyan-bordered FloxFilterBoxDialog and canonical FloxGenres across Discover, OTT Catalogs, IPTV, SportsHub, Watchlist, and Add-ons; upgraded FanCode with crisp sports emblem and sports-only live/upcoming/replay/IPTV feed; enforced All | Movies | Series | Soap | Shows across all OTT catalogs; restored 4K-crisp w500/w780 posters and styled gradient fallbacks across Cast & Crew and every media grid."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.42+71/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.42+71/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.42+71/app-release.apk",
+  "notes": "v1.2.42+71: Wave 7 Sticky 3x Back Exit Dialog & Clean Exit: Guarded the 3x Back trigger with a 400ms post-open debounce timestamp and _isExitDialogOpen singleton flag, rendered Exit FLOX? with barrierDismissible: false and PopScope(canPop: false), and autofocused Exit for guaranteed clean termination on Fire TV / Android TV."
 }

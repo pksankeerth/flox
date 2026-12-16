@@ -62,7 +62,15 @@ class FloxNavShell extends ChangeNotifier {
   DateTime? _lastBackAt;
   int _backStreak = 0;
   bool _openedMenuViaBack = false;
-  bool _exitDialogOpen = false;
+  bool _isExitDialogOpen = false;
+  bool get isExitDialogOpen => _isExitDialogOpen;
+  DateTime? _exitDialogOpenedAt;
+  bool get isExitDialogWithinDebounce {
+    final openedAt = _exitDialogOpenedAt;
+    if (openedAt == null) return false;
+    return DateTime.now().difference(openedAt) <
+        const Duration(milliseconds: 400);
+  }
   bool _isExitingApp = false;
   bool get isExitingApp => _isExitingApp;
 
@@ -231,7 +239,9 @@ class FloxNavShell extends ChangeNotifier {
 
   /// Standardized 1x / 2x / 3x Back handler for top-level screens and open drawer.
   void handleTopLevelBack(BuildContext context) {
-    if (_exitDialogOpen) return;
+    if (_isExitDialogOpen || _isExitingApp || isExitDialogWithinDebounce) {
+      return;
+    }
     if (FloxTvBackCoordinator.dispatchTopHandler()) {
       resetBackStreak();
       return;
@@ -288,82 +298,137 @@ class FloxNavShell extends ChangeNotifier {
   }
 
   Future<void> showExitConfirmation(BuildContext context) async {
-    if (_exitDialogOpen) return;
-    _exitDialogOpen = true;
+    if (_isExitDialogOpen || _isExitingApp) return;
+    _isExitDialogOpen = true;
+    _exitDialogOpenedAt = DateTime.now();
     final navCtx = navigatorKey?.currentContext ?? context;
+    final previousFocus = FocusManager.instance.primaryFocus;
     try {
-      await showFloxDialogWithFocusRestore<void>(
+      await showDialog<void>(
         context: navCtx,
-        barrierDismissible: true,
-        builder: (dialogCtx) => AlertDialog(
-          backgroundColor: const Color(0xFF0E131F),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-            side: BorderSide(color: kFloxTvAccent.withValues(alpha: 0.45)),
-          ),
-          title: const Row(
-            children: [
-              Icon(Icons.power_settings_new_rounded, color: kFloxTvAccent, size: 20),
-              SizedBox(width: 10),
-              Text(
-                'Exit FLOX?',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: FloxTypography.sectionHeaderSize,
-                  fontWeight: FontWeight.w800,
+        barrierDismissible: false,
+        builder: (dialogCtx) => PopScope(
+          canPop: false,
+          onPopInvokedWithResult: (didPop, _) {
+            if (didPop) return;
+            if (isExitDialogWithinDebounce) return;
+            resetBackStreak();
+            if (Navigator.of(dialogCtx).canPop()) {
+              Navigator.of(dialogCtx).pop();
+            }
+          },
+          child: FocusScope(
+            autofocus: true,
+            child: FocusTraversalGroup(
+              policy: OrderedTraversalPolicy(),
+              child: Focus(
+                canRequestFocus: false,
+                onKeyEvent: (_, event) {
+                  if (isTvBackKey(event.logicalKey)) {
+                    if (event is KeyDownEvent && !isExitDialogWithinDebounce) {
+                      resetBackStreak();
+                      if (Navigator.of(dialogCtx).canPop()) {
+                        Navigator.of(dialogCtx).pop();
+                      }
+                    }
+                    // Consume all Back key events (KeyDown/KeyRepeat/KeyUp)
+                    // so trailing KeyUpEvent from the 3rd Back press never leaks.
+                    return KeyEventResult.handled;
+                  }
+                  return KeyEventResult.ignored;
+                },
+                child: AlertDialog(
+                  backgroundColor: const Color(0xFF0E131F),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                    side: BorderSide(
+                      color: kFloxTvAccent.withValues(alpha: 0.45),
+                    ),
+                  ),
+                  title: const Row(
+                    children: [
+                      Icon(
+                        Icons.power_settings_new_rounded,
+                        color: kFloxTvAccent,
+                        size: 20,
+                      ),
+                      SizedBox(width: 10),
+                      Text(
+                        'Exit FLOX?',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: FloxTypography.sectionHeaderSize,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ],
+                  ),
+                  content: Text(
+                    'Do you want to close FLOX TV?',
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.78),
+                      fontSize: FloxTypography.bodyTitleSize,
+                    ),
+                  ),
+                  actions: [
+                    FloxTvFocusable(
+                      autofocus: true,
+                      borderRadius: BorderRadius.circular(10),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 18,
+                        vertical: 9,
+                      ),
+                      idleFillColor: const Color(0xFF3B1520),
+                      focusFillColor: const Color(0xFFDC2626),
+                      focusBorderColor: const Color(0xFFFCA5A5),
+                      onTap: () {
+                        Navigator.of(dialogCtx).pop();
+                        unawaited(exitApplication());
+                      },
+                      child: const Text(
+                        'Exit',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w800,
+                          fontSize: FloxTypography.bodyTitleSize,
+                        ),
+                      ),
+                    ),
+                    FloxTvFocusable(
+                      borderRadius: BorderRadius.circular(10),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 18,
+                        vertical: 9,
+                      ),
+                      idleFillColor: const Color(0xFF151C2C),
+                      focusFillColor: kFloxTvFocusFill,
+                      onTap: () {
+                        resetBackStreak();
+                        Navigator.of(dialogCtx).pop();
+                      },
+                      child: const Text(
+                        'Stay',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w700,
+                          fontSize: FloxTypography.bodyTitleSize,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-            ],
-          ),
-          content: Text(
-            'Do you want to close FLOX TV?',
-            style: TextStyle(
-              color: Colors.white.withValues(alpha: 0.78),
-              fontSize: FloxTypography.bodyTitleSize,
             ),
           ),
-          actions: [
-            FloxTvFocusable(
-              autofocus: true,
-              borderRadius: BorderRadius.circular(10),
-              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 9),
-              idleFillColor: const Color(0xFF151C2C),
-              focusFillColor: kFloxTvFocusFill,
-              onTap: () => Navigator.of(dialogCtx).pop(),
-              child: const Text(
-                'Stay',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.w700,
-                  fontSize: FloxTypography.bodyTitleSize,
-                ),
-              ),
-            ),
-            FloxTvFocusable(
-              borderRadius: BorderRadius.circular(10),
-              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 9),
-              idleFillColor: const Color(0xFF3B1520),
-              focusFillColor: const Color(0xFFDC2626),
-              focusBorderColor: const Color(0xFFFCA5A5),
-              onTap: () {
-                Navigator.of(dialogCtx).pop();
-                unawaited(exitApplication());
-              },
-              child: const Text(
-                'Exit',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.w800,
-                  fontSize: FloxTypography.bodyTitleSize,
-                ),
-              ),
-            ),
-          ],
         ),
       );
     } finally {
-      _exitDialogOpen = false;
+      _isExitDialogOpen = false;
+      _exitDialogOpenedAt = null;
       resetBackStreak();
+      if (!_isExitingApp) {
+        restoreFloxFocusNode(previousFocus);
+      }
     }
   }
 
@@ -371,7 +436,8 @@ class FloxNavShell extends ChangeNotifier {
   /// the application on Android / Fire TV without requiring Force Stop.
   Future<void> exitApplication() async {
     _isExitingApp = true;
-    _exitDialogOpen = false;
+    _isExitDialogOpen = false;
+    _exitDialogOpenedAt = null;
     resetBackStreak();
     if (_isMenuOpen) {
       closeMenuDrawer(restoreFocus: false);
