@@ -13,6 +13,15 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.2.49',
+      title: 'Wave 13 OTT Poster Fallbacks, Clean Fallback Cards & Non-Overlapping Badges',
+      changes: [
+        'Added multi-language TMDB/Cinemeta poster fallback resolution (include_image_language=en,te,hi,ta,ml,kn,bn,mr,null), bounded in-memory poster cache, URL normalization, and debug error logging for regional OTT catalogs such as ETV Win',
+        'Eliminated double-rendered title/metadata text on fallback OTT cards by adding showTitleInFallback: false on FloxPosterArtwork in FloxServiceCatalogScreen',
+        'Separated top-left rating and top-right maturity certification badges with Flexible + gap spacing so badges never overlap at any card width',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.2.48',
       title: 'Wave 12 SportsHub Real League Logos & 4-Frame Match Detail',
       changes: [

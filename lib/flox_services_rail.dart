@@ -3640,12 +3640,12 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
         final posterPath = (rawMap['poster_path'] ?? '').toString().trim();
         final backdropPath = (rawMap['backdrop_path'] ?? '').toString().trim();
         final posterUrl = posterPath.isNotEmpty
-            ? 'https://image.tmdb.org/t/p/w500$posterPath'
+            ? FloxPosterArtwork.normalizeImageUrl(posterPath)
             : (backdropPath.isNotEmpty
-                ? 'https://image.tmdb.org/t/p/w780$backdropPath'
+                ? FloxPosterArtwork.normalizeImageUrl(backdropPath, isBackdrop: true)
                 : '');
         final backdropUrl = backdropPath.isNotEmpty
-            ? 'https://image.tmdb.org/t/p/w780$backdropPath'
+            ? FloxPosterArtwork.normalizeImageUrl(backdropPath, isBackdrop: true)
             : posterUrl;
         final synopsis = (rawMap['overview'] ?? '').toString().trim();
         final classified = FloxMediaTaxonomy.classify(
@@ -4779,15 +4779,42 @@ class _ServicePosterCard extends StatelessWidget {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            FloxPosterArtwork(
-              primaryUrl: item.posterUrl,
-              fallbackBackdropUrl: item.backdropUrl,
-              title: item.title,
-              badge: item.categoryBadge.isNotEmpty
-                  ? item.categoryBadge
-                  : (item.mediaType == 'series' ? 'Series' : 'Movie'),
-              year: item.year,
-            ),
+            if (item.posterUrl.isNotEmpty || item.backdropUrl.isNotEmpty)
+              FloxPosterArtwork(
+                primaryUrl: item.posterUrl,
+                fallbackBackdropUrl: item.backdropUrl,
+                title: item.title,
+                badge: item.categoryBadge.isNotEmpty
+                    ? item.categoryBadge
+                    : (item.mediaType == 'series' ? 'Series' : 'Movie'),
+                year: item.year,
+                showTitleInFallback: false,
+              )
+            else
+              FutureBuilder<String>(
+                future: FloxProfileStorage.hydrateTmdbApiKeyFromPrefs().then(
+                  (key) => FloxOttCatalogRepository.instance
+                      .resolveFallbackPosterUrl(
+                    tmdbId: item.tmdbId,
+                    mediaType: item.mediaType,
+                    title: item.title,
+                    year: item.year,
+                    apiKeyOrToken: key,
+                  ),
+                ),
+                builder: (_, snap) {
+                  return FloxPosterArtwork(
+                    primaryUrl: snap.data ?? '',
+                    fallbackBackdropUrl: '',
+                    title: item.title,
+                    badge: item.categoryBadge.isNotEmpty
+                        ? item.categoryBadge
+                        : (item.mediaType == 'series' ? 'Series' : 'Movie'),
+                    year: item.year,
+                    showTitleInFallback: false,
+                  );
+                },
+              ),
             Container(
               decoration: BoxDecoration(
                 gradient: LinearGradient(
@@ -4801,51 +4828,63 @@ class _ServicePosterCard extends StatelessWidget {
                 ),
               ),
             ),
-            if (item.rating.isNotEmpty)
-              Positioned(
-                top: 8,
-                left: 8,
-                child: ExcludeFocus(
-                  child: IgnorePointer(
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.78),
-                        borderRadius: BorderRadius.circular(6),
-                        border: Border.all(color: Colors.white12),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(
-                            Icons.star_rounded,
-                            color: Color(0xFFFBBF24),
-                            size: 12,
-                          ),
-                          const SizedBox(width: 3),
-                          Text(
-                            item.rating,
-                            style: const TextStyle(
-                              color: Color(0xFFFDE68A),
-                              fontSize: 11,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
             Positioned(
               top: 8,
+              left: 8,
               right: 8,
-              child: FloxPosterMaturityOverlay(
-                mediaId: item.tmdbId,
-                isTv: item.mediaType == 'series',
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (item.rating.isNotEmpty)
+                    Flexible(
+                      child: ExcludeFocus(
+                        child: IgnorePointer(
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.78),
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(color: Colors.white12),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.star_rounded,
+                                  color: Color(0xFFFBBF24),
+                                  size: 12,
+                                ),
+                                const SizedBox(width: 3),
+                                Text(
+                                  item.rating,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: Color(0xFFFDE68A),
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    )
+                  else
+                    const SizedBox.shrink(),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: FloxPosterMaturityOverlay(
+                      mediaId: item.tmdbId,
+                      isTv: item.mediaType == 'series',
+                    ),
+                  ),
+                ],
               ),
             ),
             Padding(

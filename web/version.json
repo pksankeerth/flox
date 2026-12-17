@@ -1,11 +1,11 @@
 {
   "app_name": "FLOX",
-  "version": "1.2.48",
-  "build_number": "77",
-  "buildNumber": 77,
+  "version": "1.2.49",
+  "build_number": "78",
+  "buildNumber": 78,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.48+77/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.48+77/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.48+77/app-release.apk",
-  "notes": "v1.2.48+77: Wave 12 SportsHub & Match Detail: Added real global league logos in the SportsHub LEAGUES rail with Web CORS proxy and monogram fallbacks, rebuilt Match Detail into a balanced 2x2 4-frame TV layout (Match Banner, Verified Live IPTV Channels, Click-to-Preview Live Video Player with Mute/Stop/Fullscreen and hard exit cleanup, and Standings & Scores), and wired deterministic 2D D-pad focus navigation."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.49+78/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.49+78/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.49+78/app-release.apk",
+  "notes": "v1.2.49+78: Wave 13 OTT / Provider Catalogs: Added multi-language TMDB/Cinemeta poster fallbacks (include_image_language=en,te,hi,ta,ml,kn,bn,mr,null) and URL normalization for regional Indian OTT catalogs, eliminated duplicate fallback card title/meta overlays via showTitleInFallback: false, and separated top-left rating and top-right maturity badges so they never overlap."
 }

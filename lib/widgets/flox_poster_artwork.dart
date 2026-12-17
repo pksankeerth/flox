@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/material.dart';
 
 /// Crisp 4K-ready poster artwork widget with automatic multi-tier fallbacks:
@@ -16,6 +17,7 @@ class FloxPosterArtwork extends StatelessWidget {
   final BoxFit fit;
   final Alignment alignment;
   final int? cacheWidth;
+  final bool showTitleInFallback;
 
   const FloxPosterArtwork({
     super.key,
@@ -29,13 +31,38 @@ class FloxPosterArtwork extends StatelessWidget {
     this.fit = BoxFit.cover,
     this.alignment = Alignment.center,
     this.cacheWidth,
+    this.showTitleInFallback = true,
   });
+
+  /// Normalizes TMDB relative paths and external poster/backdrop URLs:
+  /// trims whitespace, forces `https://`, strips duplicate slashes after
+  /// `/t/p/w500` or `/t/p/w780`, and resolves relative TMDB paths.
+  static String normalizeImageUrl(String raw, {bool isBackdrop = false}) {
+    var url = raw.trim();
+    if (url.isEmpty) return '';
+    if (url.startsWith('//')) {
+      url = 'https:$url';
+    } else if (url.startsWith('http://')) {
+      url = 'https://${url.substring(7)}';
+    } else if (!url.startsWith('https://') && !url.startsWith('http')) {
+      final path = url.startsWith('/') ? url : '/$url';
+      final size = isBackdrop ? 'w780' : 'w500';
+      url = 'https://image.tmdb.org/t/p/$size$path';
+    }
+    url = url.replaceAll(RegExp(r'(https://image\.tmdb\.org/t/p/[^/]+)/+'), r'$1/');
+    return url;
+  }
 
   List<String> get _candidates {
     final seen = <String>{};
     final out = <String>[];
-    for (final raw in [primaryUrl, fallbackBackdropUrl, secondaryUrl]) {
-      final url = raw.trim();
+    final entries = [
+      (raw: primaryUrl, isBackdrop: false),
+      (raw: fallbackBackdropUrl, isBackdrop: true),
+      (raw: secondaryUrl, isBackdrop: false),
+    ];
+    for (final e in entries) {
+      final url = normalizeImageUrl(e.raw, isBackdrop: e.isBackdrop);
       if (url.isNotEmpty && seen.add(url)) {
         out.add(url);
       }
@@ -52,6 +79,7 @@ class FloxPosterArtwork extends StatelessWidget {
         badge: badge,
         year: year,
         accentColor: accentColor,
+        showTitleInFallback: showTitleInFallback,
       );
     }
     return _ChainedNetworkArtwork(
@@ -65,6 +93,7 @@ class FloxPosterArtwork extends StatelessWidget {
         badge: badge,
         year: year,
         accentColor: accentColor,
+        showTitleInFallback: showTitleInFallback,
       ),
     );
   }
@@ -155,14 +184,19 @@ class _ChainedNetworkArtwork extends StatelessWidget {
       cacheWidth: cacheWidth,
       filterQuality: FilterQuality.medium,
       webHtmlElementStrategy: WebHtmlElementStrategy.prefer,
-      errorBuilder: (_, _, _) => _ChainedNetworkArtwork(
-        urls: urls,
-        index: index + 1,
-        fit: fit,
-        alignment: alignment,
-        cacheWidth: cacheWidth,
-        fallbackBuilder: fallbackBuilder,
-      ),
+      errorBuilder: (_, error, _) {
+        debugPrint(
+          '[FloxPosterArtwork] image load failed for ${urls[index]}: $error',
+        );
+        return _ChainedNetworkArtwork(
+          urls: urls,
+          index: index + 1,
+          fit: fit,
+          alignment: alignment,
+          cacheWidth: cacheWidth,
+          fallbackBuilder: fallbackBuilder,
+        );
+      },
     );
   }
 }
@@ -172,12 +206,14 @@ class _StyledPosterFallbackCard extends StatelessWidget {
   final String badge;
   final String year;
   final Color accentColor;
+  final bool showTitleInFallback;
 
   const _StyledPosterFallbackCard({
     required this.title,
     required this.badge,
     required this.year,
     required this.accentColor,
+    this.showTitleInFallback = true,
   });
 
   @override
@@ -207,69 +243,78 @@ class _StyledPosterFallbackCard extends StatelessWidget {
               ),
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 12, 12, 14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    if (badge.trim().isNotEmpty)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 7,
-                          vertical: 3,
-                        ),
-                        decoration: BoxDecoration(
-                          color: accentColor.withValues(alpha: 0.22),
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(
-                            color: accentColor.withValues(alpha: 0.55),
+          if (!showTitleInFallback)
+            Center(
+              child: Icon(
+                Icons.movie_filter_rounded,
+                color: accentColor.withValues(alpha: 0.36),
+                size: 34,
+              ),
+            )
+          else
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 12, 12, 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      if (badge.trim().isNotEmpty)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: accentColor.withValues(alpha: 0.22),
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(
+                              color: accentColor.withValues(alpha: 0.55),
+                            ),
+                          ),
+                          child: Text(
+                            badge.trim().toUpperCase(),
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 0.5,
+                            ),
                           ),
                         ),
-                        child: Text(
-                          badge.trim().toUpperCase(),
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 9.5,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: 0.5,
+                      const Spacer(),
+                      if (year.trim().isNotEmpty)
+                        Text(
+                          year.trim(),
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.7),
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
                           ),
                         ),
-                      ),
-                    const Spacer(),
-                    if (year.trim().isNotEmpty)
-                      Text(
-                        year.trim(),
-                        style: TextStyle(
-                          color: Colors.white.withValues(alpha: 0.7),
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                  ],
-                ),
-                const Spacer(),
-                Icon(
-                  Icons.movie_filter_rounded,
-                  color: accentColor.withValues(alpha: 0.48),
-                  size: 26,
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  cleanTitle,
-                  maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w900,
-                    height: 1.2,
+                    ],
                   ),
-                ),
-              ],
+                  const Spacer(),
+                  Icon(
+                    Icons.movie_filter_rounded,
+                    color: accentColor.withValues(alpha: 0.48),
+                    size: 26,
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    cleanTitle,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w900,
+                      height: 1.2,
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ),
         ],
       ),
     );
