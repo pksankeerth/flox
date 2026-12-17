@@ -13,6 +13,15 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.2.52',
+      title: 'Wave 16 Settings Cleanup, About/Nav Crash Fix & Auto-Hide Hint Bar',
+      changes: [
+        'Removed the duplicate Addons category and embedded pane from Settings so Addons lives solely in the main Menu',
+        'Hardened Settings category index clamping, lazy-list focus caching (cacheExtent), mounted/context focus guards, and About Row overflow protection',
+        'Removed the duplicate local footer bar from Settings and updated FloxBottomHintBar to auto-hide after 4s of inactivity and collapse cleanly when hidden',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.2.51',
       title: 'Wave 15 Rename Sources & Addons Setting to Stream Filters',
       changes: [

@@ -1,11 +1,11 @@
 {
   "app_name": "FLOX",
-  "version": "1.2.51",
-  "build_number": "80",
-  "buildNumber": 80,
+  "version": "1.2.52",
+  "build_number": "81",
+  "buildNumber": 81,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.51+80/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.51+80/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.51+80/app-release.apk",
-  "notes": "v1.2.51+80: Wave 15 Settings Clarity: Renamed the 'Sources & Addons' Settings menu entry and sub-screen header to 'Stream Filters' (subtitle: 'Stream sorting & quality filters') to avoid confusion with the dedicated 'Addons' menu entry while preserving all routes, focus traversal, and persisted preferences."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.52+81/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.52+81/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.52+81/app-release.apk",
+  "notes": "v1.2.52+81: Wave 16 Settings Cleanup & Auto-Hide Hint Bar: Removed the duplicate Addons category/pane and local footer bar from Settings, hardened Settings About/nav focus & index bounds to fix TV navigation crashes, and fixed the global FloxBottomHintBar to auto-hide after 4s of inactivity and collapse cleanly when hidden."
 }

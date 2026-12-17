@@ -6,7 +6,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:qr_flutter/qr_flutter.dart';
-import 'addons_manager_pane.dart';
 import 'flox_qr_import.dart';
 import 'flox_typography.dart';
 import 'flox_version_service.dart';
@@ -599,11 +598,6 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
       subtitle: 'IPTV playlists & EPG portals',
     ),
     _SettingsNavEntry(
-      icon: Icons.extension_rounded,
-      title: 'Addons',
-      subtitle: 'Stremio, CloudStream, Torrent & External',
-    ),
-    _SettingsNavEntry(
       icon: Icons.layers_outlined,
       title: 'Stream Filters',
       subtitle: 'Stream sorting & quality filters',
@@ -615,6 +609,20 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
     ),
   ];
 
+  int get _safeSelectedIndex =>
+      navEntries.isEmpty ? 0 : selectedCategoryIndex.clamp(0, navEntries.length - 1);
+
+  bool _focusCategoryNode(int index) {
+    if (!mounted || _categoryFocusNodes.isEmpty) return false;
+    final safeIdx = index.clamp(0, _categoryFocusNodes.length - 1);
+    final target = _categoryFocusNodes[safeIdx];
+    if (target.context != null && target.canRequestFocus) {
+      target.requestFocus();
+      return true;
+    }
+    return false;
+  }
+
   bool _handleSettingsInnerBack() {
     if (!mounted) return false;
     if (FloxTvBackCoordinator.tryDismissActiveTextInput(context)) {
@@ -622,25 +630,19 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
         setState(() => settingsSearch = '');
       }
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        final target = _categoryFocusNodes[selectedCategoryIndex];
-        if (target.canRequestFocus) target.requestFocus();
+        _focusCategoryNode(_safeSelectedIndex);
       });
       return true;
     }
     if (_rightPaneScopeNode.hasFocus) {
-      final target = _categoryFocusNodes[selectedCategoryIndex];
-      if (target.canRequestFocus) {
-        target.requestFocus();
+      if (_focusCategoryNode(_safeSelectedIndex)) {
         return true;
       }
     }
     if (settingsSearch.isNotEmpty) {
       setState(() => settingsSearch = '');
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        final target = _categoryFocusNodes[selectedCategoryIndex];
-        if (target.canRequestFocus) target.requestFocus();
+        _focusCategoryNode(_safeSelectedIndex);
       });
       return true;
     }
@@ -650,17 +652,24 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
   void _focusRightPane() {
     if (!mounted) return;
     final currentChild = _rightPaneScopeNode.focusedChild;
-    if (currentChild != null && currentChild.canRequestFocus) {
+    if (currentChild != null &&
+        currentChild.context != null &&
+        currentChild.canRequestFocus) {
       currentChild.requestFocus();
       return;
     }
     for (final desc in _rightPaneScopeNode.traversalDescendants) {
-      if (desc.canRequestFocus && desc is! FocusScopeNode) {
+      if (desc.context != null &&
+          desc.canRequestFocus &&
+          desc is! FocusScopeNode) {
         desc.requestFocus();
         return;
       }
     }
-    _rightPaneScopeNode.requestFocus();
+    if (_rightPaneScopeNode.context != null &&
+        _rightPaneScopeNode.canRequestFocus) {
+      _rightPaneScopeNode.requestFocus();
+    }
   }
 
   @override
@@ -692,11 +701,7 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
     );
     Future.microtask(_pollVercelSyncIfVisible);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      final target = _categoryFocusNodes[selectedCategoryIndex];
-      if (target.canRequestFocus) {
-        target.requestFocus();
-      }
+      _focusCategoryNode(_safeSelectedIndex);
     });
   }
 
@@ -707,9 +712,7 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
       final idx = widget.initialCategoryIndex.clamp(0, navEntries.length - 1);
       setState(() => selectedCategoryIndex = idx);
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        final target = _categoryFocusNodes[idx];
-        if (target.canRequestFocus) target.requestFocus();
+        _focusCategoryNode(idx);
       });
     }
   }
@@ -718,11 +721,7 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
     if (!mounted) return;
     setState(() => selectedCategoryIndex = 0);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted &&
-          _categoryFocusNodes.isNotEmpty &&
-          _categoryFocusNodes[0].canRequestFocus) {
-        _categoryFocusNodes[0].requestFocus();
-      }
+      _focusCategoryNode(0);
     });
   }
 
@@ -3337,7 +3336,8 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final activeCategory = navEntries[selectedCategoryIndex];
+    final safeIdx = _safeSelectedIndex;
+    final activeCategory = navEntries[safeIdx];
     final filteredNav = navEntries.asMap().entries.where((entry) {
       if (settingsSearch.isEmpty) return true;
       final q = settingsSearch.toLowerCase();
@@ -3381,40 +3381,40 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
                               onChanged: (v) =>
                                   setState(() => settingsSearch = v),
                               onSubmitted: (_) {
-                                if (_categoryFocusNodes[selectedCategoryIndex]
-                                    .canRequestFocus) {
-                                  _categoryFocusNodes[selectedCategoryIndex]
-                                      .requestFocus();
-                                }
+                                _focusCategoryNode(safeIdx);
                               },
                               onClear: () =>
                                   setState(() => settingsSearch = ''),
                               onMoveDown: () {
                                 final targetIdx = filteredNav.isNotEmpty
                                     ? filteredNav.first.key
-                                    : selectedCategoryIndex;
-                                if (_categoryFocusNodes[targetIdx]
-                                    .canRequestFocus) {
-                                  _categoryFocusNodes[targetIdx].requestFocus();
-                                }
+                                    : safeIdx;
+                                _focusCategoryNode(targetIdx);
                               },
                               onMoveRight: _focusRightPane,
                             ),
                             const SizedBox(height: 10),
                             Expanded(
-                              child: ListView.separated(
-                                itemCount: filteredNav.length,
-                                separatorBuilder: (ctx, idx) =>
-                                    const SizedBox(height: 2),
-                                itemBuilder: (context, idx) {
-                                  final realIndex = filteredNav[idx].key;
-                                  final item = filteredNav[idx].value;
-                                  final isSelected =
-                                      realIndex == selectedCategoryIndex;
+                              child: SingleChildScrollView(
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    for (var idx = 0;
+                                        idx < filteredNav.length;
+                                        idx++) ...[
+                                      if (idx > 0) const SizedBox(height: 2),
+                                      Builder(
+                                        builder: (context) {
+                                          final realIndex =
+                                              filteredNav[idx].key;
+                                          final item = filteredNav[idx].value;
+                                          final isSelected =
+                                              realIndex == safeIdx;
 
-                                  return _TvFocusableContainer(
+                                          return _TvFocusableContainer(
                                     focusNode: _categoryFocusNodes[realIndex],
-                                    autofocus: realIndex == selectedCategoryIndex,
+                                    autofocus: realIndex == safeIdx,
                                     onKeyEvent: (node, event) {
                                       if (event is! KeyDownEvent) {
                                         return KeyEventResult.ignored;
@@ -3434,6 +3434,8 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
                                       if (idx == 0 &&
                                           event.logicalKey ==
                                               LogicalKeyboardKey.arrowUp &&
+                                          _settingsSearchFocusNode.context !=
+                                              null &&
                                           _settingsSearchFocusNode
                                               .canRequestFocus) {
                                         _settingsSearchFocusNode.requestFocus();
@@ -3442,11 +3444,7 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
                                       return KeyEventResult.ignored;
                                     },
                                     onTap: () {
-                                      if (_categoryFocusNodes[realIndex]
-                                          .canRequestFocus) {
-                                        _categoryFocusNodes[realIndex]
-                                            .requestFocus();
-                                      }
+                                      _focusCategoryNode(realIndex);
                                       if (selectedCategoryIndex != realIndex) {
                                         setState(
                                           () =>
@@ -3555,7 +3553,11 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
                                       ),
                                     ),
                                   );
-                                },
+                                        },
+                                      ),
+                                    ],
+                                  ],
+                                ),
                               ),
                             ),
                           ],
@@ -3575,10 +3577,7 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
                                   .tryDismissActiveTextInput(context)) {
                                 return KeyEventResult.handled;
                               }
-                              final target =
-                                  _categoryFocusNodes[selectedCategoryIndex];
-                              if (target.canRequestFocus) {
-                                target.requestFocus();
+                              if (_focusCategoryNode(safeIdx)) {
                                 return KeyEventResult.handled;
                               }
                             }
@@ -3593,10 +3592,7 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
                                       TraversalDirection.left)) {
                                 return KeyEventResult.handled;
                               }
-                              final target =
-                                  _categoryFocusNodes[selectedCategoryIndex];
-                              if (target.canRequestFocus) {
-                                target.requestFocus();
+                              if (_focusCategoryNode(safeIdx)) {
                                 return KeyEventResult.handled;
                               }
                             }
@@ -3620,7 +3616,6 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
                                 'Collections' => const FloxCollectionsPane(),
                                 'Profiles' => buildProfilesPane(),
                                 'Live TV & EPG' => buildLiveTvPane(),
-                                'Addons' => const FloxAddonsManagerPane(),
                                 'Stream Filters' =>
                                   buildSourcesAndAddonsPane(),
                                 'About' => const FloxAboutPane(),
@@ -3631,52 +3626,6 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
                         ),
                       ),
                     ],
-                  ),
-                ),
-                const SizedBox(height: 8),
-                ExcludeFocus(
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 7,
-                    ),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF0E131F),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: Colors.white10),
-                    ),
-                    child: Row(
-                      children: [
-                        _hintPill('←', 'Categories'),
-                        const SizedBox(width: 14),
-                        _hintPill('↑↓', 'Move'),
-                        const SizedBox(width: 14),
-                        _hintPill('OK', 'Open / Toggle'),
-                        const Spacer(),
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Container(
-                              width: 7,
-                              height: 7,
-                              decoration: const BoxDecoration(
-                                color: Color(0xFF34D399),
-                                shape: BoxShape.circle,
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                            Text(
-                              'Changes save automatically',
-                              style: TextStyle(
-                                color: Colors.white.withValues(alpha: 0.62),
-                                fontSize: FloxTypography.subtitleSize,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
                   ),
                 ),
               ],
@@ -3710,39 +3659,6 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
       );
     }
     return content;
-  }
-
-  Widget _hintPill(String keyLabel, String action) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-          decoration: BoxDecoration(
-            color: const Color(0xFF162032),
-            borderRadius: BorderRadius.circular(5),
-            border: Border.all(color: _tvAccent.withValues(alpha: 0.45)),
-          ),
-          child: Text(
-            keyLabel,
-            style: const TextStyle(
-              color: _tvAccent,
-              fontSize: FloxTypography.badgeSize,
-              fontWeight: FontWeight.w800,
-            ),
-          ),
-        ),
-        const SizedBox(width: 5),
-        Text(
-          action,
-          style: TextStyle(
-            color: Colors.white.withValues(alpha: 0.65),
-            fontSize: FloxTypography.subtitleSize,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-      ],
-    );
   }
 
   Future<void> _openFirebaseVaultDialog() async {

@@ -4418,7 +4418,11 @@ class _FloxAboutPaneState extends State<FloxAboutPane> {
 
   void _scrollToEdge({required bool toBottom}) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_scrollController.hasClients) return;
+      if (!mounted ||
+          !_scrollController.hasClients ||
+          !_scrollController.position.hasContentDimensions) {
+        return;
+      }
       final target =
           toBottom ? _scrollController.position.maxScrollExtent : 0.0;
       _scrollController.animateTo(
@@ -4465,10 +4469,11 @@ class _FloxAboutPaneState extends State<FloxAboutPane> {
                       fontSize: FloxTypography.heroTitleSize,
                       letterSpacing: 3.4,
                     ),
-                    const Spacer(),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
                         Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 12,
@@ -4496,6 +4501,8 @@ class _FloxAboutPaneState extends State<FloxAboutPane> {
                         const SizedBox(height: 5),
                         Text(
                           _versionName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             color: Colors.white.withValues(alpha: 0.58),
                             fontSize: FloxTypography.subtitleSize,
@@ -4503,6 +4510,7 @@ class _FloxAboutPaneState extends State<FloxAboutPane> {
                           ),
                         ),
                       ],
+                    ),
                     ),
                   ],
                 ),
@@ -4541,16 +4549,20 @@ class _FloxAboutPaneState extends State<FloxAboutPane> {
                             color: kFloxTvAccent,
                           ),
                           const SizedBox(width: 9),
-                          const Text(
-                            'In-App Version Updater (OTA)',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: FloxTypography.sectionHeaderSize,
-                              fontWeight: FontWeight.w800,
+                          const Expanded(
+                            child: Text(
+                              'In-App Version Updater (OTA)',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: FloxTypography.sectionHeaderSize,
+                                fontWeight: FontWeight.w800,
+                              ),
                             ),
                           ),
-                          const Spacer(),
-                          if (latestTag.isNotEmpty)
+                          if (latestTag.isNotEmpty) ...[
+                            const SizedBox(width: 8),
                             Container(
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 9,
@@ -4569,17 +4581,18 @@ class _FloxAboutPaneState extends State<FloxAboutPane> {
                                       .withValues(alpha: 0.5),
                                 ),
                               ),
-                              child: Text(
-                                hasUpdate
-                                    ? 'Update Ready: $latestTag'
-                                    : 'Latest: $latestTag',
-                                style: const TextStyle(
-                                  color: FloxBrandColors.mint,
-                                  fontSize: FloxTypography.subtitleSize,
-                                  fontWeight: FontWeight.w800,
+                                child: Text(
+                                  hasUpdate
+                                      ? 'Update Ready: $latestTag'
+                                      : 'Latest: $latestTag',
+                                  style: const TextStyle(
+                                    color: FloxBrandColors.mint,
+                                    fontSize: FloxTypography.subtitleSize,
+                                    fontWeight: FontWeight.w800,
+                                  ),
                                 ),
                               ),
-                            ),
+                          ],
                         ],
                       ),
                       const SizedBox(height: 8),

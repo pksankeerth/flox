@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../flox_logo.dart';
@@ -546,7 +547,7 @@ class FloxNavRouteObserver extends NavigatorObserver {
 }
 
 /// Slim 26px translucent bottom remote-navigation hint footer bar that
-/// auto-hides after 3.8s of inactivity and stays hidden during modals/video.
+/// auto-hides after 4s of inactivity and collapses cleanly when hidden.
 class FloxBottomHintBar extends StatefulWidget {
   const FloxBottomHintBar({super.key});
 
@@ -555,9 +556,10 @@ class FloxBottomHintBar extends StatefulWidget {
 }
 
 class _FloxBottomHintBarState extends State<FloxBottomHintBar> {
-  static const Duration _autoHideDuration = Duration(milliseconds: 3800);
+  static const Duration _autoHideDuration = Duration(seconds: 4);
 
   bool _visible = false;
+  bool _collapsed = true;
   Timer? _hideTimer;
 
   @override
@@ -566,6 +568,7 @@ class _FloxBottomHintBarState extends State<FloxBottomHintBar> {
     FloxNavShell.instance.hintPulseNotifier.addListener(_onPulse);
     FloxNavShell.instance.addListener(_onShellChanged);
     HardwareKeyboard.instance.addHandler(_onHardwareKey);
+    GestureBinding.instance.pointerRouter.addGlobalRoute(_onPointerRoute);
     if (FloxNavShell.instance.shellVisible) {
       _showTemporarily();
     }
@@ -574,10 +577,18 @@ class _FloxBottomHintBarState extends State<FloxBottomHintBar> {
   @override
   void dispose() {
     _hideTimer?.cancel();
+    _hideTimer = null;
     FloxNavShell.instance.hintPulseNotifier.removeListener(_onPulse);
     FloxNavShell.instance.removeListener(_onShellChanged);
     HardwareKeyboard.instance.removeHandler(_onHardwareKey);
+    GestureBinding.instance.pointerRouter.removeGlobalRoute(_onPointerRoute);
     super.dispose();
+  }
+
+  void _onPointerRoute(PointerEvent event) {
+    if (event is PointerDownEvent) {
+      _showTemporarily();
+    }
   }
 
   void _onPulse() {
@@ -634,8 +645,11 @@ class _FloxBottomHintBarState extends State<FloxBottomHintBar> {
       return;
     }
     _hideTimer?.cancel();
-    if (!_visible) {
-      setState(() => _visible = true);
+    if (!_visible || _collapsed) {
+      setState(() {
+        _visible = true;
+        _collapsed = false;
+      });
     }
     _hideTimer = Timer(_autoHideDuration, () {
       if (mounted && _visible) {
@@ -646,8 +660,12 @@ class _FloxBottomHintBarState extends State<FloxBottomHintBar> {
 
   void _hideNow() {
     _hideTimer?.cancel();
-    if (mounted && _visible) {
-      setState(() => _visible = false);
+    _hideTimer = null;
+    if (mounted && (_visible || !_collapsed)) {
+      setState(() {
+        _visible = false;
+        _collapsed = true;
+      });
     }
   }
 
@@ -678,38 +696,46 @@ class _FloxBottomHintBarState extends State<FloxBottomHintBar> {
         return ExcludeFocus(
           child: IgnorePointer(
             ignoring: true,
-            child: AnimatedSlide(
-              offset: isShown ? Offset.zero : const Offset(0, 1),
-              duration: const Duration(milliseconds: 220),
-              curve: Curves.easeOutCubic,
-              child: AnimatedOpacity(
-                opacity: isShown ? 1.0 : 0.0,
+            child: Visibility(
+              visible: isShown || !_collapsed,
+              child: AnimatedSlide(
+                offset: isShown ? Offset.zero : const Offset(0, 1),
                 duration: const Duration(milliseconds: 220),
                 curve: Curves.easeOutCubic,
-                child: Container(
-                  height: 26,
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
-                  decoration: BoxDecoration(
-                    color: const Color(0xDC080B12),
-                    border: Border(
-                      top: BorderSide(
-                        color: Colors.white.withValues(alpha: 0.08),
-                        width: 0.8,
+                child: AnimatedOpacity(
+                  opacity: isShown ? 1.0 : 0.0,
+                  duration: const Duration(milliseconds: 220),
+                  curve: Curves.easeOutCubic,
+                  onEnd: () {
+                    if (mounted && !isShown && !_collapsed) {
+                      setState(() => _collapsed = true);
+                    }
+                  },
+                  child: Container(
+                    height: 26,
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    decoration: BoxDecoration(
+                      color: const Color(0xDC080B12),
+                      border: Border(
+                        top: BorderSide(
+                          color: Colors.white.withValues(alpha: 0.08),
+                          width: 0.8,
+                        ),
                       ),
                     ),
-                  ),
-                  child: Center(
-                    child: Text(
-                      hintText,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.68),
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        letterSpacing: 0.3,
-                        decoration: TextDecoration.none,
+                    child: Center(
+                      child: Text(
+                        hintText,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.68),
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: 0.3,
+                          decoration: TextDecoration.none,
+                        ),
                       ),
                     ),
                   ),
