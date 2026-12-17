@@ -651,24 +651,38 @@ class FloxSportsService {
   final Map<String, SportsMatchDetailData> _detailCache = {};
   final Map<String, String> _leagueLogoCache = {};
 
+  int _lastFeedSuccessCount = 0;
+  int _lastFeedTotalCount = 0;
+  String _lastFeedError = '';
+
+  int get lastFeedSuccessCount => _lastFeedSuccessCount;
+  int get lastFeedTotalCount => _lastFeedTotalCount;
+  String get lastFeedError => _lastFeedError;
+  bool get lastRefreshFailed =>
+      _lastFeedTotalCount > 0 && _lastFeedSuccessCount == 0;
+
   static const Map<String, String> _verifiedLeagueLogoFallbacks = {
-    'nfl': 'https://a.espncdn.com/i/leaguelogos/leagues/500/nfl.png',
-    'nba': 'https://a.espncdn.com/i/leaguelogos/leagues/500/nba.png',
-    'mlb': 'https://a.espncdn.com/i/leaguelogos/leagues/500/mlb.png',
-    'nhl': 'https://a.espncdn.com/i/leaguelogos/leagues/500/nhl.png',
-    'mls': 'https://a.espncdn.com/i/leaguelogos/leagues/500/mls.png',
-    'ufc': 'https://a.espncdn.com/i/leaguelogos/leagues/500/ufc.png',
-    'premier_league': 'https://a.espncdn.com/i/leaguelogos/leagues/500/eng.1.png',
-    'champions_league': 'https://a.espncdn.com/i/leaguelogos/leagues/500/uefa.champions.png',
-    'eredivisie': 'https://a.espncdn.com/i/leaguelogos/leagues/500/ned.1.png',
-    'f1': 'https://a.espncdn.com/i/leaguelogos/leagues/500/f1.png',
-    'afl': 'https://a.espncdn.com/i/leaguelogos/leagues/500/afl.png',
-    'nrl': 'https://a.espncdn.com/i/leaguelogos/leagues/500/rugby-league.png',
-    'rugby': 'https://a.espncdn.com/i/leaguelogos/leagues/500/rugby.png',
-    'cricket_uk': 'https://a.espncdn.com/i/leaguelogos/leagues/500/icc.png',
-    'cricket_bbl': 'https://a.espncdn.com/i/leaguelogos/leagues/500/bbl.png',
-    'cricket_in': 'https://a.espncdn.com/i/leaguelogos/leagues/500/ipl.png',
-    'isl': 'https://a.espncdn.com/i/leaguelogos/leagues/500/ind.1.png',
+    'nfl': 'https://a.espncdn.com/i/teamlogos/leagues/500/nfl.png',
+    'nba': 'https://a.espncdn.com/i/teamlogos/leagues/500/nba.png',
+    'mlb': 'https://a.espncdn.com/i/teamlogos/leagues/500/mlb.png',
+    'nhl': 'https://a.espncdn.com/i/teamlogos/leagues/500/nhl.png',
+    'mls': 'https://a.espncdn.com/i/leaguelogos/soccer/500/19.png',
+    'ufc': 'https://a.espncdn.com/i/teamlogos/leagues/500/ufc.png',
+    'premier_league': 'https://a.espncdn.com/i/leaguelogos/soccer/500/23.png',
+    'champions_league': 'https://a.espncdn.com/i/leaguelogos/soccer/500/2.png',
+    'eredivisie': 'https://a.espncdn.com/i/leaguelogos/soccer/500/11.png',
+    'f1': 'https://a.espncdn.com/i/teamlogos/leagues/500/f1.png',
+    'afl': 'https://a.espncdn.com/i/teamlogos/leagues/500/afl.png',
+    'nrl': 'https://a.espncdn.com/i/teamlogos/leagues/500/nrl.png',
+    'rugby':
+        'https://a.espncdn.com/combiner/i?img=/redesign/assets/img/icons/ESPN-icon-rugby.png',
+    'cricket_uk':
+        'https://a.espncdn.com/combiner/i?img=/redesign/assets/img/icons/ESPN-icon-cricket.png',
+    'cricket_bbl':
+        'https://a.espncdn.com/combiner/i?img=/redesign/assets/img/icons/ESPN-icon-cricket.png',
+    'cricket_in':
+        'https://a.espncdn.com/combiner/i?img=/redesign/assets/img/icons/ESPN-icon-cricket.png',
+    'isl': 'https://a.espncdn.com/i/leaguelogos/soccer/500/2334.png',
   };
 
   /// Returns the dynamically discovered ESPN league emblem URL for [leagueKey],
@@ -677,13 +691,6 @@ class FloxSportsService {
     final dynamicUrl = _leagueLogoCache[leagueKey];
     if (dynamicUrl != null && dynamicUrl.isNotEmpty) return dynamicUrl;
     return _verifiedLeagueLogoFallbacks[leagueKey] ?? '';
-  }
-
-  String _fmtDateParam(DateTime d) {
-    final y = d.year.toString().padLeft(4, '0');
-    final m = d.month.toString().padLeft(2, '0');
-    final day = d.day.toString().padLeft(2, '0');
-    return '$y$m$day';
   }
 
   /// Queries all cached fixtures from SQLite (all buckets or a specific bucket).
@@ -757,10 +764,16 @@ class FloxSportsService {
                 'User-Agent': 'Mozilla/5.0 FLOX-TV/1.0',
               },
             ).timeout(const Duration(seconds: 8));
-      if (res.statusCode != 200 || res.bodyBytes.isEmpty) return null;
+      if (res.statusCode != 200 || res.bodyBytes.isEmpty) {
+        _lastFeedError = 'HTTP ${res.statusCode}';
+        debugPrint('[FloxSportsService] Feed $url returned HTTP ${res.statusCode}');
+        return null;
+      }
       FloxNetworkTime.syncFromHttpDateHeader(res.headers['date']);
       return utf8.decode(res.bodyBytes, allowMalformed: true);
-    } catch (_) {
+    } catch (e) {
+      _lastFeedError = e.toString();
+      debugPrint('[FloxSportsService] Feed $url failed: $e');
       return null;
     }
   }
@@ -769,9 +782,6 @@ class FloxSportsService {
   /// ESPN Cricket Header + ESPNcricinfo Current Matches + local IPTV EPG sports.
   Future<int> refreshAllFixtures() async {
     final now = FloxNetworkTime.nowLocal;
-    final todayStr = _fmtDateParam(now);
-    final weekEndStr = _fmtDateParam(now.add(const Duration(days: 6)));
-    final dateRange = '$todayStr-$weekEndStr';
 
     final espnFeeds = <({
       String url,
@@ -785,9 +795,8 @@ class FloxSportsService {
       for (final cfg in SportsCatalog.leagues)
         if (cfg.espnSport != 'cricket' && cfg.espnSport != 'kabaddi')
           (
-            url: cfg.espnSport == 'racing' || cfg.espnSport == 'mma'
-                ? 'https://site.api.espn.com/apis/site/v2/sports/${cfg.espnSport}/${cfg.espnLeague}/scoreboard'
-                : 'https://site.api.espn.com/apis/site/v2/sports/${cfg.espnSport}/${cfg.espnLeague}/scoreboard?dates=$dateRange',
+            url:
+                'https://site.api.espn.com/apis/site/v2/sports/${cfg.espnSport}/${cfg.espnLeague}/scoreboard',
             sport: cfg.sport,
             fallbackLeague: cfg.label,
             leagueKey: cfg.key,
@@ -796,6 +805,11 @@ class FloxSportsService {
             espnLeague: cfg.espnLeague,
           ),
     ];
+
+    _lastFeedTotalCount = espnFeeds.length + 2;
+    _lastFeedSuccessCount = 0;
+    _lastFeedError = '';
+    int feedSuccessCount = 0;
 
     final allParsed = <String, SportsFixture>{};
     final client = FloxIptvIngestionService.createClient(
@@ -808,6 +822,7 @@ class FloxSportsService {
         ...espnFeeds.map((feed) async {
           final text = await _fetchJsonText(client, feed.url);
           if (text == null) return;
+          feedSuccessCount++;
           for (final f in _parseEspnScoreboardJson(
             text,
             sport: feed.sport,
@@ -828,6 +843,7 @@ class FloxSportsService {
               'https://site.api.espn.com/apis/personalized/v2/scoreboard/header?sport=cricket&region=in&tz=Asia/Calcutta';
           final text = await _fetchJsonText(client, url);
           if (text == null) return;
+          feedSuccessCount++;
           for (final f in _parseEspnCricketHeaderJson(text, localNow: now)) {
             allParsed[f.id] = f;
           }
@@ -839,6 +855,7 @@ class FloxSportsService {
               'https://hs-consumer-api.espncricinfo.com/v1/pages/matches/current?lang=en&latest=true';
           final text = await _fetchJsonText(client, url);
           if (text == null) return;
+          feedSuccessCount++;
           for (final f in _parseCricinfoCurrentMatchesJson(text, localNow: now)) {
             allParsed[f.id] = f;
           }
@@ -904,6 +921,7 @@ class FloxSportsService {
       client.close();
     }
 
+    _lastFeedSuccessCount = feedSuccessCount;
     if (allParsed.isNotEmpty) {
       await FloxIptvDatabase.instance.replaceSportsFixtures(
         allParsed.values.map((e) => e.toSqlRow()).toList(),
@@ -2176,7 +2194,7 @@ class FloxSportsService {
       final decoded = jsonDecode(rawJson);
       if (decoded is! Map) return out;
 
-      final leagues = decoded['leagues'] as List?;
+      final leagues = decoded['leagues'] is List ? decoded['leagues'] as List : null;
       String topLeague = fallbackLeague;
       if (leagues != null && leagues.isNotEmpty && leagues.first is Map) {
         final l0 = leagues.first as Map;
@@ -2184,7 +2202,7 @@ class FloxSportsService {
             .toString()
             .trim();
         if (abbrev.isNotEmpty) topLeague = abbrev;
-        final lLogos = l0['logos'] as List?;
+        final lLogos = l0['logos'] is List ? l0['logos'] as List : null;
         if (lLogos != null && lLogos.isNotEmpty && lLogos.first is Map) {
           final href = (lLogos.first['href'] ?? '').toString().trim();
           if (href.startsWith('http')) {
@@ -2193,7 +2211,7 @@ class FloxSportsService {
         }
       }
 
-      final events = decoded['events'] as List?;
+      final events = decoded['events'] is List ? decoded['events'] as List : null;
       if (events == null) return out;
 
       for (final ev in events) {
@@ -2203,13 +2221,16 @@ class FloxSportsService {
         final parsedDt = DateTime.tryParse(dateStr)?.toLocal();
         final kickoffMs = parsedDt?.millisecondsSinceEpoch ?? 0;
 
-        final competitions = (ev['competitions'] as List?) ?? const [];
+        final competitions =
+            ev['competitions'] is List ? ev['competitions'] as List : const [];
         final comp = competitions.isNotEmpty && competitions.first is Map
             ? competitions.first as Map
             : const {};
 
-        final statusMap = (comp['status'] ?? ev['status']) as Map? ?? const {};
-        final statusType = (statusMap['type'] as Map?) ?? const {};
+        final rawStatus = comp['status'] ?? ev['status'];
+        final statusMap = rawStatus is Map ? rawStatus : const {};
+        final statusType =
+            statusMap['type'] is Map ? statusMap['type'] as Map : const {};
         final state = (statusType['state'] ?? 'pre').toString().toLowerCase();
         final completed = statusType['completed'] == true;
         final shortDetail =
@@ -2233,7 +2254,8 @@ class FloxSportsService {
         }
 
         // Broadcasts
-        final broadcasts = (comp['broadcasts'] as List?) ?? const [];
+        final broadcasts =
+            comp['broadcasts'] is List ? comp['broadcasts'] as List : const [];
         final broadcastNames = <String>[];
         for (final b in broadcasts) {
           if (b is Map && b['names'] is List) {
@@ -2246,7 +2268,8 @@ class FloxSportsService {
           }
         }
 
-        final competitors = (comp['competitors'] as List?) ?? const [];
+        final competitors =
+            comp['competitors'] is List ? comp['competitors'] as List : const [];
         String homeTeam = '';
         String awayTeam = '';
         String homeBadge = '';
@@ -2265,7 +2288,8 @@ class FloxSportsService {
         for (final c in competitors) {
           if (c is! Map) continue;
           final side = (c['homeAway'] ?? '').toString().toLowerCase();
-          final team = (c['team'] as Map?) ?? (c['athlete'] as Map?) ?? const {};
+          final rawTeam = c['team'] ?? c['athlete'];
+          final team = rawTeam is Map ? rawTeam : const {};
           final tId = (team['id'] ?? c['id'] ?? '').toString().trim();
           final tName = (team['shortDisplayName'] ??
                   team['displayName'] ??
@@ -2280,7 +2304,7 @@ class FloxSportsService {
           final altColor = (team['alternateColor'] ?? '').toString().trim();
 
           String recordStr = '';
-          final records = c['records'] as List?;
+          final records = c['records'] is List ? c['records'] as List : null;
           if (records != null && records.isNotEmpty && records.first is Map) {
             recordStr = (records.first['summary'] ?? '').toString().trim();
           }
@@ -2400,6 +2424,6 @@ class FloxSportsService {
       'Nov',
       'Dec',
     ];
-    return '${months[dt.month - 1]} ${dt.day} • $hh:$mm';
+    return '${months[(dt.month - 1).clamp(0, 11)]} ${dt.day} • $hh:$mm';
   }
 }

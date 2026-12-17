@@ -161,6 +161,8 @@ class _TeamLogoWidgetState extends State<TeamLogoWidget> {
                 effectiveUrl,
                 key: ValueKey(effectiveUrl),
                 fit: BoxFit.contain,
+                cacheWidth: (widget.size * 2.5).round().clamp(96, 320),
+                cacheHeight: (widget.size * 2.5).round().clamp(96, 320),
                 errorBuilder: (_, _, _) {
                   _handleImageError();
                   return _buildCrestBadge(secondary);
@@ -494,20 +496,21 @@ class _LeagueLogoWidgetState extends State<LeagueLogoWidget> {
   Widget build(BuildContext context) {
     final effectiveUrl = _effectiveUrl();
     final mono = _monogramFor(widget.leagueId, widget.leagueLabel);
+    final cachePx = (widget.size * 3).round().clamp(64, 192);
 
     return Container(
       width: widget.size,
       height: widget.size,
-      padding: const EdgeInsets.all(3),
+      padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
         color: effectiveUrl.isNotEmpty && !_failedAll
-            ? Colors.white.withValues(alpha: widget.selected ? 0.94 : 0.84)
+            ? Colors.white.withValues(alpha: widget.selected ? 0.14 : 0.08)
             : mono.bg,
-        borderRadius: BorderRadius.circular(7),
+        borderRadius: BorderRadius.circular(8),
         border: Border.all(
           color: widget.selected
               ? const Color(0xFF00E5FF)
-              : Colors.white.withValues(alpha: 0.22),
+              : Colors.white.withValues(alpha: 0.18),
           width: widget.selected ? 1.3 : 0.8,
         ),
       ),
@@ -516,6 +519,8 @@ class _LeagueLogoWidgetState extends State<LeagueLogoWidget> {
               effectiveUrl,
               key: ValueKey('league_logo_${widget.leagueId}_$effectiveUrl'),
               fit: BoxFit.contain,
+              cacheWidth: cachePx,
+              cacheHeight: cachePx,
               filterQuality: FilterQuality.medium,
               errorBuilder: (_, _, _) {
                 _handleImageError();

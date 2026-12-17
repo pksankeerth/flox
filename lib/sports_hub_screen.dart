@@ -40,6 +40,8 @@ class _FloxSportsHubScreenState extends State<FloxSportsHubScreen>
   String _selectedTimeWindow = 'today'; // 'today', 'tomorrow', 'week', 'live'
   bool _mobileRailExpanded = false;
   bool _isRefreshing = false;
+  bool _refreshInFlight = false;
+  bool _lastRefreshFailed = false;
   String _lastUpdatedLabel = '';
 
   List<SportsFixture> _allFixtures = const [];
@@ -51,6 +53,9 @@ class _FloxSportsHubScreenState extends State<FloxSportsHubScreen>
 
   final FocusNode _firstCountryFocus =
       FocusNode(debugLabel: 'sports_first_country');
+  final ScrollController _railScrollController = ScrollController();
+  final ScrollController _gridScrollController = ScrollController();
+  final ScrollController _timeTabsScrollController = ScrollController();
 
   @override
   void initState() {
@@ -81,36 +86,49 @@ class _FloxSportsHubScreenState extends State<FloxSportsHubScreen>
     _clockTick.dispose();
     _pulseController.dispose();
     _firstCountryFocus.dispose();
+    _railScrollController.dispose();
+    _gridScrollController.dispose();
+    _timeTabsScrollController.dispose();
     super.dispose();
+  }
+
+  void _safeJumpToTop(ScrollController controller) {
+    if (!mounted || !controller.hasClients) return;
+    if (!controller.position.hasContentDimensions) return;
+    controller.jumpTo(0);
   }
 
   Future<void> _loadFromCacheThenRefresh() async {
     final cached = await FloxSportsService.instance.queryAllCachedFixtures();
-    if (mounted && cached.isNotEmpty) {
+    if (!mounted) return;
+    if (cached.isNotEmpty) {
       setState(() => _allFixtures = cached);
     }
     await _refreshScoreboards();
   }
 
   Future<void> _refreshScoreboards({bool silent = false}) async {
-    if (_isRefreshing) return;
+    if (_refreshInFlight) return;
+    _refreshInFlight = true;
     if (!silent && mounted) {
       setState(() => _isRefreshing = true);
     }
     try {
       await FloxSportsService.instance.refreshAllFixtures();
+      if (!mounted) return;
       final fresh = await FloxSportsService.instance.queryAllCachedFixtures();
-      if (mounted) {
-        final now = DateTime.now();
-        final hh = now.hour.toString().padLeft(2, '0');
-        final mm = now.minute.toString().padLeft(2, '0');
-        setState(() {
-          _allFixtures = fresh;
-          _lastUpdatedLabel = 'Updated $hh:$mm';
-        });
-      }
+      if (!mounted) return;
+      final now = DateTime.now();
+      final hh = now.hour.toString().padLeft(2, '0');
+      final mm = now.minute.toString().padLeft(2, '0');
+      setState(() {
+        _allFixtures = fresh;
+        _lastRefreshFailed = FloxSportsService.instance.lastRefreshFailed;
+        _lastUpdatedLabel = 'Updated $hh:$mm';
+      });
     } finally {
-      if (mounted && !silent) {
+      _refreshInFlight = false;
+      if (mounted && _isRefreshing) {
         setState(() => _isRefreshing = false);
       }
     }
@@ -121,7 +139,19 @@ class _FloxSportsHubScreenState extends State<FloxSportsHubScreen>
       case 'live':
         return f.isLive;
       case 'today':
-        return f.isLive || f.dateBucket == 'today';
+        if (f.isLive || f.dateBucket == 'today') return true;
+        if (f.dateBucket == 'tomorrow' &&
+            f.kickoffMs > 0 &&
+            f.countryCodes.contains('US')) {
+          final now = FloxNetworkTime.nowLocal;
+          final kickoff =
+              DateTime.fromMillisecondsSinceEpoch(f.kickoffMs).toLocal();
+          final diff = kickoff.difference(now);
+          if (!diff.isNegative && diff.inHours <= 18 && kickoff.hour < 12) {
+            return true;
+          }
+        }
+        return false;
       case 'tomorrow':
         return f.dateBucket == 'tomorrow';
       case 'week':
@@ -190,6 +220,7 @@ class _FloxSportsHubScreenState extends State<FloxSportsHubScreen>
   }
 
   Future<void> _openCountryModalPicker() async {
+    if (!mounted) return;
     const countries = <({String code, String label})>[
       (code: 'ALL', label: 'All Countries'),
       (code: 'US', label: 'United States (US)'),
@@ -215,10 +246,13 @@ class _FloxSportsHubScreenState extends State<FloxSportsHubScreen>
         _selectedCountry = chosen;
         _selectedLeagueKey = 'all';
       });
+      _safeJumpToTop(_gridScrollController);
+      _safeJumpToTop(_railScrollController);
     }
   }
 
   Future<void> _openLeagueModalPicker() async {
+    if (!mounted) return;
     final countryLeagues = SportsCatalog.leaguesForCountry(_selectedCountry);
     final chosen = await showFloxFilterBoxDialog<String>(
       context: context,
@@ -238,10 +272,12 @@ class _FloxSportsHubScreenState extends State<FloxSportsHubScreen>
     );
     if (chosen != null && chosen != _selectedLeagueKey && mounted) {
       setState(() => _selectedLeagueKey = chosen);
+      _safeJumpToTop(_gridScrollController);
     }
   }
 
   void _openMatchDetail(SportsFixture fixture) {
+    if (!mounted) return;
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => SportsMatchDetailScreen(fixture: fixture),
@@ -275,26 +311,37 @@ class _FloxSportsHubScreenState extends State<FloxSportsHubScreen>
   }
 
   Widget _buildTwoFrameLayout() {
-    return Row(
+    return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Left Frame (17% width)
+        _buildTopHeaderBar(isNarrow: false),
         Expanded(
-          flex: 17,
-          child: Container(
-            decoration: BoxDecoration(
-              color: _panelBg,
-              border: Border(
-                right: BorderSide(color: Colors.white.withValues(alpha: 0.08)),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Left Frame (17% width)
+              Expanded(
+                flex: 17,
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: _panelBg,
+                    border: Border(
+                      top: BorderSide(
+                          color: Colors.white.withValues(alpha: 0.08)),
+                      right: BorderSide(
+                          color: Colors.white.withValues(alpha: 0.08)),
+                    ),
+                  ),
+                  child: _buildLeftRailContent(),
+                ),
               ),
-            ),
-            child: _buildLeftRailContent(),
+              // Right Frame (83% width)
+              Expanded(
+                flex: 83,
+                child: _buildRightFrameContent(),
+              ),
+            ],
           ),
-        ),
-        // Right Frame (83% width)
-        Expanded(
-          flex: 83,
-          child: _buildRightFrameContent(isNarrow: false),
         ),
       ],
     );
@@ -317,7 +364,7 @@ class _FloxSportsHubScreenState extends State<FloxSportsHubScreen>
             child: _buildLeftRailContent(),
           ),
         Expanded(
-          child: _buildRightFrameContent(isNarrow: true),
+          child: _buildRightFrameContent(),
         ),
       ],
     );
@@ -330,46 +377,9 @@ class _FloxSportsHubScreenState extends State<FloxSportsHubScreen>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 14, 12, 8),
-          child: Row(
-            children: [
-              if (widget.onBackToChannels != null) ...[
-                FloxTvFocusable(
-                  onTap: widget.onBackToChannels,
-                  borderRadius: BorderRadius.circular(9),
-                  padding: const EdgeInsets.all(7),
-                  idleFillColor: Colors.white.withValues(alpha: 0.06),
-                  child: const Icon(
-                    Icons.arrow_back_rounded,
-                    color: Colors.white,
-                    size: 17,
-                  ),
-                ),
-                const SizedBox(width: 8),
-              ],
-              const Icon(Icons.bolt_rounded, color: _accentCyan, size: 19),
-              const SizedBox(width: 5),
-              const Expanded(
-                child: Text(
-                  'SPORTS HUB',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 14.5,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: 0.8,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-
         // 2x3 Country selector grid: Row 1 (ALL, US, UK), Row 2 (IN, AU, NL)
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          padding: const EdgeInsets.fromLTRB(10, 12, 10, 6),
           child: Column(
             children: [
               Row(
@@ -412,6 +422,8 @@ class _FloxSportsHubScreenState extends State<FloxSportsHubScreen>
 
         Expanded(
           child: ListView(
+            controller: _railScrollController,
+            cacheExtent: 240,
             padding: const EdgeInsets.fromLTRB(10, 2, 10, 16),
             children: [
               _leagueTile(
@@ -425,6 +437,7 @@ class _FloxSportsHubScreenState extends State<FloxSportsHubScreen>
                 final count = _countForLeague(lg.key);
                 final logoUrl = FloxSportsService.instance.leagueLogoUrl(lg.key);
                 return Padding(
+                  key: ValueKey('league_pad_${lg.key}'),
                   padding: const EdgeInsets.only(bottom: 6),
                   child: _leagueTile(
                     keyId: lg.key,
@@ -453,6 +466,8 @@ class _FloxSportsHubScreenState extends State<FloxSportsHubScreen>
             _selectedCountry = code;
             _selectedLeagueKey = 'all';
           });
+          _safeJumpToTop(_gridScrollController);
+          _safeJumpToTop(_railScrollController);
         },
         borderRadius: BorderRadius.circular(8),
         padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 7),
@@ -487,11 +502,13 @@ class _FloxSportsHubScreenState extends State<FloxSportsHubScreen>
   }) {
     final selected = _selectedLeagueKey == keyId;
     return FloxTvFocusable(
+      key: ValueKey('league_tile_$keyId'),
       onTap: () {
         setState(() {
           _selectedLeagueKey = keyId;
           _mobileRailExpanded = false;
         });
+        _safeJumpToTop(_gridScrollController);
       },
       borderRadius: BorderRadius.circular(11),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -556,9 +573,59 @@ class _FloxSportsHubScreenState extends State<FloxSportsHubScreen>
 
   Widget _buildTopHeaderBar({required bool isNarrow}) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(18, 14, 18, 10),
+      padding: EdgeInsets.fromLTRB(
+        isNarrow ? 14 : 18,
+        12,
+        isNarrow ? 14 : 18,
+        10,
+      ),
       child: Row(
         children: [
+          // Reserve space for the host shell's floating Menu pill (left: 32, ~90px wide + focus scale)
+          const SizedBox(width: 112),
+          const SizedBox(width: 12),
+          if (widget.onBackToChannels != null) ...[
+            FloxTvFocusable(
+              onTap: widget.onBackToChannels,
+              borderRadius: BorderRadius.circular(9),
+              padding: const EdgeInsets.all(7),
+              idleFillColor: Colors.white.withValues(alpha: 0.06),
+              idleBorderColor: Colors.white.withValues(alpha: 0.14),
+              focusBorderColor: _accentCyan,
+              child: const Icon(
+                Icons.arrow_back_rounded,
+                color: Colors.white,
+                size: 17,
+              ),
+            ),
+            const SizedBox(width: 12),
+          ],
+          if (!isNarrow) ...[
+            Flexible(
+              flex: 0,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.bolt_rounded, color: _accentCyan, size: 19),
+                  const SizedBox(width: 5),
+                  const Flexible(
+                    child: Text(
+                      'SPORTS HUB',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 0.8,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 14),
+          ],
           if (isNarrow) ...[
             FloxTvFocusable(
               onTap: () =>
@@ -589,6 +656,7 @@ class _FloxSportsHubScreenState extends State<FloxSportsHubScreen>
           // Time-window tabs: Today | Tomorrow | This Week | Live Now
           Expanded(
             child: SingleChildScrollView(
+              controller: _timeTabsScrollController,
               scrollDirection: Axis.horizontal,
               child: Row(
                 children: _timeWindows.map((tw) {
@@ -598,8 +666,10 @@ class _FloxSportsHubScreenState extends State<FloxSportsHubScreen>
                   return Padding(
                     padding: const EdgeInsets.only(right: 8),
                     child: FloxTvFocusable(
-                      onTap: () =>
-                          setState(() => _selectedTimeWindow = tw.id),
+                      onTap: () {
+                        setState(() => _selectedTimeWindow = tw.id);
+                        _safeJumpToTop(_gridScrollController);
+                      },
                       borderRadius: BorderRadius.circular(10),
                       padding: const EdgeInsets.symmetric(
                           horizontal: 14, vertical: 8),
@@ -735,15 +805,14 @@ class _FloxSportsHubScreenState extends State<FloxSportsHubScreen>
     );
   }
 
-  Widget _buildRightFrameContent({required bool isNarrow}) {
+  Widget _buildRightFrameContent() {
     final fixtures = _visibleFixtures;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (!isNarrow) _buildTopHeaderBar(isNarrow: false),
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 2),
+          padding: const EdgeInsets.fromLTRB(20, 10, 20, 2),
           child: Row(
             children: [
               Text(
@@ -772,6 +841,8 @@ class _FloxSportsHubScreenState extends State<FloxSportsHubScreen>
           child: fixtures.isEmpty
               ? _buildEmptyState()
               : GridView.builder(
+                  controller: _gridScrollController,
+                  cacheExtent: 320,
                   padding: const EdgeInsets.fromLTRB(18, 6, 18, 24),
                   gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
                     maxCrossAxisExtent: 380,
@@ -781,11 +852,16 @@ class _FloxSportsHubScreenState extends State<FloxSportsHubScreen>
                   ),
                   itemCount: fixtures.length,
                   itemBuilder: (context, index) {
+                    if (index < 0 || index >= fixtures.length) {
+                      return const SizedBox.shrink();
+                    }
+                    final fixture = fixtures[index];
                     return _SportsMatchPosterCard(
-                      fixture: fixtures[index],
+                      key: ValueKey(fixture.id),
+                      fixture: fixture,
                       clockTick: _clockTick,
                       pulseAnimation: _pulseController,
-                      onTap: () => _openMatchDetail(fixtures[index]),
+                      onTap: () => _openMatchDetail(fixture),
                     );
                   },
                 ),
@@ -795,20 +871,32 @@ class _FloxSportsHubScreenState extends State<FloxSportsHubScreen>
   }
 
   Widget _buildEmptyState() {
+    final String message;
+    if (_isRefreshing) {
+      message = 'Fetching live ESPN schedules...';
+    } else if (_lastRefreshFailed) {
+      message = 'Unable to load schedules — press OK to retry';
+    } else if (_selectedTimeWindow == 'today') {
+      message = 'No matches scheduled today — try Tomorrow or This Week';
+    } else {
+      message = 'No fixtures found for this filter.';
+    }
+
     return Center(
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(
-            Icons.sports_score_rounded,
+            _lastRefreshFailed && !_isRefreshing
+                ? Icons.cloud_off_rounded
+                : Icons.sports_score_rounded,
             size: 46,
             color: Colors.white.withValues(alpha: 0.28),
           ),
           const SizedBox(height: 12),
           Text(
-            _isRefreshing
-                ? 'Fetching live ESPN schedules...'
-                : 'No fixtures found for this filter.',
+            message,
+            textAlign: TextAlign.center,
             style: TextStyle(
               color: Colors.white.withValues(alpha: 0.72),
               fontSize: 14.5,
@@ -816,23 +904,65 @@ class _FloxSportsHubScreenState extends State<FloxSportsHubScreen>
             ),
           ),
           const SizedBox(height: 14),
-          FloxTvFocusable(
-            onTap: () => setState(() {
-              _selectedLeagueKey = 'all';
-              _selectedTimeWindow = 'week';
-            }),
-            borderRadius: BorderRadius.circular(10),
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
-            idleFillColor: _accentCyan.withValues(alpha: 0.16),
-            idleBorderColor: _accentCyan.withValues(alpha: 0.6),
-            child: const Text(
-              'Show This Week',
-              style: TextStyle(
-                color: _accentCyan,
-                fontWeight: FontWeight.w800,
-                fontSize: 13,
+          Wrap(
+            spacing: 10,
+            runSpacing: 8,
+            alignment: WrapAlignment.center,
+            children: [
+              if (_lastRefreshFailed && !_isRefreshing)
+                FloxTvFocusable(
+                  onTap: () => _refreshScoreboards(),
+                  borderRadius: BorderRadius.circular(10),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+                  idleFillColor: _accentCyan.withValues(alpha: 0.16),
+                  idleBorderColor: _accentCyan.withValues(alpha: 0.6),
+                  child: const Text(
+                    'Retry',
+                    style: TextStyle(
+                      color: _accentCyan,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 13,
+                    ),
+                  ),
+                ),
+              if (!_lastRefreshFailed && _selectedTimeWindow == 'today')
+                FloxTvFocusable(
+                  onTap: () => setState(() => _selectedTimeWindow = 'tomorrow'),
+                  borderRadius: BorderRadius.circular(10),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+                  idleFillColor: Colors.white.withValues(alpha: 0.08),
+                  idleBorderColor: Colors.white.withValues(alpha: 0.22),
+                  child: const Text(
+                    'Show Tomorrow',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 13,
+                    ),
+                  ),
+                ),
+              FloxTvFocusable(
+                onTap: () => setState(() {
+                  _selectedLeagueKey = 'all';
+                  _selectedTimeWindow = 'week';
+                }),
+                borderRadius: BorderRadius.circular(10),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+                idleFillColor: _accentCyan.withValues(alpha: 0.16),
+                idleBorderColor: _accentCyan.withValues(alpha: 0.6),
+                child: const Text(
+                  'Show This Week',
+                  style: TextStyle(
+                    color: _accentCyan,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 13,
+                  ),
+                ),
               ),
-            ),
+            ],
           ),
         ],
       ),
@@ -847,6 +977,7 @@ class _SportsMatchPosterCard extends StatelessWidget {
   final VoidCallback onTap;
 
   const _SportsMatchPosterCard({
+    super.key,
     required this.fixture,
     required this.clockTick,
     required this.pulseAnimation,

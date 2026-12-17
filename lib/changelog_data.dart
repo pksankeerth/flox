@@ -13,6 +13,17 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.2.53',
+      title: 'Wave 17 SportsHub Crash Fix, Header Overlap, Global League Emblems & Empty-Count Diagnostics',
+      changes: [
+        'Fixed ESPN scoreboard HTTP 400 Bad Request failures by removing unsupported ?dates= range query parameters, restoring live and upcoming fixtures for NFL, NBA, MLB, NHL, MLS, and global leagues',
+        'Added cross-timezone US evening slate matching for Today and clear empty-state diagnostics distinguishing feed fetch failures (with Retry) from off-season/no-games-today',
+        'Replaced broken 404 league logo fallback URLs with verified ESPN CDN emblems and replaced the harsh white UFC tile with a subtle dark translucent badge with bounded image memory caching',
+        'Moved the SportsHub Back button and SPORTS HUB title into a full-width top header row with reserved Menu pill clearance so top-left controls never overlap',
+        'Hardened SportsHub Fire TV stability with ScrollController content-dimension guards, lazy-list cacheExtent and ValueKeys, mounted/async guards, and null-safe ESPN JSON parsing',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.2.52',
       title: 'Wave 16 Settings Cleanup, About/Nav Crash Fix & Auto-Hide Hint Bar',
       changes: [

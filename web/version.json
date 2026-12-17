@@ -1,11 +1,11 @@
 {
   "app_name": "FLOX",
-  "version": "1.2.52",
-  "build_number": "81",
-  "buildNumber": 81,
+  "version": "1.2.53",
+  "build_number": "82",
+  "buildNumber": 82,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.52+81/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.52+81/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.52+81/app-release.apk",
-  "notes": "v1.2.52+81: Wave 16 Settings Cleanup & Auto-Hide Hint Bar: Removed the duplicate Addons category/pane and local footer bar from Settings, hardened Settings About/nav focus & index bounds to fix TV navigation crashes, and fixed the global FloxBottomHintBar to auto-hide after 4s of inactivity and collapse cleanly when hidden."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.53+82/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.53+82/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.53+82/app-release.apk",
+  "notes": "v1.2.53+82: Wave 17 SportsHub Crash Fix, Header Overlap, Global League Emblems & Empty-Count Diagnostics: Fixed ESPN scoreboard 400 Bad Request by removing unsupported date-range query params, added US cross-timezone Today slate matching and feed-error diagnostics, replaced broken 404 league logo URLs with verified ESPN CDN emblems on a subtle dark translucent badge, separated the top-left Menu/Back/SPORTS HUB header to eliminate overlap, and hardened SportsHub focus/scroll/async/JSON crash guards."
 }
