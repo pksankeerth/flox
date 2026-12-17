@@ -13,6 +13,15 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.2.55',
+      title: 'Wave 19 Home Screen Single-Row Top Bar Standardization',
+      changes: [
+        'Collapsed the 2-row Home header into a single standardized horizontal top bar (Menu, Settings, Reorder Rows, and Category dropdown pill) flush at the top safe edge',
+        'Wired the Category dropdown pill (<Selected Category> ▾) to the shared FloxFilterBoxDialog modal (All, Movies, Series, Soap, Shows) with D-pad Up/Down/OK/Back navigation and focus restoration',
+        'Reclaimed vertical space previously used by the second pill row for the Hero banner and update banner, and guarded all top-bar FocusNode requests',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.2.54',
       title: 'Wave 18 Shared Compact 3-Button Action Row (Favorite, Play/Live Waveform, Fullscreen)',
       changes: [

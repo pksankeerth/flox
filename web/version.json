@@ -1,11 +1,11 @@
 {
   "app_name": "FLOX",
-  "version": "1.2.54",
-  "build_number": "83",
-  "buildNumber": 83,
+  "version": "1.2.55",
+  "build_number": "84",
+  "buildNumber": 84,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.54+83/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.54+83/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.54+83/app-release.apk",
-  "notes": "v1.2.54+83: Wave 18 Shared Compact 3-Button Action Row (Favorite, Play/Live Waveform, Fullscreen): Unified a sleek translucent 3-button action capsule across IPTV / FLOX LIVE and SportsHub Match Detail, added a lightweight animated live waveform indicator when previewing, freed horizontal space for long channel names in IPTV, and synced Match Detail Favorites directly with IPTV Favorites."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.55+84/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.55+84/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.55+84/app-release.apk",
+  "notes": "v1.2.55+84: Wave 19 Home Screen Single-Row Top Bar Standardization: Collapsed the 2-row Home header into a single horizontal top bar (Menu, Settings, Reorder Rows, and Category dropdown pill), wired the Category dropdown to the shared FloxFilterBoxDialog modal (All, Movies, Series, Soap, Shows) with D-pad focus restoration, and reclaimed vertical hero space."
 }

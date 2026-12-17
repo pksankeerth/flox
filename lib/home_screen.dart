@@ -33,6 +33,7 @@ import 'sports_hub_screen.dart';
 import 'trailer_player_screen.dart';
 import 'tv_focus.dart';
 import 'watchlist_screen.dart';
+import 'widgets/flox_filter_box_dialog.dart';
 import 'widgets/flox_poster_action_menu.dart';
 import 'widgets/flox_poster_artwork.dart';
 
@@ -157,6 +158,10 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
       FocusNode(debugLabel: 'home_settings_pill');
   final FocusNode _homeReorderPillNode =
       FocusNode(debugLabel: 'home_reorder_pill');
+  final FocusNode _homeCategoryPillNode =
+      FocusNode(debugLabel: 'home_category_pill');
+  final FocusNode _homeChangelogPillNode =
+      FocusNode(debugLabel: 'home_changelog_pill');
   final FocusNode _updateBannerPrimaryNode =
       FocusNode(debugLabel: 'home_update_banner_primary');
   final FocusNode _heroPlayNode = FocusNode(debugLabel: 'hero_play');
@@ -170,8 +175,6 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
       FocusNode(debugLabel: 'home_world_ott_first');
   final FocusNode _genresFirstNode =
       FocusNode(debugLabel: 'home_genres_first');
-  final FocusNode _homeCategoryFirstNode =
-      FocusNode(debugLabel: 'home_category_first');
   final Map<String, Map<int, FocusNode>> _rowCardNodes = {};
   final Map<String, GlobalKey> _rowContainerKeys = {};
   final Map<String, int> _lastColByRow = {};
@@ -285,7 +288,8 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
     _homeMenuPillNode.dispose();
     _homeSettingsPillNode.dispose();
     _homeReorderPillNode.dispose();
-    _homeCategoryFirstNode.dispose();
+    _homeCategoryPillNode.dispose();
+    _homeChangelogPillNode.dispose();
     _updateBannerPrimaryNode.dispose();
     _heroPlayNode.dispose();
     _heroStreamsNode.dispose();
@@ -316,37 +320,16 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
     }
   }
 
-  void _moveUpToHeaderActions() {
-    _scrollHomeToTop();
+  void _focusTopBarNode(FocusNode node) {
     if (!mounted || isMenuOpen) return;
-    if (_homeMenuPillNode.canRequestFocus) {
-      _homeMenuPillNode.requestFocus();
+    if (node.context != null && node.canRequestFocus) {
+      node.requestFocus();
     }
   }
 
   void _moveUpToTopNav() {
     _scrollHomeToTop();
-    if (!mounted || isMenuOpen) return;
-    if (selectedMenuIndex == 1 && _homeCategoryFirstNode.canRequestFocus) {
-      _homeCategoryFirstNode.requestFocus();
-    } else if (_homeMenuPillNode.canRequestFocus) {
-      _homeMenuPillNode.requestFocus();
-    }
-  }
-
-  void _moveDownFromCategoryPills() {
-    _scrollHomeToTop();
-    if (!mounted || isMenuOpen) return;
-    if (UpdateService.instance.shouldShowBanner &&
-        _updateBannerPrimaryNode.canRequestFocus) {
-      _updateBannerPrimaryNode.requestFocus();
-    } else if (heroItems.isNotEmpty && _heroPlayNode.canRequestFocus) {
-      _heroPlayNode.requestFocus();
-    } else if (_firstCatalogCardNode.canRequestFocus) {
-      _firstCatalogCardNode.requestFocus();
-    } else {
-      FocusScope.of(context).focusInDirection(TraversalDirection.down);
-    }
+    _focusTopBarNode(_homeMenuPillNode);
   }
 
   void _moveDownFromTopNav() {
@@ -358,11 +341,20 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
     }
     _scrollHomeToTop();
     if (!mounted || isMenuOpen) return;
-    if (_homeCategoryFirstNode.canRequestFocus) {
-      _homeCategoryFirstNode.requestFocus();
-      return;
+    if (UpdateService.instance.shouldShowBanner &&
+        _updateBannerPrimaryNode.context != null &&
+        _updateBannerPrimaryNode.canRequestFocus) {
+      _updateBannerPrimaryNode.requestFocus();
+    } else if (heroItems.isNotEmpty &&
+        _heroPlayNode.context != null &&
+        _heroPlayNode.canRequestFocus) {
+      _heroPlayNode.requestFocus();
+    } else if (_firstCatalogCardNode.context != null &&
+        _firstCatalogCardNode.canRequestFocus) {
+      _firstCatalogCardNode.requestFocus();
+    } else {
+      FocusScope.of(context).focusInDirection(TraversalDirection.down);
     }
-    _moveDownFromCategoryPills();
   }
 
   void _handleUpFromFirstRow() {
@@ -1195,82 +1187,28 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
     });
   }
 
-  Widget _buildHomeCategoryPills({
-    EdgeInsetsGeometry padding = const EdgeInsets.fromLTRB(44, 16, 44, 4),
-  }) {
-    final cats = FloxMediaCategory.values;
-    return Padding(
-      padding: padding,
-      child: FocusTraversalGroup(
-        policy: OrderedTraversalPolicy(),
-        child: Wrap(
-          spacing: 10,
-          runSpacing: 8,
-          children: [
-            for (int i = 0; i < cats.length; i++)
-              Builder(
-                builder: (context) {
-                  final cat = cats[i];
-                  final selected = _homeCategory == cat;
-                  return FloxTvFocusable(
-                    focusNode: i == 0 ? _homeCategoryFirstNode : null,
-                    onTap: () {
-                      if (_homeCategory == cat) return;
-                      setState(() => _homeCategory = cat);
-                    },
-                    onKeyEvent: (_, event) {
-                      if (event is! KeyDownEvent) return KeyEventResult.ignored;
-                      if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
-                        _moveUpToHeaderActions();
-                        return KeyEventResult.handled;
-                      }
-                      if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
-                        _moveDownFromCategoryPills();
-                        return KeyEventResult.handled;
-                      }
-                      return KeyEventResult.ignored;
-                    },
-                    builder: (context, focused) {
-                      return AnimatedContainer(
-                        duration: const Duration(milliseconds: 120),
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 14, vertical: 7),
-                        decoration: BoxDecoration(
-                          color: selected
-                              ? _tvAccent.withValues(alpha: 0.22)
-                              : focused
-                                  ? Colors.white.withValues(alpha: 0.14)
-                                  : const Color(0xCC111827),
-                          borderRadius: BorderRadius.circular(999),
-                          border: Border.all(
-                            color: focused
-                                ? Colors.white
-                                : selected
-                                    ? _tvAccent
-                                    : Colors.white.withValues(alpha: 0.16),
-                            width: focused ? 2 : 1,
-                          ),
-                        ),
-                        child: Text(
-                          cat.label,
-                          style: TextStyle(
-                            color: selected || focused
-                                ? Colors.white
-                                : Colors.white70,
-                            fontSize: 12.5,
-                            fontWeight:
-                                selected ? FontWeight.w800 : FontWeight.w600,
-                          ),
-                        ),
-                      );
-                    },
-                  );
-                },
-              ),
-          ],
-        ),
-      ),
+  Future<void> _openHomeCategoryDialog() async {
+    final chosen = await showFloxFilterBoxDialog<FloxMediaCategory>(
+      context: context,
+      title: 'Category',
+      currentValue: _homeCategory,
+      returnFocusNode: _homeCategoryPillNode,
+      options: [
+        for (final cat in FloxMediaCategory.values)
+          FloxFilterBoxOption<FloxMediaCategory>(
+            value: cat,
+            label: cat.label,
+          ),
+      ],
     );
+    if (!mounted) return;
+    if (chosen != null && chosen != _homeCategory) {
+      setState(() => _homeCategory = chosen);
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || isMenuOpen || selectedMenuIndex != 1) return;
+      _focusTopBarNode(_homeCategoryPillNode);
+    });
   }
 
   Future<List<_CinemetaItem>> fetchCinemetaList(
@@ -1573,155 +1511,183 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
               Positioned(
                 top: MediaQuery.viewPaddingOf(context).top + 10,
                 left: 32,
-                child: FocusTraversalOrder(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: (MediaQuery.sizeOf(context).width -
+                            (selectedMenuIndex == 1 ? 220 : 64))
+                        .clamp(240.0, 960.0),
+                  ),
+                  child: FocusTraversalOrder(
                     order: const NumericFocusOrder(0),
                     child: FocusTraversalGroup(
                       policy: OrderedTraversalPolicy(),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                          FocusTraversalOrder(
-                            order: const NumericFocusOrder(0),
-                            child: _FloatingPillButton(
-                              focusNode: _homeMenuPillNode,
-                              icon: Icons.menu_rounded,
-                              tooltip: 'Menu',
-                              alwaysShowLabel: true,
-                              onTap: _openMenuDrawer,
-                              onMoveLeft: _openMenuDrawer,
-                              onMoveRight: selectedMenuIndex == 1
-                                  ? () {
-                                      if (_homeSettingsPillNode
-                                          .canRequestFocus) {
-                                        _homeSettingsPillNode.requestFocus();
-                                      }
-                                    }
-                                  : () => FocusScope.of(context)
-                                      .focusInDirection(
-                                          TraversalDirection.right),
-                              onMoveDown: _moveDownFromTopNav,
-                            ),
-                          ),
-                          if (selectedMenuIndex == 1) ...[
-                            const SizedBox(width: 10),
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        clipBehavior: Clip.none,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
                             FocusTraversalOrder(
-                              order: const NumericFocusOrder(1),
-                              child: ListenableBuilder(
-                                listenable: UpdateService.instance,
-                                builder: (_, _) => _FloatingPillButton(
-                                  focusNode: _homeSettingsPillNode,
-                                  icon: Icons.settings_rounded,
-                                  tooltip: 'Settings',
-                                  alwaysShowLabel: true,
-                                  showUpdateBadge:
-                                      UpdateService.instance.hasUpdate,
-                                  onTap: () => _selectMenuIndex(7),
-                                  onMoveLeft: () {
-                                    if (_homeMenuPillNode.canRequestFocus) {
-                                      _homeMenuPillNode.requestFocus();
-                                    }
-                                  },
-                                  onMoveRight: () {
-                                    if (_homeReorderPillNode.canRequestFocus) {
-                                      _homeReorderPillNode.requestFocus();
-                                    }
-                                  },
-                                  onMoveDown: _moveDownFromTopNav,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            FocusTraversalOrder(
-                              order: const NumericFocusOrder(2),
+                              order: const NumericFocusOrder(0),
                               child: _FloatingPillButton(
-                                focusNode: _homeReorderPillNode,
-                                icon: Icons.swap_vert_rounded,
-                                tooltip: 'Reorder Rows',
+                                focusNode: _homeMenuPillNode,
+                                icon: Icons.menu_rounded,
+                                tooltip: 'Menu',
                                 alwaysShowLabel: true,
-                                onTap: _openReorderHomeRowsDialog,
-                                onMoveLeft: () {
-                                  if (_homeSettingsPillNode.canRequestFocus) {
-                                    _homeSettingsPillNode.requestFocus();
-                                  }
-                                },
+                                onTap: _openMenuDrawer,
+                                onMoveLeft: _openMenuDrawer,
+                                onMoveRight: selectedMenuIndex == 1
+                                    ? () => _focusTopBarNode(
+                                        _homeSettingsPillNode)
+                                    : () => FocusScope.of(context)
+                                        .focusInDirection(
+                                            TraversalDirection.right),
                                 onMoveDown: _moveDownFromTopNav,
                               ),
                             ),
-                            if (kIsWeb) ...[
-                              const SizedBox(width: 10),
-                              ValueListenableBuilder<FloxAppVersionInfo>(
-                                valueListenable:
-                                    FloxVersionService.instance.versionNotifier,
-                                builder: (_, verInfo, _) => FloxTvFocusable(
-                                  borderRadius: BorderRadius.circular(20),
-                                  onTap: () => FloxVersionService.showChangelogModal(
-                                    context,
-                                  ),
-                                  onKeyEvent: (_, event) {
-                                    if (event is KeyDownEvent &&
-                                        event.logicalKey ==
-                                            LogicalKeyboardKey.arrowDown) {
-                                      _moveDownFromTopNav();
-                                      return KeyEventResult.handled;
-                                    }
-                                    return KeyEventResult.ignored;
-                                  },
-                                  builder: (_, focused) => Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 12,
-                                      vertical: 7,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: focused
-                                          ? _tvFocusFill
-                                          : const Color(0xCC111622),
-                                      borderRadius: BorderRadius.circular(20),
-                                      border: Border.all(
-                                        color: focused
-                                            ? _tvAccent
-                                            : const Color(0xFF34D399)
-                                                .withValues(alpha: 0.45),
-                                      ),
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        const Icon(
-                                          Icons.new_releases_outlined,
-                                          size: 14,
-                                          color: Color(0xFF34D399),
-                                        ),
-                                        const SizedBox(width: 6),
-                                        Text(
-                                          '${verInfo.versionTag} • Changelog',
-                                          style: const TextStyle(
-                                            color: Color(0xFF34D399),
-                                            fontSize: FloxTypography.subtitleSize,
-                                            fontWeight: FontWeight.w800,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
+                            if (selectedMenuIndex == 1) ...[
+                              const SizedBox(width: 12),
+                              FocusTraversalOrder(
+                                order: const NumericFocusOrder(1),
+                                child: ListenableBuilder(
+                                  listenable: UpdateService.instance,
+                                  builder: (_, _) => _FloatingPillButton(
+                                    focusNode: _homeSettingsPillNode,
+                                    icon: Icons.settings_rounded,
+                                    tooltip: 'Settings',
+                                    alwaysShowLabel: true,
+                                    showUpdateBadge:
+                                        UpdateService.instance.hasUpdate,
+                                    onTap: () => _selectMenuIndex(7),
+                                    onMoveLeft: () =>
+                                        _focusTopBarNode(_homeMenuPillNode),
+                                    onMoveRight: () =>
+                                        _focusTopBarNode(_homeReorderPillNode),
+                                    onMoveDown: _moveDownFromTopNav,
                                   ),
                                 ),
                               ),
+                              const SizedBox(width: 12),
+                              FocusTraversalOrder(
+                                order: const NumericFocusOrder(2),
+                                child: _FloatingPillButton(
+                                  focusNode: _homeReorderPillNode,
+                                  icon: Icons.swap_vert_rounded,
+                                  tooltip: 'Reorder Rows',
+                                  alwaysShowLabel: true,
+                                  onTap: _openReorderHomeRowsDialog,
+                                  onMoveLeft: () =>
+                                      _focusTopBarNode(_homeSettingsPillNode),
+                                  onMoveRight: () =>
+                                      _focusTopBarNode(_homeCategoryPillNode),
+                                  onMoveDown: _moveDownFromTopNav,
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              FocusTraversalOrder(
+                                order: const NumericFocusOrder(3),
+                                child: _FloatingPillButton(
+                                  focusNode: _homeCategoryPillNode,
+                                  icon: Icons.filter_list_rounded,
+                                  tooltip: _homeCategory.label,
+                                  trailingIcon:
+                                      Icons.keyboard_arrow_down_rounded,
+                                  alwaysShowLabel: true,
+                                  isHighlighted:
+                                      _homeCategory != FloxMediaCategory.all,
+                                  onTap: _openHomeCategoryDialog,
+                                  onMoveLeft: () =>
+                                      _focusTopBarNode(_homeReorderPillNode),
+                                  onMoveRight: kIsWeb
+                                      ? () => _focusTopBarNode(
+                                          _homeChangelogPillNode)
+                                      : null,
+                                  onMoveDown: _moveDownFromTopNav,
+                                ),
+                              ),
+                              if (kIsWeb) ...[
+                                const SizedBox(width: 12),
+                                FocusTraversalOrder(
+                                  order: const NumericFocusOrder(4),
+                                  child: ValueListenableBuilder<
+                                      FloxAppVersionInfo>(
+                                    valueListenable: FloxVersionService
+                                        .instance.versionNotifier,
+                                    builder: (_, verInfo, _) => FloxTvFocusable(
+                                      focusNode: _homeChangelogPillNode,
+                                      borderRadius: BorderRadius.circular(20),
+                                      onTap: () =>
+                                          FloxVersionService.showChangelogModal(
+                                        context,
+                                      ),
+                                      onKeyEvent: (_, event) {
+                                        if (event is KeyDownEvent &&
+                                            event.logicalKey ==
+                                                LogicalKeyboardKey.arrowLeft) {
+                                          _focusTopBarNode(
+                                              _homeCategoryPillNode);
+                                          return KeyEventResult.handled;
+                                        }
+                                        if (event is KeyDownEvent &&
+                                            event.logicalKey ==
+                                                LogicalKeyboardKey.arrowDown) {
+                                          _moveDownFromTopNav();
+                                          return KeyEventResult.handled;
+                                        }
+                                        return KeyEventResult.ignored;
+                                      },
+                                      builder: (_, focused) => Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 12,
+                                          vertical: 8,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: focused
+                                              ? _tvFocusFill
+                                              : const Color(0xCC111622),
+                                          borderRadius:
+                                              BorderRadius.circular(20),
+                                          border: Border.all(
+                                            color: focused
+                                                ? _tvAccent
+                                                : const Color(0xFF34D399)
+                                                    .withValues(alpha: 0.45),
+                                            width: focused ? 1.8 : 1.0,
+                                          ),
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            const Icon(
+                                              Icons.new_releases_outlined,
+                                              size: 16,
+                                              color: Color(0xFF34D399),
+                                            ),
+                                            const SizedBox(width: 6),
+                                            Text(
+                                              '${verInfo.versionTag} • Changelog',
+                                              style: const TextStyle(
+                                                color: Color(0xFF34D399),
+                                                fontSize:
+                                                    FloxTypography.subtitleSize,
+                                                fontWeight: FontWeight.w800,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ],
                           ],
-                          ],
-                          ),
-                          if (selectedMenuIndex == 1) ...[
-                            const SizedBox(height: 8),
-                            _buildHomeCategoryPills(padding: EdgeInsets.zero),
-                          ],
-                        ],
+                        ),
                       ),
                     ),
                   ),
                 ),
+              ),
             if (!isMenuOpen &&
                 selectedMenuIndex != 1 &&
                 selectedMenuIndex != 3 &&
@@ -1928,7 +1894,7 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
                   child: _WelcomeGreeting(name: profileDisplayName),
                 ),
                 Positioned(
-                  top: topSafeInset + 100,
+                  top: topSafeInset + 60,
                   left: 32,
                   right: 32,
                   child: _HomeUpdateBanner(
@@ -1950,7 +1916,7 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
                   child: Padding(
                     padding: EdgeInsets.fromLTRB(
                       44,
-                      topSafeInset + 96,
+                      topSafeInset + 56,
                       44,
                       20,
                     ),
@@ -3888,9 +3854,11 @@ class _HomePosterCardState extends State<_HomePosterCard> {
 class _FloatingPillButton extends StatefulWidget {
   final FocusNode? focusNode;
   final IconData icon;
+  final IconData? trailingIcon;
   final String tooltip;
   final bool alwaysShowLabel;
   final bool showUpdateBadge;
+  final bool isHighlighted;
   final VoidCallback onTap;
   final VoidCallback? onMoveLeft;
   final VoidCallback? onMoveRight;
@@ -3899,9 +3867,11 @@ class _FloatingPillButton extends StatefulWidget {
   const _FloatingPillButton({
     this.focusNode,
     required this.icon,
+    this.trailingIcon,
     required this.tooltip,
     this.alwaysShowLabel = false,
     this.showUpdateBadge = false,
+    this.isHighlighted = false,
     required this.onTap,
     this.onMoveLeft,
     this.onMoveRight,
@@ -3976,10 +3946,16 @@ class _FloatingPillButtonState extends State<_FloatingPillButton> {
                 decoration: BoxDecoration(
                   color: isFocused
                       ? const Color(0xFF162032)
-                      : const Color(0xFF141824).withValues(alpha: 0.88),
+                      : widget.isHighlighted
+                          ? accent.withValues(alpha: 0.16)
+                          : const Color(0xFF141824).withValues(alpha: 0.88),
                   borderRadius: BorderRadius.circular(20),
                   border: Border.all(
-                    color: isFocused ? accent : Colors.white24,
+                    color: isFocused
+                        ? accent
+                        : widget.isHighlighted
+                            ? accent.withValues(alpha: 0.65)
+                            : Colors.white24,
                     width: isFocused ? 1.8 : 1.0,
                   ),
                 ),
@@ -3989,17 +3965,33 @@ class _FloatingPillButtonState extends State<_FloatingPillButton> {
                     Icon(
                       widget.icon,
                       size: 16,
-                      color: isFocused ? accent : Colors.white,
+                      color: isFocused || widget.isHighlighted
+                          ? accent
+                          : Colors.white,
                     ),
                     if (showLabel) ...[
                       const SizedBox(width: 6),
                       Text(
                         widget.tooltip,
                         style: TextStyle(
-                          color: isFocused ? accent : Colors.white,
+                          color: isFocused
+                              ? accent
+                              : widget.isHighlighted
+                                  ? Colors.white
+                                  : Colors.white,
                           fontSize: FloxTypography.subtitleSize,
                           fontWeight: FontWeight.w800,
                         ),
+                      ),
+                    ],
+                    if (widget.trailingIcon != null) ...[
+                      const SizedBox(width: 4),
+                      Icon(
+                        widget.trailingIcon,
+                        size: 16,
+                        color: isFocused || widget.isHighlighted
+                            ? accent
+                            : Colors.white70,
                       ),
                     ],
                     if (widget.showUpdateBadge) ...[
