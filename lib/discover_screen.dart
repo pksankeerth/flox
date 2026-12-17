@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
+import 'package:flutter/foundation.dart' show ValueListenable, compute;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
@@ -21,6 +23,16 @@ import 'tv_focus.dart';
 import 'widgets/flox_filter_box_dialog.dart';
 import 'widgets/flox_poster_action_menu.dart';
 import 'widgets/flox_poster_artwork.dart';
+
+Map<String, dynamic> _decodeTmdbPayloadInIsolate(Uint8List bodyBytes) {
+  try {
+    final decoded = jsonDecode(utf8.decode(bodyBytes, allowMalformed: true));
+    if (decoded is Map) {
+      return Map<String, dynamic>.from(decoded);
+    }
+  } catch (_) {}
+  return const <String, dynamic>{};
+}
 
 class _DiscoverLanguageOption {
   final String code;
@@ -455,9 +467,11 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
   List<_DiscoverTitleItem> _results = const [];
 
   Timer? _debounceTimer;
-  int _requestSeq = 0;
+  Timer? _playableRefreshTimer;
+  int _activeQueryToken = 0;
   http.Client? _activeClient;
   ModalRoute<void>? _subscribedRoute;
+  final ValueNotifier<int> _probeTick = ValueNotifier<int>(0);
 
   final FocusNode _firstFilterNode =
       FocusNode(debugLabel: 'discover_first_filter');
@@ -582,7 +596,9 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
     ParentalControlService.instance.isAdultUnlockedNotifier
         .removeListener(_onParentalChanged);
     _debounceTimer?.cancel();
+    _playableRefreshTimer?.cancel();
     _activeClient?.close();
+    _probeTick.dispose();
     _firstFilterNode.dispose();
     _mainScrollCtrl.dispose();
     super.dispose();
@@ -618,8 +634,15 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
   }
 
   void _onProbeUpdated() {
-    if (mounted) {
-      setState(() {});
+    if (!mounted) return;
+    _probeTick.value++;
+    if (_playableNowOnly) {
+      _playableRefreshTimer?.cancel();
+      _playableRefreshTimer = Timer(const Duration(milliseconds: 350), () {
+        if (mounted && _playableNowOnly) {
+          setState(() {});
+        }
+      });
     }
   }
 
@@ -636,7 +659,7 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
       unawaited(_executeDiscoverQuery(page: 1, append: false));
       return;
     }
-    _debounceTimer = Timer(const Duration(milliseconds: 220), () {
+    _debounceTimer = Timer(const Duration(milliseconds: 280), () {
       if (mounted) {
         unawaited(_executeDiscoverQuery(page: 1, append: false));
       }
@@ -946,8 +969,8 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
         final res = await _cancelableGet(client, req.uri, req.headers);
         if (res.statusCode != 200) return (const <dynamic>[], 1, 0);
         final decoded =
-            jsonDecode(utf8.decode(res.bodyBytes, allowMalformed: true));
-        if (decoded is! Map) return (const <dynamic>[], 1, 0);
+            await compute(_decodeTmdbPayloadInIsolate, res.bodyBytes);
+        if (decoded.isEmpty) return (const <dynamic>[], 1, 0);
         return (
           (decoded['results'] as List?) ?? const [],
           (decoded['total_pages'] as num?)?.toInt() ?? 1,
@@ -955,7 +978,7 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
         );
       });
       final responses = await Future.wait(futures);
-      if (!mounted || seq != _requestSeq) {
+      if (!mounted || seq != _activeQueryToken) {
         return (items: const <_DiscoverTitleItem>[], totalPages: 1, totalResults: 0);
       }
       for (final r in responses) {
@@ -972,14 +995,14 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
         apiKeyOrToken: apiKey,
       );
       final res = await _cancelableGet(client, req.uri, req.headers);
-      if (!mounted || seq != _requestSeq) {
+      if (!mounted || seq != _activeQueryToken) {
         return (items: const <_DiscoverTitleItem>[], totalPages: 1, totalResults: 0);
       }
       final candidates = <_DiscoverTitleItem>[];
       if (res.statusCode == 200) {
         final decoded =
-            jsonDecode(utf8.decode(res.bodyBytes, allowMalformed: true));
-        if (decoded is Map) {
+            await compute(_decodeTmdbPayloadInIsolate, res.bodyBytes);
+        if (decoded.isNotEmpty) {
           candidates.addAll(_parseTmdbItems(
               (decoded['results'] as List?) ?? const [],
               isTv: true));
@@ -995,7 +1018,7 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
           client: client,
           targetTier: targetTier,
         );
-        if (!mounted || seq != _requestSeq) {
+        if (!mounted || seq != _activeQueryToken) {
           return (items: const <_DiscoverTitleItem>[], totalPages: 1, totalResults: 0);
         }
         candidates.addAll(cmItems);
@@ -1014,15 +1037,15 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
         apiKeyOrToken: apiKey,
       );
       var res = await _cancelableGet(client, req.uri, req.headers);
-      if (!mounted || seq != _requestSeq) {
+      if (!mounted || seq != _activeQueryToken) {
         return (items: const <_DiscoverTitleItem>[], totalPages: 1, totalResults: 0);
       }
 
       List<dynamic> rawList = const [];
       if (res.statusCode == 200) {
         final decoded =
-            jsonDecode(utf8.decode(res.bodyBytes, allowMalformed: true));
-        if (decoded is Map) {
+            await compute(_decodeTmdbPayloadInIsolate, res.bodyBytes);
+        if (decoded.isNotEmpty) {
           rawList = (decoded['results'] as List?) ?? const [];
           totalPages = (decoded['total_pages'] as num?)?.toInt() ?? 1;
           totalResults = (decoded['total_results'] as num?)?.toInt() ?? 0;
@@ -1058,7 +1081,7 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
             apiKeyOrToken: apiKey,
           );
           res = await _cancelableGet(client, fbReq.uri, fbReq.headers);
-          if (!mounted || seq != _requestSeq) {
+          if (!mounted || seq != _activeQueryToken) {
             return (
               items: const <_DiscoverTitleItem>[],
               totalPages: 1,
@@ -1067,8 +1090,8 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
           }
           if (res.statusCode == 200) {
             final decoded =
-                jsonDecode(utf8.decode(res.bodyBytes, allowMalformed: true));
-            if (decoded is Map) {
+                await compute(_decodeTmdbPayloadInIsolate, res.bodyBytes);
+            if (decoded.isNotEmpty) {
               rawList = (decoded['results'] as List?) ?? const [];
               totalPages = (decoded['total_pages'] as num?)?.toInt() ?? 1;
               totalResults = (decoded['total_results'] as num?)?.toInt() ?? 0;
@@ -1088,7 +1111,7 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
     required bool append,
     bool forceRefresh = false,
   }) async {
-    final seq = ++_requestSeq;
+    final seq = ++_activeQueryToken;
     _activeClient?.close();
     final client = FloxIptvIngestionService.createClient(
       connectionTimeout: const Duration(seconds: 12),
@@ -1097,7 +1120,7 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
 
     final apiKey = FloxSettingsStore.tmdbApiKey.trim();
     if (apiKey.isEmpty) {
-      if (!mounted || seq != _requestSeq) return;
+      if (!mounted || seq != _activeQueryToken) return;
       setState(() {
         _isLoading = false;
         _isLoadingMore = false;
@@ -1137,14 +1160,14 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
       final provider = _selectedProvider;
       if (provider != null && provider.defaultRegion == 'IN') {
         await _ensureIndianProvidersResolved(apiKey);
-        if (!mounted || seq != _requestSeq) return;
+        if (!mounted || seq != _activeQueryToken) return;
       }
 
-      // Fetch Pages 1-5 in parallel on initial load (up to 100 titles),
-      // or 2 pages at a time on scroll / Playable Now auto-deepening.
+      // Fetch Pages 1-2 on initial load for fast first paint,
+      // and 1 page per batch on scroll / Playable Now auto-deepening.
       final pagesToFetch = !append && page == 1
-          ? const [1, 2, 3, 4, 5]
-          : [page, if (page + 1 <= _totalPages) page + 1];
+          ? const [1, 2]
+          : [page];
 
       final queryAllTypes =
           _selectedCategory == FloxMediaCategory.all && !_selectedGenre.forceTv;
@@ -1173,7 +1196,7 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
               forceRefresh: forceRefresh,
             ));
         final allBatches = await Future.wait([...movieFutures, ...tvFutures]);
-        if (!mounted || seq != _requestSeq) return;
+        if (!mounted || seq != _activeQueryToken) return;
 
         final half = pagesToFetch.length;
         final movieBatches = allBatches.sublist(0, half);
@@ -1211,7 +1234,7 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
                 forceRefresh: forceRefresh,
               )),
         );
-        if (!mounted || seq != _requestSeq) return;
+        if (!mounted || seq != _activeQueryToken) return;
 
         for (final b in batches) {
           parsed.addAll(b.items);
@@ -1247,7 +1270,7 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
         parsed.sort((a, b) => a.releaseDate.compareTo(b.releaseDate));
       }
 
-      if (!mounted || seq != _requestSeq) return;
+      if (!mounted || seq != _activeQueryToken) return;
       final combined = append ? [..._results, ...parsed] : parsed;
       final deduped = <_DiscoverTitleItem>[];
       final seenIds = <String>{};
@@ -1276,10 +1299,10 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
       _probeVisibleItems(parsed, forceRefresh: forceRefresh);
 
       // When Playable Now is active, keep fetching deeper pages until we have
-      // a solid grid of playable titles (or hit the auto-deepen cap).
+      // a solid grid of playable titles (bounded per batch).
       if (_playableNowOnly &&
           _currentPage < _totalPages &&
-          _playableAutoDeepenCount < 4) {
+          _playableAutoDeepenCount < 3) {
         final probeSvc = DiscoverStreamProbeService.instance;
         final playableSoFar = deduped
             .where((i) =>
@@ -1297,7 +1320,7 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
         }
       }
     } catch (e) {
-      if (!mounted || seq != _requestSeq) return;
+      if (!mounted || seq != _activeQueryToken) return;
       setState(() {
         _isLoading = false;
         _isLoadingMore = false;
@@ -1393,7 +1416,7 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
         .toList();
 
     for (var i = 0; i < toResolve.length; i += 6) {
-      if (!mounted || seq != _requestSeq) return const [];
+      if (!mounted || seq != _activeQueryToken) return const [];
       final batch = toResolve.skip(i).take(6);
       await Future.wait(batch.map((item) async {
         try {
@@ -1632,14 +1655,16 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
     return 2;
   }
 
+  void _scrollToTopIfNeeded() {
+    if (_mainScrollCtrl.hasClients && _mainScrollCtrl.offset > 0) {
+      _mainScrollCtrl.jumpTo(0);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final displayed = _displayedItems;
     final probeSvc = DiscoverStreamProbeService.instance;
-    final playableCount = _results
-        .where((e) =>
-            probeSvc.getCached(e.mediaType, e.tmdbId)?.hasStreams ?? false)
-        .length;
 
     return Scaffold(
       backgroundColor: _bg,
@@ -1648,9 +1673,18 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
           builder: (context, constraints) {
             final cols = _gridColumnsForWidth(constraints.maxWidth);
             final horizontalPad = constraints.maxWidth >= 900 ? 28.0 : 16.0;
+            final gridInnerWidth = math.max(
+              120.0,
+              constraints.maxWidth - (horizontalPad * 2) - ((cols - 1) * 14.0),
+            );
+            final cardWidth = gridInnerWidth / cols;
+            final dpr = MediaQuery.devicePixelRatioOf(context);
+            final posterCacheWidth =
+                (cardWidth * dpr).round().clamp(240, 520);
 
             return CustomScrollView(
               controller: _mainScrollCtrl,
+              scrollCacheExtent: const ScrollCacheExtent.pixels(360.0),
               slivers: [
                 SliverPadding(
                   padding: EdgeInsets.fromLTRB(
@@ -1685,17 +1719,19 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
                           ),
                         ),
                         const SizedBox(height: 12),
-                        FocusTraversalGroup(
-                          policy: OrderedTraversalPolicy(),
-                          child: Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            children: [
-                              _DiscoverDropdownPill<FloxMediaCategory>(
-                                focusNode: _firstFilterNode,
-                                autofocus: true,
-                                icon: switch (_selectedCategory) {
+                        RepaintBoundary(
+                          child: FocusTraversalGroup(
+                            policy: OrderedTraversalPolicy(),
+                            child: Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                _DiscoverDropdownPill<FloxMediaCategory>(
+                                  focusNode: _firstFilterNode,
+                                  autofocus: true,
+                                  onFocusGained: _scrollToTopIfNeeded,
+                                  icon: switch (_selectedCategory) {
                                   FloxMediaCategory.all =>
                                     Icons.apps_rounded,
                                   FloxMediaCategory.movies =>
@@ -1738,6 +1774,7 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
                                 onSelected: _selectCategory,
                               ),
                               _DiscoverDropdownPill<FloxGenreOption>(
+                                onFocusGained: _scrollToTopIfNeeded,
                                 label: 'Genre',
                                 valueLabel: _selectedGenre.label,
                                 active: _selectedGenre.id != 'all',
@@ -1758,6 +1795,7 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
                                 onSelected: _selectGenre,
                               ),
                               _DiscoverDropdownPill<FloxStreamingServiceSpec?>(
+                                onFocusGained: _scrollToTopIfNeeded,
                                 label: 'OTT',
                                 valueLabel:
                                     _selectedProvider?.name ?? 'All Providers',
@@ -1778,6 +1816,7 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
                                 onSelected: _selectProvider,
                               ),
                               _DiscoverDropdownPill<_DiscoverLanguageOption>(
+                                onFocusGained: _scrollToTopIfNeeded,
                                 label: 'Language',
                                 valueLabel: _selectedLanguage.label,
                                 active: _selectedLanguage.code != 'all',
@@ -1793,6 +1832,7 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
                                 onSelected: _selectLanguage,
                               ),
                               _DiscoverDropdownPill<_DiscoverYearOption>(
+                                onFocusGained: _scrollToTopIfNeeded,
                                 label: 'Year',
                                 valueLabel: _selectedYear.label,
                                 active: _selectedYear.id != 'all',
@@ -1808,6 +1848,7 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
                                 onSelected: _selectYear,
                               ),
                               _DiscoverDropdownPill<_DiscoverScoreOption>(
+                                onFocusGained: _scrollToTopIfNeeded,
                                 label: 'Score',
                                 valueLabel: _selectedScore.label,
                                 active: _selectedScore.id != 'all',
@@ -1831,6 +1872,7 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
                                 },
                               ),
                               _DiscoverDropdownPill<_DiscoverMaturityOption?>(
+                                onFocusGained: _scrollToTopIfNeeded,
                                 label: 'Maturity',
                                 valueLabel: _selectedMaturity?.label ?? 'All',
                                 active: _selectedMaturity != null,
@@ -1858,6 +1900,7 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
                                 },
                               ),
                               _DiscoverFilterPill(
+                                onFocusGained: _scrollToTopIfNeeded,
                                 icon: Icons.public_rounded,
                                 label: _selectedCountry.code == 'ALL'
                                     ? 'Country: All'
@@ -1867,6 +1910,7 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
                                 onTap: _openCountryPickerDialog,
                               ),
                               _DiscoverDropdownPill<_DiscoverSortOption>(
+                                onFocusGained: _scrollToTopIfNeeded,
                                 label: 'Sort',
                                 valueLabel: _selectedSort.label,
                                 active: _selectedSort.id != 'popularity',
@@ -1884,45 +1928,61 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
                             ],
                           ),
                         ),
+                        ),
                         const SizedBox(height: 10),
                         // Sleek Inline Utility Bar directly above the poster grid
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 14, vertical: 8),
-                          decoration: BoxDecoration(
-                            color: const Color(0xB8101624),
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(
-                              color: Colors.white.withValues(alpha: 0.10),
+                        RepaintBoundary(
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 14, vertical: 8),
+                            decoration: BoxDecoration(
+                              color: const Color(0xB8101624),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.10),
+                              ),
                             ),
-                          ),
-                          child: FocusTraversalGroup(
-                            policy: OrderedTraversalPolicy(),
-                            child: Wrap(
-                              spacing: 10,
-                              runSpacing: 8,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [
-                                Text(
-                                  _totalResults > displayed.length
-                                      ? '${displayed.length} of $_totalResults titles • $playableCount playable'
-                                      : '${displayed.length} titles • $playableCount playable',
-                                  style: const TextStyle(
-                                    color: _accentCyan,
-                                    fontSize: 12.5,
-                                    fontWeight: FontWeight.w800,
+                            child: FocusTraversalGroup(
+                              policy: OrderedTraversalPolicy(),
+                              child: Wrap(
+                                spacing: 10,
+                                runSpacing: 8,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  ValueListenableBuilder<int>(
+                                    valueListenable: _probeTick,
+                                    builder: (context, _, _) {
+                                      final playableCount = _results
+                                          .where((e) =>
+                                              probeSvc
+                                                  .getCached(
+                                                      e.mediaType, e.tmdbId)
+                                                  ?.hasStreams ??
+                                              false)
+                                          .length;
+                                      return Text(
+                                        _totalResults > displayed.length
+                                            ? '${displayed.length} of $_totalResults titles • $playableCount playable'
+                                            : '${displayed.length} titles • $playableCount playable',
+                                        style: const TextStyle(
+                                          color: _accentCyan,
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      );
+                                    },
                                   ),
-                                ),
-                                Text(
-                                  _activeFilterSummaryText(),
-                                  style: const TextStyle(
-                                    color: Colors.white70,
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
+                                  Text(
+                                    _activeFilterSummaryText(),
+                                    style: const TextStyle(
+                                      color: Colors.white70,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                    ),
                                   ),
-                                ),
-                                _DiscoverFilterPill(
-                                  icon: _playableNowOnly
+                                  _DiscoverFilterPill(
+                                    onFocusGained: _scrollToTopIfNeeded,
+                                    icon: _playableNowOnly
                                       ? Icons.play_circle_filled_rounded
                                       : Icons.play_circle_outline_rounded,
                                   label: 'Playable Now',
@@ -1955,8 +2015,9 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
                                     }
                                   },
                                 ),
-                                _DiscoverFilterPill(
-                                  icon: Icons.refresh_rounded,
+                                  _DiscoverFilterPill(
+                                    onFocusGained: _scrollToTopIfNeeded,
+                                    icon: Icons.refresh_rounded,
                                   label: 'Refresh Streams',
                                   selected: false,
                                   compact: true,
@@ -1975,15 +2036,17 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
                                     );
                                   },
                                 ),
-                                if (_hasActiveFilters)
-                                  _DiscoverFilterPill(
-                                    icon: Icons.restart_alt_rounded,
-                                    label: 'Reset Filters',
-                                    selected: false,
-                                    compact: true,
-                                    onTap: _resetFilters,
-                                  ),
-                              ],
+                                  if (_hasActiveFilters)
+                                    _DiscoverFilterPill(
+                                      onFocusGained: _scrollToTopIfNeeded,
+                                      icon: Icons.restart_alt_rounded,
+                                      label: 'Reset Filters',
+                                      selected: false,
+                                      compact: true,
+                                      onTap: _resetFilters,
+                                    ),
+                                ],
+                              ),
                             ),
                           ),
                         ),
@@ -2067,11 +2130,10 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
                       delegate: SliverChildBuilderDelegate(
                         (context, idx) {
                           final item = displayed[idx];
-                          final probe =
-                              probeSvc.getCached(item.mediaType, item.tmdbId);
                           return _DiscoverPosterCard(
                             item: item,
-                            probeResult: probe,
+                            probeTick: _probeTick,
+                            posterCacheWidth: posterCacheWidth,
                             onFocused: () {
                               unawaited(
                                 DiscoverStreamProbeService.instance.probeTitle(
@@ -2088,6 +2150,8 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
                           );
                         },
                         childCount: displayed.length,
+                        addAutomaticKeepAlives: false,
+                        addRepaintBoundaries: true,
                       ),
                     ),
                   ),
@@ -2126,13 +2190,15 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
 
 class _DiscoverPosterCard extends StatefulWidget {
   final _DiscoverTitleItem item;
-  final DiscoverStreamProbeResult? probeResult;
+  final ValueListenable<int> probeTick;
+  final int posterCacheWidth;
   final VoidCallback onFocused;
   final VoidCallback onTap;
 
   const _DiscoverPosterCard({
     required this.item,
-    required this.probeResult,
+    required this.probeTick,
+    required this.posterCacheWidth,
     required this.onFocused,
     required this.onTap,
   });
@@ -2194,7 +2260,8 @@ class _DiscoverPosterCardState extends State<_DiscoverPosterCard> {
   }
 
   Widget _buildAvailabilityBadge() {
-    final probe = widget.probeResult;
+    final probe = DiscoverStreamProbeService.instance
+        .getCached(widget.item.mediaType, widget.item.tmdbId);
     if (probe == null || probe.isProbing) {
       return _badgePill(
         text: 'Checking...',
@@ -2305,22 +2372,18 @@ class _DiscoverPosterCardState extends State<_DiscoverPosterCard> {
           },
           onTap: widget.onTap,
           child: RepaintBoundary(
-            child: AnimatedScale(
-              duration: const Duration(milliseconds: 80),
-              scale: _focused ? 1.04 : (_hovered ? 1.02 : 1.0),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 80),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF121826),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: _focused
-                        ? const Color(0xFF00E5FF)
-                        : (_hovered ? Colors.white54 : Colors.white12),
-                    width: _focused ? 2.2 : 1.0,
-                  ),
+            child: Container(
+              decoration: BoxDecoration(
+                color: const Color(0xFF121826),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: _focused
+                      ? const Color(0xFF00E5FF)
+                      : (_hovered ? Colors.white54 : Colors.white12),
+                  width: _focused ? 2.2 : 1.0,
                 ),
-                clipBehavior: Clip.antiAlias,
+              ),
+              clipBehavior: Clip.antiAlias,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -2334,6 +2397,7 @@ class _DiscoverPosterCardState extends State<_DiscoverPosterCard> {
                           title: item.canonicalTitle,
                           badge: item.mediaType == 'series' ? 'Series' : 'Movie',
                           year: item.releaseYear,
+                          cacheWidth: widget.posterCacheWidth,
                         ),
                         Positioned(
                           top: 6,
@@ -2341,7 +2405,11 @@ class _DiscoverPosterCardState extends State<_DiscoverPosterCard> {
                           right: 34,
                           child: Align(
                             alignment: Alignment.topLeft,
-                            child: _buildAvailabilityBadge(),
+                            child: ValueListenableBuilder<int>(
+                              valueListenable: widget.probeTick,
+                              builder: (context, _, _) =>
+                                  _buildAvailabilityBadge(),
+                            ),
                           ),
                         ),
                         Positioned(
@@ -2432,7 +2500,6 @@ class _DiscoverPosterCardState extends State<_DiscoverPosterCard> {
           ),
         ),
       ),
-        ),
     );
   }
 }
@@ -2835,6 +2902,7 @@ class _DiscoverFilterPill extends StatefulWidget {
   final String label;
   final bool selected;
   final bool compact;
+  final VoidCallback? onFocusGained;
   final VoidCallback onTap;
 
   const _DiscoverFilterPill({
@@ -2843,6 +2911,7 @@ class _DiscoverFilterPill extends StatefulWidget {
     required this.label,
     required this.selected,
     this.compact = false,
+    this.onFocusGained,
     required this.onTap,
   });
 
@@ -2857,19 +2926,20 @@ class _DiscoverFilterPillState extends State<_DiscoverFilterPill> {
   @override
   Widget build(BuildContext context) {
     final highlighted = _focused || _hovered;
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: FloxTvFocusable(
-        autofocus: widget.autofocus,
-        onFocusChange: (f) => setState(() => _focused = f),
-        onTap: widget.onTap,
-        child: AnimatedScale(
-          duration: const Duration(milliseconds: 100),
-          scale: _focused ? 1.05 : 1.0,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 100),
+    return RepaintBoundary(
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: FloxTvFocusable(
+          autofocus: widget.autofocus,
+          ensureVisible: false,
+          onFocusChange: (f) {
+            if (f) widget.onFocusGained?.call();
+            setState(() => _focused = f);
+          },
+          onTap: widget.onTap,
+          child: Container(
             padding: EdgeInsets.symmetric(
               horizontal: widget.compact ? 11 : 13,
               vertical: widget.compact ? 5 : 6,
@@ -2891,14 +2961,6 @@ class _DiscoverFilterPillState extends State<_DiscoverFilterPill> {
                         : (highlighted ? Colors.white54 : Colors.white24),
                 width: _focused ? 2.5 : 1.4,
               ),
-              boxShadow: _focused
-                  ? [
-                      BoxShadow(
-                        color: const Color(0xFF00E5FF).withValues(alpha: 0.42),
-                        blurRadius: 12,
-                      ),
-                    ]
-                  : null,
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
@@ -2944,6 +3006,7 @@ class _DiscoverDropdownOption<T> {
 class _DiscoverDropdownPill<T> extends StatelessWidget {
   final FocusNode? focusNode;
   final bool autofocus;
+  final VoidCallback? onFocusGained;
   final IconData? icon;
   final String label;
   final String valueLabel;
@@ -2956,6 +3019,7 @@ class _DiscoverDropdownPill<T> extends StatelessWidget {
   const _DiscoverDropdownPill({
     this.focusNode,
     this.autofocus = false,
+    this.onFocusGained,
     this.icon,
     required this.label,
     required this.valueLabel,
@@ -2969,98 +3033,97 @@ class _DiscoverDropdownPill<T> extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     const cyan = Color(0xFF00E5FF);
-    return FloxTvFocusable(
-      focusNode: focusNode,
-      autofocus: autofocus,
-      borderRadius: BorderRadius.circular(12),
-      onTap: () async {
-        final chosen = await showFloxFilterBoxDialog<T>(
-          context: context,
-          title: 'Select $label',
-          returnFocusNode: focusNode,
-          options: [
-            for (final opt in options)
-              FloxFilterBoxOption<T>(
-                value: opt.value,
-                label: opt.label,
-              ),
-          ],
-          currentValue: currentValue,
-          equals: equals,
-        );
-        if (chosen != null) {
-          onSelected(chosen);
-        }
-      },
-      builder: (context, focused) {
-        return AnimatedContainer(
-          duration: const Duration(milliseconds: 110),
-          height: 40,
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          decoration: BoxDecoration(
-            color: focused
-                ? const Color(0xFF162032)
-                : (active ? cyan.withValues(alpha: 0.14) : const Color(0xB8101624)),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
+    return RepaintBoundary(
+      child: FloxTvFocusable(
+        focusNode: focusNode,
+        autofocus: autofocus,
+        ensureVisible: false,
+        onFocusChange: (f) {
+          if (f) onFocusGained?.call();
+        },
+        borderRadius: BorderRadius.circular(12),
+        onTap: () async {
+          final chosen = await showFloxFilterBoxDialog<T>(
+            context: context,
+            title: 'Select $label',
+            returnFocusNode: focusNode,
+            options: [
+              for (final opt in options)
+                FloxFilterBoxOption<T>(
+                  value: opt.value,
+                  label: opt.label,
+                ),
+            ],
+            currentValue: currentValue,
+            equals: equals,
+          );
+          if (chosen != null) {
+            onSelected(chosen);
+          }
+        },
+        builder: (context, focused) {
+          return Container(
+            height: 40,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            decoration: BoxDecoration(
               color: focused
-                  ? cyan
+                  ? const Color(0xFF162032)
                   : (active
-                      ? cyan.withValues(alpha: 0.55)
-                      : Colors.white.withValues(alpha: 0.14)),
-              width: focused ? 2.2 : 1.0,
-            ),
-            boxShadow: focused
-                ? [
-                    BoxShadow(
-                      color: cyan.withValues(alpha: 0.35),
-                      blurRadius: 12,
-                    ),
-                  ]
-                : null,
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (icon != null) ...[
-                Icon(
-                  icon,
-                  size: 15,
-                  color: focused || active ? cyan : Colors.white70,
-                ),
-                const SizedBox(width: 6),
-              ],
-              Text(
-                '$label: ',
-                style: TextStyle(
-                  color: Colors.white.withValues(alpha: 0.58),
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                ),
+                      ? cyan.withValues(alpha: 0.14)
+                      : const Color(0xB8101624)),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: focused
+                    ? cyan
+                    : (active
+                        ? cyan.withValues(alpha: 0.55)
+                        : Colors.white.withValues(alpha: 0.14)),
+                width: focused ? 2.2 : 1.0,
               ),
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 180),
-                child: Text(
-                  valueLabel,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (icon != null) ...[
+                  Icon(
+                    icon,
+                    size: 15,
+                    color: focused || active ? cyan : Colors.white70,
+                  ),
+                  const SizedBox(width: 6),
+                ],
+                Text(
+                  '$label: ',
                   style: TextStyle(
-                    color: focused || active ? cyan : Colors.white,
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w800,
+                    color: Colors.white.withValues(alpha: 0.58),
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
-              ),
-              const SizedBox(width: 4),
-              Icon(
-                Icons.keyboard_arrow_down_rounded,
-                size: 17,
-                color: focused || active ? cyan : Colors.white60,
-              ),
-            ],
-          ),
-        );
-      },
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 180),
+                  child: Text(
+                    valueLabel,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: focused || active ? cyan : Colors.white,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                Icon(
+                  Icons.keyboard_arrow_down_rounded,
+                  size: 17,
+                  color: focused || active ? cyan : Colors.white60,
+                ),
+              ],
+            ),
+          );
+        },
+      ),
     );
   }
 }

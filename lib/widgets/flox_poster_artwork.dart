@@ -15,6 +15,7 @@ class FloxPosterArtwork extends StatelessWidget {
   final Color accentColor;
   final BoxFit fit;
   final Alignment alignment;
+  final int? cacheWidth;
 
   const FloxPosterArtwork({
     super.key,
@@ -27,6 +28,7 @@ class FloxPosterArtwork extends StatelessWidget {
     this.accentColor = const Color(0xFF38BDF8),
     this.fit = BoxFit.cover,
     this.alignment = Alignment.center,
+    this.cacheWidth,
   });
 
   List<String> get _candidates {
@@ -57,6 +59,7 @@ class FloxPosterArtwork extends StatelessWidget {
       index: 0,
       fit: fit,
       alignment: alignment,
+      cacheWidth: cacheWidth,
       fallbackBuilder: () => _StyledPosterFallbackCard(
         title: title,
         badge: badge,
@@ -130,6 +133,7 @@ class _ChainedNetworkArtwork extends StatelessWidget {
   final int index;
   final BoxFit fit;
   final Alignment alignment;
+  final int? cacheWidth;
   final Widget Function() fallbackBuilder;
 
   const _ChainedNetworkArtwork({
@@ -137,6 +141,7 @@ class _ChainedNetworkArtwork extends StatelessWidget {
     required this.index,
     required this.fit,
     required this.alignment,
+    this.cacheWidth,
     required this.fallbackBuilder,
   });
 
@@ -147,6 +152,7 @@ class _ChainedNetworkArtwork extends StatelessWidget {
       urls[index],
       fit: fit,
       alignment: alignment,
+      cacheWidth: cacheWidth,
       filterQuality: FilterQuality.medium,
       webHtmlElementStrategy: WebHtmlElementStrategy.prefer,
       errorBuilder: (_, _, _) => _ChainedNetworkArtwork(
@@ -154,6 +160,7 @@ class _ChainedNetworkArtwork extends StatelessWidget {
         index: index + 1,
         fit: fit,
         alignment: alignment,
+        cacheWidth: cacheWidth,
         fallbackBuilder: fallbackBuilder,
       ),
     );

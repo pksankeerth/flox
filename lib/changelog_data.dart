@@ -13,6 +13,16 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.2.44',
+      title: 'Wave 9 Discover Performance & Filter Modal Clipping Fix',
+      changes: [
+        'Eliminated multi-second D-pad Left/Right lag across Discover filter pills by isolating pill focus state with RepaintBoundary, disabling per-pill Scrollable.ensureVisible scrolling when already at top, and removing expensive shadow blur animations',
+        'Decoupled background stream probe updates from full-screen setState() rebuilds via ValueNotifier so only individual availability badges and the playable counter refresh',
+        'Optimized Discover catalog loading and Fire TV RAM stability: bounded lazy SliverGrid (addAutomaticKeepAlives: false, cacheExtent: 360px), offloaded TMDB JSON decoding with compute(), loaded Pages 1-2 first with single-page scroll pagination, and passed display-sized cacheWidth (capped at 520px) to FloxPosterArtwork',
+        'Fixed FloxFilterBoxDialog right-edge clipping on TV screens using dynamic MediaQuery constraints (maxWidth <= 560px / 68% width, maxHeight <= 78% height), insetPadding (32x24), and clean Flexible header text wrapping',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.2.43',
       title: 'Wave 8 Home Top Header Alignment & Hero Space Reclaim',
       changes: [
