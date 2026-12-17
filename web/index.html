@@ -123,6 +123,7 @@
       var _floxHlsInstances = {};
       var _floxMpegtsInstances = {};
       var _floxHlsPendingTimers = {};
+      var _floxWebSubTrackSig = {};
       function _emitHlsEvent(viewType, payload) {
         try {
           window.dispatchEvent(new CustomEvent('flox-hls-state', {
@@ -137,8 +138,17 @@
           delete _floxHlsPendingTimers[viewType];
         }
       }
+      function _clearVideoTextTracks(video) {
+        if (!video || !video.textTracks) return;
+        for (var i = 0; i < video.textTracks.length; i++) {
+          try { video.textTracks[i].mode = 'disabled'; } catch (_) {}
+        }
+      }
       function _destroyHlsInstance(viewType) {
         _cancelPendingOpen(viewType);
+        delete _floxWebSubTrackSig[viewType];
+        var video = document.getElementById(viewType);
+        _clearVideoTextTracks(video);
         var inst = _floxHlsInstances[viewType];
         if (inst) {
           try { inst.destroy(); } catch (_) {}
@@ -155,7 +165,7 @@
           delete _floxMpegtsInstances[viewType];
         }
       }
-      function _emitWebSubTracks(vt, video, hls) {
+      function _emitWebSubTracks(vt, video, hls, force) {
         try {
           var list = [];
           if (hls && Array.isArray(hls.subtitleTracks) && hls.subtitleTracks.length > 0) {
@@ -179,7 +189,10 @@
               });
             }
           }
-          if (list.length > 0) {
+          var sig = JSON.stringify(list);
+          if (!force && _floxWebSubTrackSig[vt] === sig) return;
+          _floxWebSubTrackSig[vt] = sig;
+          if (list.length > 0 || force) {
             _emitHlsEvent(vt, { type: 'subtitleTracks', tracks: list });
           }
         } catch (_) {}
@@ -190,17 +203,25 @@
         if (cmd.action === 'selectSubtitleTrack') {
           var trackIdx = typeof cmd.trackIndex === 'number' ? cmd.trackIndex : -1;
           var activeHls = _floxHlsInstances[vt];
-          if (activeHls) {
-            try { activeHls.subtitleTrack = trackIdx; } catch (_) {}
-          }
-          if (video && video.textTracks) {
+          var hasHlsSubTracks = activeHls && Array.isArray(activeHls.subtitleTracks) && activeHls.subtitleTracks.length > 0;
+          if (trackIdx < 0) {
+            if (activeHls) {
+              try { activeHls.subtitleTrack = -1; } catch (_) {}
+            }
+            _clearVideoTextTracks(video);
+          } else if (hasHlsSubTracks && trackIdx < activeHls.subtitleTracks.length) {
+            try {
+              activeHls.subtitleDisplay = true;
+              activeHls.subtitleTrack = trackIdx;
+            } catch (_) {}
+          } else if (video && video.textTracks) {
             for (var ti = 0; ti < video.textTracks.length; ti++) {
               try {
                 video.textTracks[ti].mode = (ti === trackIdx ? 'showing' : 'disabled');
               } catch (_) {}
             }
           }
-          _emitWebSubTracks(vt, video, activeHls);
+          _emitWebSubTracks(vt, video, activeHls, true);
           return;
         }
         if (cmd.action === 'destroy') {
@@ -309,19 +330,31 @@
           hls.on(window.Hls.Events.MANIFEST_PARSED, function () {
             if (_floxHlsInstances[vt] !== hls) return;
             _emitHlsEvent(vt, { type: 'buffering', value: false });
-            _emitWebSubTracks(vt, video, hls);
+            _emitWebSubTracks(vt, video, hls, false);
             if (autoPlay) safePlay();
           });
           if (window.Hls.Events.SUBTITLE_TRACKS_UPDATED) {
             hls.on(window.Hls.Events.SUBTITLE_TRACKS_UPDATED, function () {
               if (_floxHlsInstances[vt] !== hls) return;
-              _emitWebSubTracks(vt, video, hls);
+              _emitWebSubTracks(vt, video, hls, true);
+            });
+          }
+          if (window.Hls.Events.LEVEL_LOADED) {
+            hls.on(window.Hls.Events.LEVEL_LOADED, function () {
+              if (_floxHlsInstances[vt] !== hls) return;
+              _emitWebSubTracks(vt, video, hls, false);
+            });
+          }
+          if (window.Hls.Events.FRAG_LOADED) {
+            hls.on(window.Hls.Events.FRAG_LOADED, function () {
+              if (_floxHlsInstances[vt] !== hls) return;
+              _emitWebSubTracks(vt, video, hls, false);
             });
           }
           if (video && video.textTracks) {
             try {
               video.textTracks.onaddtrack = function () {
-                _emitWebSubTracks(vt, video, _floxHlsInstances[vt]);
+                _emitWebSubTracks(vt, video, _floxHlsInstances[vt], true);
               };
             } catch (_) {}
           }
@@ -353,7 +386,7 @@
         if (video && video.textTracks) {
           try {
             video.textTracks.onaddtrack = function () {
-              _emitWebSubTracks(vt, video, null);
+              _emitWebSubTracks(vt, video, null, true);
             };
           } catch (_) {}
         }

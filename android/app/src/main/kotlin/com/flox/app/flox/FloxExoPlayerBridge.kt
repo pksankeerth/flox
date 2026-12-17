@@ -56,27 +56,27 @@ private class FloxAdaptiveLoadControl : LoadControl {
     private val liveControl = DefaultLoadControl.Builder()
         .setAllocator(sharedAllocator)
         .setBufferDurationsMs(
-            12_000,  // minBufferMs (warm 12s IPTV read-ahead buffer)
-            36_000,  // maxBufferMs (absorbs segment boundary jitter)
+            8_000,   // minBufferMs (bounded IPTV read-ahead for 1.5-2GB Fire TV)
+            20_000,  // maxBufferMs (absorbs segment jitter without memory bloat)
             1_500,   // bufferForPlaybackMs
             3_000,   // bufferForPlaybackAfterRebufferMs
         )
-        .setTargetBufferBytes(64 * 1024 * 1024)
-        .setPrioritizeTimeOverSizeThresholds(true)
-        .setBackBuffer(15_000, true)
+        .setTargetBufferBytes(24 * 1024 * 1024)
+        .setPrioritizeTimeOverSizeThresholds(false)
+        .setBackBuffer(5_000, false)
         .build()
 
     private val vodControl = DefaultLoadControl.Builder()
         .setAllocator(sharedAllocator)
         .setBufferDurationsMs(
-            30_000,  // minBufferMs
-            120_000, // maxBufferMs (120s forward demuxer cache for VOD)
-            2_500,   // bufferForPlaybackMs
-            5_000,   // bufferForPlaybackAfterRebufferMs
+            15_000,  // minBufferMs (bounded VOD buffer for 1.5-2GB Fire TV)
+            45_000,  // maxBufferMs
+            2_000,   // bufferForPlaybackMs
+            4_000,   // bufferForPlaybackAfterRebufferMs
         )
-        .setTargetBufferBytes(256 * 1024 * 1024)
-        .setPrioritizeTimeOverSizeThresholds(true)
-        .setBackBuffer(60_000, true)
+        .setTargetBufferBytes(48 * 1024 * 1024)
+        .setPrioritizeTimeOverSizeThresholds(false)
+        .setBackBuffer(10_000, false)
         .build()
 
     @Volatile
@@ -160,19 +160,21 @@ object FloxExoPlayerBridge : SurfaceProducer.Callback, Player.Listener {
     private var reconnectAttempts: Int = 0
     private var hasActiveMedia: Boolean = false
     private var lastStallCheckTime: Long = 0L
+    @Volatile
+    private var isAttached: Boolean = false
+    private var mediaSessionId: Long = 0L
 
     private val positionTicker = object : Runnable {
         override fun run() {
+            if (!isAttached || !hasActiveMedia || exoPlayer == null) return
             emitPositionSnapshot()
-            if (hasActiveMedia && exoPlayer != null) {
-                mainHandler.postDelayed(this, 500L)
-            }
+            mainHandler.postDelayed(this, 500L)
         }
     }
 
     private val stallWatchdog = Runnable {
         val player = exoPlayer ?: return@Runnable
-        if (!hasActiveMedia || player.playbackState != Player.STATE_BUFFERING || !player.playWhenReady) {
+        if (!isAttached || !hasActiveMedia || player.playbackState != Player.STATE_BUFFERING || !player.playWhenReady) {
             return@Runnable
         }
         val reason = when {
@@ -188,7 +190,7 @@ object FloxExoPlayerBridge : SurfaceProducer.Callback, Player.Listener {
 
     private val pendingReconnectRunnable = Runnable {
         val player = exoPlayer ?: return@Runnable
-        if (!hasActiveMedia || currentUrl.isEmpty()) return@Runnable
+        if (!isAttached || !hasActiveMedia || currentUrl.isEmpty()) return@Runnable
         Log.i(TAG, "Executing reconnect prepare() attempt #$reconnectAttempts for $currentUrl")
         try {
             if (currentIsLive) {
@@ -203,6 +205,7 @@ object FloxExoPlayerBridge : SurfaceProducer.Callback, Player.Listener {
     }
 
     fun attach(activity: Activity, flutterEngine: FlutterEngine) {
+        isAttached = true
         appContext = activity.applicationContext
         activityRef = WeakReference(activity)
         flutterEngineRef = WeakReference(flutterEngine)
@@ -232,6 +235,7 @@ object FloxExoPlayerBridge : SurfaceProducer.Callback, Player.Listener {
     }
 
     fun detach() {
+        isAttached = false
         mainHandler.removeCallbacksAndMessages(null)
         updateKeepScreenOn(false)
         eventSink = null
@@ -308,10 +312,12 @@ object FloxExoPlayerBridge : SurfaceProducer.Callback, Player.Listener {
     }
 
     private fun releasePlayerInternal() {
+        mediaSessionId++
         hasActiveMedia = false
         mainHandler.removeCallbacks(positionTicker)
         mainHandler.removeCallbacks(stallWatchdog)
         mainHandler.removeCallbacks(pendingReconnectRunnable)
+        emitEvent(mapOf("type" to "cues", "lines" to emptyList<String>()))
         try {
             exoPlayer?.removeListener(this)
             exoPlayer?.setVideoSurface(null)
@@ -374,6 +380,7 @@ object FloxExoPlayerBridge : SurfaceProducer.Callback, Player.Listener {
 
                 try {
                     val (_, texId) = ensurePlayer()
+                    mediaSessionId++
                     mainHandler.removeCallbacks(stallWatchdog)
                     mainHandler.removeCallbacks(pendingReconnectRunnable)
 
@@ -385,6 +392,7 @@ object FloxExoPlayerBridge : SurfaceProducer.Callback, Player.Listener {
                     currentSubtitleLabel = subtitleLabel
                     reconnectAttempts = 0
                     hasActiveMedia = true
+                    emitEvent(mapOf("type" to "cues", "lines" to emptyList<String>()))
 
                     adaptiveLoadControl?.isLiveProfile = isLive
                     // Clear previous track overrides cleanly when opening a new stream
@@ -413,35 +421,53 @@ object FloxExoPlayerBridge : SurfaceProducer.Callback, Player.Listener {
             }
 
             "play" -> {
-                exoPlayer?.playWhenReady = true
-                exoPlayer?.play()
-                result.success(true)
+                try {
+                    exoPlayer?.playWhenReady = true
+                    exoPlayer?.play()
+                    result.success(true)
+                } catch (e: Exception) {
+                    result.error("PLAY_FAILED", e.message, null)
+                }
             }
 
             "pause" -> {
-                exoPlayer?.pause()
-                result.success(true)
+                try {
+                    exoPlayer?.pause()
+                    result.success(true)
+                } catch (e: Exception) {
+                    result.error("PAUSE_FAILED", e.message, null)
+                }
             }
 
             "stop" -> {
-                hasActiveMedia = false
-                currentUrl = ""
-                mainHandler.removeCallbacks(positionTicker)
-                mainHandler.removeCallbacks(stallWatchdog)
-                mainHandler.removeCallbacks(pendingReconnectRunnable)
-                exoPlayer?.pause()
-                exoPlayer?.stop()
-                exoPlayer?.clearMediaItems()
-                updateKeepScreenOn(false)
-                emitStateSnapshot()
-                result.success(true)
+                try {
+                    mediaSessionId++
+                    hasActiveMedia = false
+                    currentUrl = ""
+                    mainHandler.removeCallbacks(positionTicker)
+                    mainHandler.removeCallbacks(stallWatchdog)
+                    mainHandler.removeCallbacks(pendingReconnectRunnable)
+                    exoPlayer?.pause()
+                    exoPlayer?.stop()
+                    exoPlayer?.clearMediaItems()
+                    updateKeepScreenOn(false)
+                    emitEvent(mapOf("type" to "cues", "lines" to emptyList<String>()))
+                    emitStateSnapshot()
+                    result.success(true)
+                } catch (e: Exception) {
+                    result.error("STOP_FAILED", e.message, null)
+                }
             }
 
             "seekTo" -> {
-                val positionMs = (call.argument<Number>("positionMs")?.toLong()) ?: 0L
-                exoPlayer?.seekTo(max(0L, positionMs))
-                emitPositionSnapshot()
-                result.success(true)
+                try {
+                    val positionMs = (call.argument<Number>("positionMs")?.toLong()) ?: 0L
+                    exoPlayer?.seekTo(max(0L, positionMs))
+                    emitPositionSnapshot()
+                    result.success(true)
+                } catch (e: Exception) {
+                    result.error("SEEK_FAILED", e.message, null)
+                }
             }
 
             "setVolume" -> {
@@ -626,6 +652,7 @@ object FloxExoPlayerBridge : SurfaceProducer.Callback, Player.Listener {
             Player.STATE_READY -> {
                 reconnectAttempts = 0
                 emitStateSnapshot()
+                emitTracksPayload()
             }
             Player.STATE_ENDED -> {
                 updateKeepScreenOn(false)
@@ -650,6 +677,12 @@ object FloxExoPlayerBridge : SurfaceProducer.Callback, Player.Listener {
     }
 
     override fun onCues(cueGroup: CueGroup) {
+        if (!isAttached || !hasActiveMedia) return
+        val textDisabled = trackSelector?.parameters?.disabledTrackTypes?.contains(C.TRACK_TYPE_TEXT) == true
+        if (textDisabled) {
+            emitEvent(mapOf("type" to "cues", "lines" to emptyList<String>()))
+            return
+        }
         val lines = cueGroup.cues.mapNotNull { cue ->
             cue.text?.toString()?.trim()?.takeIf { it.isNotEmpty() }
         }
@@ -659,13 +692,17 @@ object FloxExoPlayerBridge : SurfaceProducer.Callback, Player.Listener {
     override fun onPlayerError(error: PlaybackException) {
         mainHandler.removeCallbacks(stallWatchdog)
         Log.e(TAG, "ExoPlayer error (${error.errorCodeName}): ${error.message}", error)
-        if (!hasActiveMedia) return
+        if (!isAttached || !hasActiveMedia) return
 
         if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
-            exoPlayer?.seekToDefaultPosition()
-            exoPlayer?.prepare()
-            exoPlayer?.play()
-            return
+            try {
+                exoPlayer?.seekToDefaultPosition()
+                exoPlayer?.prepare()
+                exoPlayer?.play()
+                return
+            } catch (e: Exception) {
+                Log.e(TAG, "Behind live window recovery failed: ${e.message}", e)
+            }
         }
 
         val transientNetwork = currentIsLive || isTransientPlaybackError(error)
@@ -821,10 +858,23 @@ object FloxExoPlayerBridge : SurfaceProducer.Callback, Player.Listener {
     }
 
     private fun emitEvent(event: Map<String, Any?>) {
+        if (!isAttached) return
         if (Looper.myLooper() == Looper.getMainLooper()) {
-            eventSink?.success(event)
+            if (!isAttached) return
+            try {
+                eventSink?.success(event)
+            } catch (e: Exception) {
+                Log.w(TAG, "emitEvent failed: ${e.message}")
+            }
         } else {
-            mainHandler.post { eventSink?.success(event) }
+            mainHandler.post {
+                if (!isAttached) return@post
+                try {
+                    eventSink?.success(event)
+                } catch (e: Exception) {
+                    Log.w(TAG, "emitEvent failed: ${e.message}")
+                }
+            }
         }
     }
 }

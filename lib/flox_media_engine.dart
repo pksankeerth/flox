@@ -196,6 +196,7 @@ class FloxPlayerService {
   bool _bridgeInitialized = false;
   bool _isLiveStream = false;
   bool _userDisabledSubtitles = false;
+  bool _userPickedSubtitle = false;
   bool _userPickedAudio = false;
   bool _englishAudioApplied = false;
   bool _englishSubApplied = false;
@@ -441,6 +442,7 @@ class FloxPlayerService {
 
       _isLiveStream = effectiveLive;
       _userDisabledSubtitles = false;
+      _userPickedSubtitle = false;
       _userPickedAudio = false;
       _englishAudioApplied = false;
       _englishSubApplied = false;
@@ -466,6 +468,7 @@ class FloxPlayerService {
       activeCues.value = const [];
       audioTracks.value = const [];
       subtitleTracks.value = const [];
+      videoSize.value = const Size(16, 9);
       isBuffering.value = true;
       position.value = startPosition ?? Duration.zero;
       duration.value = Duration.zero;
@@ -705,8 +708,15 @@ class FloxPlayerService {
         isBuffering.value = false;
         reconnectingStatus.value = null;
         activeCues.value = const [];
+        audioTracks.value = const [];
+        subtitleTracks.value = const [];
+        videoSize.value = const Size(16, 9);
         if (isAndroidNative) {
-          await _methodChannel.invokeMethod('stop');
+          try {
+            await _methodChannel.invokeMethod('stop');
+          } catch (e) {
+            debugPrint('[FloxPlayerService] native stop ignored: $e');
+          }
         } else if (kIsWeb) {
           await _disposeWebLocked();
         } else {
@@ -1038,11 +1048,19 @@ class FloxPlayerService {
 
   Future<void> _selectSubtitleInternal(int groupIndex, int trackIndex) =>
       _serialize(() async {
+        if (kIsWeb) {
+          _webHandle?.selectSubtitleTrack(groupIndex < 0 ? -1 : trackIndex);
+          return;
+        }
         if (!isAndroidNative) return;
-        await _methodChannel.invokeMethod('selectSubtitleTrack', {
-          'groupIndex': groupIndex,
-          'trackIndex': trackIndex,
-        });
+        try {
+          await _methodChannel.invokeMethod('selectSubtitleTrack', {
+            'groupIndex': groupIndex,
+            'trackIndex': trackIndex,
+          });
+        } catch (e) {
+          debugPrint('[FloxPlayerService] _selectSubtitleInternal failed: $e');
+        }
       });
 
   String _normalizeLiveUrlForWeb(String url) {
@@ -1081,12 +1099,15 @@ class FloxPlayerService {
   }
 
   void _autoEnableDefaultSubtitleIfNeeded(List<FloxSubtitleTrack> tracks) {
-    if (_userDisabledSubtitles || tracks.isEmpty) return;
+    if (_userDisabledSubtitles || _userPickedSubtitle || tracks.isEmpty) return;
     if (!FloxExtendedSettingsStore.autoSelectSubtitles) return;
     final pref = FloxExtendedSettingsStore.preferredSubLang.trim();
     final tokens = _languageMatchTokens(pref);
     if (tokens.isEmpty) return;
-    if (tracks.any((t) => t.selected)) return;
+    if (tracks.any((t) => t.selected)) {
+      _englishSubApplied = true;
+      return;
+    }
 
     for (final t in tracks) {
       final langL = t.language.trim().toLowerCase();
@@ -1099,14 +1120,39 @@ class FloxPlayerService {
             labelL.contains(tok),
       );
       if (matches) {
-        unawaited(selectSubtitleTrack(t.groupIndex, t.trackIndex));
+        _englishSubApplied = true;
+        unawaited(_selectSubtitleInternal(t.groupIndex, t.trackIndex));
         return;
       }
     }
   }
 
+  /// Active embedded subtitle track, or `null` when subtitles are off.
+  FloxSubtitleTrack? get activeSubtitleTrack {
+    for (final t in subtitleTracks.value) {
+      if (t.selected) return t;
+    }
+    return null;
+  }
+
+  /// Toggles embedded subtitles Off <-> Auto/first available track without
+  /// requiring any external API key.
+  Future<void> toggleEmbeddedSubtitles() async {
+    final tracks = subtitleTracks.value;
+    if (tracks.isEmpty) return;
+    if (activeSubtitleTrack != null) {
+      await selectSubtitleTrack(-1, 0);
+      _showToast('Subtitles Off');
+      return;
+    }
+    final pick = FloxSubtitleAutoSelect.pickEnglishSubtitle(tracks) ?? tracks.first;
+    await selectSubtitleTrack(pick.groupIndex, pick.trackIndex);
+    _showToast('Subtitles: ${sanitizeFloxDisplayText(pick.displayLabel)}');
+  }
+
   Future<void> selectSubtitleTrack(int groupIndex, int trackIndex) =>
       _serialize(() async {
+        _userPickedSubtitle = true;
         _userDisabledSubtitles = groupIndex < 0;
         _loadedExternalCues = const [];
         selectedExternalSubtitleId.value = null;
@@ -1116,10 +1162,14 @@ class FloxPlayerService {
           return;
         }
         if (!isAndroidNative) return;
-        await _methodChannel.invokeMethod('selectSubtitleTrack', {
-          'groupIndex': groupIndex,
-          'trackIndex': trackIndex,
-        });
+        try {
+          await _methodChannel.invokeMethod('selectSubtitleTrack', {
+            'groupIndex': groupIndex,
+            'trackIndex': trackIndex,
+          });
+        } catch (e) {
+          debugPrint('[FloxPlayerService] selectSubtitleTrack failed: $e');
+        }
       });
 
   Future<void> setExternalSubtitle({
@@ -1256,7 +1306,11 @@ class FloxPlayerService {
         await _eventSub?.cancel();
         _eventSub = null;
         if (isAndroidNative) {
-          await _methodChannel.invokeMethod('dispose');
+          try {
+            await _methodChannel.invokeMethod('dispose');
+          } catch (e) {
+            debugPrint('[FloxPlayerService] native dispose ignored: $e');
+          }
           textureId.value = null;
           _bridgeInitialized = false;
         } else if (kIsWeb) {

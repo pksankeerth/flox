@@ -2471,29 +2471,40 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> with RouteAware {
                     },
                   ),
 
-                  // Top-right Clock Badge: full LiveClockWidget for IPTV/Live TV, subtle HH:mm for VOD
-                  Positioned(
-                    top: 18,
-                    right: 22,
-                    child: _isLiveMode
-                        ? const LiveClockWidget(compact: true)
-                        : Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 10, vertical: 5),
-                            decoration: BoxDecoration(
-                              color: Colors.black.withValues(alpha: 0.45),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Text(
-                              _clockText,
-                              style: TextStyle(
-                                color: Colors.white.withValues(alpha: 0.85),
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
+                  // Live Clock Pill: Top-Center for IPTV/Live TV (keeps top-right broadcaster watermarks clear), Top-Right HH:mm for VOD
+                  if (_isLiveMode)
+                    const Positioned(
+                      top: 18,
+                      left: 0,
+                      right: 0,
+                      child: IgnorePointer(
+                        child: Align(
+                          alignment: Alignment.topCenter,
+                          child: LiveClockWidget(compact: true),
+                        ),
+                      ),
+                    )
+                  else
+                    Positioned(
+                      top: 18,
+                      right: 22,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 5),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.45),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          _clockText,
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.85),
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
                           ),
-                  ),
+                        ),
+                      ),
+                    ),
 
                   // Buffering / Reconnecting indicator
                   ValueListenableBuilder<bool>(

@@ -13,6 +13,15 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.2.47',
+      title: 'Wave 11B IPTV Subtitles, Media3 ExoPlayer Stability & Fullscreen Live Clock',
+      changes: [
+        'Fixed IPTV embedded subtitle detection and rendering across Android Media3 ExoPlayer and Web HLS.js: emitted tracks on STATE_READY and HLS level/fragment loads, avoided Web textTracks index mismatch, cleared stale cues immediately on channel switch/Off/stop, and added a preview CC toggle + cue overlay',
+        'Moved the fullscreen Live TV clock pill to Top-Center so top-right broadcaster watermarks (e.g. WILLOW) remain unobstructed',
+        'Hardened Android Media3 ExoPlayer stability for 1.5–2 GB RAM Fire TV devices with bounded DefaultLoadControl thresholds (24 MB live / 48 MB VOD), session/detach guards on MethodChannel and EventChannel, and defensive PlaybackException recovery',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.2.46',
       title: 'Wave 11A IPTV UI, Sub-Menu Navigation, Logos, Actions & Resolution',
       changes: [

@@ -1275,6 +1275,43 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> with RouteAware {
                   ),
                 ),
 
+              // Live Subtitle Cues Overlay in Preview Pane
+              if (_previewChannel != null)
+                ValueListenableBuilder<List<String>>(
+                  valueListenable: _player.activeCues,
+                  builder: (context, lines, _) {
+                    if (lines.isEmpty) return const SizedBox.shrink();
+                    return Positioned(
+                      left: 16,
+                      right: 16,
+                      bottom: 14,
+                      child: IgnorePointer(
+                        child: Center(
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.72),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              lines.join('\n'),
+                              textAlign: TextAlign.center,
+                              maxLines: 3,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+
               // Subtle top-left channel tag + live resolution badge when previewing
               if (_previewChannel != null)
                 Positioned(
@@ -1366,7 +1403,7 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> with RouteAware {
                   ),
                 ),
 
-              // Top-Right quick Favorite & Fullscreen actions for the active preview
+              // Top-Right quick CC, Favorite & Fullscreen actions for the active preview
               if (_previewChannel != null)
                 Positioned(
                   top: 10,
@@ -1374,6 +1411,29 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> with RouteAware {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
+                      ValueListenableBuilder<List<FloxSubtitleTrack>>(
+                        valueListenable: _player.subtitleTracks,
+                        builder: (context, tracks, _) {
+                          if (tracks.isEmpty) return const SizedBox.shrink();
+                          final active = tracks.any((t) => t.selected);
+                          return Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: _RowActionIconButton(
+                              icon: active
+                                  ? Icons.closed_caption_rounded
+                                  : Icons.closed_caption_off_rounded,
+                              iconColor: active ? _accentCyan : Colors.white,
+                              active: active,
+                              accentColor: _accentCyan,
+                              size: 32,
+                              tooltip: active
+                                  ? 'Subtitles On (tap to turn off)'
+                                  : 'Subtitles Off (tap to enable)',
+                              onTap: () => _player.toggleEmbeddedSubtitles(),
+                            ),
+                          );
+                        },
+                      ),
                       _RowActionIconButton(
                         icon: _favoriteIds.contains(_previewChannel!.id)
                             ? Icons.star_rounded

@@ -1,11 +1,11 @@
 {
   "app_name": "FLOX",
-  "version": "1.2.46",
-  "build_number": "75",
-  "buildNumber": 75,
+  "version": "1.2.47",
+  "build_number": "76",
+  "buildNumber": 76,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.46+75/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.46+75/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.46+75/app-release.apk",
-  "notes": "v1.2.46+75: Wave 11A IPTV UI & Navigation: Fixed Live TV/Movies/Series sidebar D-pad navigation trap, removed duplicate Menu button, fixed wrong Sports 18 logos with channel-initials fallback, added Favorite & Fullscreen row/preview actions, added live stream resolution badge, and moved the IPTV preview clock pill to Top-Center."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.47+76/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.47+76/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.47+76/app-release.apk",
+  "notes": "v1.2.47+76: Wave 11B IPTV Subtitles, Media3 ExoPlayer Stability & Fullscreen Live Clock: Fixed IPTV embedded subtitle detection/rendering across Android Media3 ExoPlayer and Web HLS.js with clean cue resets and preview CC toggle, moved the fullscreen live clock pill to Top-Center, and hardened Android Media3 ExoPlayer buffer bounds and lifecycle crash guards."
 }
