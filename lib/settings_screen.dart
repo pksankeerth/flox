@@ -605,7 +605,7 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
     ),
     _SettingsNavEntry(
       icon: Icons.layers_outlined,
-      title: 'Sources & Addons',
+      title: 'Stream Filters',
       subtitle: 'Stream sorting & quality filters',
     ),
     _SettingsNavEntry(
@@ -3621,7 +3621,7 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
                                 'Profiles' => buildProfilesPane(),
                                 'Live TV & EPG' => buildLiveTvPane(),
                                 'Addons' => const FloxAddonsManagerPane(),
-                                'Sources & Addons' =>
+                                'Stream Filters' =>
                                   buildSourcesAndAddonsPane(),
                                 'About' => const FloxAboutPane(),
                                 _ => buildGenericSettingsPane(activeCategory),
@@ -5530,7 +5530,7 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
       padding: const EdgeInsets.only(right: 6, bottom: 28),
       children: [
         const Text(
-          'SOURCES & ADDONS',
+          'STREAM FILTERS',
           style: TextStyle(
             color: _tvAccent,
             fontSize: FloxTypography.badgeSize,

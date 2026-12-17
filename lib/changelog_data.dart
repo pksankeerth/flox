@@ -13,6 +13,14 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.2.51',
+      title: 'Wave 15 Rename Sources & Addons Setting to Stream Filters',
+      changes: [
+        'Renamed the Sources & Addons Settings menu entry and sub-screen header to Stream Filters (subtitle: Stream sorting & quality filters) to avoid confusion with the dedicated Addons menu entry',
+        'Preserved all Settings routes, FocusNode traversal, and persisted preference keys unchanged',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.2.50',
       title: 'Wave 14 Series / Episode Stream Resolution & Upcoming Release Dates',
       changes: [

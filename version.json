@@ -1,11 +1,11 @@
 {
   "app_name": "FLOX",
-  "version": "1.2.50",
-  "build_number": "79",
-  "buildNumber": 79,
+  "version": "1.2.51",
+  "build_number": "80",
+  "buildNumber": 80,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.50+79/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.50+79/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.50+79/app-release.apk",
-  "notes": "v1.2.50+79: Wave 14 Details / Series Streams & Release Dates: Added episode-level TMDB external_ids IMDb fallback, fixed Xtream Codes get_series_info episode URL resolution and normalized show-title matching, parsed next_episode_to_air and future episode air_date badges (e.g. Releases Dec 24, 2026), and replaced misleading empty-stream errors on unreleased episodes."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.51+80/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.51+80/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.51+80/app-release.apk",
+  "notes": "v1.2.51+80: Wave 15 Settings Clarity: Renamed the 'Sources & Addons' Settings menu entry and sub-screen header to 'Stream Filters' (subtitle: 'Stream sorting & quality filters') to avoid confusion with the dedicated 'Addons' menu entry while preserving all routes, focus traversal, and persisted preferences."
 }
