@@ -649,6 +649,35 @@ class FloxSportsService {
   static final FloxSportsService instance = FloxSportsService._();
 
   final Map<String, SportsMatchDetailData> _detailCache = {};
+  final Map<String, String> _leagueLogoCache = {};
+
+  static const Map<String, String> _verifiedLeagueLogoFallbacks = {
+    'nfl': 'https://a.espncdn.com/i/leaguelogos/leagues/500/nfl.png',
+    'nba': 'https://a.espncdn.com/i/leaguelogos/leagues/500/nba.png',
+    'mlb': 'https://a.espncdn.com/i/leaguelogos/leagues/500/mlb.png',
+    'nhl': 'https://a.espncdn.com/i/leaguelogos/leagues/500/nhl.png',
+    'mls': 'https://a.espncdn.com/i/leaguelogos/leagues/500/mls.png',
+    'ufc': 'https://a.espncdn.com/i/leaguelogos/leagues/500/ufc.png',
+    'premier_league': 'https://a.espncdn.com/i/leaguelogos/leagues/500/eng.1.png',
+    'champions_league': 'https://a.espncdn.com/i/leaguelogos/leagues/500/uefa.champions.png',
+    'eredivisie': 'https://a.espncdn.com/i/leaguelogos/leagues/500/ned.1.png',
+    'f1': 'https://a.espncdn.com/i/leaguelogos/leagues/500/f1.png',
+    'afl': 'https://a.espncdn.com/i/leaguelogos/leagues/500/afl.png',
+    'nrl': 'https://a.espncdn.com/i/leaguelogos/leagues/500/rugby-league.png',
+    'rugby': 'https://a.espncdn.com/i/leaguelogos/leagues/500/rugby.png',
+    'cricket_uk': 'https://a.espncdn.com/i/leaguelogos/leagues/500/icc.png',
+    'cricket_bbl': 'https://a.espncdn.com/i/leaguelogos/leagues/500/bbl.png',
+    'cricket_in': 'https://a.espncdn.com/i/leaguelogos/leagues/500/ipl.png',
+    'isl': 'https://a.espncdn.com/i/leaguelogos/leagues/500/ind.1.png',
+  };
+
+  /// Returns the dynamically discovered ESPN league emblem URL for [leagueKey],
+  /// falling back to verified ESPN CDN league logos.
+  String leagueLogoUrl(String leagueKey) {
+    final dynamicUrl = _leagueLogoCache[leagueKey];
+    if (dynamicUrl != null && dynamicUrl.isNotEmpty) return dynamicUrl;
+    return _verifiedLeagueLogoFallbacks[leagueKey] ?? '';
+  }
 
   String _fmtDateParam(DateTime d) {
     final y = d.year.toString().padLeft(4, '0');
@@ -2155,6 +2184,13 @@ class FloxSportsService {
             .toString()
             .trim();
         if (abbrev.isNotEmpty) topLeague = abbrev;
+        final lLogos = l0['logos'] as List?;
+        if (lLogos != null && lLogos.isNotEmpty && lLogos.first is Map) {
+          final href = (lLogos.first['href'] ?? '').toString().trim();
+          if (href.startsWith('http')) {
+            _leagueLogoCache[leagueKey] = href;
+          }
+        }
       }
 
       final events = decoded['events'] as List?;

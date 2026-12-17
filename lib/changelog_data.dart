@@ -13,6 +13,15 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.2.48',
+      title: 'Wave 12 SportsHub Real League Logos & 4-Frame Match Detail',
+      changes: [
+        'Replaced generic white Material icons in the SportsHub left LEAGUES rail with real global league emblem logos (dynamically resolved from ESPN scoreboards with verified fallbacks, Web CORS proxy retry, and styled monogram fallback pills)',
+        'Rebuilt Match Detail into a balanced 2x2 4-frame TV layout: Top-Left Match Banner with team crests & broadcasters, Bottom-Left Verified Live IPTV Channels with Re-check, Top-Right Click-to-Preview Live Video Player (Mute, Stop, Fullscreen, live resolution pill, and hard stop on exit), and Bottom-Right Standings | Scores frame',
+        'Wired deterministic 2D D-pad focus navigation landing on the first verified live IPTV channel and traversing cleanly between channels, preview controls, and standings/scores tabs',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.2.47',
       title: 'Wave 11B IPTV Subtitles, Media3 ExoPlayer Stability & Fullscreen Live Clock',
       changes: [

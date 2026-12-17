@@ -1,11 +1,11 @@
 {
   "app_name": "FLOX",
-  "version": "1.2.47",
-  "build_number": "76",
-  "buildNumber": 76,
+  "version": "1.2.48",
+  "build_number": "77",
+  "buildNumber": 77,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.47+76/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.47+76/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.47+76/app-release.apk",
-  "notes": "v1.2.47+76: Wave 11B IPTV Subtitles, Media3 ExoPlayer Stability & Fullscreen Live Clock: Fixed IPTV embedded subtitle detection/rendering across Android Media3 ExoPlayer and Web HLS.js with clean cue resets and preview CC toggle, moved the fullscreen live clock pill to Top-Center, and hardened Android Media3 ExoPlayer buffer bounds and lifecycle crash guards."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.48+77/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.48+77/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.48+77/app-release.apk",
+  "notes": "v1.2.48+77: Wave 12 SportsHub & Match Detail: Added real global league logos in the SportsHub LEAGUES rail with Web CORS proxy and monogram fallbacks, rebuilt Match Detail into a balanced 2x2 4-frame TV layout (Match Banner, Verified Live IPTV Channels, Click-to-Preview Live Video Player with Mute/Stop/Fullscreen and hard exit cleanup, and Standings & Scores), and wired deterministic 2D D-pad focus navigation."
 }

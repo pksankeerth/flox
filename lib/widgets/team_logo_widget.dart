@@ -361,3 +361,188 @@ class BroadcasterLogoBadge extends StatelessWidget {
     );
   }
 }
+
+/// Real global league emblem widget for SportsHub's left LEAGUES rail.
+/// Wraps emblems in a subtle light-translucent pill so dark crests stay readable
+/// on dark blue cards, retries via `wsrv.nl` on Web CORS failure, and falls back
+/// to a crisp stylized league monogram badge.
+class LeagueLogoWidget extends StatefulWidget {
+  final String leagueId;
+  final String leagueLabel;
+  final String logoUrl;
+  final bool selected;
+  final double size;
+
+  const LeagueLogoWidget({
+    super.key,
+    required this.leagueId,
+    required this.leagueLabel,
+    required this.logoUrl,
+    this.selected = false,
+    this.size = 26,
+  });
+
+  @override
+  State<LeagueLogoWidget> createState() => _LeagueLogoWidgetState();
+}
+
+class _LeagueLogoWidgetState extends State<LeagueLogoWidget> {
+  bool _useCorsProxy = false;
+  bool _failedAll = false;
+
+  @override
+  void didUpdateWidget(covariant LeagueLogoWidget oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.logoUrl != widget.logoUrl ||
+        oldWidget.leagueId != widget.leagueId) {
+      _useCorsProxy = false;
+      _failedAll = false;
+    }
+  }
+
+  String _effectiveUrl() {
+    final raw = widget.logoUrl.trim();
+    if (raw.isEmpty) return '';
+    if (kIsWeb && _useCorsProxy && !raw.contains('wsrv.nl')) {
+      return 'https://wsrv.nl/?url=${Uri.encodeComponent(raw)}&w=120&h=120&output=png';
+    }
+    return raw;
+  }
+
+  void _handleImageError() {
+    if (!mounted) return;
+    final raw = widget.logoUrl.trim();
+    if (kIsWeb && !_useCorsProxy && raw.isNotEmpty && !raw.contains('wsrv.nl')) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !_useCorsProxy) {
+          setState(() => _useCorsProxy = true);
+        }
+      });
+      return;
+    }
+    if (!_failedAll) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !_failedAll) {
+          setState(() => _failedAll = true);
+        }
+      });
+    }
+  }
+
+  static ({String code, Color bg, Color fg}) _monogramFor(
+    String id,
+    String label,
+  ) {
+    return switch (id) {
+      'nfl' => (code: 'NFL', bg: const Color(0xFF013369), fg: Colors.white),
+      'nba' => (code: 'NBA', bg: const Color(0xFF1D428A), fg: Colors.white),
+      'mlb' => (code: 'MLB', bg: const Color(0xFF002D72), fg: Colors.white),
+      'nhl' => (code: 'NHL', bg: const Color(0xFF111827), fg: Colors.white),
+      'mls' => (code: 'MLS', bg: const Color(0xFF1E293B), fg: Colors.white),
+      'ufc' => (code: 'UFC', bg: const Color(0xFFD20A0A), fg: Colors.white),
+      'premier_league' => (
+        code: 'EPL',
+        bg: const Color(0xFF38003C),
+        fg: Colors.white
+      ),
+      'champions_league' => (
+        code: 'UCL',
+        bg: const Color(0xFF0A1E5E),
+        fg: Colors.white
+      ),
+      'eredivisie' => (
+        code: 'ERE',
+        bg: const Color(0xFF00387B),
+        fg: Colors.white
+      ),
+      'f1' => (code: 'F1', bg: const Color(0xFFE10600), fg: Colors.white),
+      'afl' => (code: 'AFL', bg: const Color(0xFF002B5C), fg: Colors.white),
+      'nrl' => (code: 'NRL', bg: const Color(0xFF0B3D2E), fg: Colors.white),
+      'rugby' => (code: 'RUG', bg: const Color(0xFF133863), fg: Colors.white),
+      'cricket_uk' => (
+        code: 'ICC',
+        bg: const Color(0xFF0E3A5D),
+        fg: Colors.white
+      ),
+      'cricket_bbl' => (
+        code: 'BBL',
+        bg: const Color(0xFF007B8A),
+        fg: Colors.white
+      ),
+      'cricket_in' => (
+        code: 'IPL',
+        bg: const Color(0xFF19398A),
+        fg: Colors.white
+      ),
+      'isl' => (code: 'ISL', bg: const Color(0xFF0A2463), fg: Colors.white),
+      'pro_kabaddi' => (
+        code: 'PKL',
+        bg: const Color(0xFFB45309),
+        fg: Colors.white
+      ),
+      _ => (
+        code: label.trim().isNotEmpty
+            ? label.trim().substring(0, label.trim().length >= 3 ? 3 : label.trim().length).toUpperCase()
+            : 'SP',
+        bg: const Color(0xFF1E293B),
+        fg: Colors.white,
+      ),
+    };
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final effectiveUrl = _effectiveUrl();
+    final mono = _monogramFor(widget.leagueId, widget.leagueLabel);
+
+    return Container(
+      width: widget.size,
+      height: widget.size,
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: effectiveUrl.isNotEmpty && !_failedAll
+            ? Colors.white.withValues(alpha: widget.selected ? 0.94 : 0.84)
+            : mono.bg,
+        borderRadius: BorderRadius.circular(7),
+        border: Border.all(
+          color: widget.selected
+              ? const Color(0xFF00E5FF)
+              : Colors.white.withValues(alpha: 0.22),
+          width: widget.selected ? 1.3 : 0.8,
+        ),
+      ),
+      child: effectiveUrl.isNotEmpty && !_failedAll
+          ? Image.network(
+              effectiveUrl,
+              key: ValueKey('league_logo_${widget.leagueId}_$effectiveUrl'),
+              fit: BoxFit.contain,
+              filterQuality: FilterQuality.medium,
+              errorBuilder: (_, _, _) {
+                _handleImageError();
+                return _buildMonogram(mono);
+              },
+            )
+          : _buildMonogram(mono),
+    );
+  }
+
+  Widget _buildMonogram(({String code, Color bg, Color fg}) mono) {
+    return Container(
+      decoration: BoxDecoration(
+        color: mono.bg,
+        borderRadius: BorderRadius.circular(4),
+      ),
+      alignment: Alignment.center,
+      child: Text(
+        mono.code,
+        maxLines: 1,
+        style: TextStyle(
+          color: mono.fg,
+          fontSize: widget.size * 0.34,
+          fontWeight: FontWeight.w900,
+          letterSpacing: -0.3,
+        ),
+      ),
+    );
+  }
+}

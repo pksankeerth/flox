@@ -423,12 +423,14 @@ class _FloxSportsHubScreenState extends State<FloxSportsHubScreen>
               const SizedBox(height: 6),
               ...countryLeagues.map((lg) {
                 final count = _countForLeague(lg.key);
+                final logoUrl = FloxSportsService.instance.leagueLogoUrl(lg.key);
                 return Padding(
                   padding: const EdgeInsets.only(bottom: 6),
                   child: _leagueTile(
                     keyId: lg.key,
                     label: lg.label,
                     icon: _iconForLeague(lg.iconKey),
+                    logoUrl: logoUrl,
                     count: count,
                   ),
                 );
@@ -480,6 +482,7 @@ class _FloxSportsHubScreenState extends State<FloxSportsHubScreen>
     required String keyId,
     required String label,
     required IconData icon,
+    String logoUrl = '',
     required int count,
   }) {
     final selected = _selectedLeagueKey == keyId;
@@ -502,11 +505,20 @@ class _FloxSportsHubScreenState extends State<FloxSportsHubScreen>
       focusBorderColor: _accentCyan,
       child: Row(
         children: [
-          Icon(
-            icon,
-            size: 18,
-            color: selected ? _accentCyan : Colors.white60,
-          ),
+          if (keyId == 'all')
+            Icon(
+              icon,
+              size: 20,
+              color: selected ? _accentCyan : Colors.white60,
+            )
+          else
+            LeagueLogoWidget(
+              leagueId: keyId,
+              leagueLabel: label,
+              logoUrl: logoUrl,
+              selected: selected,
+              size: 26,
+            ),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
