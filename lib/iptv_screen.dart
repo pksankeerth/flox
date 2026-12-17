@@ -12,6 +12,7 @@ import 'settings_screen.dart';
 import 'settings_theme_store.dart';
 import 'tv_focus.dart';
 import 'vod_screen.dart';
+import 'widgets/flox_channel_action_row.dart';
 import 'widgets/flox_search_bar.dart';
 import 'widgets/live_clock_widget.dart';
 
@@ -1185,7 +1186,10 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> with RouteAware {
               channel: ch,
               resolvedLogoUrl: resolvedLogo,
               focusNode: idx == 0 ? _firstChannelFocus : null,
-              isPreviewing: _previewChannel?.id == ch.id,
+              isPreviewing: _previewChannel != null &&
+                  (_previewChannel!.id == ch.id ||
+                      (_previewChannel!.streamUrl.isNotEmpty &&
+                          _previewChannel!.streamUrl == ch.streamUrl)),
               isFavorite: _favoriteIds.contains(ch.id),
               onLeftArrow: _stepDrawerOut,
               onFocusGained: () {
@@ -1980,8 +1984,6 @@ class _LiveChannelRowState extends State<_LiveChannelRow> {
   bool _focused = false;
   FocusNode? _internalCardFocus;
   final FocusNode _favBtnFocus = FocusNode(debugLabel: 'ch_fav_btn');
-  final FocusNode _playBtnFocus = FocusNode(debugLabel: 'ch_play_btn');
-  final FocusNode _fullscreenBtnFocus = FocusNode(debugLabel: 'ch_fs_btn');
 
   FocusNode get _effectiveCardFocus =>
       widget.focusNode ?? (_internalCardFocus ??= FocusNode());
@@ -1990,8 +1992,6 @@ class _LiveChannelRowState extends State<_LiveChannelRow> {
   void dispose() {
     _internalCardFocus?.dispose();
     _favBtnFocus.dispose();
-    _playBtnFocus.dispose();
-    _fullscreenBtnFocus.dispose();
     super.dispose();
   }
 
@@ -2021,7 +2021,9 @@ class _LiveChannelRowState extends State<_LiveChannelRow> {
                 return KeyEventResult.handled;
               }
               if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
-                if (_favBtnFocus.canRequestFocus) {
+                if (mounted &&
+                    _favBtnFocus.context != null &&
+                    _favBtnFocus.canRequestFocus) {
                   _favBtnFocus.requestFocus();
                   return KeyEventResult.handled;
                 }
@@ -2032,7 +2034,7 @@ class _LiveChannelRowState extends State<_LiveChannelRow> {
             onLongPress: widget.onLongPress,
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 110),
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
               decoration: BoxDecoration(
                 color: _focused
                     ? const Color(0xFF172238)
@@ -2059,7 +2061,7 @@ class _LiveChannelRowState extends State<_LiveChannelRow> {
                   Row(
                     children: [
                       SizedBox(
-                        width: 38,
+                        width: 32,
                         child: Text(
                           ch.number,
                           style: TextStyle(
@@ -2094,7 +2096,7 @@ class _LiveChannelRowState extends State<_LiveChannelRow> {
                               : _ChannelInitialsBadge(name: ch.name),
                         ),
                       ),
-                      const SizedBox(width: 10),
+                      const SizedBox(width: 8),
                       Expanded(
                         child: Text(
                           ch.name,
@@ -2139,7 +2141,7 @@ class _LiveChannelRowState extends State<_LiveChannelRow> {
                   const SizedBox(height: 3),
                   Row(
                     children: [
-                      const SizedBox(width: 80),
+                      const SizedBox(width: 72),
                       Expanded(
                         child: Text(
                           ch.group.trim().isNotEmpty ? ch.group : 'Live TV',
@@ -2161,46 +2163,21 @@ class _LiveChannelRowState extends State<_LiveChannelRow> {
             ),
           ),
         ),
-        const SizedBox(width: 5),
-        _RowActionIconButton(
-          focusNode: _favBtnFocus,
-          icon: widget.isFavorite ? Icons.star_rounded : Icons.star_outline_rounded,
-          iconColor: widget.isFavorite ? const Color(0xFFFF4D8D) : Colors.white70,
-          active: widget.isFavorite,
-          accentColor: const Color(0xFFFF4D8D),
-          width: 34,
-          height: 44,
-          tooltip: widget.isFavorite ? 'Remove Favorite' : 'Add Favorite',
-          onArrowLeft: () => _effectiveCardFocus.requestFocus(),
-          onArrowRight: () => _playBtnFocus.requestFocus(),
-          onTap: widget.onToggleFavorite,
-        ),
-        const SizedBox(width: 4),
-        _RowActionIconButton(
-          focusNode: _playBtnFocus,
-          icon: Icons.play_arrow_rounded,
-          iconColor: widget.isPreviewing ? const Color(0xFF00E5FF) : Colors.white,
-          active: widget.isPreviewing,
-          accentColor: const Color(0xFF00E5FF),
-          width: 36,
-          height: 44,
-          tooltip: 'Preview Channel',
-          onArrowLeft: () => _favBtnFocus.requestFocus(),
-          onArrowRight: () => _fullscreenBtnFocus.requestFocus(),
-          onTap: widget.onPlayArrowTap,
-        ),
-        const SizedBox(width: 4),
-        _RowActionIconButton(
-          focusNode: _fullscreenBtnFocus,
-          icon: Icons.fullscreen_rounded,
-          iconColor: Colors.white,
-          active: false,
-          accentColor: const Color(0xFF00E5FF),
-          width: 34,
-          height: 44,
-          tooltip: 'Fullscreen',
-          onArrowLeft: () => _playBtnFocus.requestFocus(),
-          onTap: widget.onFullscreenTap,
+        const SizedBox(width: 6),
+        FloxChannelActionRow(
+          isFavorite: widget.isFavorite,
+          isPlaying: widget.isPreviewing,
+          favoriteFocusNode: _favBtnFocus,
+          onToggleFavorite: widget.onToggleFavorite,
+          onPlayTap: widget.onPlayArrowTap,
+          onFullscreenTap: widget.onFullscreenTap,
+          onArrowLeftFromFirst: () {
+            if (mounted &&
+                _effectiveCardFocus.context != null &&
+                _effectiveCardFocus.canRequestFocus) {
+              _effectiveCardFocus.requestFocus();
+            }
+          },
         ),
       ],
     );
@@ -2208,31 +2185,21 @@ class _LiveChannelRowState extends State<_LiveChannelRow> {
 }
 
 class _RowActionIconButton extends StatefulWidget {
-  final FocusNode? focusNode;
   final IconData icon;
   final Color iconColor;
   final bool active;
   final Color accentColor;
-  final double width;
-  final double height;
   final double? size;
   final String tooltip;
-  final VoidCallback? onArrowLeft;
-  final VoidCallback? onArrowRight;
   final VoidCallback onTap;
 
   const _RowActionIconButton({
-    this.focusNode,
     required this.icon,
     required this.iconColor,
     required this.active,
     required this.accentColor,
-    this.width = 34,
-    this.height = 44,
     this.size,
     required this.tooltip,
-    this.onArrowLeft,
-    this.onArrowRight,
     required this.onTap,
   });
 
@@ -2245,27 +2212,12 @@ class _RowActionIconButtonState extends State<_RowActionIconButton> {
 
   @override
   Widget build(BuildContext context) {
-    final w = widget.size ?? widget.width;
-    final h = widget.size ?? widget.height;
+    final w = widget.size ?? 34;
+    final h = widget.size ?? 44;
     return Tooltip(
       message: widget.tooltip,
       child: FloxTvFocusable(
-        focusNode: widget.focusNode,
         onFocusChange: (f) => setState(() => _focused = f),
-        onKeyEvent: (_, event) {
-          if (event is! KeyDownEvent) return KeyEventResult.ignored;
-          if (event.logicalKey == LogicalKeyboardKey.arrowLeft &&
-              widget.onArrowLeft != null) {
-            widget.onArrowLeft!();
-            return KeyEventResult.handled;
-          }
-          if (event.logicalKey == LogicalKeyboardKey.arrowRight &&
-              widget.onArrowRight != null) {
-            widget.onArrowRight!();
-            return KeyEventResult.handled;
-          }
-          return KeyEventResult.ignored;
-        },
         onTap: widget.onTap,
         child: AnimatedScale(
           duration: const Duration(milliseconds: 100),

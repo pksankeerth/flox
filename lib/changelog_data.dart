@@ -13,6 +13,16 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.2.54',
+      title: 'Wave 18 Shared Compact 3-Button Action Row (Favorite, Play/Live Waveform, Fullscreen)',
+      changes: [
+        'Added shared FloxChannelActionRow compact 3-button translucent capsule (Favorite, Play/Live Waveform, Fullscreen) with crisp D-pad focus rings and crash-safe FocusNode guards',
+        'Added lightweight FloxLiveWaveformIndicator that animates only while a channel is actively previewing and pauses when idle to conserve Fire TV resources',
+        'Updated IPTV / FLOX LIVE rows to use the compact action capsule, freeing horizontal space for long channel names',
+        'Updated SportsHub Match Detail verified channel rows to use the same 3-button action row and synced Favorite toggles directly with IPTV Favorites',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.2.53',
       title: 'Wave 17 SportsHub Crash Fix, Header Overlap, Global League Emblems & Empty-Count Diagnostics',
       changes: [

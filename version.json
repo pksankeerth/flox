@@ -1,11 +1,11 @@
 {
   "app_name": "FLOX",
-  "version": "1.2.53",
-  "build_number": "82",
-  "buildNumber": 82,
+  "version": "1.2.54",
+  "build_number": "83",
+  "buildNumber": 83,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.53+82/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.53+82/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.53+82/app-release.apk",
-  "notes": "v1.2.53+82: Wave 17 SportsHub Crash Fix, Header Overlap, Global League Emblems & Empty-Count Diagnostics: Fixed ESPN scoreboard 400 Bad Request by removing unsupported date-range query params, added US cross-timezone Today slate matching and feed-error diagnostics, replaced broken 404 league logo URLs with verified ESPN CDN emblems on a subtle dark translucent badge, separated the top-left Menu/Back/SPORTS HUB header to eliminate overlap, and hardened SportsHub focus/scroll/async/JSON crash guards."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.54+83/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.54+83/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.54+83/app-release.apk",
+  "notes": "v1.2.54+83: Wave 18 Shared Compact 3-Button Action Row (Favorite, Play/Live Waveform, Fullscreen): Unified a sleek translucent 3-button action capsule across IPTV / FLOX LIVE and SportsHub Match Detail, added a lightweight animated live waveform indicator when previewing, freed horizontal space for long channel names in IPTV, and synced Match Detail Favorites directly with IPTV Favorites."
 }
