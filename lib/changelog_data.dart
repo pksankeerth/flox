@@ -13,6 +13,15 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.2.50',
+      title: 'Wave 14 Series / Episode Stream Resolution & Upcoming Release Dates',
+      changes: [
+        'Added episode-level TMDB external_ids IMDb fallback when show-level imdb_id is missing, and preserved clean {imdb_id}:{season}:{episode} queries for Stremio and Debrid addons',
+        'Fixed Xtream Codes series episode resolution so harvested series entries always resolve exact episode URLs via get_series_info (supporting both map and list episode payloads) with normalized title matching',
+        'Parsed TMDB next_episode_to_air and episode air_date values to display Releases <Mon DD, YYYY> badges on upcoming episodes and informative pre-broadcast status messages instead of false empty-stream errors',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.2.49',
       title: 'Wave 13 OTT Poster Fallbacks, Clean Fallback Cards & Non-Overlapping Badges',
       changes: [

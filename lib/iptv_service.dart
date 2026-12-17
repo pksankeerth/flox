@@ -2816,6 +2816,55 @@ class FloxIptvDatabase {
                   );
                 }
               }
+            } else if (rawEpisodes is List) {
+              final bySeason = <int, List<FloxVodEpisode>>{};
+              for (int i = 0; i < rawEpisodes.length; i++) {
+                final em = rawEpisodes[i];
+                if (em is! Map) continue;
+                final eid = (em['id'] ?? '').toString().trim();
+                if (eid.isEmpty) continue;
+                final sNum =
+                    int.tryParse((em['season'] ?? 1).toString()) ?? 1;
+                final epNum =
+                    int.tryParse((em['episode_num'] ?? (i + 1)).toString()) ??
+                        (i + 1);
+                final epTitle =
+                    (em['title'] ?? 'Episode $epNum').toString().trim();
+                final ext = ((em['container_extension'] ?? 'mp4')
+                        .toString()
+                        .trim())
+                    .ifEmpty('mp4');
+                final epInfo =
+                    em['info'] is Map ? (em['info'] as Map) : const {};
+                final streamUrl =
+                    '${series.xtreamBaseUrl}/series/$encUser/$encPass/$eid.$ext';
+                bySeason.putIfAbsent(sNum, () => []).add(
+                      FloxVodEpisode(
+                        id: eid,
+                        seasonNumber: sNum,
+                        episodeNumber: epNum,
+                        title: epTitle,
+                        plot: (epInfo['plot'] ?? '').toString().trim(),
+                        duration: (epInfo['duration'] ?? '').toString().trim(),
+                        stillUrl:
+                            (epInfo['movie_image'] ?? '').toString().trim(),
+                        streamUrl: streamUrl,
+                        containerExt: ext,
+                      ),
+                    );
+              }
+              final sortedSeasons = bySeason.keys.toList()..sort();
+              for (final sNum in sortedSeasons) {
+                final eps = bySeason[sNum]!
+                  ..sort((a, b) => a.episodeNumber.compareTo(b.episodeNumber));
+                seasons.add(
+                  FloxVodSeason(
+                    seasonNumber: sNum,
+                    title: 'Season $sNum',
+                    episodes: eps,
+                  ),
+                );
+              }
             }
           }
         }

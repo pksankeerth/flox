@@ -410,6 +410,8 @@ class FloxPlaybackProviderService {
     required String title,
     required String mediaType,
     String? releaseYear,
+    int? season,
+    int? episode,
   }) async {
     final normalizedType = normalizeMediaType(mediaType);
     final rawId = mediaId.trim();
@@ -471,6 +473,32 @@ class FloxPlaybackProviderService {
             }
           }
           tmdbNote = 'TMDB HTTP 200 (no imdb_id)';
+          if (tmdbType == 'tv' && season != null && episode != null) {
+            try {
+              final epReq = FloxIptvIngestionService.buildTmdbRequest(
+                '/3/tv/$cleanNumeric/season/$season/episode/$episode/external_ids',
+                apiKeyOrToken: tmdbKey,
+              );
+              final epRes = await _httpGet(
+                epReq.uri.toString(),
+                extraHeaders: epReq.headers,
+                timeout: const Duration(seconds: 5),
+              );
+              if (epRes.statusCode == 200) {
+                final epData = jsonDecode(
+                  utf8.decode(epRes.bodyBytes, allowMalformed: true),
+                );
+                if (epData is Map) {
+                  final epImdb =
+                      normalizeValidImdbId(epData['imdb_id']?.toString());
+                  if (epImdb != null) {
+                    lastImdbResolutionTrace = 'via TMDB episode /external_ids';
+                    return epImdb;
+                  }
+                }
+              }
+            } catch (_) {}
+          }
         } else {
           tmdbNote = 'TMDB HTTP ${res.statusCode}';
           debugPrint(
@@ -3662,6 +3690,8 @@ class FloxPlaybackProviderService {
           title: title,
           mediaType: normalizedType,
           releaseYear: releaseYear,
+          season: season,
+          episode: episode,
         );
     if (validInputImdb != null) {
       lastImdbResolutionTrace = 'Provided IMDb ($validInputImdb)';
@@ -4239,32 +4269,41 @@ class FloxPlaybackProviderService {
     if (cleanSearchTitle.isNotEmpty) {
       tasks.add(() async {
         try {
+          String normalizeSeriesMatchTitle(String raw) {
+            return raw
+                .toLowerCase()
+                .replaceAll(RegExp(r'[\(\[]\s*(19\d{2}|20\d{2})\s*[\)\]]'), ' ')
+                .replaceAll(
+                  RegExp(
+                    r'\b(2160p|1080p|720p|480p|4k|uhd|hd|hevc|x264|x265|multi|dubbed|subbed|us|uk|in|complete)\b',
+                    caseSensitive: false,
+                  ),
+                  ' ',
+                )
+                .replaceAll(RegExp(r'[^a-z0-9]+'), '');
+          }
+
           final vodItems = await FloxIptvDatabase.instance
               .searchVodPrefixRanked(query: cleanSearchTitle, limit: 20);
-          final normTarget = cleanSearchTitle
-              .toLowerCase()
-              .replaceAll(RegExp(r'[^a-z0-9]+'), '');
+          final normTarget = normalizeSeriesMatchTitle(cleanSearchTitle);
           final hits = <FloxUnifiedStreamCandidate>[];
           for (final v in vodItems) {
             if (normalizedType == 'series' && !v.isSeries) continue;
             if (normalizedType == 'movie' && v.isSeries) continue;
-            final normName =
-                v.name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '');
+            final normName = normalizeSeriesMatchTitle(v.name);
             if (normTarget.isNotEmpty &&
                 !normName.contains(normTarget) &&
                 !normTarget.contains(normName)) {
               continue;
             }
-            String streamUrl = v.streamUrl;
-            if (streamUrl.isEmpty &&
-                v.isSeries &&
-                v.xtreamSeriesId.isNotEmpty) {
+            String streamUrl = v.isSeries ? '' : v.streamUrl;
+            final targetS = season ?? 1;
+            final targetE = episode ?? 1;
+            if (v.isSeries && v.xtreamSeriesId.isNotEmpty) {
               try {
                 final details = await FloxIptvDatabase.instance
                     .fetchSeriesDetails(v)
                     .timeout(const Duration(seconds: 8));
-                final targetS = season ?? 1;
-                final targetE = episode ?? 1;
                 for (final s in details.seasons) {
                   if (s.seasonNumber != targetS) continue;
                   for (final ep in s.episodes) {
@@ -4277,17 +4316,26 @@ class FloxPlaybackProviderService {
                   if (streamUrl.isNotEmpty) break;
                 }
               } catch (_) {}
+            } else if (v.isSeries) {
+              streamUrl = v.streamUrl;
             }
             if (streamUrl.isEmpty) continue;
+            final epCode = v.isSeries
+                ? 'S${targetS.toString().padLeft(2, '0')}E${targetE.toString().padLeft(2, '0')}'
+                : '';
             hits.add(
               FloxUnifiedStreamCandidate(
                 providerName: 'IPTV VOD',
                 addonName: v.sourceName.isNotEmpty ? v.sourceName : 'IPTV VOD',
                 sourceCategory: 'IPTV',
-                title: v.name,
+                title: epCode.isNotEmpty ? '${v.name} • $epCode' : v.name,
                 description: v.group.isNotEmpty ? 'IPTV VOD • ${v.group}' : 'IPTV VOD',
                 url: streamUrl,
-                qualityBadges: const ['1080p', '[VOD]'],
+                qualityBadges: [
+                  '1080p',
+                  if (epCode.isNotEmpty) epCode,
+                  '[VOD]',
+                ],
               ),
             );
           }

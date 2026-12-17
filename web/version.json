@@ -1,11 +1,11 @@
 {
   "app_name": "FLOX",
-  "version": "1.2.49",
-  "build_number": "78",
-  "buildNumber": 78,
+  "version": "1.2.50",
+  "build_number": "79",
+  "buildNumber": 79,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.49+78/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.49+78/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.49+78/app-release.apk",
-  "notes": "v1.2.49+78: Wave 13 OTT / Provider Catalogs: Added multi-language TMDB/Cinemeta poster fallbacks (include_image_language=en,te,hi,ta,ml,kn,bn,mr,null) and URL normalization for regional Indian OTT catalogs, eliminated duplicate fallback card title/meta overlays via showTitleInFallback: false, and separated top-left rating and top-right maturity badges so they never overlap."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.50+79/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.50+79/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.50+79/app-release.apk",
+  "notes": "v1.2.50+79: Wave 14 Details / Series Streams & Release Dates: Added episode-level TMDB external_ids IMDb fallback, fixed Xtream Codes get_series_info episode URL resolution and normalized show-title matching, parsed next_episode_to_air and future episode air_date badges (e.g. Releases Dec 24, 2026), and replaced misleading empty-stream errors on unreleased episodes."
 }

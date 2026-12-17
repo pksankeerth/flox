@@ -440,6 +440,8 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
   String? _resolvedTmdbSeriesId;
   final Set<int> _fetchedTmdbSeasons = {};
   Map<String, FloxWatchHistoryItem> _episodeWatchHistory = {};
+  String _nextEpisodeAirDate = '';
+  String _nextEpisodeLabel = '';
 
   List<ResolvedStreamOption> resolvedStreams = [];
   ResolvedStreamOption? pinnedStream;
@@ -1167,6 +1169,18 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
         if (parsedWriters.isNotEmpty) writersList = parsedWriters;
         if (isSeries) {
           _resolvedTmdbSeriesId = tmdbId;
+          final nextEp = detail['next_episode_to_air'];
+          if (nextEp is Map) {
+            final nSeason = (nextEp['season_number'] as num?)?.toInt() ?? 0;
+            final nEp = (nextEp['episode_number'] as num?)?.toInt() ?? 0;
+            final nAir = (nextEp['air_date'] ?? '').toString().trim();
+            if (nAir.isNotEmpty && _isFutureAirDate(nAir)) {
+              _nextEpisodeAirDate = nAir;
+              _nextEpisodeLabel = nSeason > 0 && nEp > 0
+                  ? 'S${nSeason.toString().padLeft(2, '0')}E${nEp.toString().padLeft(2, '0')}'
+                  : 'Upcoming';
+            }
+          }
           final rawSeasons = detail['seasons'];
           if (episodesBySeason.isEmpty && rawSeasons is List) {
             for (final rs in rawSeasons) {
@@ -1412,6 +1426,10 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
       title: title,
       mediaType: normalizedType,
       releaseYear: _resolveDisplayYear(),
+      season: selectedEpisode?.season ??
+          (normalizedType == 'series' ? selectedSeason : null),
+      episode: selectedEpisode?.episode ??
+          (normalizedType == 'series' ? 1 : null),
     );
     final validResolved =
         FloxPlaybackProviderService.normalizeValidImdbId(resolved);
@@ -1420,6 +1438,51 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
       return validResolved;
     }
     return null;
+  }
+
+  DateTime? _parseIsoDateOnly(String raw) {
+    final m = RegExp(r'^(\d{4})-(\d{2})-(\d{2})').firstMatch(raw.trim());
+    if (m == null) return null;
+    final y = int.tryParse(m.group(1)!) ?? 0;
+    final mo = int.tryParse(m.group(2)!) ?? 0;
+    final d = int.tryParse(m.group(3)!) ?? 0;
+    if (y <= 0 || mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+    return DateTime(y, mo, d);
+  }
+
+  bool _isFutureAirDate(String raw) {
+    final dt = _parseIsoDateOnly(raw);
+    if (dt == null) return false;
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    return dt.isAfter(today);
+  }
+
+  String _formatReleaseDate(String raw, {bool includeRelative = false}) {
+    final dt = _parseIsoDateOnly(raw);
+    if (dt == null) return raw.trim();
+    const months = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
+    final base = '${months[dt.month - 1]} ${dt.day}, ${dt.year}';
+    if (!includeRelative) return base;
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final days = dt.difference(today).inDays;
+    if (days == 1) return '$base (Tomorrow)';
+    if (days > 1 && days <= 14) return '$base (in $days days)';
+    return base;
   }
 
   Future<void> loadFullMetadataAndAddonStreams() async {
@@ -2028,10 +2091,21 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
       _streamsLoadingNotifier.value = false;
       _streamsNotifier.value = mappedFinal;
       if (mappedFinal.isEmpty) {
-        final errPart = diagnostics.isNotEmpty
-            ? diagnostics.take(3).join(' • ')
-            : 'No playable streams returned by enabled providers.';
-        _streamStatusNotifier.value = '$idsDiag\n$countsDiag\n$errPart';
+        final futureAir = selectedEpisode != null &&
+            _isFutureAirDate(selectedEpisode!.released);
+        if (futureAir) {
+          final relLabel = _formatReleaseDate(
+            selectedEpisode!.released,
+            includeRelative: true,
+          );
+          _streamStatusNotifier.value =
+              'Releases $relLabel — streams appear after broadcast.';
+        } else {
+          final errPart = diagnostics.isNotEmpty
+              ? diagnostics.take(3).join(' • ')
+              : 'No playable streams returned by enabled providers.';
+          _streamStatusNotifier.value = '$idsDiag\n$countsDiag\n$errPart';
+        }
       } else {
         final notePart = diagnostics.isNotEmpty
             ? ' • Notes: ${diagnostics.take(2).join(', ')}'
@@ -4457,7 +4531,8 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                 ),
                 if (writersList.isNotEmpty ||
                     runtimeText.isNotEmpty ||
-                    productionStatus.isNotEmpty) ...[
+                    productionStatus.isNotEmpty ||
+                    _nextEpisodeAirDate.isNotEmpty) ...[
                   const SizedBox(height: 14),
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -4473,10 +4548,14 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                       const SizedBox(width: 24),
                       Expanded(
                         child: _DetailMetaCell(
-                          label: runtimeText.isNotEmpty ? 'Runtime' : 'Status',
-                          value: runtimeText.isNotEmpty
-                              ? runtimeText
-                              : productionStatus,
+                          label: _nextEpisodeAirDate.isNotEmpty
+                              ? 'Next Episode'
+                              : (runtimeText.isNotEmpty ? 'Runtime' : 'Status'),
+                          value: _nextEpisodeAirDate.isNotEmpty
+                              ? '$_nextEpisodeLabel • ${_formatReleaseDate(_nextEpisodeAirDate, includeRelative: true)}'
+                              : (runtimeText.isNotEmpty
+                                  ? runtimeText
+                                  : productionStatus),
                         ),
                       ),
                     ],
@@ -5418,17 +5497,33 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                                             if (ep.released.isNotEmpty) ...[
                                               const SizedBox(width: 6),
                                               Expanded(
-                                                child: Text(
-                                                  ep.released,
-                                                  maxLines: 1,
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                  style: TextStyle(
-                                                    color: Colors.white
-                                                        .withValues(alpha: 0.5),
-                                                    fontSize: 10,
-                                                    fontWeight: FontWeight.w600,
-                                                  ),
+                                                child: Builder(
+                                                  builder: (_) {
+                                                    final isUpcoming =
+                                                        _isFutureAirDate(
+                                                            ep.released);
+                                                    final relText = isUpcoming
+                                                        ? 'Releases ${_formatReleaseDate(ep.released, includeRelative: true)}'
+                                                        : ep.released;
+                                                    return Text(
+                                                      relText,
+                                                      maxLines: 1,
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                      style: TextStyle(
+                                                        color: isUpcoming
+                                                            ? const Color(
+                                                                0xFF38BDF8)
+                                                            : Colors.white
+                                                                .withValues(
+                                                                    alpha: 0.5),
+                                                        fontSize: 10,
+                                                        fontWeight: isUpcoming
+                                                            ? FontWeight.w800
+                                                            : FontWeight.w600,
+                                                      ),
+                                                    );
+                                                  },
                                                 ),
                                               ),
                                             ],
