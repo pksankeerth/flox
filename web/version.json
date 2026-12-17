@@ -1,11 +1,11 @@
 {
   "app_name": "FLOX",
-  "version": "1.2.45",
-  "build_number": "74",
-  "buildNumber": 74,
+  "version": "1.2.46",
+  "build_number": "75",
+  "buildNumber": 75,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.45+74/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.45+74/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.45+74/app-release.apk",
-  "notes": "v1.2.45+74: Wave 10 Player Stability: Fixed Resume/Dismiss prompt contrast and D-pad focus/activation, made Player option popups sticky against trailing key events and OSD auto-hide, and hardened stream open/error/completion lifecycle guards."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.46+75/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.46+75/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.46+75/app-release.apk",
+  "notes": "v1.2.46+75: Wave 11A IPTV UI & Navigation: Fixed Live TV/Movies/Series sidebar D-pad navigation trap, removed duplicate Menu button, fixed wrong Sports 18 logos with channel-initials fallback, added Favorite & Fullscreen row/preview actions, added live stream resolution badge, and moved the IPTV preview clock pill to Top-Center."
 }

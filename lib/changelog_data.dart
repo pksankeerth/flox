@@ -13,6 +13,17 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.2.46',
+      title: 'Wave 11A IPTV UI, Sub-Menu Navigation, Logos, Actions & Resolution',
+      changes: [
+        'Fixed IPTV left drawer Live TV / Movies / Series D-pad navigation trap by isolating drawer FocusScope, excluding obscured background focus, pinning All channels & Favourites above the scrollable group list, and deferring focus restoration via post-frame callbacks',
+        'Removed the duplicate Menu pill in the IPTV header when embedded inside FloxHomeScreen so only one clean Menu button appears',
+        'Fixed wrong Sports 18 artwork on non-sports channels by requiring word-boundary Sports 18 title matching, suppressing repeated placeholder stream_icon URLs across unrelated channels, keying logo images uniquely with gaplessPlayback: false, and falling back to styled channel-initials badges',
+        'Added D-pad-focusable Favorite (★) and Fullscreen (⛶) action buttons beside Play (▶) on every channel row and in the top-right preview header',
+        'Added live stream resolution badge (4K, 1080p, 720p, 576p, 480p, SD with WxH when decoded, or title-inferred tag while loading) and moved the live clock pill to Top-Center over the IPTV preview',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.2.45',
       title: 'Wave 10 Player Stability, Resume Prompt & Sticky Option Popups',
       changes: [

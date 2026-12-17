@@ -13,6 +13,7 @@ import 'settings_theme_store.dart';
 import 'tv_focus.dart';
 import 'vod_screen.dart';
 import 'widgets/flox_search_bar.dart';
+import 'widgets/live_clock_widget.dart';
 
 export 'iptv_ingestion.dart';
 
@@ -139,10 +140,11 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> with RouteAware {
   IptvChannelEntry? _previewChannel;
   bool _isFullscreenPushed = false;
   bool _initialFocusRequested = false;
-  String _clockLabel = '';
+  Set<String> _suppressedLogoUrls = const {};
 
   final ScrollController _channelScroll = ScrollController();
   final TextEditingController _searchCtrl = TextEditingController();
+  final FocusNode _menuButtonFocus = FocusNode(debugLabel: 'flox_live_menu_btn');
   final FocusNode _searchFocusNode = FocusNode(debugLabel: 'flox_live_search');
   final FocusNode _firstChannelFocus = FocusNode(debugLabel: 'flox_live_first_ch');
   final FocusNode _firstGroupDrawerFocus =
@@ -156,8 +158,6 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> with RouteAware {
   final FocusNode _firstAppRailFocus =
       FocusNode(debugLabel: 'flox_drawer_app_first');
 
-  Timer? _clockTimer;
-
   @override
   void initState() {
     super.initState();
@@ -165,8 +165,6 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> with RouteAware {
     if (_activeTab == 1) {
       _sportsOnly = true;
     }
-    _updateClock();
-    _clockTimer = Timer.periodic(const Duration(seconds: 20), (_) => _updateClock());
     _channelScroll.addListener(_onChannelListScroll);
     _db.revision.addListener(_onDbUpdated);
     _db.isSyncing.addListener(_onSyncStateChanged);
@@ -214,9 +212,9 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> with RouteAware {
       floxRouteObserver.unsubscribe(this);
       _subscribedRoute = null;
     }
-    _clockTimer?.cancel();
     _channelScroll.dispose();
     _searchCtrl.dispose();
+    _menuButtonFocus.dispose();
     _searchFocusNode.dispose();
     _firstChannelFocus.dispose();
     _firstGroupDrawerFocus.dispose();
@@ -231,32 +229,6 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> with RouteAware {
     _previewChannel = null;
     unawaited(_player.stop());
     super.dispose();
-  }
-
-  void _updateClock() {
-    final now = DateTime.now();
-    const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-    const months = [
-      'Jan',
-      'Feb',
-      'Mar',
-      'Apr',
-      'May',
-      'Jun',
-      'Jul',
-      'Aug',
-      'Sep',
-      'Oct',
-      'Nov',
-      'Dec',
-    ];
-    final wd = weekdays[(now.weekday - 1).clamp(0, 6)];
-    final mo = months[(now.month - 1).clamp(0, 11)];
-    final hh = now.hour.toString().padLeft(2, '0');
-    final mm = now.minute.toString().padLeft(2, '0');
-    if (mounted) {
-      setState(() => _clockLabel = '$hh:$mm  •  $wd, $mo ${now.day}');
-    }
   }
 
   void _onSettingsChanged() {
@@ -373,6 +345,7 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> with RouteAware {
       _favoriteIds = favs;
       _channels = page.channels;
       _totalChannels = page.total;
+      _suppressedLogoUrls = _IptvChannelLogoHelper.computeSuppressedLogoUrls(_channels);
       _loadingChannels = false;
       _loadingMore = false;
       if (_channels.isNotEmpty &&
@@ -414,6 +387,7 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> with RouteAware {
     setState(() {
       _channels = [..._channels, ...page.channels];
       _totalChannels = page.total;
+      _suppressedLogoUrls = _IptvChannelLogoHelper.computeSuppressedLogoUrls(_channels);
       _loadingMore = false;
     });
   }
@@ -567,18 +541,34 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> with RouteAware {
     );
   }
 
+  Future<void> _toggleChannelFavorite(IptvChannelEntry ch) async {
+    await _db.toggleFavorite(
+      itemId: ch.id,
+      kind: 'live',
+      name: ch.name,
+      groupName: ch.group,
+      logo: ch.backdropUrl,
+    );
+    await _reloadGroupsAndChannels(resetScroll: false);
+  }
+
+  void _deferFocus(FocusNode node) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && node.canRequestFocus) {
+        node.requestFocus();
+      }
+    });
+  }
+
   void _stepDrawerOut() {
     setState(() {
       _drawerStep = (_drawerStep + 1).clamp(0, 2);
     });
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      if (_drawerStep == 1) {
-        _firstGroupDrawerFocus.requestFocus();
-      } else if (_drawerStep == 2) {
-        _firstAppRailFocus.requestFocus();
-      }
-    });
+    if (_drawerStep == 1) {
+      _deferFocus(_firstGroupDrawerFocus);
+    } else if (_drawerStep == 2) {
+      _deferFocus(_firstAppRailFocus);
+    }
   }
 
   void _stepDrawerIn() {
@@ -586,21 +576,26 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> with RouteAware {
     setState(() {
       _drawerStep = (_drawerStep - 1).clamp(0, 2);
     });
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      if (_drawerStep == 1) {
-        _firstGroupDrawerFocus.requestFocus();
-      } else if (_drawerStep == 0) {
-        _firstChannelFocus.requestFocus();
-      }
-    });
+    if (_drawerStep == 1) {
+      _deferFocus(_firstGroupDrawerFocus);
+    } else if (_drawerStep == 0) {
+      _deferFocus(_firstChannelFocus);
+    }
+  }
+
+  void _closeDrawerToChannels() {
+    if (_drawerStep == 0) return;
+    setState(() => _drawerStep = 0);
+    _deferFocus(_firstChannelFocus);
   }
 
   void _openVodScreen(String kind) {
     setState(() => _drawerStep = 0);
-    Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => FloxVodScreen(initialKind: kind)),
-    );
+    Navigator.of(context)
+        .push(
+          MaterialPageRoute(builder: (_) => FloxVodScreen(initialKind: kind)),
+        )
+        .then((_) => _deferFocus(_firstChannelFocus));
   }
 
   String get _activeCategoryHeading {
@@ -627,7 +622,12 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> with RouteAware {
         .toList();
 
     return PopScope(
+      canPop: _drawerStep == 0,
       onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _drawerStep > 0) {
+          _closeDrawerToChannels();
+          return;
+        }
         if (didPop) {
           unawaited(_stopAndBlankPlayback());
         }
@@ -638,7 +638,7 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> with RouteAware {
         bindings: {
           const SingleActivator(LogicalKeyboardKey.escape): () {
             if (_drawerStep > 0) {
-              _stepDrawerIn();
+              _closeDrawerToChannels();
             } else {
               unawaited(_stopAndBlankPlayback());
               if (widget.onBackToChannels != null) {
@@ -650,7 +650,7 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> with RouteAware {
           },
           const SingleActivator(LogicalKeyboardKey.goBack): () {
             if (_drawerStep > 0) {
-              _stepDrawerIn();
+              _closeDrawerToChannels();
             } else {
               unawaited(_stopAndBlankPlayback());
               if (widget.onBackToChannels != null) {
@@ -664,15 +664,18 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> with RouteAware {
         child: SafeArea(
           child: Stack(
             children: [
-              // Main Live TV Canvas
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _buildTopBarAndSportsFilters(topGroups),
-                  Expanded(
-                    child: _buildTwoFrameLiveLayout(),
-                  ),
-                ],
+              // Main Live TV Canvas (excluded from focus traversal while drawer is open)
+              ExcludeFocus(
+                excluding: _drawerStep > 0,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _buildTopBarAndSportsFilters(topGroups),
+                    Expanded(
+                      child: _buildTwoFrameLiveLayout(),
+                    ),
+                  ],
+                ),
               ),
 
               // Two-step Left-Arrow Slide-Out Drawers
@@ -836,15 +839,19 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> with RouteAware {
           // Header strip: Brand + Active Category Count + FloxSearchBar + Sync + Clock
           Row(
             children: [
-              // Clear outer left Home pill button when embedded in FloxHomeScreen
-              if (widget.onBackToChannels != null) const SizedBox(width: 124),
-              _LiveChipPill(
-                icon: Icons.menu,
-                label: 'Menu',
-                selected: _drawerStep > 0,
-                onPressed: _stepDrawerOut,
-              ),
-              const SizedBox(width: 10),
+              // Clear outer FloxHomeScreen Menu pill when embedded; show Menu only in standalone mode
+              if (widget.onBackToChannels != null)
+                const SizedBox(width: 124)
+              else ...[
+                _LiveChipPill(
+                  focusNode: _menuButtonFocus,
+                  icon: Icons.menu,
+                  label: 'Menu',
+                  selected: _drawerStep > 0,
+                  onPressed: _stepDrawerOut,
+                ),
+                const SizedBox(width: 10),
+              ],
               Text(
                 'FLOX LIVE',
                 style: TextStyle(
@@ -896,17 +903,6 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> with RouteAware {
                   selected: syncing,
                   onPressed:
                       syncing ? () {} : () => _db.syncActivePlaylistToSqlite(),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Text(
-                _clockLabel,
-                softWrap: false,
-                overflow: TextOverflow.fade,
-                style: TextStyle(
-                  color: Colors.white.withValues(alpha: 0.85),
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w700,
                 ),
               ),
             ],
@@ -1182,8 +1178,12 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> with RouteAware {
               );
             }
             final ch = _channels[idx];
+            final resolvedLogo =
+                _IptvChannelLogoHelper.resolveLogoUrl(ch, _suppressedLogoUrls);
             return _LiveChannelRow(
+              key: ValueKey('ch_row_${ch.id}'),
               channel: ch,
+              resolvedLogoUrl: resolvedLogo,
               focusNode: idx == 0 ? _firstChannelFocus : null,
               isPreviewing: _previewChannel?.id == ch.id,
               isFavorite: _favoriteIds.contains(ch.id),
@@ -1193,7 +1193,9 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> with RouteAware {
                   setState(() => _focusedChannel = ch);
                 }
               },
+              onToggleFavorite: () => _toggleChannelFavorite(ch),
               onPlayArrowTap: () => _playChannelInPreview(ch),
+              onFullscreenTap: () => _expandToFullscreen(ch),
               onActivate: () => _onChannelActivated(ch),
               onLongPress: () => _showChannelContextMenu(ch),
             );
@@ -1273,27 +1275,129 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> with RouteAware {
                   ),
                 ),
 
-              // Subtle top-left channel tag when previewing or buffering
+              // Subtle top-left channel tag + live resolution badge when previewing
               if (_previewChannel != null)
                 Positioned(
                   top: 10,
                   left: 12,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.55),
-                      borderRadius: BorderRadius.circular(6),
+                  right: 120,
+                  child: Align(
+                    alignment: Alignment.topLeft,
+                    child: Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.55),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            _previewChannel!.sourceName.trim().isNotEmpty
+                                ? '${_previewChannel!.number}  ${_previewChannel!.name}  •  ${_previewChannel!.sourceName}'
+                                : '${_previewChannel!.number}  ${_previewChannel!.name}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                        ListenableBuilder(
+                          listenable: Listenable.merge([
+                            _player.videoSize,
+                            _player.activeChannelId,
+                            _player.isPlaying,
+                          ]),
+                          builder: (context, _) {
+                            final isCurrent = _player.activeChannelId.value ==
+                                _previewChannel!.id;
+                            final badge = _IptvChannelLogoHelper
+                                .formatResolutionBadge(
+                              _player.videoSize.value,
+                              _previewChannel!.name,
+                              hasDecodedDimensions: isCurrent,
+                            );
+                            if (badge.isEmpty) return const SizedBox.shrink();
+                            return Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 8, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: Colors.black.withValues(alpha: 0.62),
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(
+                                  color: _accentCyan.withValues(alpha: 0.55),
+                                ),
+                              ),
+                              child: Text(
+                                badge,
+                                style: TextStyle(
+                                  color: _accentCyan,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ],
                     ),
-                    child: Text(
-                      _previewChannel!.sourceName.trim().isNotEmpty
-                          ? '${_previewChannel!.number}  ${_previewChannel!.name}  •  ${_previewChannel!.sourceName}'
-                          : '${_previewChannel!.number}  ${_previewChannel!.name}',
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w800,
+                  ),
+                ),
+
+              // Top-Center Live Clock Pill (avoids overlapping top-left/top-right channel logos)
+              if (_previewChannel != null)
+                Positioned(
+                  top: 10,
+                  left: 0,
+                  right: 0,
+                  child: IgnorePointer(
+                    child: Center(
+                      child: LiveClockWidget(
+                        compact: true,
+                        backgroundColor: Colors.black.withValues(alpha: 0.48),
                       ),
                     ),
+                  ),
+                ),
+
+              // Top-Right quick Favorite & Fullscreen actions for the active preview
+              if (_previewChannel != null)
+                Positioned(
+                  top: 10,
+                  right: 12,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _RowActionIconButton(
+                        icon: _favoriteIds.contains(_previewChannel!.id)
+                            ? Icons.star_rounded
+                            : Icons.star_outline_rounded,
+                        iconColor: _favoriteIds.contains(_previewChannel!.id)
+                            ? _accentPink
+                            : Colors.white,
+                        active: _favoriteIds.contains(_previewChannel!.id),
+                        accentColor: _accentPink,
+                        size: 32,
+                        tooltip: 'Toggle Favorite',
+                        onTap: () => _toggleChannelFavorite(_previewChannel!),
+                      ),
+                      const SizedBox(width: 6),
+                      _RowActionIconButton(
+                        icon: Icons.fullscreen_rounded,
+                        iconColor: Colors.white,
+                        active: false,
+                        accentColor: _accentCyan,
+                        size: 32,
+                        tooltip: 'Fullscreen',
+                        onTap: () => _expandToFullscreen(_previewChannel!),
+                      ),
+                    ],
                   ),
                 ),
 
@@ -1350,207 +1454,210 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> with RouteAware {
   Widget _buildGroupsDrawer() {
     // Clear the floating Home pill button in FloxHomeScreen when Step 1 drawer is at left: 0.
     final topHeaderInset = widget.onBackToChannels != null ? 68.0 : 16.0;
-    return Container(
-      decoration: BoxDecoration(
-        color: const Color(0xFF0E1525),
-        border: Border(
-          right: BorderSide(color: _accentCyan.withValues(alpha: 0.25)),
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.65),
-            blurRadius: 24,
+    KeyEventResult handleModeTabKey(
+      KeyEvent event, {
+      VoidCallback? onLeft,
+      VoidCallback? onRight,
+    }) {
+      if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+        return KeyEventResult.ignored;
+      }
+      if (event.logicalKey == LogicalKeyboardKey.arrowLeft && onLeft != null) {
+        onLeft();
+        return KeyEventResult.handled;
+      }
+      if (event.logicalKey == LogicalKeyboardKey.arrowRight && onRight != null) {
+        onRight();
+        return KeyEventResult.handled;
+      }
+      if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
+        _deferFocus(_firstGroupDrawerFocus);
+        return KeyEventResult.handled;
+      }
+      if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
+        if (widget.onBackToChannels == null && _menuButtonFocus.canRequestFocus) {
+          setState(() => _drawerStep = 0);
+          _deferFocus(_menuButtonFocus);
+        }
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
+    }
+
+    return FocusScope(
+      autofocus: true,
+      child: Container(
+        decoration: BoxDecoration(
+          color: const Color(0xFF0E1525),
+          border: Border(
+            right: BorderSide(color: _accentCyan.withValues(alpha: 0.25)),
           ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: EdgeInsets.fromLTRB(16, topHeaderInset, 16, 10),
-            child: Row(
-              children: [
-                Text(
-                  'FLOX',
-                  style: TextStyle(
-                    color: _accentCyan,
-                    fontSize: 18,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: 1.5,
-                  ),
-                ),
-                const Spacer(),
-                Text(
-                  '◀ App Rail',
-                  style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.65),
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.65),
+              blurRadius: 24,
             ),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: FocusTraversalGroup(
-              policy: OrderedTraversalPolicy(),
+          ],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: EdgeInsets.fromLTRB(16, topHeaderInset, 16, 10),
               child: Row(
                 children: [
-                  Expanded(
-                    child: FocusTraversalOrder(
-                      order: const NumericFocusOrder(0),
-                      child: _LiveChipPill(
-                        focusNode: _drawerModeLiveFocus,
-                        label: 'Live TV',
-                        compact: true,
-                        selected: true,
-                        onKeyEvent: (_, event) {
-                          if (event is! KeyDownEvent &&
-                              event is! KeyRepeatEvent) {
-                            return KeyEventResult.ignored;
-                          }
-                          if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
-                            _drawerModeMoviesFocus.requestFocus();
-                            return KeyEventResult.handled;
-                          }
-                          if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
-                            _stepDrawerOut();
-                            return KeyEventResult.handled;
-                          }
-                          if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
-                            _firstGroupDrawerFocus.requestFocus();
-                            return KeyEventResult.handled;
-                          }
-                          return KeyEventResult.ignored;
-                        },
-                        onPressed: () => setState(() => _drawerStep = 0),
-                      ),
+                  Text(
+                    'FLOX',
+                    style: TextStyle(
+                      color: _accentCyan,
+                      fontSize: 18,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 1.5,
                     ),
                   ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: FocusTraversalOrder(
-                      order: const NumericFocusOrder(1),
-                      child: _LiveChipPill(
-                        focusNode: _drawerModeMoviesFocus,
-                        label: 'Movies',
-                        compact: true,
-                        selected: false,
-                        onKeyEvent: (_, event) {
-                          if (event is! KeyDownEvent &&
-                              event is! KeyRepeatEvent) {
-                            return KeyEventResult.ignored;
-                          }
-                          if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
-                            _drawerModeLiveFocus.requestFocus();
-                            return KeyEventResult.handled;
-                          }
-                          if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
-                            _drawerModeSeriesFocus.requestFocus();
-                            return KeyEventResult.handled;
-                          }
-                          if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
-                            _firstGroupDrawerFocus.requestFocus();
-                            return KeyEventResult.handled;
-                          }
-                          return KeyEventResult.ignored;
-                        },
-                        onPressed: () => _openVodScreen('movie'),
-                      ),
+                  const Spacer(),
+                  Text(
+                    '◀ App Rail',
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.65),
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: FocusTraversalOrder(
-                      order: const NumericFocusOrder(2),
-                      child: _LiveChipPill(
-                        focusNode: _drawerModeSeriesFocus,
-                        label: 'Series',
-                        compact: true,
-                        selected: false,
-                        onKeyEvent: (_, event) {
-                          if (event is! KeyDownEvent &&
-                              event is! KeyRepeatEvent) {
-                            return KeyEventResult.ignored;
-                          }
-                          if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
-                            _drawerModeMoviesFocus.requestFocus();
-                            return KeyEventResult.handled;
-                          }
-                          if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
-                            _stepDrawerIn();
-                            return KeyEventResult.handled;
-                          }
-                          if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
-                            _firstGroupDrawerFocus.requestFocus();
-                            return KeyEventResult.handled;
-                          }
-                          return KeyEventResult.ignored;
-                        },
-                        onPressed: () => _openVodScreen('series'),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: FocusTraversalGroup(
+                policy: OrderedTraversalPolicy(),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: FocusTraversalOrder(
+                        order: const NumericFocusOrder(0),
+                        child: _LiveChipPill(
+                          focusNode: _drawerModeLiveFocus,
+                          label: 'Live TV',
+                          compact: true,
+                          selected: true,
+                          onKeyEvent: (_, event) => handleModeTabKey(
+                            event,
+                            onLeft: _stepDrawerOut,
+                            onRight: () => _deferFocus(_drawerModeMoviesFocus),
+                          ),
+                          onPressed: _closeDrawerToChannels,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: FocusTraversalOrder(
+                        order: const NumericFocusOrder(1),
+                        child: _LiveChipPill(
+                          focusNode: _drawerModeMoviesFocus,
+                          label: 'Movies',
+                          compact: true,
+                          selected: false,
+                          onKeyEvent: (_, event) => handleModeTabKey(
+                            event,
+                            onLeft: () => _deferFocus(_drawerModeLiveFocus),
+                            onRight: () => _deferFocus(_drawerModeSeriesFocus),
+                          ),
+                          onPressed: () => _openVodScreen('movie'),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: FocusTraversalOrder(
+                        order: const NumericFocusOrder(2),
+                        child: _LiveChipPill(
+                          focusNode: _drawerModeSeriesFocus,
+                          label: 'Series',
+                          compact: true,
+                          selected: false,
+                          onKeyEvent: (_, event) => handleModeTabKey(
+                            event,
+                            onLeft: () => _deferFocus(_drawerModeMoviesFocus),
+                            onRight: _closeDrawerToChannels,
+                          ),
+                          onPressed: () => _openVodScreen('series'),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            // Keep All channels & Favourites pinned above the scrollable group list
+            // so _firstGroupDrawerFocus is never unmounted when scrolling groups.
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _DrawerRowItem(
+                    focusNode: _firstGroupDrawerFocus,
+                    icon: Icons.live_tv,
+                    label: 'All channels',
+                    selected: !_favoritesOnly &&
+                        !_sportsOnly &&
+                        _selectedGroup == 'All',
+                    onArrowUp: () => _deferFocus(_drawerModeLiveFocus),
+                    onArrowLeft: _stepDrawerOut,
+                    onArrowRight: _closeDrawerToChannels,
+                    onTap: () {
+                      setState(() {
+                        _favoritesOnly = false;
+                        _sportsOnly = false;
+                        _selectedGroup = 'All';
+                        _drawerStep = 0;
+                      });
+                      _deferFocus(_firstChannelFocus);
+                      unawaited(_reloadGroupsAndChannels(resetScroll: true));
+                    },
+                  ),
+                  _DrawerRowItem(
+                    icon: Icons.star_outline,
+                    label: 'Favourites',
+                    countText: '${_favoriteIds.length}',
+                    selected: _favoritesOnly,
+                    onArrowLeft: _stepDrawerOut,
+                    onArrowRight: _closeDrawerToChannels,
+                    onTap: () {
+                      setState(() {
+                        _favoritesOnly = true;
+                        _sportsOnly = false;
+                        _drawerStep = 0;
+                      });
+                      _deferFocus(_firstChannelFocus);
+                      unawaited(_reloadGroupsAndChannels(resetScroll: true));
+                    },
+                  ),
+                  const Padding(
+                    padding: EdgeInsets.fromLTRB(8, 10, 8, 6),
+                    child: Text(
+                      'GROUPS (Hold OK to Pin)',
+                      style: TextStyle(
+                        color: Colors.white38,
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 1.0,
                       ),
                     ),
                   ),
                 ],
               ),
             ),
-          ),
-          const SizedBox(height: 10),
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              children: [
-                _DrawerRowItem(
-                  focusNode: _firstGroupDrawerFocus,
-                  icon: Icons.live_tv,
-                  label: 'All channels',
-                  selected: !_favoritesOnly &&
-                      !_sportsOnly &&
-                      _selectedGroup == 'All',
-                  onArrowUp: () => _drawerModeLiveFocus.requestFocus(),
-                  onArrowLeft: _stepDrawerOut,
-                  onArrowRight: _stepDrawerIn,
-                  onTap: () {
-                    setState(() {
-                      _favoritesOnly = false;
-                      _sportsOnly = false;
-                      _selectedGroup = 'All';
-                      _drawerStep = 0;
-                    });
-                    unawaited(_reloadGroupsAndChannels(resetScroll: true));
-                  },
-                ),
-                _DrawerRowItem(
-                  icon: Icons.star_outline,
-                  label: 'Favourites',
-                  countText: '${_favoriteIds.length}',
-                  selected: _favoritesOnly,
-                  onArrowLeft: _stepDrawerOut,
-                  onArrowRight: _stepDrawerIn,
-                  onTap: () {
-                    setState(() {
-                      _favoritesOnly = true;
-                      _sportsOnly = false;
-                      _drawerStep = 0;
-                    });
-                    unawaited(_reloadGroupsAndChannels(resetScroll: true));
-                  },
-                ),
-                const Padding(
-                  padding: EdgeInsets.fromLTRB(8, 10, 8, 6),
-                  child: Text(
-                    'GROUPS (Hold OK to Pin)',
-                    style: TextStyle(
-                      color: Colors.white38,
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 1.0,
-                    ),
-                  ),
-                ),
-                for (final g in _groups)
-                  _DrawerRowItem(
+            Expanded(
+              child: ListView.builder(
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                itemCount: _groups.length,
+                itemBuilder: (context, index) {
+                  final g = _groups[index];
+                  return _DrawerRowItem(
                     icon: g.isPinned ? Icons.push_pin : Icons.folder_outlined,
                     iconColor: g.isPinned ? _accentPink : null,
                     label: g.name,
@@ -1559,7 +1666,7 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> with RouteAware {
                         !_sportsOnly &&
                         _selectedGroup == g.name,
                     onArrowLeft: _stepDrawerOut,
-                    onArrowRight: _stepDrawerIn,
+                    onArrowRight: _closeDrawerToChannels,
                     onTap: () {
                       setState(() {
                         _favoritesOnly = false;
@@ -1567,14 +1674,16 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> with RouteAware {
                         _selectedGroup = g.name;
                         _drawerStep = 0;
                       });
+                      _deferFocus(_firstChannelFocus);
                       unawaited(_reloadGroupsAndChannels(resetScroll: true));
                     },
                     onLongPress: () => _db.togglePinnedGroup(g.name, 'live'),
-                  ),
-              ],
+                  );
+                },
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -1775,23 +1884,30 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> with RouteAware {
 
 class _LiveChannelRow extends StatefulWidget {
   final IptvChannelEntry channel;
+  final String resolvedLogoUrl;
   final FocusNode? focusNode;
   final bool isPreviewing;
   final bool isFavorite;
   final VoidCallback onLeftArrow;
   final VoidCallback onFocusGained;
+  final VoidCallback onToggleFavorite;
   final VoidCallback onPlayArrowTap;
+  final VoidCallback onFullscreenTap;
   final VoidCallback onActivate;
   final VoidCallback onLongPress;
 
   const _LiveChannelRow({
+    super.key,
     required this.channel,
+    required this.resolvedLogoUrl,
     this.focusNode,
     required this.isPreviewing,
     required this.isFavorite,
     required this.onLeftArrow,
     required this.onFocusGained,
+    required this.onToggleFavorite,
     required this.onPlayArrowTap,
+    required this.onFullscreenTap,
     required this.onActivate,
     required this.onLongPress,
   });
@@ -1802,12 +1918,27 @@ class _LiveChannelRow extends StatefulWidget {
 
 class _LiveChannelRowState extends State<_LiveChannelRow> {
   bool _focused = false;
-  bool _playBtnFocused = false;
+  FocusNode? _internalCardFocus;
+  final FocusNode _favBtnFocus = FocusNode(debugLabel: 'ch_fav_btn');
+  final FocusNode _playBtnFocus = FocusNode(debugLabel: 'ch_play_btn');
+  final FocusNode _fullscreenBtnFocus = FocusNode(debugLabel: 'ch_fs_btn');
+
+  FocusNode get _effectiveCardFocus =>
+      widget.focusNode ?? (_internalCardFocus ??= FocusNode());
+
+  @override
+  void dispose() {
+    _internalCardFocus?.dispose();
+    _favBtnFocus.dispose();
+    _playBtnFocus.dispose();
+    _fullscreenBtnFocus.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final ch = widget.channel;
-    final activeHighlight = _focused || _playBtnFocused;
+    final logoUrl = widget.resolvedLogoUrl;
     final borderColor = _focused
         ? const Color(0xFFFF4D8D)
         : widget.isPreviewing
@@ -1818,16 +1949,22 @@ class _LiveChannelRowState extends State<_LiveChannelRow> {
       children: [
         Expanded(
           child: FloxTvFocusable(
-            focusNode: widget.focusNode,
+            focusNode: _effectiveCardFocus,
             onFocusChange: (f) {
               setState(() => _focused = f);
               if (f) widget.onFocusGained();
             },
             onKeyEvent: (_, event) {
-              if (event is KeyDownEvent &&
-                  event.logicalKey == LogicalKeyboardKey.arrowLeft) {
+              if (event is! KeyDownEvent) return KeyEventResult.ignored;
+              if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
                 widget.onLeftArrow();
                 return KeyEventResult.handled;
+              }
+              if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
+                if (_favBtnFocus.canRequestFocus) {
+                  _favBtnFocus.requestFocus();
+                  return KeyEventResult.handled;
+                }
               }
               return KeyEventResult.ignored;
             },
@@ -1837,7 +1974,7 @@ class _LiveChannelRowState extends State<_LiveChannelRow> {
               duration: const Duration(milliseconds: 110),
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
               decoration: BoxDecoration(
-                color: activeHighlight
+                color: _focused
                     ? const Color(0xFF172238)
                     : widget.isPreviewing
                         ? const Color(0xFF0F1B2E)
@@ -1875,29 +2012,26 @@ class _LiveChannelRowState extends State<_LiveChannelRow> {
                         ),
                       ),
                       Container(
-                        width: 30,
-                        height: 22,
+                        width: 32,
+                        height: 24,
                         decoration: BoxDecoration(
                           color: Colors.white.withValues(alpha: 0.07),
                           borderRadius: BorderRadius.circular(4),
                         ),
                         child: ClipRRect(
                           borderRadius: BorderRadius.circular(4),
-                          child: ch.backdropUrl.isNotEmpty
+                          child: logoUrl.isNotEmpty
                               ? Image.network(
-                                  ch.backdropUrl,
+                                  logoUrl,
+                                  key: ValueKey('${ch.id}|$logoUrl'),
+                                  gaplessPlayback: false,
+                                  cacheWidth: 72,
+                                  cacheHeight: 54,
                                   fit: BoxFit.contain,
-                                  errorBuilder: (_, __, ___) => const Icon(
-                                    Icons.tv,
-                                    size: 14,
-                                    color: Colors.white38,
-                                  ),
+                                  errorBuilder: (_, __, ___) =>
+                                      _ChannelInitialsBadge(name: ch.name),
                                 )
-                              : const Icon(
-                                  Icons.tv,
-                                  size: 14,
-                                  color: Colors.white38,
-                                ),
+                              : _ChannelInitialsBadge(name: ch.name),
                         ),
                       ),
                       const SizedBox(width: 10),
@@ -1940,21 +2074,12 @@ class _LiveChannelRowState extends State<_LiveChannelRow> {
                             ),
                           ),
                         ),
-                      if (widget.isFavorite)
-                        const Padding(
-                          padding: EdgeInsets.only(left: 6),
-                          child: Icon(
-                            Icons.star,
-                            size: 14,
-                            color: Color(0xFFFF4D8D),
-                          ),
-                        ),
                     ],
                   ),
                   const SizedBox(height: 3),
                   Row(
                     children: [
-                      const SizedBox(width: 78),
+                      const SizedBox(width: 80),
                       Expanded(
                         child: Text(
                           ch.group.trim().isNotEmpty ? ch.group : 'Live TV',
@@ -1976,54 +2101,299 @@ class _LiveChannelRowState extends State<_LiveChannelRow> {
             ),
           ),
         ),
-        const SizedBox(width: 6),
-        FloxTvFocusable(
-          onFocusChange: (f) => setState(() => _playBtnFocused = f),
+        const SizedBox(width: 5),
+        _RowActionIconButton(
+          focusNode: _favBtnFocus,
+          icon: widget.isFavorite ? Icons.star_rounded : Icons.star_outline_rounded,
+          iconColor: widget.isFavorite ? const Color(0xFFFF4D8D) : Colors.white70,
+          active: widget.isFavorite,
+          accentColor: const Color(0xFFFF4D8D),
+          width: 34,
+          height: 44,
+          tooltip: widget.isFavorite ? 'Remove Favorite' : 'Add Favorite',
+          onArrowLeft: () => _effectiveCardFocus.requestFocus(),
+          onArrowRight: () => _playBtnFocus.requestFocus(),
+          onTap: widget.onToggleFavorite,
+        ),
+        const SizedBox(width: 4),
+        _RowActionIconButton(
+          focusNode: _playBtnFocus,
+          icon: Icons.play_arrow_rounded,
+          iconColor: widget.isPreviewing ? const Color(0xFF00E5FF) : Colors.white,
+          active: widget.isPreviewing,
+          accentColor: const Color(0xFF00E5FF),
+          width: 36,
+          height: 44,
+          tooltip: 'Preview Channel',
+          onArrowLeft: () => _favBtnFocus.requestFocus(),
+          onArrowRight: () => _fullscreenBtnFocus.requestFocus(),
           onTap: widget.onPlayArrowTap,
-          child: AnimatedScale(
-            duration: const Duration(milliseconds: 110),
-            scale: _playBtnFocused ? 1.05 : 1.0,
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 110),
-              width: 38,
-              height: 46,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: _playBtnFocused
-                    ? const Color(0xFF1A2639)
-                    : widget.isPreviewing
-                        ? const Color(0xFF172738)
-                        : const Color(0xEB141923),
-                borderRadius: BorderRadius.circular(9),
-                border: Border.all(
-                  color: _playBtnFocused
-                      ? const Color(0xFF00E5FF)
-                      : widget.isPreviewing
-                          ? const Color(0xFF00E5FF).withValues(alpha: 0.7)
-                          : Colors.white24,
-                  width: _playBtnFocused ? 2.5 : 1.5,
-                ),
-                boxShadow: _playBtnFocused
-                    ? [
-                        BoxShadow(
-                          color: const Color(0xFF00E5FF).withValues(alpha: 0.45),
-                          blurRadius: 12,
-                        ),
-                      ]
-                    : null,
-              ),
-              child: Icon(
-                Icons.play_arrow_rounded,
-                size: 22,
-                color: _playBtnFocused || widget.isPreviewing
-                    ? const Color(0xFF00E5FF)
-                    : Colors.white,
-              ),
-            ),
-          ),
+        ),
+        const SizedBox(width: 4),
+        _RowActionIconButton(
+          focusNode: _fullscreenBtnFocus,
+          icon: Icons.fullscreen_rounded,
+          iconColor: Colors.white,
+          active: false,
+          accentColor: const Color(0xFF00E5FF),
+          width: 34,
+          height: 44,
+          tooltip: 'Fullscreen',
+          onArrowLeft: () => _playBtnFocus.requestFocus(),
+          onTap: widget.onFullscreenTap,
         ),
       ],
     );
+  }
+}
+
+class _RowActionIconButton extends StatefulWidget {
+  final FocusNode? focusNode;
+  final IconData icon;
+  final Color iconColor;
+  final bool active;
+  final Color accentColor;
+  final double width;
+  final double height;
+  final double? size;
+  final String tooltip;
+  final VoidCallback? onArrowLeft;
+  final VoidCallback? onArrowRight;
+  final VoidCallback onTap;
+
+  const _RowActionIconButton({
+    this.focusNode,
+    required this.icon,
+    required this.iconColor,
+    required this.active,
+    required this.accentColor,
+    this.width = 34,
+    this.height = 44,
+    this.size,
+    required this.tooltip,
+    this.onArrowLeft,
+    this.onArrowRight,
+    required this.onTap,
+  });
+
+  @override
+  State<_RowActionIconButton> createState() => _RowActionIconButtonState();
+}
+
+class _RowActionIconButtonState extends State<_RowActionIconButton> {
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final w = widget.size ?? widget.width;
+    final h = widget.size ?? widget.height;
+    return Tooltip(
+      message: widget.tooltip,
+      child: FloxTvFocusable(
+        focusNode: widget.focusNode,
+        onFocusChange: (f) => setState(() => _focused = f),
+        onKeyEvent: (_, event) {
+          if (event is! KeyDownEvent) return KeyEventResult.ignored;
+          if (event.logicalKey == LogicalKeyboardKey.arrowLeft &&
+              widget.onArrowLeft != null) {
+            widget.onArrowLeft!();
+            return KeyEventResult.handled;
+          }
+          if (event.logicalKey == LogicalKeyboardKey.arrowRight &&
+              widget.onArrowRight != null) {
+            widget.onArrowRight!();
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.ignored;
+        },
+        onTap: widget.onTap,
+        child: AnimatedScale(
+          duration: const Duration(milliseconds: 100),
+          scale: _focused ? 1.06 : 1.0,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 100),
+            width: w,
+            height: h,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: _focused
+                  ? const Color(0xFF1A2639)
+                  : widget.active
+                      ? widget.accentColor.withValues(alpha: 0.16)
+                      : const Color(0xEB141923),
+              borderRadius: BorderRadius.circular(9),
+              border: Border.all(
+                color: _focused
+                    ? widget.accentColor
+                    : widget.active
+                        ? widget.accentColor.withValues(alpha: 0.65)
+                        : Colors.white24,
+                width: _focused ? 2.2 : 1.3,
+              ),
+              boxShadow: _focused
+                  ? [
+                      BoxShadow(
+                        color: widget.accentColor.withValues(alpha: 0.4),
+                        blurRadius: 10,
+                      ),
+                    ]
+                  : null,
+            ),
+            child: Icon(
+              widget.icon,
+              size: w <= 34 ? 19 : 21,
+              color: _focused ? widget.accentColor : widget.iconColor,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ChannelInitialsBadge extends StatelessWidget {
+  final String name;
+  const _ChannelInitialsBadge({required this.name});
+
+  @override
+  Widget build(BuildContext context) {
+    final initials = _IptvChannelLogoHelper.computeInitials(name);
+    final bg = _IptvChannelLogoHelper.badgeColor(name);
+    return Container(
+      alignment: Alignment.center,
+      color: bg,
+      child: Text(
+        initials,
+        style: const TextStyle(
+          color: Colors.white,
+          fontSize: 10,
+          fontWeight: FontWeight.w900,
+          letterSpacing: 0.4,
+        ),
+      ),
+    );
+  }
+}
+
+class _IptvChannelLogoHelper {
+  static final RegExp _sports18TitleRx =
+      RegExp(r'\bsports?\s*18\b', caseSensitive: false);
+  static final RegExp _sports18UrlRx =
+      RegExp(r'sports?[-_]?18', caseSensitive: false);
+  static final RegExp _prefixRx = RegExp(
+    r'^(?:HINDI|TAMIL|TELUGU|MALAYALAM|KANNADA|PUNJABI|BENGALI|MARATHI|GUJARATI|URDU|ENGLISH|IN|US|UK|CA|AU)\s*[-:|]\s*',
+    caseSensitive: false,
+  );
+  static final RegExp _suffixRx = RegExp(
+    r'\b(?:HD|FHD|UHD|SD|4K|HEVC|VIP|BACKUP)\b',
+    caseSensitive: false,
+  );
+  static final RegExp _res4kRx =
+      RegExp(r'\b(4k|uhd|2160p?)\b', caseSensitive: false);
+  static final RegExp _res1080Rx =
+      RegExp(r'\b(fhd|1080p?)\b', caseSensitive: false);
+  static final RegExp _res720Rx =
+      RegExp(r'\b(hd|720p?)\b', caseSensitive: false);
+  static final RegExp _resSdRx =
+      RegExp(r'\b(sd|480p?|576p?)\b', caseSensitive: false);
+
+  static const List<Color> _palette = [
+    Color(0xFF1B3B5A),
+    Color(0xFF2B2E58),
+    Color(0xFF1B4D4A),
+    Color(0xFF4A2545),
+    Color(0xFF243B55),
+    Color(0xFF3B3054),
+  ];
+
+  static Set<String> computeSuppressedLogoUrls(List<IptvChannelEntry> channels) {
+    final urlToNames = <String, Set<String>>{};
+    for (final ch in channels) {
+      final url = ch.backdropUrl.trim();
+      if (url.isEmpty) continue;
+      final cleanName = ch.name
+          .replaceAll(_prefixRx, '')
+          .replaceAll(_suffixRx, '')
+          .trim()
+          .toLowerCase();
+      urlToNames.putIfAbsent(url, () => <String>{}).add(cleanName);
+    }
+    return {
+      for (final entry in urlToNames.entries)
+        if (entry.value.length >= 4) entry.key,
+    };
+  }
+
+  static String resolveLogoUrl(
+    IptvChannelEntry ch,
+    Set<String> suppressedUrls,
+  ) {
+    final url = ch.backdropUrl.trim();
+    if (url.isEmpty) return '';
+    final isSports18Title = _sports18TitleRx.hasMatch(ch.name);
+    if (_sports18UrlRx.hasMatch(url) && !isSports18Title) {
+      return '';
+    }
+    if (suppressedUrls.contains(url) && !isSports18Title) {
+      return '';
+    }
+    return url;
+  }
+
+  static String computeInitials(String name) {
+    var cleaned = name.replaceAll(_prefixRx, '').replaceAll(_suffixRx, '').trim();
+    if (cleaned.isEmpty) cleaned = name.trim();
+    final parts = cleaned
+        .split(RegExp(r'[\s\-_|:]+'))
+        .where((p) => p.isNotEmpty)
+        .toList();
+    if (parts.isEmpty) return 'TV';
+    if (parts.length == 1) {
+      final word = parts.first.replaceAll(RegExp(r'[^A-Za-z0-9]'), '');
+      if (word.isEmpty) return 'TV';
+      return word.substring(0, word.length >= 2 ? 2 : 1).toUpperCase();
+    }
+    final first = parts[0].replaceAll(RegExp(r'[^A-Za-z0-9]'), '');
+    final second = parts[1].replaceAll(RegExp(r'[^A-Za-z0-9]'), '');
+    final c1 = first.isNotEmpty ? first[0] : '';
+    final c2 = second.isNotEmpty ? second[0] : '';
+    final combined = '$c1$c2'.toUpperCase();
+    return combined.isNotEmpty ? combined : 'TV';
+  }
+
+  static Color badgeColor(String name) {
+    final idx = name.hashCode.abs() % _palette.length;
+    return _palette[idx];
+  }
+
+  static String formatResolutionBadge(
+    Size sz,
+    String channelName, {
+    required bool hasDecodedDimensions,
+  }) {
+    if (hasDecodedDimensions && sz.width > 32 && sz.height > 32) {
+      final w = sz.width.round();
+      final h = sz.height.round();
+      final tag = (h >= 2160 || w >= 3840)
+          ? '4K'
+          : (h >= 1440 || w >= 2560)
+              ? '1440p'
+              : (h >= 1080 || w >= 1920)
+                  ? '1080p'
+                  : (h >= 720 || w >= 1280)
+                      ? '720p'
+                      : (h >= 576)
+                          ? '576p'
+                          : (h >= 480)
+                              ? '480p'
+                              : 'SD';
+      return '$tag • $w×$h';
+    }
+    if (_res4kRx.hasMatch(channelName)) return '4K';
+    if (_res1080Rx.hasMatch(channelName)) return '1080p';
+    if (_res720Rx.hasMatch(channelName)) return '720p';
+    if (_resSdRx.hasMatch(channelName)) return 'SD';
+    return '';
   }
 }
 
