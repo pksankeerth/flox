@@ -55,6 +55,11 @@ class FloxNavShell extends ChangeNotifier {
   bool _settingsSubPageOpen = false;
   bool get isSubScreen => _pushedSubRouteDepth > 0 || _settingsSubPageOpen;
 
+  bool _isModalPopupOpen = false;
+  bool get isModalPopupOpen => _isModalPopupOpen;
+
+  final ValueNotifier<int> hintPulseNotifier = ValueNotifier<int>(0);
+
   bool Function()? _activeIsAtFirstItem;
   VoidCallback? _activeFocusFirstItem;
 
@@ -82,18 +87,21 @@ class FloxNavShell extends ChangeNotifier {
     onSelectMenuIndex = onSelectMenu;
     _shellVisible = true;
     notifyListeners();
+    pulseBottomHint();
   }
 
   void setSelectedMenuIndex(int index) {
     if (_selectedMenuIndex == index) return;
     _selectedMenuIndex = index;
     notifyListeners();
+    pulseBottomHint();
   }
 
   void setSettingsSubPageOpen(bool open) {
     if (_settingsSubPageOpen == open) return;
     _settingsSubPageOpen = open;
     notifyListeners();
+    pulseBottomHint();
   }
 
   void pushFullScreenVideo() {
@@ -105,6 +113,9 @@ class FloxNavShell extends ChangeNotifier {
     if (_fullScreenVideoDepth > 0) {
       _fullScreenVideoDepth--;
       notifyListeners();
+      if (_fullScreenVideoDepth == 0) {
+        pulseBottomHint();
+      }
     }
   }
 
@@ -112,6 +123,22 @@ class FloxNavShell extends ChangeNotifier {
     if (_pushedSubRouteDepth == depth) return;
     _pushedSubRouteDepth = depth;
     notifyListeners();
+  }
+
+  void updateModalPopupOpen(bool open) {
+    if (_isModalPopupOpen == open) return;
+    _isModalPopupOpen = open;
+    notifyListeners();
+  }
+
+  void pulseBottomHint() {
+    if (!_shellVisible ||
+        isFullScreenVideo ||
+        _isExitDialogOpen ||
+        _isModalPopupOpen) {
+      return;
+    }
+    hintPulseNotifier.value = hintPulseNotifier.value + 1;
   }
 
   void registerTopLevelFocusAnchor({
@@ -154,6 +181,7 @@ class FloxNavShell extends ChangeNotifier {
     _settingsSubPageOpen = false;
     onSelectMenuIndex?.call(index);
     notifyListeners();
+    pulseBottomHint();
   }
 
   void openMenuDrawer(
@@ -167,6 +195,7 @@ class FloxNavShell extends ChangeNotifier {
     _isMenuOpen = true;
     _openedMenuViaBack = fromBackKey;
     notifyListeners();
+    pulseBottomHint();
 
     unawaited(
       nav.push<void>(
@@ -212,6 +241,7 @@ class FloxNavShell extends ChangeNotifier {
       nav.pop();
     }
     notifyListeners();
+    pulseBottomHint();
     if (restoreFocus) {
       _restoreSavedFocus();
     }
@@ -301,6 +331,7 @@ class FloxNavShell extends ChangeNotifier {
     if (_isExitDialogOpen || _isExitingApp) return;
     _isExitDialogOpen = true;
     _exitDialogOpenedAt = DateTime.now();
+    notifyListeners();
     final navCtx = navigatorKey?.currentContext ?? context;
     final previousFocus = FocusManager.instance.primaryFocus;
     try {
@@ -426,6 +457,7 @@ class FloxNavShell extends ChangeNotifier {
       _isExitDialogOpen = false;
       _exitDialogOpenedAt = null;
       resetBackStreak();
+      notifyListeners();
       if (!_isExitingApp) {
         restoreFloxFocusNode(previousFocus);
       }
@@ -460,13 +492,26 @@ class FloxNavRouteObserver extends NavigatorObserver {
 
   void _sync() {
     int subDepth = 0;
-    for (int i = 1; i < _stack.length; i++) {
+    bool hasModalPopup = false;
+    for (int i = 0; i < _stack.length; i++) {
       final r = _stack[i];
-      if (r is PopupRoute) continue;
+      if (r is PopupRoute) {
+        if (r.settings.name != '__flox_menu_drawer__') {
+          hasModalPopup = true;
+        }
+        continue;
+      }
+      if (i == 0) continue;
       if (r.settings.name == '__flox_menu_drawer__') continue;
       subDepth++;
     }
     FloxNavShell.instance.updateSubRouteDepth(subDepth);
+    FloxNavShell.instance.updateModalPopupOpen(hasModalPopup);
+    if (!hasModalPopup) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        FloxNavShell.instance.pulseBottomHint();
+      });
+    }
   }
 
   @override
@@ -500,9 +545,111 @@ class FloxNavRouteObserver extends NavigatorObserver {
   }
 }
 
-/// Slim 26px translucent bottom remote-navigation hint footer bar.
-class FloxBottomHintBar extends StatelessWidget {
+/// Slim 26px translucent bottom remote-navigation hint footer bar that
+/// auto-hides after 3.8s of inactivity and stays hidden during modals/video.
+class FloxBottomHintBar extends StatefulWidget {
   const FloxBottomHintBar({super.key});
+
+  @override
+  State<FloxBottomHintBar> createState() => _FloxBottomHintBarState();
+}
+
+class _FloxBottomHintBarState extends State<FloxBottomHintBar> {
+  static const Duration _autoHideDuration = Duration(milliseconds: 3800);
+
+  bool _visible = false;
+  Timer? _hideTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    FloxNavShell.instance.hintPulseNotifier.addListener(_onPulse);
+    FloxNavShell.instance.addListener(_onShellChanged);
+    HardwareKeyboard.instance.addHandler(_onHardwareKey);
+    if (FloxNavShell.instance.shellVisible) {
+      _showTemporarily();
+    }
+  }
+
+  @override
+  void dispose() {
+    _hideTimer?.cancel();
+    FloxNavShell.instance.hintPulseNotifier.removeListener(_onPulse);
+    FloxNavShell.instance.removeListener(_onShellChanged);
+    HardwareKeyboard.instance.removeHandler(_onHardwareKey);
+    super.dispose();
+  }
+
+  void _onPulse() {
+    _showTemporarily();
+  }
+
+  void _onShellChanged() {
+    final shell = FloxNavShell.instance;
+    final blocked = !shell.shellVisible ||
+        shell.isFullScreenVideo ||
+        shell.isExitDialogOpen ||
+        shell.isModalPopupOpen;
+    if (blocked && _visible) {
+      _hideNow();
+    }
+  }
+
+  bool _onHardwareKey(KeyEvent event) {
+    if (event is! KeyDownEvent) return false;
+    final shell = FloxNavShell.instance;
+    if (!shell.shellVisible ||
+        shell.isFullScreenVideo ||
+        shell.isExitDialogOpen ||
+        shell.isModalPopupOpen) {
+      return false;
+    }
+    final key = event.logicalKey;
+    final isRemoteKey = key == LogicalKeyboardKey.arrowUp ||
+        key == LogicalKeyboardKey.arrowDown ||
+        key == LogicalKeyboardKey.arrowLeft ||
+        key == LogicalKeyboardKey.arrowRight ||
+        isTvSelectKey(key) ||
+        isTvBackKey(key) ||
+        isTvMenuKey(key) ||
+        key == LogicalKeyboardKey.mediaPlayPause ||
+        key == LogicalKeyboardKey.mediaPlay ||
+        key == LogicalKeyboardKey.mediaPause ||
+        key == LogicalKeyboardKey.mediaStop ||
+        key == LogicalKeyboardKey.mediaRewind ||
+        key == LogicalKeyboardKey.mediaFastForward;
+    if (isRemoteKey) {
+      _showTemporarily();
+    }
+    return false;
+  }
+
+  void _showTemporarily() {
+    if (!mounted) return;
+    final shell = FloxNavShell.instance;
+    if (!shell.shellVisible ||
+        shell.isFullScreenVideo ||
+        shell.isExitDialogOpen ||
+        shell.isModalPopupOpen) {
+      return;
+    }
+    _hideTimer?.cancel();
+    if (!_visible) {
+      setState(() => _visible = true);
+    }
+    _hideTimer = Timer(_autoHideDuration, () {
+      if (mounted && _visible) {
+        setState(() => _visible = false);
+      }
+    });
+  }
+
+  void _hideNow() {
+    _hideTimer?.cancel();
+    if (mounted && _visible) {
+      setState(() => _visible = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -510,9 +657,12 @@ class FloxBottomHintBar extends StatelessWidget {
       listenable: FloxNavShell.instance,
       builder: (_, _) {
         final shell = FloxNavShell.instance;
-        if (!shell.shellVisible || shell.isFullScreenVideo) {
-          return const SizedBox.shrink();
-        }
+        final canShow = shell.shellVisible &&
+            !shell.isFullScreenVideo &&
+            !shell.isExitDialogOpen &&
+            !shell.isModalPopupOpen;
+        final isShown = canShow && _visible;
+
         final String hintText;
         if (shell.isMenuOpen) {
           hintText =
@@ -524,32 +674,44 @@ class FloxBottomHintBar extends StatelessWidget {
           hintText =
               'Back: First Item  •  2× Back: Menu  •  3× Back: Exit  •  OK: Select';
         }
+
         return ExcludeFocus(
           child: IgnorePointer(
-            child: Container(
-              height: 26,
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              decoration: BoxDecoration(
-                color: const Color(0xDC080B12),
-                border: Border(
-                  top: BorderSide(
-                    color: Colors.white.withValues(alpha: 0.08),
-                    width: 0.8,
+            ignoring: true,
+            child: AnimatedSlide(
+              offset: isShown ? Offset.zero : const Offset(0, 1),
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeOutCubic,
+              child: AnimatedOpacity(
+                opacity: isShown ? 1.0 : 0.0,
+                duration: const Duration(milliseconds: 220),
+                curve: Curves.easeOutCubic,
+                child: Container(
+                  height: 26,
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  decoration: BoxDecoration(
+                    color: const Color(0xDC080B12),
+                    border: Border(
+                      top: BorderSide(
+                        color: Colors.white.withValues(alpha: 0.08),
+                        width: 0.8,
+                      ),
+                    ),
                   ),
-                ),
-              ),
-              child: Center(
-                child: Text(
-                  hintText,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.68),
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: 0.3,
-                    decoration: TextDecoration.none,
+                  child: Center(
+                    child: Text(
+                      hintText,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: Colors.white.withValues(alpha: 0.68),
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: 0.3,
+                        decoration: TextDecoration.none,
+                      ),
+                    ),
                   ),
                 ),
               ),

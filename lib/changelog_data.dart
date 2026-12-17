@@ -14,11 +14,13 @@ class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
       version: 'v1.2.42',
-      title: 'Wave 7 Sticky 3x Back Exit Dialog & Clean Exit',
+      title: 'Wave 7 Shared Core, Auto-Hide Hint Bar & Sticky Exit Dialog',
       changes: [
+        'Converted the global bottom remote-hint footer bar to an overlay that appears for ~3.8s on screen entry or D-pad/remote key press and smoothly slides/fades out, staying hidden during full-screen video and modal dialogs',
         'Guarded the 3x Back exit trigger with a 400ms post-open debounce timestamp and _isExitDialogOpen singleton flag so trailing KeyUpEvent and PopScope callbacks cannot dismiss the popup',
         'Rendered Exit FLOX? with barrierDismissible: false and PopScope(canPop: false) with no auto-dismiss timer so the dialog stays visible until user action',
         'Autofocused Exit (Exit | Stay) to stop FloxPlayerService, call SystemNavigator.pop(), and invoke exit(0) cleanly on Fire TV / Android TV; Stay or Back after 400ms resets the Back counter to 0',
+        'Capped Flutter in-memory ImageCache to 50 MB (maximumSizeBytes) and 250 decoded images (maximumSize) before runApp to prevent OOM crashes on 1.5–2 GB RAM Fire TV devices',
       ],
     ),
     FloxChangelogRelease(

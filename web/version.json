@@ -7,5 +7,5 @@
   "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.42+71/app-release.apk",
   "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.42+71/app-release.apk",
   "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.42+71/app-release.apk",
-  "notes": "v1.2.42+71: Wave 7 Sticky 3x Back Exit Dialog & Clean Exit: Guarded the 3x Back trigger with a 400ms post-open debounce timestamp and _isExitDialogOpen singleton flag, rendered Exit FLOX? with barrierDismissible: false and PopScope(canPop: false), and autofocused Exit for guaranteed clean termination on Fire TV / Android TV."
+  "notes": "v1.2.42+71: Wave 7 Shared Core & Global Shell: Auto-hide bottom remote-hint footer bar (~3.8s on screen entry / D-pad press, hidden on video/modals), sticky debounced 3x Back Exit FLOX? dialog with guaranteed clean exit, and 50MB/250-object ImageCache cap for Fire TV stability."
 }
