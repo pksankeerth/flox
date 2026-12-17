@@ -13,6 +13,16 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.2.45',
+      title: 'Wave 10 Player Stability, Resume Prompt & Sticky Option Popups',
+      changes: [
+        'Replaced the washed-out Resume/Dismiss glow overlay with a crisp dark translucent card (#0E1A26 at 0.92 opacity), sharp white typography, and single-button cyan focus outline without heavy boxShadow washout',
+        'Fixed Resume/Dismiss D-pad focus isolation and activation (Select/Enter/A, D-Pad Left/Right, and pointer clicks), prevented OSD auto-hide collisions, and marked the prompt resolved for the session after Dismiss or Resume',
+        'Made Audio, Subtitles, and Stream Source option popups sticky with barrierDismissible: false, PopScope guards, 380ms post-open key-event cooldown, cancelled OSD hide timers while open, and clean D-Pad Up/Down/OK/Back navigation',
+        'Hardened Player stream open/stop serialization with a generation token and added defensive try/catch guards around seek, track selection, completion, and error callbacks',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.2.44',
       title: 'Wave 9 Discover Performance & Filter Modal Clipping Fix',
       changes: [

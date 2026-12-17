@@ -166,6 +166,8 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> with RouteAware {
   bool _exiting = false;
   String _clockText = '';
   int? _resumePromptMs;
+  bool _resumePromptResolved = false;
+  int _openGeneration = 0;
   double _volume = 1.0;
   double _preMuteVolume = 1.0;
   bool _isMuted = false;
@@ -176,7 +178,6 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> with RouteAware {
   Timer? _upNextCountdownTimer;
   Timer? _stallWatchdogTimer;
   Timer? _actionBadgeTimer;
-  Timer? _resumePromptTimer;
   int _upNextSecondsLeft = 0;
   String? _actionBadgeText;
   IconData? _actionBadgeIcon;
@@ -407,7 +408,6 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> with RouteAware {
     _historyTimer?.cancel();
     _upNextCountdownTimer?.cancel();
     _actionBadgeTimer?.cancel();
-    _resumePromptTimer?.cancel();
     _stopStallWatchdog();
     _player.isCompleted.removeListener(_onPlayerCompleted);
     _player.errorMessage.removeListener(_onPlayerError);
@@ -492,9 +492,12 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> with RouteAware {
 
   void _scheduleOsdHide() {
     _osdTimer?.cancel();
-    if (_showingModalSheet) return;
+    if (_showingModalSheet || _resumePromptMs != null) return;
     _osdTimer = Timer(const Duration(seconds: 4), () {
-      if (mounted && !_showingModalSheet && _player.errorMessage.value == null) {
+      if (mounted &&
+          !_showingModalSheet &&
+          _resumePromptMs == null &&
+          _player.errorMessage.value == null) {
         setState(() => _showOsd = false);
         if (_rootFocus.canRequestFocus) {
           _rootFocus.requestFocus();
@@ -504,13 +507,19 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> with RouteAware {
   }
 
   void _revealOsd({bool requestControlsFocus = false}) {
+    if (_showingModalSheet) return;
     final wasHidden = !_showOsd;
     if (!_showOsd && mounted) {
       setState(() => _showOsd = true);
     }
     if ((wasHidden || requestControlsFocus) && _resumePromptMs == null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || !_showOsd || _resumePromptMs != null) return;
+        if (!mounted ||
+            !_showOsd ||
+            _showingModalSheet ||
+            _resumePromptMs != null) {
+          return;
+        }
         final target = _firstUtilityFocusNode;
         if (target.canRequestFocus) {
           target.requestFocus();
@@ -521,7 +530,8 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> with RouteAware {
   }
 
   void _showResumePrompt(int positionMs) {
-    _resumePromptTimer?.cancel();
+    if (_resumePromptResolved || !mounted || _exiting) return;
+    _osdTimer?.cancel();
     setState(() => _resumePromptMs = positionMs);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted &&
@@ -530,20 +540,52 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> with RouteAware {
         _resumeBtnFocusNode.requestFocus();
       }
     });
-    _resumePromptTimer = Timer(const Duration(seconds: 12), () {
-      if (mounted && _resumePromptMs != null) {
-        _dismissResumePrompt();
+  }
+
+  Future<void> _acceptResumePrompt() async {
+    final ms = _resumePromptMs;
+    if (ms == null) return;
+    if (mounted) {
+      setState(() {
+        _resumePromptMs = null;
+        _resumePromptResolved = true;
+      });
+    } else {
+      _resumePromptMs = null;
+      _resumePromptResolved = true;
+    }
+    try {
+      final target = Duration(milliseconds: ms);
+      _lastWatchdogPos = target;
+      _frozenWatchdogTicks = 0;
+      await _player.seekTo(target);
+      if (!_player.isPlaying.value) {
+        await _player.play();
       }
-    });
+    } catch (e) {
+      debugPrint('[PlayerScreen] Resume seek failed: $e');
+    }
+    _restoreFocusAfterResumePrompt();
   }
 
   void _dismissResumePrompt() {
-    _resumePromptTimer?.cancel();
-    _resumePromptTimer = null;
-    if (_resumePromptMs == null) return;
-    setState(() => _resumePromptMs = null);
+    if (_resumePromptMs == null && _resumePromptResolved) return;
+    if (mounted) {
+      setState(() {
+        _resumePromptMs = null;
+        _resumePromptResolved = true;
+      });
+    } else {
+      _resumePromptMs = null;
+      _resumePromptResolved = true;
+    }
+    _restoreFocusAfterResumePrompt();
+  }
+
+  void _restoreFocusAfterResumePrompt() {
+    _scheduleOsdHide();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
+      if (!mounted || _showingModalSheet) return;
       if (_showOsd) {
         final target = _firstUtilityFocusNode;
         if (target.canRequestFocus) {
@@ -576,27 +618,43 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> with RouteAware {
     int episode = 0,
     List<String> initialExternalSubtitles = const [],
   }) async {
-    await _player.stop();
-    if (!mounted || _exiting) return FloxMediaOpenResult.cancelled();
-    return _player.openStream(
-      rawUrl: rawUrl,
-      ownerId: ownerId,
-      channelId: channelId,
-      isLive: isLive,
-      headers: headers,
-      customHeader: customHeader,
-      startPosition: startPosition,
-      subtitleUrl: subtitleUrl,
-      subtitleMimeType: subtitleMimeType,
-      subtitleLabel: subtitleLabel,
-      autoPlay: autoPlay,
-      imdbId: imdbId,
-      tmdbId: tmdbId,
-      isSeriesContent: isSeriesContent,
-      season: season,
-      episode: episode,
-      initialExternalSubtitles: initialExternalSubtitles,
-    );
+    final gen = ++_openGeneration;
+    try {
+      await _player.stop();
+    } catch (e) {
+      debugPrint('[PlayerScreen] stop() error: $e');
+    }
+    if (gen != _openGeneration || !mounted || _exiting) {
+      return FloxMediaOpenResult.cancelled();
+    }
+    try {
+      return await _player.openStream(
+        rawUrl: rawUrl,
+        ownerId: ownerId,
+        channelId: channelId,
+        isLive: isLive,
+        headers: headers,
+        customHeader: customHeader,
+        startPosition: startPosition,
+        subtitleUrl: subtitleUrl,
+        subtitleMimeType: subtitleMimeType,
+        subtitleLabel: subtitleLabel,
+        autoPlay: autoPlay,
+        imdbId: imdbId,
+        tmdbId: tmdbId,
+        isSeriesContent: isSeriesContent,
+        season: season,
+        episode: episode,
+        initialExternalSubtitles: initialExternalSubtitles,
+      );
+    } catch (e) {
+      debugPrint('[PlayerScreen] openStream() error: $e');
+      if (mounted && gen == _openGeneration && !_exiting) {
+        _player.isBuffering.value = false;
+        _player.errorMessage.value = 'Unable to open stream: $e';
+      }
+      return const FloxMediaOpenResult(opened: false);
+    }
   }
 
   Future<void> _bootPlayback() async {
@@ -806,148 +864,156 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> with RouteAware {
   }
 
   void _onPlayerCompleted() {
-    if (!_player.isCompleted.value) return;
-    if (!_userPaused &&
-        !_exiting &&
-        !_isAutoRecovering &&
-        _activeUrl.trim().isNotEmpty &&
-        _stallRetryCount <
-            (_isLiveWatchdogTarget
-                ? _maxLiveStallRetries
-                : _maxVodStallRetries)) {
-      if (_isLiveMode) {
-        _player.isCompleted.value = false;
-        unawaited(_attemptAutoRecovery(reason: 'Live stream interrupted'));
-        return;
-      }
-      final dur = _player.duration.value;
-      final pos = _player.position.value > _lastWatchdogPos
-          ? _player.position.value
-          : _lastWatchdogPos;
-      if (dur > const Duration(seconds: 30) &&
-          pos < dur - const Duration(seconds: 15)) {
-        _player.isCompleted.value = false;
-        unawaited(_attemptAutoRecovery(reason: 'Unexpected mid-stream stop'));
-        return;
-      }
-    }
-
-    _stopStallWatchdog();
-    if (_isLiveMode || _upNextTriggered) return;
-    _upNextTriggered = true;
-    unawaited(_persistWatchProgress(forceWatched: true));
-
-    if (_canNextEpisode) {
-      setState(() {
-        _upNextSecondsLeft = 5;
-        _showOsd = true;
-      });
-      _upNextCountdownTimer?.cancel();
-      _upNextCountdownTimer =
-          Timer.periodic(const Duration(seconds: 1), (timer) {
-        if (!mounted) {
-          timer.cancel();
+    try {
+      if (!mounted || _exiting || !_player.isCompleted.value) return;
+      if (!_userPaused &&
+          !_isAutoRecovering &&
+          _activeUrl.trim().isNotEmpty &&
+          _stallRetryCount <
+              (_isLiveWatchdogTarget
+                  ? _maxLiveStallRetries
+                  : _maxVodStallRetries)) {
+        if (_isLiveMode) {
+          _player.isCompleted.value = false;
+          unawaited(_attemptAutoRecovery(reason: 'Live stream interrupted'));
           return;
         }
-        if (_upNextSecondsLeft <= 1) {
-          timer.cancel();
-          _playNextInQueue();
-        } else {
-          setState(() => _upNextSecondsLeft--);
+        final dur = _player.duration.value;
+        final pos = _player.position.value > _lastWatchdogPos
+            ? _player.position.value
+            : _lastWatchdogPos;
+        if (dur > const Duration(seconds: 30) &&
+            pos < dur - const Duration(seconds: 15)) {
+          _player.isCompleted.value = false;
+          unawaited(_attemptAutoRecovery(reason: 'Unexpected mid-stream stop'));
+          return;
         }
-      });
+      }
+
+      _stopStallWatchdog();
+      if (_isLiveMode || _upNextTriggered) return;
+      _upNextTriggered = true;
+      unawaited(_persistWatchProgress(forceWatched: true));
+
+      if (_canNextEpisode) {
+        setState(() {
+          _upNextSecondsLeft = 5;
+          _showOsd = true;
+        });
+        _upNextCountdownTimer?.cancel();
+        _upNextCountdownTimer =
+            Timer.periodic(const Duration(seconds: 1), (timer) {
+          if (!mounted) {
+            timer.cancel();
+            return;
+          }
+          if (_upNextSecondsLeft <= 1) {
+            timer.cancel();
+            _playNextInQueue();
+          } else {
+            setState(() => _upNextSecondsLeft--);
+          }
+        });
+      }
+    } catch (e) {
+      debugPrint('[PlayerScreen] _onPlayerCompleted error: $e');
     }
   }
 
   void _onPlayerError() {
-    final err = _player.errorMessage.value;
-    if (err == null) return;
-    if (!_userPaused &&
-        !_exiting &&
-        !_isAutoRecovering &&
-        _activeUrl.trim().isNotEmpty &&
-        _stallRetryCount <
-            (_isLiveWatchdogTarget
-                ? _maxLiveStallRetries
-                : _maxVodStallRetries)) {
-      _player.errorMessage.value = null;
-      unawaited(_attemptAutoRecovery(reason: err));
-      return;
-    }
-    _stopStallWatchdog();
-    if (!_triedFallbackUrl &&
-        widget.fallbackStreamUrl != null &&
-        widget.fallbackStreamUrl!.trim().isNotEmpty &&
-        widget.fallbackStreamUrl!.trim() != _activeUrl) {
-      _triedFallbackUrl = true;
-      _activeUrl = widget.fallbackStreamUrl!.trim();
-      unawaited(
-        _stopAndOpenStream(
-          rawUrl: _activeUrl,
-          ownerId: _ownerId,
-          isLive: _isLiveMode,
-          headers: widget.fallbackHttpHeaders.isNotEmpty
-              ? widget.fallbackHttpHeaders
-              : _mergedHeaders,
-          customHeader: widget.customHeader,
-        ),
-      );
-      return;
-    }
-
-    // Web-only RAW / 50FPS fragParsingError recovery -> auto-switch to sibling FHD/HD channel
-    if (kIsWeb && _isLiveMode && !_triedHdSiblingFallback) {
-      final errLow = err.toLowerCase();
-      final titleLow = _activeTitle.toLowerCase();
-      final isFragOrCodecErr = errLow.contains('fragparsingerror') ||
-          errLow.contains('bufferaddcodecerror') ||
-          errLow.contains('media_element_error') ||
-          titleLow.contains('raw') ||
-          titleLow.contains('50fps');
-      if (isFragOrCodecErr) {
-        _triedHdSiblingFallback = true;
-        final currentChId = _channelIdx < widget.channelIds.length
-            ? widget.channelIds[_channelIdx]
-            : widget.mediaId;
-        unawaited(() async {
-          final sibling = await FloxIptvDatabase.instance.findSiblingHdFallback(
-            channelId: currentChId,
-            channelName: _activeTitle,
-            groupName: _activeSubtitle,
-          );
-          if (!mounted || sibling == null) return;
-          _player.errorMessage.value = null;
-          setState(() {
-            _activeTitle = sibling.name;
-            _activeSubtitle = sibling.group;
-            _activeUrl = sibling.streamUrl;
-          });
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (!mounted) return;
-            unawaited(
-              _stopAndOpenStream(
-                rawUrl: sibling.streamUrl,
-                ownerId: _ownerId,
-                channelId: sibling.id,
-                isLive: true,
-                headers: _mergedHeaders,
-                customHeader: sibling.customHeader,
-              ),
-            );
-          });
-        }());
+    try {
+      if (!mounted || _exiting) return;
+      final err = _player.errorMessage.value;
+      if (err == null) return;
+      if (!_userPaused &&
+          !_isAutoRecovering &&
+          _activeUrl.trim().isNotEmpty &&
+          _stallRetryCount <
+              (_isLiveWatchdogTarget
+                  ? _maxLiveStallRetries
+                  : _maxVodStallRetries)) {
+        _player.errorMessage.value = null;
+        unawaited(_attemptAutoRecovery(reason: err));
         return;
       }
-    }
+      _stopStallWatchdog();
+      if (!_triedFallbackUrl &&
+          widget.fallbackStreamUrl != null &&
+          widget.fallbackStreamUrl!.trim().isNotEmpty &&
+          widget.fallbackStreamUrl!.trim() != _activeUrl) {
+        _triedFallbackUrl = true;
+        _activeUrl = widget.fallbackStreamUrl!.trim();
+        unawaited(
+          _stopAndOpenStream(
+            rawUrl: _activeUrl,
+            ownerId: _ownerId,
+            isLive: _isLiveMode,
+            headers: widget.fallbackHttpHeaders.isNotEmpty
+                ? widget.fallbackHttpHeaders
+                : _mergedHeaders,
+            customHeader: widget.customHeader,
+          ),
+        );
+        return;
+      }
 
-    if (mounted) {
-      setState(() => _showOsd = true);
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || _player.errorMessage.value == null) return;
-        if (_errorVlcFocusNode.canRequestFocus) {
-          _errorVlcFocusNode.requestFocus();
+      // Web-only RAW / 50FPS fragParsingError recovery -> auto-switch to sibling FHD/HD channel
+      if (kIsWeb && _isLiveMode && !_triedHdSiblingFallback) {
+        final errLow = err.toLowerCase();
+        final titleLow = _activeTitle.toLowerCase();
+        final isFragOrCodecErr = errLow.contains('fragparsingerror') ||
+            errLow.contains('bufferaddcodecerror') ||
+            errLow.contains('media_element_error') ||
+            titleLow.contains('raw') ||
+            titleLow.contains('50fps');
+        if (isFragOrCodecErr) {
+          _triedHdSiblingFallback = true;
+          final currentChId = _channelIdx < widget.channelIds.length
+              ? widget.channelIds[_channelIdx]
+              : widget.mediaId;
+          unawaited(() async {
+            final sibling =
+                await FloxIptvDatabase.instance.findSiblingHdFallback(
+              channelId: currentChId,
+              channelName: _activeTitle,
+              groupName: _activeSubtitle,
+            );
+            if (!mounted || sibling == null) return;
+            _player.errorMessage.value = null;
+            setState(() {
+              _activeTitle = sibling.name;
+              _activeSubtitle = sibling.group;
+              _activeUrl = sibling.streamUrl;
+            });
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (!mounted) return;
+              unawaited(
+                _stopAndOpenStream(
+                  rawUrl: sibling.streamUrl,
+                  ownerId: _ownerId,
+                  channelId: sibling.id,
+                  isLive: true,
+                  headers: _mergedHeaders,
+                  customHeader: sibling.customHeader,
+                ),
+              );
+            });
+          }());
+          return;
         }
-      });
+      }
+
+      if (mounted) {
+        setState(() => _showOsd = true);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || _player.errorMessage.value == null) return;
+          if (_errorVlcFocusNode.canRequestFocus) {
+            _errorVlcFocusNode.requestFocus();
+          }
+        });
+      }
+    } catch (e) {
+      debugPrint('[PlayerScreen] _onPlayerError error: $e');
     }
   }
 
@@ -1181,6 +1247,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> with RouteAware {
       _selectedExternalSubUrl = null;
       _triedFallbackUrl = false;
       _resumePromptMs = null;
+      _resumePromptResolved = false;
     });
     _scheduleOsdHide();
     _resetWatchdogForNewStream();
@@ -1460,49 +1527,113 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> with RouteAware {
     }
   }
 
+  Future<void> _showStickyOptionDialog({
+    required Widget Function(BuildContext dialogCtx) builder,
+    FocusNode? returnFocusNode,
+  }) async {
+    _osdTimer?.cancel();
+    if (mounted && !_showingModalSheet) {
+      setState(() => _showingModalSheet = true);
+    } else {
+      _showingModalSheet = true;
+    }
+    try {
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) => _StickyPlayerOptionDialogShell(
+          child: builder(ctx),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _showingModalSheet = false);
+        _scheduleOsdHide();
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || _showingModalSheet) return;
+          final target = returnFocusNode != null &&
+                  returnFocusNode.canRequestFocus
+              ? returnFocusNode
+              : (_showOsd ? _firstUtilityFocusNode : _rootFocus);
+          if (target.canRequestFocus) {
+            target.requestFocus();
+          }
+        });
+      } else {
+        _showingModalSheet = false;
+      }
+    }
+  }
+
   Future<void> _openAudioTrackPicker() async {
-    await _player.refreshTracks();
-    if (!mounted) return;
-    setState(() => _showingModalSheet = true);
+    _osdTimer?.cancel();
+    if (mounted) setState(() => _showingModalSheet = true);
+    try {
+      await _player.refreshTracks();
+    } catch (e) {
+      debugPrint('[PlayerScreen] refreshTracks (audio) error: $e');
+    }
+    if (!mounted) {
+      _showingModalSheet = false;
+      return;
+    }
     final tracks = _player.audioTracks.value;
-    await showDialog<void>(
-      context: context,
+    await _showStickyOptionDialog(
+      returnFocusNode: _osdAudioFocusNode,
       builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF101726),
+        backgroundColor: const Color(0xFF0E1A26),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(14),
           side: BorderSide(color: _accentCyan.withValues(alpha: 0.45)),
         ),
-        title: const Text(
-          'Audio Track',
-          style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800),
+        title: Row(
+          children: [
+            const Expanded(
+              child: Text(
+                'Audio Track',
+                style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800),
+              ),
+            ),
+            IconButton(
+              icon: const Icon(Icons.close_rounded, color: Colors.white70, size: 20),
+              tooltip: 'Close',
+              onPressed: () => Navigator.of(ctx).pop(),
+            ),
+          ],
         ),
         content: SizedBox(
-          width: 360,
+          width: 380,
           child: ListView(
             shrinkWrap: true,
             children: [
-              ListTile(
-                title: const Text('Auto (HDMI Passthrough / PCM)',
-                    style: TextStyle(color: Colors.white)),
-                trailing: tracks.every((t) => !t.selected)
-                    ? const Icon(Icons.check, color: _accentCyan)
-                    : null,
-                onTap: () async {
+              _StickyOptionTile(
+                autofocus: tracks.every((t) => !t.selected),
+                title: 'Auto (HDMI Passthrough / PCM)',
+                selected: tracks.every((t) => !t.selected),
+                onActivate: () async {
                   Navigator.pop(ctx);
-                  await _player.selectAudioTrack(-1, 0);
+                  try {
+                    await _player.selectAudioTrack(-1, 0);
+                  } catch (e) {
+                    debugPrint('[PlayerScreen] selectAudioTrack error: $e');
+                  }
                 },
               ),
               for (final t in tracks)
-                ListTile(
-                  title: Text(t.displayLabel,
-                      style: const TextStyle(color: Colors.white)),
-                  trailing: t.selected
-                      ? const Icon(Icons.check, color: _accentCyan)
-                      : null,
-                  onTap: () async {
+                _StickyOptionTile(
+                  autofocus: t.selected,
+                  title: sanitizeFloxDisplayText(t.displayLabel),
+                  selected: t.selected,
+                  onActivate: () async {
                     Navigator.pop(ctx);
-                    await _player.selectAudioTrackByUser(t.groupIndex, t.trackIndex);
+                    try {
+                      await _player.selectAudioTrackByUser(
+                        t.groupIndex,
+                        t.trackIndex,
+                      );
+                    } catch (e) {
+                      debugPrint('[PlayerScreen] selectAudioTrackByUser error: $e');
+                    }
                   },
                 ),
             ],
@@ -1510,27 +1641,31 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> with RouteAware {
         ),
       ),
     );
-    if (mounted) {
-      setState(() => _showingModalSheet = false);
-      _scheduleOsdHide();
-    }
   }
 
   Future<void> _openSubtitlePicker() async {
-    await _player.refreshTracks();
+    _osdTimer?.cancel();
+    if (mounted) setState(() => _showingModalSheet = true);
+    try {
+      await _player.refreshTracks();
+    } catch (e) {
+      debugPrint('[PlayerScreen] refreshTracks (subs) error: $e');
+    }
     if (_player.externalSubtitles.value.isEmpty &&
         !_isLiveMode &&
         (widget.imdbId.isNotEmpty || widget.mediaId.isNotEmpty)) {
       unawaited(_player.discoverExternalSubtitles(forceRefresh: true));
     }
-    if (!mounted) return;
-    setState(() => _showingModalSheet = true);
+    if (!mounted) {
+      _showingModalSheet = false;
+      return;
+    }
     String? aiStatus;
     String? aiError;
     bool aiBusy = false;
 
-    await showDialog<void>(
-      context: context,
+    await _showStickyOptionDialog(
+      returnFocusNode: _osdSubFocusNode,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) {
           Future<void> runTranslateToEnglish(
@@ -1613,7 +1748,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> with RouteAware {
           }
 
           return AlertDialog(
-            backgroundColor: const Color(0xFF101726),
+            backgroundColor: const Color(0xFF0E1A26),
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(14),
               side: BorderSide(color: _accentCyan.withValues(alpha: 0.45)),
@@ -1747,131 +1882,86 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> with RouteAware {
                                   ),
                                 ),
                               ),
-                            ListTile(
-                              title: const Text(
-                                'Off',
-                                style: TextStyle(color: Colors.white),
-                              ),
-                              trailing: (activeExtId == null &&
-                                      _selectedExternalSubUrl == null &&
-                                      embedded.every((t) => !t.selected))
-                                  ? const Icon(Icons.check, color: _accentCyan)
-                                  : null,
-                              onTap: aiBusy
-                                  ? null
-                                  : () async {
-                                      Navigator.pop(ctx);
-                                      _selectedExternalSubUrl = null;
-                                      await _player.selectSubtitleTrack(-1, 0);
-                                    },
+                            _StickyOptionTile(
+                              autofocus: activeExtId == null &&
+                                  _selectedExternalSubUrl == null &&
+                                  embedded.every((t) => !t.selected),
+                              title: 'Off',
+                              selected: activeExtId == null &&
+                                  _selectedExternalSubUrl == null &&
+                                  embedded.every((t) => !t.selected),
+                              enabled: !aiBusy,
+                              onActivate: () async {
+                                Navigator.pop(ctx);
+                                _selectedExternalSubUrl = null;
+                                try {
+                                  await _player.selectSubtitleTrack(-1, 0);
+                                } catch (e) {
+                                  debugPrint('[PlayerScreen] selectSubtitleTrack error: $e');
+                                }
+                              },
                             ),
                             for (final t in embedded)
-                              ListTile(
-                                title: Text(
-                                  sanitizeFloxDisplayText(t.displayLabel),
-                                  style: const TextStyle(color: Colors.white),
-                                ),
-                                subtitle: const Text(
-                                  'Embedded Track',
-                                  style: TextStyle(
-                                    color: Colors.white54,
-                                    fontSize: 11,
-                                  ),
-                                ),
-                                trailing: (activeExtId == null && t.selected)
-                                    ? const Icon(Icons.check, color: _accentCyan)
-                                    : null,
-                                onTap: aiBusy
-                                    ? null
-                                    : () async {
-                                        Navigator.pop(ctx);
-                                        _selectedExternalSubUrl = null;
-                                        await _player.selectSubtitleTrack(
-                                          t.groupIndex,
-                                          t.trackIndex,
-                                        );
-                                      },
+                              _StickyOptionTile(
+                                autofocus: activeExtId == null && t.selected,
+                                title: sanitizeFloxDisplayText(t.displayLabel),
+                                subtitle: 'Embedded Track',
+                                selected: activeExtId == null && t.selected,
+                                enabled: !aiBusy,
+                                onActivate: () async {
+                                  Navigator.pop(ctx);
+                                  _selectedExternalSubUrl = null;
+                                  try {
+                                    await _player.selectSubtitleTrack(
+                                      t.groupIndex,
+                                      t.trackIndex,
+                                    );
+                                  } catch (e) {
+                                    debugPrint('[PlayerScreen] selectSubtitleTrack error: $e');
+                                  }
+                                },
                               ),
                             for (final opt in externalOpts)
-                              ListTile(
-                                title: Text(
-                                  opt.label,
-                                  style: const TextStyle(color: Colors.white),
-                                ),
-                                subtitle: Text(
-                                  opt.isAiGenerated
-                                      ? 'Gemini AI Subtitles'
-                                      : 'External (${opt.source})',
-                                  style: const TextStyle(
-                                    color: Colors.white54,
-                                    fontSize: 11,
-                                  ),
-                                ),
-                                trailing: activeExtId == opt.id
-                                    ? const Icon(Icons.check, color: _accentCyan)
-                                    : null,
-                                onTap: aiBusy
-                                    ? null
-                                    : () async {
-                                        Navigator.pop(ctx);
-                                        _selectedExternalSubUrl = opt.url;
-                                        await _player.selectExternalSubtitleOption(
-                                          opt,
-                                          showToast: true,
-                                        );
-                                      },
+                              _StickyOptionTile(
+                                autofocus: activeExtId == opt.id,
+                                title: opt.label,
+                                subtitle: opt.isAiGenerated
+                                    ? 'Gemini AI Subtitles'
+                                    : 'External (${opt.source})',
+                                selected: activeExtId == opt.id,
+                                enabled: !aiBusy,
+                                onActivate: () async {
+                                  Navigator.pop(ctx);
+                                  _selectedExternalSubUrl = opt.url;
+                                  try {
+                                    await _player.selectExternalSubtitleOption(
+                                      opt,
+                                      showToast: true,
+                                    );
+                                  } catch (e) {
+                                    debugPrint('[PlayerScreen] selectExternalSubtitleOption error: $e');
+                                  }
+                                },
                               ),
                             const Divider(color: Colors.white12),
                             if (activeNonEnglish != null)
-                              ListTile(
-                                leading: const Icon(
-                                  Icons.translate_rounded,
-                                  color: _accentCyan,
-                                ),
-                                title: const Text(
-                                  'Translate to English with AI',
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                                subtitle: Text(
-                                  'Translate ${activeNonEnglish.label} via Gemini',
-                                  style: const TextStyle(
-                                    color: Colors.white54,
-                                    fontSize: 11,
-                                  ),
-                                ),
-                                onTap: aiBusy
-                                    ? null
-                                    : () => runTranslateToEnglish(
-                                          activeNonEnglish,
-                                        ),
+                              _StickyOptionTile(
+                                leadingIcon: Icons.translate_rounded,
+                                title: 'Translate to English with AI',
+                                subtitle:
+                                    'Translate ${activeNonEnglish.label} via Gemini',
+                                enabled: !aiBusy,
+                                onActivate: () =>
+                                    runTranslateToEnglish(activeNonEnglish),
                               ),
-                            ListTile(
-                              leading: const Icon(
-                                Icons.auto_awesome_rounded,
-                                color: _accentCyan,
-                              ),
-                              title: const Text(
-                                'Generate AI English Subtitles',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                              subtitle: Text(
-                                hasEnglish
-                                    ? 'Transcribe stream audio via Gemini AI'
-                                    : 'No English subtitles found • Generate from stream audio',
-                                style: const TextStyle(
-                                  color: Colors.white54,
-                                  fontSize: 11,
-                                ),
-                              ),
-                              onTap: aiBusy
-                                  ? null
-                                  : runGenerateAiEnglishSubtitles,
+                            _StickyOptionTile(
+                              leadingIcon: Icons.auto_awesome_rounded,
+                              title: 'Generate AI English Subtitles',
+                              subtitle: hasEnglish
+                                  ? 'Transcribe stream audio via Gemini AI'
+                                  : 'No English subtitles found • Generate from stream audio',
+                              enabled: !aiBusy,
+                              onActivate: runGenerateAiEnglishSubtitles,
                             ),
                           ],
                         );
@@ -1885,10 +1975,6 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> with RouteAware {
         },
       ),
     );
-    if (mounted) {
-      setState(() => _showingModalSheet = false);
-      _scheduleOsdHide();
-    }
   }
 
   void _cycleAspectMode() {
@@ -1981,18 +2067,28 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> with RouteAware {
   Future<void> _openSourcesPicker() async {
     final candidates = _collectResolvedSources();
     if (!mounted) return;
-    setState(() => _showingModalSheet = true);
-    await showDialog<void>(
-      context: context,
+    await _showStickyOptionDialog(
+      returnFocusNode: _osdSourcesFocusNode,
       builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF101726),
+        backgroundColor: const Color(0xFF0E1A26),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(14),
           side: BorderSide(color: _accentCyan.withValues(alpha: 0.45)),
         ),
-        title: const Text(
-          'Select Stream Source',
-          style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800),
+        title: Row(
+          children: [
+            const Expanded(
+              child: Text(
+                'Select Stream Source',
+                style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800),
+              ),
+            ),
+            IconButton(
+              icon: const Icon(Icons.close_rounded, color: Colors.white70, size: 20),
+              tooltip: 'Close',
+              onPressed: () => Navigator.of(ctx).pop(),
+            ),
+          ],
         ),
         content: SizedBox(
           width: 440,
@@ -2007,27 +2103,12 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> with RouteAware {
                   itemBuilder: (_, idx) {
                     final url = candidates[idx];
                     final isCurrent = url == _activeUrl;
-                    return ListTile(
-                      title: Text(
-                        _classifySourceLabel(url, idx),
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      subtitle: Text(
-                        url,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Colors.white54,
-                          fontSize: 11,
-                        ),
-                      ),
-                      trailing: isCurrent
-                          ? const Icon(Icons.check, color: _accentCyan)
-                          : null,
-                      onTap: () async {
+                    return _StickyOptionTile(
+                      autofocus: isCurrent || (idx == 0 && !candidates.contains(_activeUrl)),
+                      title: _classifySourceLabel(url, idx),
+                      subtitle: url,
+                      selected: isCurrent,
+                      onActivate: () async {
                         Navigator.pop(ctx);
                         if (isCurrent) return;
                         final resumePos =
@@ -2056,10 +2137,6 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> with RouteAware {
         ),
       ),
     );
-    if (mounted) {
-      setState(() => _showingModalSheet = false);
-      _scheduleOsdHide();
-    }
   }
 
   Future<void> _toggleWatchlist() async {
@@ -2200,6 +2277,36 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> with RouteAware {
                   unawaited(_toggleMute());
                   return KeyEventResult.handled;
                 }
+                if (_resumePromptMs != null) {
+                  if (isTvBackKey(key)) {
+                    _dismissResumePrompt();
+                    return KeyEventResult.handled;
+                  }
+                  if (key == LogicalKeyboardKey.arrowLeft) {
+                    if (_resumeBtnFocusNode.canRequestFocus) {
+                      _resumeBtnFocusNode.requestFocus();
+                    }
+                    return KeyEventResult.handled;
+                  }
+                  if (key == LogicalKeyboardKey.arrowRight) {
+                    if (_dismissBtnFocusNode.canRequestFocus) {
+                      _dismissBtnFocusNode.requestFocus();
+                    }
+                    return KeyEventResult.handled;
+                  }
+                  if (isTvSelectKey(key)) {
+                    if (_dismissBtnFocusNode.hasFocus) {
+                      _dismissResumePrompt();
+                    } else {
+                      unawaited(_acceptResumePrompt());
+                    }
+                    return KeyEventResult.handled;
+                  }
+                  if (key == LogicalKeyboardKey.arrowUp ||
+                      key == LogicalKeyboardKey.arrowDown) {
+                    return KeyEventResult.handled;
+                  }
+                }
                 if (isTvBackKey(key)) {
                   if (_showOsd && _player.errorMessage.value == null) {
                     setState(() => _showOsd = false);
@@ -2234,16 +2341,6 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> with RouteAware {
                   } else if (_rootFocus.hasPrimaryFocus) {
                     _revealOsd(requestControlsFocus: true);
                     return KeyEventResult.handled;
-                  }
-                }
-                if (_resumePromptMs != null) {
-                  if (isTvBackKey(key)) {
-                    _dismissResumePrompt();
-                    return KeyEventResult.handled;
-                  }
-                  if (key == LogicalKeyboardKey.arrowLeft ||
-                      key == LogicalKeyboardKey.arrowRight) {
-                    return KeyEventResult.ignored;
                   }
                 }
                 if (!_isLiveMode && !_isLiveWatchdogTarget && !_showOsd) {
@@ -2459,28 +2556,37 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> with RouteAware {
                           }
                           final k = event.logicalKey;
                           if (k == LogicalKeyboardKey.arrowRight) {
-                            _dismissBtnFocusNode.requestFocus();
+                            if (_dismissBtnFocusNode.canRequestFocus) {
+                              _dismissBtnFocusNode.requestFocus();
+                            }
                             return KeyEventResult.handled;
                           }
                           if (k == LogicalKeyboardKey.arrowLeft) {
-                            _resumeBtnFocusNode.requestFocus();
+                            if (_resumeBtnFocusNode.canRequestFocus) {
+                              _resumeBtnFocusNode.requestFocus();
+                            }
                             return KeyEventResult.handled;
                           }
                           if (isTvBackKey(k)) {
                             _dismissResumePrompt();
                             return KeyEventResult.handled;
                           }
+                          if (k == LogicalKeyboardKey.arrowUp ||
+                              k == LogicalKeyboardKey.arrowDown) {
+                            return KeyEventResult.handled;
+                          }
                           return KeyEventResult.ignored;
                         },
                         child: Container(
                           padding: const EdgeInsets.symmetric(
-                              horizontal: 16, vertical: 10),
+                              horizontal: 16, vertical: 11),
                           decoration: BoxDecoration(
-                            color:
-                                const Color(0xFF111827).withValues(alpha: 0.94),
+                            color: const Color(0xFF0E1A26).withValues(alpha: 0.92),
                             borderRadius: BorderRadius.circular(12),
                             border: Border.all(
-                                color: _accentCyan.withValues(alpha: 0.6)),
+                              color: Colors.white.withValues(alpha: 0.18),
+                              width: 1.0,
+                            ),
                           ),
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
@@ -2489,28 +2595,19 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> with RouteAware {
                                 'Resume from ${_formatDuration(Duration(milliseconds: _resumePromptMs!))}?',
                                 style: const TextStyle(
                                   color: Colors.white,
+                                  fontSize: 13.5,
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),
-                              const SizedBox(width: 12),
-                              _OsdChipButton(
+                              const SizedBox(width: 14),
+                              _ResumePromptActionButton(
                                 focusNode: _resumeBtnFocusNode,
                                 autofocus: true,
                                 label: 'Resume',
-                                highlight: true,
-                                onPressed: () {
-                                  final ms = _resumePromptMs;
-                                  _dismissResumePrompt();
-                                  if (ms != null) {
-                                    final target = Duration(milliseconds: ms);
-                                    _lastWatchdogPos = target;
-                                    _frozenWatchdogTicks = 0;
-                                    _player.seekTo(target);
-                                  }
-                                },
+                                onPressed: () => unawaited(_acceptResumePrompt()),
                               ),
                               const SizedBox(width: 8),
-                              _OsdChipButton(
+                              _ResumePromptActionButton(
                                 focusNode: _dismissBtnFocusNode,
                                 label: 'Dismiss',
                                 onPressed: _dismissResumePrompt,
@@ -3544,6 +3641,267 @@ class FloxStreamInterruptedModal extends StatelessWidget {
                   ),
                 ],
               ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ResumePromptActionButton extends StatefulWidget {
+  final FocusNode focusNode;
+  final bool autofocus;
+  final String label;
+  final VoidCallback onPressed;
+
+  const _ResumePromptActionButton({
+    required this.focusNode,
+    this.autofocus = false,
+    required this.label,
+    required this.onPressed,
+  });
+
+  @override
+  State<_ResumePromptActionButton> createState() =>
+      _ResumePromptActionButtonState();
+}
+
+class _ResumePromptActionButtonState extends State<_ResumePromptActionButton> {
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return Focus(
+      focusNode: widget.focusNode,
+      autofocus: widget.autofocus,
+      onFocusChange: (f) => setState(() => _focused = f),
+      onKeyEvent: (_, event) {
+        if (event is KeyDownEvent && isTvSelectKey(event.logicalKey)) {
+          widget.onPressed();
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+      child: GestureDetector(
+        onTap: widget.onPressed,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 100),
+          height: 36,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: _focused
+                ? const Color(0xFF16344A)
+                : const Color(0xFF162436),
+            borderRadius: BorderRadius.circular(9),
+            border: Border.all(
+              color: _focused
+                  ? const Color(0xFF00E5FF)
+                  : Colors.white.withValues(alpha: 0.24),
+              width: _focused ? 2.0 : 1.2,
+            ),
+          ),
+          child: Text(
+            widget.label,
+            maxLines: 1,
+            softWrap: false,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 12.5,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _StickyPlayerOptionDialogShell extends StatefulWidget {
+  final Widget child;
+
+  const _StickyPlayerOptionDialogShell({required this.child});
+
+  @override
+  State<_StickyPlayerOptionDialogShell> createState() =>
+      _StickyPlayerOptionDialogShellState();
+}
+
+class _StickyPlayerOptionDialogShellState
+    extends State<_StickyPlayerOptionDialogShell> {
+  final FocusScopeNode _scopeNode = FocusScopeNode(
+    debugLabel: 'StickyPlayerOptionScope',
+    traversalEdgeBehavior: TraversalEdgeBehavior.closedLoop,
+  );
+  late final DateTime _openedAt;
+
+  @override
+  void initState() {
+    super.initState();
+    _openedAt = DateTime.now();
+  }
+
+  @override
+  void dispose() {
+    _scopeNode.dispose();
+    super.dispose();
+  }
+
+  bool get _inCooldown =>
+      DateTime.now().difference(_openedAt).inMilliseconds < 380;
+
+  @override
+  Widget build(BuildContext context) {
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && !_inCooldown && Navigator.of(context).canPop()) {
+          Navigator.of(context).pop();
+        }
+      },
+      child: FocusScope(
+        node: _scopeNode,
+        autofocus: true,
+        child: FocusTraversalGroup(
+          policy: OrderedTraversalPolicy(),
+          child: Focus(
+            canRequestFocus: false,
+            onKeyEvent: (_, event) {
+              if (_inCooldown) {
+                if (event is KeyUpEvent ||
+                    isTvSelectKey(event.logicalKey) ||
+                    isTvBackKey(event.logicalKey)) {
+                  return KeyEventResult.handled;
+                }
+              }
+              if (event is KeyDownEvent && isTvBackKey(event.logicalKey)) {
+                if (Navigator.of(context).canPop()) {
+                  Navigator.of(context).pop();
+                }
+                return KeyEventResult.handled;
+              }
+              return KeyEventResult.ignored;
+            },
+            child: widget.child,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _StickyOptionTile extends StatefulWidget {
+  final bool autofocus;
+  final IconData? leadingIcon;
+  final String title;
+  final String? subtitle;
+  final bool selected;
+  final bool enabled;
+  final VoidCallback onActivate;
+
+  const _StickyOptionTile({
+    this.autofocus = false,
+    this.leadingIcon,
+    required this.title,
+    this.subtitle,
+    this.selected = false,
+    this.enabled = true,
+    required this.onActivate,
+  });
+
+  @override
+  State<_StickyOptionTile> createState() => _StickyOptionTileState();
+}
+
+class _StickyOptionTileState extends State<_StickyOptionTile> {
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return Focus(
+      autofocus: widget.autofocus,
+      canRequestFocus: widget.enabled,
+      onFocusChange: (f) => setState(() => _focused = f),
+      onKeyEvent: (_, event) {
+        if (widget.enabled &&
+            event is KeyDownEvent &&
+            isTvSelectKey(event.logicalKey)) {
+          widget.onActivate();
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+      child: InkWell(
+        onTap: widget.enabled ? widget.onActivate : null,
+        borderRadius: BorderRadius.circular(10),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 90),
+          margin: const EdgeInsets.symmetric(vertical: 2),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: _focused
+                ? const Color(0xFF16344A)
+                : widget.selected
+                    ? const Color(0xFF132638)
+                    : Colors.transparent,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: _focused
+                  ? const Color(0xFF00E5FF)
+                  : Colors.transparent,
+              width: 1.8,
+            ),
+          ),
+          child: Row(
+            children: [
+              if (widget.leadingIcon != null) ...[
+                Icon(
+                  widget.leadingIcon,
+                  size: 18,
+                  color: const Color(0xFF00E5FF),
+                ),
+                const SizedBox(width: 10),
+              ],
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      widget.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: widget.enabled ? Colors.white : Colors.white54,
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    if (widget.subtitle != null &&
+                        widget.subtitle!.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        widget.subtitle!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white54,
+                          fontSize: 11,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              if (widget.selected) ...[
+                const SizedBox(width: 8),
+                const Icon(
+                  Icons.check_rounded,
+                  color: Color(0xFF00E5FF),
+                  size: 18,
+                ),
+              ],
             ],
           ),
         ),

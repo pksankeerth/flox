@@ -1,11 +1,11 @@
 {
   "app_name": "FLOX",
-  "version": "1.2.44",
-  "build_number": "73",
-  "buildNumber": 73,
+  "version": "1.2.45",
+  "build_number": "74",
+  "buildNumber": 74,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.44+73/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.44+73/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.44+73/app-release.apk",
-  "notes": "v1.2.44+73: Wave 9 Discover Performance & Filter Modal Fix: Eliminated multi-second D-pad Left/Right lag across Discover filter pills, bounded lazy SliverGrid with isolate JSON decoding and display-sized cacheWidth, throttled pagination to stop Fire TV scroll crashes, and fixed FloxFilterBoxDialog right-edge clipping."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.45+74/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.45+74/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.45+74/app-release.apk",
+  "notes": "v1.2.45+74: Wave 10 Player Stability: Fixed Resume/Dismiss prompt contrast and D-pad focus/activation, made Player option popups sticky against trailing key events and OSD auto-hide, and hardened stream open/error/completion lifecycle guards."
 }
