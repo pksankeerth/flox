@@ -1571,10 +1571,9 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
             ),
             if (!isMenuOpen)
               Positioned(
-                top: 20,
+                top: MediaQuery.viewPaddingOf(context).top + 10,
                 left: 32,
-                child: SafeArea(
-                  child: FocusTraversalOrder(
+                child: FocusTraversalOrder(
                     order: const NumericFocusOrder(0),
                     child: FocusTraversalGroup(
                       policy: OrderedTraversalPolicy(),
@@ -1662,6 +1661,15 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
                                   onTap: () => FloxVersionService.showChangelogModal(
                                     context,
                                   ),
+                                  onKeyEvent: (_, event) {
+                                    if (event is KeyDownEvent &&
+                                        event.logicalKey ==
+                                            LogicalKeyboardKey.arrowDown) {
+                                      _moveDownFromTopNav();
+                                      return KeyEventResult.handled;
+                                    }
+                                    return KeyEventResult.ignored;
+                                  },
                                   builder: (_, focused) => Container(
                                     padding: const EdgeInsets.symmetric(
                                       horizontal: 12,
@@ -1706,7 +1714,7 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
                           ],
                           ),
                           if (selectedMenuIndex == 1) ...[
-                            const SizedBox(height: 12),
+                            const SizedBox(height: 8),
                             _buildHomeCategoryPills(padding: EdgeInsets.zero),
                           ],
                         ],
@@ -1714,17 +1722,14 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
                     ),
                   ),
                 ),
-              ),
             if (!isMenuOpen &&
                 selectedMenuIndex != 1 &&
                 selectedMenuIndex != 3 &&
                 selectedMenuIndex != 4)
               Positioned(
-                top: 24,
+                top: MediaQuery.viewPaddingOf(context).top + 12,
                 right: 32,
-                child: SafeArea(
-                  child: _WelcomeGreeting(name: profileDisplayName),
-                ),
+                child: _WelcomeGreeting(name: profileDisplayName),
               ),
             Positioned(
               right: 28,
@@ -1844,6 +1849,7 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
     final currentHero =
         hasHeroes ? heroItems[heroIndex % heroItems.length] : null;
     final screenHeight = MediaQuery.of(context).size.height;
+    final topSafeInset = MediaQuery.viewPaddingOf(context).top;
     final profileDisplayName =
         _activeProfile?.name ?? FloxProfileStorage.activeProfileId;
 
@@ -1917,37 +1923,37 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
                   ),
                 ),
                 Positioned(
-                  top: 24,
+                  top: topSafeInset + 12,
                   right: 32,
-                  child: SafeArea(
-                    child: _WelcomeGreeting(name: profileDisplayName),
-                  ),
+                  child: _WelcomeGreeting(name: profileDisplayName),
                 ),
                 Positioned(
-                  top: 120,
+                  top: topSafeInset + 100,
                   left: 32,
                   right: 32,
-                  child: SafeArea(
-                    bottom: false,
-                    child: _HomeUpdateBanner(
-                      primaryFocusNode: _updateBannerPrimaryNode,
-                      onMoveUp: _moveUpToTopNav,
-                      onMoveDown: () {
-                        if (heroItems.isNotEmpty &&
-                            _heroPlayNode.canRequestFocus) {
-                          _heroPlayNode.requestFocus();
-                        } else if (_firstCatalogCardNode.canRequestFocus) {
-                          _firstCatalogCardNode.requestFocus();
-                        }
-                      },
-                    ),
+                  child: _HomeUpdateBanner(
+                    primaryFocusNode: _updateBannerPrimaryNode,
+                    onMoveUp: _moveUpToTopNav,
+                    onMoveDown: () {
+                      if (heroItems.isNotEmpty &&
+                          _heroPlayNode.canRequestFocus) {
+                        _heroPlayNode.requestFocus();
+                      } else if (_firstCatalogCardNode.canRequestFocus) {
+                        _firstCatalogCardNode.requestFocus();
+                      }
+                    },
                   ),
                 ),
                 Focus(
                   canRequestFocus: false,
                   onFocusChange: (hasFocus) => _heroHasFocus = hasFocus,
                   child: Padding(
-                    padding: const EdgeInsets.fromLTRB(44, 72, 44, 24),
+                    padding: EdgeInsets.fromLTRB(
+                      44,
+                      topSafeInset + 96,
+                      44,
+                      20,
+                    ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisAlignment: MainAxisAlignment.end,

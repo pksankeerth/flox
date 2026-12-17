@@ -1,11 +1,11 @@
 {
   "app_name": "FLOX",
-  "version": "1.2.42",
-  "build_number": "71",
-  "buildNumber": 71,
+  "version": "1.2.43",
+  "build_number": "72",
+  "buildNumber": 72,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.42+71/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.42+71/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.42+71/app-release.apk",
-  "notes": "v1.2.42+71: Wave 7 Shared Core & Global Shell: Auto-hide bottom remote-hint footer bar (~3.8s on screen entry / D-pad press, hidden on video/modals), sticky debounced 3x Back Exit FLOX? dialog with guaranteed clean exit, and 50MB/250-object ImageCache cap for Fire TV stability."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.43+72/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.43+72/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.43+72/app-release.apk",
+  "notes": "v1.2.43+72: Wave 8 Home Header: Anchored Home top action and category pill rows flush to the top safe edge to reclaim hero space, re-aligned _HomeUpdateBanner and hero padding, and preserved smooth D-Pad Up/Down focus traversal."
 }

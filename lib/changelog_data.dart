@@ -13,6 +13,15 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.2.43',
+      title: 'Wave 8 Home Top Header Alignment & Hero Space Reclaim',
+      changes: [
+        'Anchored Home top action pills (Menu, Settings, Reorder Rows, Web Changelog) and category pills (All, Movies, Series, Soap, Shows) flush to MediaQuery.viewPaddingOf(context).top + 10px with an 8px row gap, removing redundant SafeArea double-padding',
+        'Re-aligned _HomeUpdateBanner, _WelcomeGreeting, and hero content top padding to match the compact header height without overlap or clipping',
+        'Preserved smooth D-Pad Up/Down focus traversal across the action row, Web changelog pill, category pills, update banner, hero, and poster rails',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.2.42',
       title: 'Wave 7 Shared Core, Auto-Hide Hint Bar & Sticky Exit Dialog',
       changes: [
