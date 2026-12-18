@@ -40,6 +40,7 @@ class FloxProfile {
   final List<String> allowedConnectionIds;
   final bool lockOnResume;
   final int autoLockMinutes;
+  final String updatedAt;
 
   const FloxProfile({
     required this.id,
@@ -72,6 +73,7 @@ class FloxProfile {
     this.allowedConnectionIds = const [],
     this.lockOnResume = false,
     this.autoLockMinutes = 15,
+    this.updatedAt = '',
   });
 
   bool get hasPin => pin != null && pin!.trim().isNotEmpty;
@@ -103,6 +105,7 @@ class FloxProfile {
     List<String>? allowedConnectionIds,
     bool? lockOnResume,
     int? autoLockMinutes,
+    String? updatedAt,
   }) {
     return FloxProfile(
       id: id ?? this.id,
@@ -125,6 +128,7 @@ class FloxProfile {
       allowedConnectionIds: allowedConnectionIds ?? this.allowedConnectionIds,
       lockOnResume: lockOnResume ?? this.lockOnResume,
       autoLockMinutes: autoLockMinutes ?? this.autoLockMinutes,
+      updatedAt: updatedAt ?? this.updatedAt,
     );
   }
 
@@ -150,6 +154,7 @@ class FloxProfile {
         'allowedConnectionIds': allowedConnectionIds,
         'lockOnResume': lockOnResume,
         'autoLockMinutes': autoLockMinutes,
+        if (updatedAt.isNotEmpty) 'updatedAt': updatedAt,
       };
 
   factory FloxProfile.fromJson(Map<String, dynamic> json) {
@@ -204,6 +209,7 @@ class FloxProfile {
           const [],
       lockOnResume: json['lockOnResume'] == true,
       autoLockMinutes: (json['autoLockMinutes'] as int?) ?? 15,
+      updatedAt: (json['updatedAt'] ?? '').toString(),
     );
   }
 }
@@ -315,17 +321,23 @@ class FloxProfileStorage {
     List<FloxProfile> profiles, {
     bool triggerCloudSync = true,
   }) async {
-    cachedProfiles = List<FloxProfile>.from(profiles);
+    final nowIso = DateTime.now().toUtc().toIso8601String();
+    final stamped = profiles
+        .map((p) => (triggerCloudSync || p.updatedAt.isEmpty)
+            ? p.copyWith(updatedAt: nowIso)
+            : p)
+        .toList();
+    cachedProfiles = List<FloxProfile>.from(stamped);
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(
       _profilesListKey,
-      jsonEncode(profiles.map((p) => p.toJson()).toList()),
+      jsonEncode(stamped.map((p) => p.toJson()).toList()),
     );
     await prefs.setStringList(
       _profileOrderKey,
-      profiles.map((p) => p.id).toList(),
+      stamped.map((p) => p.id).toList(),
     );
-    profilesListNotifier.value = List<FloxProfile>.from(profiles);
+    profilesListNotifier.value = List<FloxProfile>.from(stamped);
     _emitActiveProfile();
     if (triggerCloudSync) {
       FloxFirebaseVaultService.instance.scheduleBackgroundPush();
@@ -1508,27 +1520,47 @@ class FloxProfileStorage {
         }
         if (idx >= 0) {
           final local = merged[idx];
-          merged[idx] = local.copyWith(
-            name: remote.name,
-            tag: remote.tag,
-            role: remote.role,
-            pin: remote.hasPin ? remote.pin : local.pin,
-            pinSalt: remote.hasPin ? remote.pinSalt : local.pinSalt,
-            pinHash: remote.hasPin ? remote.pinHash : local.pinHash,
-            isDisabled: remote.isDisabled,
-            isAdultUnlocked: false,
-            color1Value: remote.color1Value,
-            color2Value: remote.color2Value,
-            iconCodePoint: remote.iconCodePoint,
-            avatarId: remote.avatarId,
-            customAvatarPath: remote.customAvatarPath,
-            pagesConfig: remote.pagesConfig,
-            abilities: remote.abilities,
-            allowedAddonIds: remote.allowedAddonIds,
-            allowedConnectionIds: remote.allowedConnectionIds,
-            lockOnResume: remote.lockOnResume,
-            autoLockMinutes: remote.autoLockMinutes,
-          );
+          final remoteTime = DateTime.tryParse(remote.updatedAt)?.toUtc();
+          final localTime = DateTime.tryParse(local.updatedAt)?.toUtc();
+          final keepLocal = localTime != null &&
+              (remoteTime == null || localTime.isAfter(remoteTime));
+          if (keepLocal) {
+            merged[idx] = local.copyWith(
+              pin: (!local.hasPin && remote.hasPin) ? remote.pin : local.pin,
+              pinSalt: (!local.hasPin && remote.hasPin)
+                  ? remote.pinSalt
+                  : local.pinSalt,
+              pinHash: (!local.hasPin && remote.hasPin)
+                  ? remote.pinHash
+                  : local.pinHash,
+              isAdultUnlocked: false,
+            );
+          } else {
+            merged[idx] = local.copyWith(
+              name: remote.name,
+              tag: remote.tag,
+              role: remote.role,
+              pin: remote.hasPin ? remote.pin : local.pin,
+              pinSalt: remote.hasPin ? remote.pinSalt : local.pinSalt,
+              pinHash: remote.hasPin ? remote.pinHash : local.pinHash,
+              isDisabled: remote.isDisabled,
+              isAdultUnlocked: false,
+              color1Value: remote.color1Value,
+              color2Value: remote.color2Value,
+              iconCodePoint: remote.iconCodePoint,
+              avatarId: remote.avatarId,
+              customAvatarPath: remote.customAvatarPath,
+              pagesConfig: remote.pagesConfig,
+              abilities: remote.abilities,
+              allowedAddonIds: remote.allowedAddonIds,
+              allowedConnectionIds: remote.allowedConnectionIds,
+              lockOnResume: remote.lockOnResume,
+              autoLockMinutes: remote.autoLockMinutes,
+              updatedAt: remote.updatedAt.isNotEmpty
+                  ? remote.updatedAt
+                  : local.updatedAt,
+            );
+          }
         } else {
           merged.add(remote);
         }

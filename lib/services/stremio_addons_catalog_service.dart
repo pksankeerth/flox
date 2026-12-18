@@ -1,4 +1,6 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:http/http.dart' as http;
 import '../addons_screen.dart';
 import '../iptv_ingestion.dart';
 import 'parental_control_service.dart';
@@ -766,4 +768,394 @@ class StremioAddonsCatalogService {
           types: const ['movie', 'series'],
         ),
       ];
+
+  static final Map<String, StremioAddonCatalogSource?> _manifestSourceCache = {};
+
+  static String normalizeStremioManifestUrl(String raw) {
+    var u = raw.trim();
+    if (u.isEmpty) return '';
+    if (u.toLowerCase().startsWith('stremio://')) {
+      u = 'https://${u.substring('stremio://'.length)}';
+    }
+    if (!u.toLowerCase().startsWith('http://') &&
+        !u.toLowerCase().startsWith('https://')) {
+      u = 'https://$u';
+    }
+    final lower = u.toLowerCase();
+    if (!lower.endsWith('.json')) {
+      u = '${u.replaceAll(RegExp(r'/+$'), '')}/manifest.json';
+    }
+    return u;
+  }
+
+  static String addonBaseUrlFromManifestUrl(String manifestUrl) {
+    final normalized = normalizeStremioManifestUrl(manifestUrl);
+    if (normalized.isEmpty) return '';
+    final uri = Uri.tryParse(normalized);
+    if (uri == null) return normalized;
+    var path = uri.path;
+    if (path.toLowerCase().endsWith('/manifest.json')) {
+      path = path.substring(0, path.length - '/manifest.json'.length);
+    } else if (path.toLowerCase().endsWith('.json')) {
+      final lastSlash = path.lastIndexOf('/');
+      if (lastSlash >= 0) path = path.substring(0, lastSlash);
+    }
+    while (path.endsWith('/')) {
+      path = path.substring(0, path.length - 1);
+    }
+    return Uri(
+      scheme: uri.scheme,
+      host: uri.host,
+      port: uri.hasPort ? uri.port : null,
+      path: path,
+    ).toString();
+  }
+
+  static Future<http.Response> _fetchStremioJson(
+    String rawUrl, {
+    Duration timeout = const Duration(seconds: 9),
+    http.Client? client,
+  }) async {
+    final targetUri = kIsWeb && FloxIptvIngestionService.webCorsProxyBase.isNotEmpty
+        ? FloxIptvIngestionService.proxiedUri(rawUrl)
+        : Uri.parse(rawUrl);
+    if (client != null) {
+      return client
+          .get(targetUri, headers: const {'Accept': 'application/json'})
+          .timeout(timeout);
+    }
+    return FloxIptvIngestionService.resilientGet(
+      targetUri.toString(),
+      extraHeaders: const {'Accept': 'application/json'},
+      timeout: timeout,
+    );
+  }
+
+  static bool _manifestSupportsCatalog(Map<String, dynamic> manifest) {
+    final resources = manifest['resources'];
+    if (resources is! List) return false;
+    for (final r in resources) {
+      final name = (r is Map ? r['name'] : r)?.toString().trim().toLowerCase() ?? '';
+      if (name == 'catalog') return true;
+    }
+    return false;
+  }
+
+  static List<StremioAddonCatalogSpec> _parseManifestCatalogs(
+    Map<String, dynamic> manifest,
+  ) {
+    final rawCatalogs = manifest['catalogs'];
+    if (rawCatalogs is! List) return const [];
+    final allowAdult = ParentalControlService.instance.isAdultUnlocked;
+    final out = <StremioAddonCatalogSpec>[];
+    for (final raw in rawCatalogs) {
+      if (raw is! Map) continue;
+      final id = (raw['id'] ?? '').toString().trim();
+      final type = (raw['type'] ?? '').toString().trim().toLowerCase();
+      final name = (raw['name'] ?? id).toString().trim();
+      if (id.isEmpty || type.isEmpty) continue;
+      if (!allowAdult &&
+          (ParentalControlService.instance.isAdultLabel(name) ||
+              ParentalControlService.instance.isAdultLabel(id) ||
+              ParentalControlService.instance.isAdultLabel(type))) {
+        continue;
+      }
+
+      final genres = <String>[];
+      bool genreRequired = false;
+      bool supportsSkip = false;
+      bool supportsSearch = false;
+
+      final extra = raw['extra'];
+      if (extra is List) {
+        for (final e in extra) {
+          if (e is! Map) continue;
+          final eName = (e['name'] ?? '').toString().trim().toLowerCase();
+          if (eName == 'genre') {
+            genreRequired = e['isRequired'] == true;
+            final opts = e['options'];
+            if (opts is List) {
+              for (final o in opts) {
+                final g = o.toString().trim();
+                if (g.isEmpty) continue;
+                if (!allowAdult && ParentalControlService.instance.isAdultLabel(g)) {
+                  continue;
+                }
+                if (!genres.contains(g)) genres.add(g);
+              }
+            }
+          } else if (eName == 'skip') {
+            supportsSkip = true;
+          } else if (eName == 'search') {
+            supportsSearch = true;
+          }
+        }
+      }
+
+      if (genres.isEmpty && raw['genres'] is List) {
+        for (final o in (raw['genres'] as List)) {
+          final g = o.toString().trim();
+          if (g.isEmpty) continue;
+          if (!allowAdult && ParentalControlService.instance.isAdultLabel(g)) {
+            continue;
+          }
+          if (!genres.contains(g)) genres.add(g);
+        }
+      }
+
+      out.add(
+        StremioAddonCatalogSpec(
+          id: id,
+          type: type,
+          name: name.isNotEmpty ? name : id,
+          genres: genres,
+          genreRequired: genreRequired,
+          supportsSkip: supportsSkip,
+          supportsSearch: supportsSearch,
+        ),
+      );
+    }
+    return out;
+  }
+
+  static Future<List<StremioAddonCatalogSource>> fetchInstalledCatalogSources({
+    bool forceRefresh = false,
+  }) async {
+    if (forceRefresh) {
+      _manifestSourceCache.clear();
+    }
+    final candidates = <FloxExtensionItem>[
+      ...AddonsRegistry.sharedStremioAddons,
+      ...AddonsRegistry.sharedTorrentEngines,
+    ].where((a) => a.isInstalled && a.isEnabled && a.url.trim().isNotEmpty);
+
+    final seenUrls = <String>{};
+    final uniqueAddons = <FloxExtensionItem>[];
+    for (final a in candidates) {
+      final norm = normalizeStremioManifestUrl(a.url);
+      if (norm.isNotEmpty && seenUrls.add(norm)) {
+        uniqueAddons.add(a);
+      }
+    }
+
+    final results = await Future.wait(uniqueAddons.map((addon) async {
+      final manifestUrl = normalizeStremioManifestUrl(addon.url);
+      if (!forceRefresh && _manifestSourceCache.containsKey(manifestUrl)) {
+        return _manifestSourceCache[manifestUrl];
+      }
+      try {
+        final res = await _fetchStremioJson(
+          manifestUrl,
+          timeout: const Duration(seconds: 6),
+        );
+        if (res.statusCode != 200) {
+          _manifestSourceCache[manifestUrl] = null;
+          return null;
+        }
+        final decoded = jsonDecode(
+          utf8.decode(res.bodyBytes, allowMalformed: true),
+        );
+        if (decoded is! Map<String, dynamic>) {
+          _manifestSourceCache[manifestUrl] = null;
+          return null;
+        }
+        if (!_manifestSupportsCatalog(decoded)) {
+          _manifestSourceCache[manifestUrl] = null;
+          return null;
+        }
+        final catalogs = _parseManifestCatalogs(decoded);
+        if (catalogs.isEmpty) {
+          _manifestSourceCache[manifestUrl] = null;
+          return null;
+        }
+        final mName = (decoded['name'] ?? addon.name).toString().trim();
+        final mId = (decoded['id'] ?? addon.id).toString().trim();
+        final src = StremioAddonCatalogSource(
+          addonId: mId.isNotEmpty ? mId : addon.id,
+          addonName: mName.isNotEmpty ? mName : addon.name,
+          manifestUrl: manifestUrl,
+          baseUrl: addonBaseUrlFromManifestUrl(manifestUrl),
+          catalogs: catalogs,
+        );
+        _manifestSourceCache[manifestUrl] = src;
+        return src;
+      } catch (_) {
+        return null;
+      }
+    }));
+
+    return results.whereType<StremioAddonCatalogSource>().toList();
+  }
+
+  static Future<List<StremioCatalogMetaItem>> fetchCatalogItems({
+    required StremioAddonCatalogSource source,
+    required StremioAddonCatalogSpec catalog,
+    String? genre,
+    int skip = 0,
+    http.Client? client,
+  }) async {
+    final extraParts = <String>[];
+    final cleanGenre = (genre ?? '').trim();
+    if (cleanGenre.isNotEmpty && cleanGenre.toLowerCase() != 'all') {
+      extraParts.add('genre=${Uri.encodeComponent(cleanGenre)}');
+    }
+    if (skip > 0) {
+      extraParts.add('skip=$skip');
+    }
+    final typeEnc = Uri.encodeComponent(catalog.type);
+    final idEnc = Uri.encodeComponent(catalog.id);
+    final url = extraParts.isEmpty
+        ? '${source.baseUrl}/catalog/$typeEnc/$idEnc.json'
+        : '${source.baseUrl}/catalog/$typeEnc/$idEnc/${extraParts.join('&')}.json';
+
+    final res = await _fetchStremioJson(
+      url,
+      timeout: const Duration(seconds: 10),
+      client: client,
+    );
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw Exception('Catalog HTTP ${res.statusCode}');
+    }
+    final decoded = jsonDecode(
+      utf8.decode(res.bodyBytes, allowMalformed: true),
+    );
+    final metas =
+        (decoded is Map ? decoded['metas'] : null) as List? ?? const [];
+    final allowAdult = ParentalControlService.instance.isAdultUnlocked;
+    final out = <StremioCatalogMetaItem>[];
+
+    for (final raw in metas) {
+      if (raw is! Map) continue;
+      final id = (raw['id'] ?? '').toString().trim();
+      final imdbId = (raw['imdb_id'] ?? (id.startsWith('tt') ? id : ''))
+          .toString()
+          .trim();
+      final name = (raw['name'] ?? raw['title'] ?? '').toString().trim();
+      if (id.isEmpty || name.isEmpty) continue;
+
+      final typeRaw = (raw['type'] ?? catalog.type).toString().trim().toLowerCase();
+      final mediaType =
+          (typeRaw == 'series' || typeRaw == 'tv' || typeRaw == 'show')
+              ? 'series'
+              : 'movie';
+      final isAdult = raw['adult'] == true ||
+          ParentalControlService.instance.isAdultLabel(name);
+      if (!allowAdult && isAdult) continue;
+
+      final releaseInfo =
+          (raw['releaseInfo'] ?? raw['year'] ?? '').toString().trim();
+      final yearMatch = RegExp(r'\b(19|20)\d{2}\b').firstMatch(releaseInfo);
+      final year = yearMatch?.group(0) ?? '';
+      final ratingStr = (raw['imdbRating'] ?? '').toString().trim();
+      final voteAvg = double.tryParse(ratingStr) ?? 0.0;
+      final poster = (raw['poster'] ?? '').toString().trim();
+      final background = (raw['background'] ?? poster).toString().trim();
+      final desc = (raw['description'] ?? '').toString().trim();
+      final genres = ((raw['genres'] as List?) ?? const [])
+          .map((g) => g.toString().trim())
+          .where((g) => g.isNotEmpty)
+          .toList();
+
+      String resolvedId = imdbId.isNotEmpty ? imdbId : id;
+      if (resolvedId.startsWith('tmdb:')) {
+        resolvedId = resolvedId.substring(5);
+      }
+
+      out.add(
+        StremioCatalogMetaItem(
+          id: id,
+          imdbId: imdbId,
+          tmdbId: resolvedId,
+          mediaType: mediaType,
+          name: name,
+          poster: poster,
+          background: background,
+          releaseYear: year,
+          rating: ratingStr,
+          voteAverage: voteAvg,
+          description: desc,
+          genres: genres,
+          adult: isAdult,
+        ),
+      );
+    }
+    return out;
+  }
+}
+
+class StremioAddonCatalogSpec {
+  final String id;
+  final String type;
+  final String name;
+  final List<String> genres;
+  final bool genreRequired;
+  final bool supportsSkip;
+  final bool supportsSearch;
+
+  const StremioAddonCatalogSpec({
+    required this.id,
+    required this.type,
+    required this.name,
+    this.genres = const [],
+    this.genreRequired = false,
+    this.supportsSkip = false,
+    this.supportsSearch = false,
+  });
+}
+
+class StremioAddonCatalogSource {
+  final String addonId;
+  final String addonName;
+  final String manifestUrl;
+  final String baseUrl;
+  final List<StremioAddonCatalogSpec> catalogs;
+
+  const StremioAddonCatalogSource({
+    required this.addonId,
+    required this.addonName,
+    required this.manifestUrl,
+    required this.baseUrl,
+    required this.catalogs,
+  });
+
+  List<String> get supportedTypes {
+    final seen = <String>{};
+    final out = <String>[];
+    for (final c in catalogs) {
+      if (seen.add(c.type)) out.add(c.type);
+    }
+    return out;
+  }
+}
+
+class StremioCatalogMetaItem {
+  final String id;
+  final String imdbId;
+  final String tmdbId;
+  final String mediaType;
+  final String name;
+  final String poster;
+  final String background;
+  final String releaseYear;
+  final String rating;
+  final double voteAverage;
+  final String description;
+  final List<String> genres;
+  final bool adult;
+
+  const StremioCatalogMetaItem({
+    required this.id,
+    required this.imdbId,
+    required this.tmdbId,
+    required this.mediaType,
+    required this.name,
+    required this.poster,
+    required this.background,
+    required this.releaseYear,
+    required this.rating,
+    required this.voteAverage,
+    required this.description,
+    required this.genres,
+    required this.adult,
+  });
 }

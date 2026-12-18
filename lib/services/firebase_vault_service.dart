@@ -74,6 +74,9 @@ class FloxFirebaseVaultService extends ChangeNotifier {
         _statusMessage = user != null
             ? 'Signed in as ${user.email ?? user.uid}'
             : 'Firebase ready • Sign in to sync across devices';
+        if (user != null && _pulledUid == null) {
+          unawaited(pullFromCloud());
+        }
       }
       notifyListeners();
       return _isInitialized;
@@ -530,6 +533,22 @@ class FloxFirebaseVaultService extends ChangeNotifier {
     }
 
     try {
+      // Non-destructive guard: if this session hasn't pulled yet, merge any
+      // existing remote profiles first so a fresh Web session never drops Kam.
+      if (_pulledUid != user.uid) {
+        try {
+          final appSnap = await _getDocServerFirst(_floxAppDoc(user.uid));
+          final appData = appSnap.exists ? appSnap.data() : null;
+          if (appData != null &&
+              appData['profiles'] is List &&
+              (appData['profiles'] as List).isNotEmpty) {
+            await FloxProfileStorage.mergeRemoteProfiles(
+              appData['profiles'] as List,
+              activeProfileIdHint: appData['activeProfileId']?.toString(),
+            );
+          }
+        } catch (_) {}
+      }
       final profiles = await FloxProfileStorage.loadProfiles();
       final activeProfile = await FloxProfileStorage.getActiveProfile();
       final masterConnections =

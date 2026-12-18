@@ -422,11 +422,16 @@ class _ChainedNetworkArtworkState extends State<_ChainedNetworkArtwork> {
   Widget build(BuildContext context) {
     if (widget.index >= widget.urls.length) return widget.fallbackBuilder();
     final currentUrl = widget.urls[widget.index];
+    final effectiveCacheWidth = !kIsWeb ? widget.cacheWidth : null;
+    final effectiveCacheHeight = effectiveCacheWidth != null
+        ? (effectiveCacheWidth * 1.5).round()
+        : null;
     final img = Image.network(
       currentUrl,
       fit: widget.fit,
       alignment: widget.alignment,
-      cacheWidth: widget.cacheWidth,
+      cacheWidth: effectiveCacheWidth,
+      cacheHeight: effectiveCacheHeight,
       filterQuality: widget.filterQuality,
       webHtmlElementStrategy:
           kIsWeb ? WebHtmlElementStrategy.prefer : WebHtmlElementStrategy.never,
@@ -435,7 +440,18 @@ class _ChainedNetworkArtworkState extends State<_ChainedNetworkArtwork> {
           _recordedLoaded = true;
           FloxArtworkDiagnostics.recordLoaded();
         }
-        return child;
+        if (wasSynchronouslyLoaded || frame != null) {
+          return child;
+        }
+        return const DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [Color(0xFF151C2C), Color(0xFF0D121D)],
+            ),
+          ),
+        );
       },
       errorBuilder: (_, error, _) {
         debugPrint(

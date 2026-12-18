@@ -17,6 +17,7 @@ import 'services/flox_nav_shell.dart';
 import 'services/media_taxonomy.dart';
 import 'services/ott_catalog_repository.dart';
 import 'services/parental_control_service.dart';
+import 'services/stremio_addons_catalog_service.dart';
 import 'services/watchlist_repository.dart';
 import 'settings_screen.dart';
 import 'tv_focus.dart';
@@ -450,6 +451,16 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
   // Session cache for TV content ratings (tmdbId -> normalized tier)
   static final Map<String, _MaturityTier> _tvCertCache = {};
 
+  // Dynamic Source Selector (null = TMDB, non-null = Installed Stremio Addon)
+  List<StremioAddonCatalogSource> _stremioSources = const [];
+  StremioAddonCatalogSource? _selectedStremioSource;
+  String _selectedStremioType = 'movie';
+  StremioAddonCatalogSpec? _selectedStremioCatalog;
+  String _selectedStremioGenre = 'All';
+  String _selectedStremioSort = 'default';
+  bool _stremioShuffleOnNextLoad = false;
+  bool _stremioHasMore = false;
+
   // Cumulative Filter States
   FloxMediaCategory _selectedCategory = FloxMediaCategory.all; // Type
   FloxGenreOption _selectedGenre = FloxGenres.all; // Genre
@@ -490,18 +501,23 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
       FocusNode(debugLabel: 'discover_fresh_global_pill');
   final ScrollController _mainScrollCtrl = ScrollController();
 
-  bool get _hasActiveFilters =>
-      _selectedCategory != FloxMediaCategory.all ||
-      _selectedGenre.id != 'all' ||
-      _selectedProvider != null ||
-      _selectedCountry.code != 'ALL' ||
-      _selectedLanguage.code != 'all' ||
-      _selectedYear.id != 'all' ||
-      _selectedScore.id != 'all' ||
-      _selectedMaturity != null ||
-      _selectedSort.id != 'popularity' ||
-      _playableNowOnly ||
-      _freshGlobalMode;
+  bool get _isStremioMode => _selectedStremioSource != null;
+
+  bool get _hasActiveFilters => _isStremioMode
+      ? (_selectedStremioGenre != 'All' ||
+          _selectedStremioSort != 'default' ||
+          _playableNowOnly)
+      : (_selectedCategory != FloxMediaCategory.all ||
+          _selectedGenre.id != 'all' ||
+          _selectedProvider != null ||
+          _selectedCountry.code != 'ALL' ||
+          _selectedLanguage.code != 'all' ||
+          _selectedYear.id != 'all' ||
+          _selectedScore.id != 'all' ||
+          _selectedMaturity != null ||
+          _selectedSort.id != 'popularity' ||
+          _playableNowOnly ||
+          _freshGlobalMode);
 
   bool get _effectiveIncludeAdult =>
       ParentalControlService.instance.isAdultUnlocked;
@@ -608,7 +624,11 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
 
   void _onMainScroll() {
     if (!_mainScrollCtrl.hasClients || _isLoading || _isLoadingMore) return;
-    if (_currentPage >= _totalPages) return;
+    if (_isStremioMode) {
+      if (!_stremioHasMore) return;
+    } else if (_currentPage >= _totalPages) {
+      return;
+    }
     final pos = _mainScrollCtrl.position;
     if (pos.pixels >= pos.maxScrollExtent - 520) {
       unawaited(
@@ -686,10 +706,78 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
     }
   }
 
+  Future<void> _loadStremioSources({bool forceRefresh = false}) async {
+    try {
+      final sources = await StremioAddonsCatalogService.fetchInstalledCatalogSources(
+        forceRefresh: forceRefresh,
+      );
+      if (!mounted) return;
+      setState(() {
+        _stremioSources = sources;
+        if (_selectedStremioSource != null) {
+          final match = sources
+              .where((s) => s.manifestUrl == _selectedStremioSource!.manifestUrl)
+              .firstOrNull;
+          if (match == null) {
+            _selectedStremioSource = null;
+          } else {
+            _selectedStremioSource = match;
+          }
+        }
+      });
+    } catch (_) {}
+  }
+
+  void _selectSource(StremioAddonCatalogSource? source) {
+    if (_selectedStremioSource?.manifestUrl == source?.manifestUrl) return;
+    setState(() {
+      _selectedStremioSource = source;
+      _playableAutoDeepenCount = 0;
+      _stremioShuffleOnNextLoad = false;
+      if (source != null) {
+        final types = source.supportedTypes;
+        _selectedStremioType = types.isNotEmpty ? types.first : 'movie';
+        final matchingCatalogs = source.catalogs
+            .where((c) => c.type == _selectedStremioType)
+            .toList();
+        _selectedStremioCatalog =
+            matchingCatalogs.isNotEmpty ? matchingCatalogs.first : source.catalogs.first;
+        _selectedStremioGenre = 'All';
+        _selectedStremioSort = 'default';
+      }
+    });
+    _scheduleQuery(immediate: true);
+  }
+
+  void _selectStremioType(String type) {
+    final source = _selectedStremioSource;
+    if (source == null || _selectedStremioType == type) return;
+    final matching = source.catalogs.where((c) => c.type == type).toList();
+    setState(() {
+      _selectedStremioType = type;
+      _selectedStremioCatalog = matching.isNotEmpty ? matching.first : null;
+      _selectedStremioGenre = 'All';
+    });
+    _scheduleQuery(immediate: true);
+  }
+
+  void _selectStremioCatalog(StremioAddonCatalogSpec catalog) {
+    if (_selectedStremioCatalog?.id == catalog.id &&
+        _selectedStremioCatalog?.type == catalog.type) {
+      return;
+    }
+    setState(() {
+      _selectedStremioCatalog = catalog;
+      _selectedStremioGenre = 'All';
+    });
+    _scheduleQuery(immediate: true);
+  }
+
   Future<void> _bootstrap() async {
     final profile = await FloxProfileStorage.getActiveProfile();
     if (!mounted) return;
     ParentalControlService.instance.syncFromProfile(profile);
+    unawaited(_loadStremioSources());
     await _executeDiscoverQuery(page: 1, append: false);
   }
 
@@ -787,6 +875,9 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
     _selectedScore = _scoreOptions.first;
     _selectedMaturity = null;
     _selectedSort = _sortOptions.first;
+    _selectedStremioGenre = 'All';
+    _selectedStremioSort = 'default';
+    _stremioShuffleOnNextLoad = false;
     _playableNowOnly = false;
     _playableAutoDeepenCount = 0;
   }
@@ -1173,6 +1264,104 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
     );
     _activeClient = client;
 
+    if (_selectedStremioSource != null) {
+      final source = _selectedStremioSource!;
+      final catalog = _selectedStremioCatalog ??
+          source.catalogs
+              .where((c) => c.type == _selectedStremioType)
+              .firstOrNull ??
+          source.catalogs.first;
+      setState(() {
+        if (append) {
+          _isLoadingMore = true;
+        } else {
+          _isLoading = true;
+          _errorMessage = null;
+          _playableAutoDeepenCount = 0;
+        }
+      });
+      try {
+        final skip = append ? _results.length : 0;
+        final genreParam = _selectedStremioGenre == 'All'
+            ? (catalog.genreRequired && catalog.genres.isNotEmpty
+                ? catalog.genres.first
+                : null)
+            : _selectedStremioGenre;
+        final metas = await StremioAddonsCatalogService.fetchCatalogItems(
+          source: source,
+          catalog: catalog,
+          genre: genreParam,
+          skip: skip,
+          client: client,
+        );
+        if (!mounted || seq != _activeQueryToken) return;
+
+        var parsed = metas.map((m) {
+          return _DiscoverTitleItem(
+            tmdbId: m.tmdbId,
+            mediaType: m.mediaType,
+            canonicalTitle: m.name,
+            originalTitle: m.name,
+            originalLanguage: '',
+            releaseDate: m.releaseYear.isNotEmpty ? '${m.releaseYear}-01-01' : '',
+            releaseYear: m.releaseYear,
+            rating: m.rating,
+            voteAverage: m.voteAverage,
+            adult: m.adult,
+            synopsis: m.description,
+            posterUrl: m.poster,
+            backdropUrl: m.background,
+          );
+        }).toList();
+
+        if (_stremioShuffleOnNextLoad && !append && parsed.length > 1) {
+          parsed.shuffle();
+          _stremioShuffleOnNextLoad = false;
+        } else if (_selectedStremioSort == 'rating_desc') {
+          parsed.sort((a, b) => b.voteAverage.compareTo(a.voteAverage));
+        } else if (_selectedStremioSort == 'rating_asc') {
+          parsed.sort((a, b) => a.voteAverage.compareTo(b.voteAverage));
+        }
+
+        final combined = append ? [..._results, ...parsed] : parsed;
+        final deduped = <_DiscoverTitleItem>[];
+        final seenIds = <String>{};
+        for (final item in combined) {
+          if (seenIds.add('${item.mediaType}:${item.tmdbId}')) {
+            deduped.add(item);
+          }
+        }
+
+        final canPaginate = catalog.supportsSkip && metas.isNotEmpty;
+        setState(() {
+          _results = deduped;
+          _currentPage = page;
+          _totalPages = canPaginate ? page + 1 : page;
+          _stremioHasMore = canPaginate;
+          _totalResults = deduped.length;
+          _isLoading = false;
+          _isLoadingMore = false;
+          _errorMessage = null;
+        });
+        _probeVisibleItems(parsed, forceRefresh: forceRefresh);
+      } catch (e) {
+        if (!mounted || seq != _activeQueryToken) return;
+        setState(() {
+          _isLoading = false;
+          _isLoadingMore = false;
+          _stremioHasMore = false;
+          _errorMessage =
+              'Failed to load ${source.addonName} (${catalog.name}): $e';
+        });
+      } finally {
+        if (identical(_activeClient, client)) {
+          _activeClient = null;
+        }
+        client.close();
+      }
+      return;
+    }
+
     final apiKey = FloxSettingsStore.tmdbApiKey.trim();
     if (apiKey.isEmpty) {
       if (!mounted || seq != _activeQueryToken) return;
@@ -1180,7 +1369,7 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
         _isLoading = false;
         _isLoadingMore = false;
         _errorMessage =
-            'TMDB API Key is not configured. Add it in Settings to use Discover.';
+            'TMDB API Key is not configured. Add it in Settings → Metadata, or switch SOURCE to an installed Stremio addon.';
         if (!append) _results = const [];
       });
       return;
@@ -1631,22 +1820,6 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
     return [...withStreams, ...checking];
   }
 
-  String _activeFilterSummaryText() {
-    final parts = <String>[
-      _selectedCategory.label,
-      if (_selectedGenre.id != 'all') _selectedGenre.label,
-      if (_selectedProvider != null) _selectedProvider!.name,
-      if (_selectedCountry.code != 'ALL') _selectedCountry.name,
-      if (_selectedLanguage.code != 'all') _selectedLanguage.label,
-      if (_selectedYear.id != 'all') _selectedYear.label,
-      if (_selectedScore.id != 'all') 'Rating ${_selectedScore.label}',
-      if (_selectedMaturity != null) _selectedMaturity!.label,
-      if (_selectedSort.id != 'popularity') 'Sort: ${_selectedSort.label}',
-      if (_playableNowOnly) 'Playable Now',
-    ];
-    return parts.join(' • ');
-  }
-
   Future<void> _openCountryPickerDialog() async {
     final options = <FloxFilterBoxOption<FloxCountryOption>>[
       FloxFilterBoxOption<FloxCountryOption>(
@@ -1793,9 +1966,165 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
                                     child: Row(
                                       children: [
                                         _DiscoverDropdownPill<
-                                            FloxMediaCategory>(
+                                            StremioAddonCatalogSource?>(
                                           focusNode: _firstFilterNode,
                                           autofocus: true,
+                                          onFocusGained: _scrollToTopIfNeeded,
+                                          icon: _isStremioMode
+                                              ? Icons.extension_rounded
+                                              : Icons.movie_filter_rounded,
+                                          label: 'Source',
+                                          valueLabel:
+                                              _selectedStremioSource?.addonName ??
+                                                  'TMDB',
+                                          active: _isStremioMode,
+                                          options: [
+                                            const _DiscoverDropdownOption<
+                                                StremioAddonCatalogSource?>(
+                                              value: null,
+                                              label: 'TMDB (Default)',
+                                            ),
+                                            for (final src in _stremioSources)
+                                              _DiscoverDropdownOption<
+                                                  StremioAddonCatalogSource?>(
+                                                value: src,
+                                                label: src.addonName,
+                                              ),
+                                          ],
+                                          currentValue: _selectedStremioSource,
+                                          equals: (a, b) =>
+                                              a?.manifestUrl == b?.manifestUrl,
+                                          onSelected: _selectSource,
+                                        ),
+                                        const SizedBox(width: 8),
+                                        if (_isStremioMode) ...[
+                                          _DiscoverDropdownPill<String>(
+                                            onFocusGained: _scrollToTopIfNeeded,
+                                            icon: Icons.category_rounded,
+                                            label: 'Type',
+                                            valueLabel: _selectedStremioType
+                                                    .isNotEmpty
+                                                ? '${_selectedStremioType[0].toUpperCase()}${_selectedStremioType.substring(1)}'
+                                                : 'All',
+                                            active: true,
+                                            options: [
+                                              for (final t
+                                                  in _selectedStremioSource!
+                                                      .supportedTypes)
+                                                _DiscoverDropdownOption<String>(
+                                                  value: t,
+                                                  label:
+                                                      '${t[0].toUpperCase()}${t.substring(1)}',
+                                                ),
+                                            ],
+                                            currentValue: _selectedStremioType,
+                                            equals: (a, b) => a == b,
+                                            onSelected: _selectStremioType,
+                                          ),
+                                          const SizedBox(width: 8),
+                                          _DiscoverDropdownPill<
+                                              StremioAddonCatalogSpec>(
+                                            onFocusGained: _scrollToTopIfNeeded,
+                                            icon: Icons.view_list_rounded,
+                                            label: 'Catalog',
+                                            valueLabel:
+                                                _selectedStremioCatalog?.name ??
+                                                    'Catalog',
+                                            active: true,
+                                            options: [
+                                              for (final c
+                                                  in _selectedStremioSource!
+                                                      .catalogs
+                                                      .where((c) =>
+                                                          c.type ==
+                                                          _selectedStremioType))
+                                                _DiscoverDropdownOption<
+                                                    StremioAddonCatalogSpec>(
+                                                  value: c,
+                                                  label: c.name,
+                                                ),
+                                            ],
+                                            currentValue:
+                                                _selectedStremioCatalog ??
+                                                    _selectedStremioSource!
+                                                        .catalogs.first,
+                                            equals: (a, b) =>
+                                                a.id == b.id && a.type == b.type,
+                                            onSelected: _selectStremioCatalog,
+                                          ),
+                                          if ((_selectedStremioCatalog
+                                                      ?.genres.isNotEmpty ??
+                                                  false)) ...[
+                                            const SizedBox(width: 8),
+                                            _DiscoverDropdownPill<String>(
+                                              onFocusGained:
+                                                  _scrollToTopIfNeeded,
+                                              label: 'Genre',
+                                              valueLabel: _selectedStremioGenre,
+                                              active:
+                                                  _selectedStremioGenre != 'All',
+                                              options: [
+                                                if (!(_selectedStremioCatalog
+                                                        ?.genreRequired ??
+                                                    false))
+                                                  const _DiscoverDropdownOption<
+                                                      String>(
+                                                    value: 'All',
+                                                    label: 'All',
+                                                  ),
+                                                for (final g
+                                                    in _selectedStremioCatalog!
+                                                        .genres)
+                                                  _DiscoverDropdownOption<
+                                                      String>(
+                                                    value: g,
+                                                    label: g,
+                                                  ),
+                                              ],
+                                              currentValue:
+                                                  _selectedStremioGenre,
+                                              equals: (a, b) => a == b,
+                                              onSelected: (g) {
+                                                setState(() =>
+                                                    _selectedStremioGenre = g);
+                                                _scheduleQuery(immediate: true);
+                                              },
+                                            ),
+                                          ],
+                                          const SizedBox(width: 8),
+                                          _DiscoverDropdownPill<String>(
+                                            onFocusGained: _scrollToTopIfNeeded,
+                                            label: 'Sort',
+                                            valueLabel: switch (
+                                                _selectedStremioSort) {
+                                              'rating_desc' => 'Rating High→Low',
+                                              'rating_asc' => 'Rating Low→High',
+                                              _ => 'Default',
+                                            },
+                                            active:
+                                                _selectedStremioSort != 'default',
+                                            options: const [
+                                              _DiscoverDropdownOption(
+                                                  value: 'default',
+                                                  label: 'Default'),
+                                              _DiscoverDropdownOption(
+                                                  value: 'rating_desc',
+                                                  label: 'Rating High → Low'),
+                                              _DiscoverDropdownOption(
+                                                  value: 'rating_asc',
+                                                  label: 'Rating Low → High'),
+                                            ],
+                                            currentValue: _selectedStremioSort,
+                                            equals: (a, b) => a == b,
+                                            onSelected: (s) {
+                                              setState(() =>
+                                                  _selectedStremioSort = s);
+                                              _scheduleQuery(immediate: true);
+                                            },
+                                          ),
+                                        ] else ...[
+                                        _DiscoverDropdownPill<
+                                            FloxMediaCategory>(
                                           onFocusGained: _scrollToTopIfNeeded,
                                           icon: switch (_selectedCategory) {
                                             FloxMediaCategory.all =>
@@ -2019,6 +2348,7 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
                                           equals: (a, b) => a.id == b.id,
                                           onSelected: _selectSort,
                                         ),
+                                        ],
                                       ],
                                     ),
                                   ),
@@ -2123,26 +2453,49 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
                                         }
                                       },
                                     ),
-                                    const SizedBox(width: 8),
-                                    _DiscoverFilterPill(
-                                      focusNode: _freshGlobalPillFocus,
-                                      onFocusGained: _scrollToTopIfNeeded,
-                                      icon: Icons.public_rounded,
-                                      label: 'Fresh Global',
-                                      selected: _freshGlobalMode,
-                                      compact: true,
-                                      onTap: () {
-                                        setState(() {
-                                          _freshGlobalMode = !_freshGlobalMode;
-                                        });
-                                        unawaited(
-                                          _executeDiscoverQuery(
-                                            page: 1,
-                                            append: false,
-                                          ),
-                                        );
-                                      },
-                                    ),
+                                    if (!_isStremioMode) ...[
+                                      const SizedBox(width: 8),
+                                      _DiscoverFilterPill(
+                                        focusNode: _freshGlobalPillFocus,
+                                        onFocusGained: _scrollToTopIfNeeded,
+                                        icon: Icons.public_rounded,
+                                        label: 'Fresh Global',
+                                        selected: _freshGlobalMode,
+                                        compact: true,
+                                        onTap: () {
+                                          setState(() {
+                                            _freshGlobalMode = !_freshGlobalMode;
+                                          });
+                                          unawaited(
+                                            _executeDiscoverQuery(
+                                              page: 1,
+                                              append: false,
+                                            ),
+                                          );
+                                        },
+                                      ),
+                                    ] else ...[
+                                      const SizedBox(width: 8),
+                                      _DiscoverFilterPill(
+                                        onFocusGained: _scrollToTopIfNeeded,
+                                        icon: Icons.shuffle_rounded,
+                                        label: 'Random',
+                                        selected: false,
+                                        compact: true,
+                                        onTap: () {
+                                          setState(() {
+                                            _stremioShuffleOnNextLoad = true;
+                                          });
+                                          unawaited(
+                                            _executeDiscoverQuery(
+                                              page: 1,
+                                              append: false,
+                                              forceRefresh: true,
+                                            ),
+                                          );
+                                        },
+                                      ),
+                                    ],
                                     const SizedBox(width: 8),
                                     _DiscoverFilterPill(
                                       focusNode: _refreshPillFocus,
@@ -2157,6 +2510,8 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
                                         FloxOttCatalogRepository.instance
                                             .clearCache();
                                         _tvCertCache.clear();
+                                        unawaited(_loadStremioSources(
+                                            forceRefresh: true));
                                         unawaited(
                                           _executeDiscoverQuery(
                                             page: 1,
@@ -2177,15 +2532,6 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
                                         onTap: _resetFilters,
                                       ),
                                     ],
-                                    const SizedBox(width: 12),
-                                    Text(
-                                      _activeFilterSummaryText(),
-                                      style: const TextStyle(
-                                        color: Colors.white60,
-                                        fontSize: 11.5,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
                                   ],
                                 ),
                               ),
@@ -2215,11 +2561,53 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
                                   color: Colors.white70, fontSize: 14),
                             ),
                             const SizedBox(height: 14),
-                            _DiscoverFilterPill(
-                              icon: Icons.refresh_rounded,
-                              label: 'Retry',
-                              selected: false,
-                              onTap: () => _scheduleQuery(immediate: true),
+                            Wrap(
+                              spacing: 10,
+                              runSpacing: 10,
+                              alignment: WrapAlignment.center,
+                              children: [
+                                if (!_isStremioMode &&
+                                    FloxSettingsStore.tmdbApiKey
+                                        .trim()
+                                        .isEmpty) ...[
+                                  _DiscoverFilterPill(
+                                    icon: Icons.settings_rounded,
+                                    label: 'Open Settings → Metadata',
+                                    selected: true,
+                                    onTap: () {
+                                      Navigator.of(context)
+                                          .push(
+                                            MaterialPageRoute(
+                                              builder: (_) =>
+                                                  const FloxSettingsScreen(
+                                                initialCategoryIndex: 3,
+                                              ),
+                                            ),
+                                          )
+                                          .then((_) {
+                                        if (mounted) {
+                                          _scheduleQuery(immediate: true);
+                                        }
+                                      });
+                                    },
+                                  ),
+                                  if (_stremioSources.isNotEmpty)
+                                    _DiscoverFilterPill(
+                                      icon: Icons.extension_rounded,
+                                      label:
+                                          'Browse ${_stremioSources.first.addonName}',
+                                      selected: false,
+                                      onTap: () =>
+                                          _selectSource(_stremioSources.first),
+                                    ),
+                                ],
+                                _DiscoverFilterPill(
+                                  icon: Icons.refresh_rounded,
+                                  label: 'Retry',
+                                  selected: false,
+                                  onTap: () => _scheduleQuery(immediate: true),
+                                ),
+                              ],
                             ),
                           ],
                         ),
@@ -2350,15 +2738,26 @@ class _DiscoverPosterCard extends StatefulWidget {
 }
 
 class _DiscoverPosterCardState extends State<_DiscoverPosterCard> {
-  bool _focused = false;
-  bool _hovered = false;
+  // Bitmask: 1 = focused, 2 = hovered. Using a ValueNotifier isolates border
+  // repaints so D-pad focus moves never rebuild the inner FloxPosterArtwork.
+  final ValueNotifier<int> _visualState = ValueNotifier<int>(0);
   Timer? _longPressTimer;
+  Timer? _focusProbeTimer;
   bool _longPressTriggered = false;
 
   @override
   void dispose() {
     _longPressTimer?.cancel();
+    _focusProbeTimer?.cancel();
+    _visualState.dispose();
     super.dispose();
+  }
+
+  void _setFlag(int bit, bool enabled) {
+    final next = enabled ? (_visualState.value | bit) : (_visualState.value & ~bit);
+    if (next != _visualState.value) {
+      _visualState.value = next;
+    }
   }
 
   void _openPosterActions() {
@@ -2466,11 +2865,11 @@ class _DiscoverPosterCardState extends State<_DiscoverPosterCard> {
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (_) {
-        setState(() => _hovered = true);
+        _setFlag(2, true);
         setWebPosterContextMenuSuppressed(true);
       },
       onExit: (_) {
-        setState(() => _hovered = false);
+        _setFlag(2, false);
         setWebPosterContextMenuSuppressed(false);
       },
       child: GestureDetector(
@@ -2478,13 +2877,16 @@ class _DiscoverPosterCardState extends State<_DiscoverPosterCard> {
         onSecondaryTapDown: (_) => _openPosterActions(),
         child: FloxTvFocusable(
           onFocusChange: (f) {
+            _focusProbeTimer?.cancel();
             if (f) {
-              widget.onFocused();
+              _focusProbeTimer = Timer(const Duration(milliseconds: 120), () {
+                if (mounted) widget.onFocused();
+              });
             } else {
               _longPressTimer?.cancel();
               _longPressTriggered = false;
             }
-            setState(() => _focused = f);
+            _setFlag(1, f);
           },
           onKeyEvent: (_, event) {
             if (event is KeyRepeatEvent) {
@@ -2514,18 +2916,26 @@ class _DiscoverPosterCardState extends State<_DiscoverPosterCard> {
           },
           onTap: widget.onTap,
           child: RepaintBoundary(
-            child: Container(
-              decoration: BoxDecoration(
-                color: const Color(0xFF121826),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: _focused
-                      ? const Color(0xFF00E5FF)
-                      : (_hovered ? Colors.white54 : Colors.white12),
-                  width: _focused ? 2.2 : 1.0,
-                ),
-              ),
-              clipBehavior: Clip.antiAlias,
+            child: ValueListenableBuilder<int>(
+              valueListenable: _visualState,
+              builder: (context, flags, cardBody) {
+                final focused = (flags & 1) != 0;
+                final hovered = (flags & 2) != 0;
+                return Container(
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF121826),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: focused
+                          ? const Color(0xFF00E5FF)
+                          : (hovered ? Colors.white54 : Colors.white12),
+                      width: focused ? 2.2 : 1.0,
+                    ),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: cardBody,
+                );
+              },
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -3195,20 +3605,30 @@ class _DiscoverDropdownPill<T> extends StatelessWidget {
         },
         borderRadius: BorderRadius.circular(12),
         onTap: () async {
-          final chosen = await showFloxFilterBoxDialog<T>(
-            context: context,
-            title: 'Select $label',
-            returnFocusNode: focusNode,
-            options: [
-              for (final opt in options)
-                FloxFilterBoxOption<T>(
-                  value: opt.value,
-                  label: opt.label,
-                ),
-            ],
-            currentValue: currentValue,
-            equals: equals,
-          );
+          final boxOptions = [
+            for (final opt in options)
+              FloxFilterBoxOption<T>(
+                value: opt.value,
+                label: opt.label,
+              ),
+          ];
+          final chosen = boxOptions.length > 6
+              ? await _showSearchableFilterBoxDialog<T>(
+                  context: context,
+                  title: 'Select $label',
+                  returnFocusNode: focusNode,
+                  options: boxOptions,
+                  currentValue: currentValue,
+                  equals: equals,
+                )
+              : await showFloxFilterBoxDialog<T>(
+                  context: context,
+                  title: 'Select $label',
+                  returnFocusNode: focusNode,
+                  options: boxOptions,
+                  currentValue: currentValue,
+                  equals: equals,
+                );
           if (chosen != null) {
             onSelected(chosen);
           }
@@ -3275,6 +3695,287 @@ class _DiscoverDropdownPill<T> extends StatelessWidget {
             ),
           );
         },
+      ),
+    );
+  }
+}
+
+Future<T?> _showSearchableFilterBoxDialog<T>({
+  required BuildContext context,
+  required String title,
+  required List<FloxFilterBoxOption<T>> options,
+  required T currentValue,
+  bool Function(T a, T b)? equals,
+  FocusNode? returnFocusNode,
+}) {
+  return showFloxDialogWithFocusRestore<T>(
+    context: context,
+    returnFocusNode: returnFocusNode,
+    builder: (ctx) => _SearchableFilterBoxDialog<T>(
+      title: title,
+      options: options,
+      currentValue: currentValue,
+      equals: equals,
+      onSelected: (val) => Navigator.of(ctx).pop(val),
+    ),
+  );
+}
+
+class _SearchableFilterBoxDialog<T> extends StatefulWidget {
+  final String title;
+  final List<FloxFilterBoxOption<T>> options;
+  final T currentValue;
+  final bool Function(T a, T b)? equals;
+  final ValueChanged<T> onSelected;
+
+  const _SearchableFilterBoxDialog({
+    required this.title,
+    required this.options,
+    required this.currentValue,
+    this.equals,
+    required this.onSelected,
+  });
+
+  @override
+  State<_SearchableFilterBoxDialog<T>> createState() =>
+      _SearchableFilterBoxDialogState<T>();
+}
+
+class _SearchableFilterBoxDialogState<T>
+    extends State<_SearchableFilterBoxDialog<T>> {
+  final TextEditingController _searchCtrl = TextEditingController();
+  final FocusNode _searchFocus = FocusNode(debugLabel: 'discover_filter_search');
+  String _query = '';
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    _searchFocus.dispose();
+    super.dispose();
+  }
+
+  bool _isSame(T a, T b) {
+    if (widget.equals != null) return widget.equals!(a, b);
+    return a == b;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final q = _query.trim().toLowerCase();
+    final filtered = q.isEmpty
+        ? widget.options
+        : widget.options
+            .where((o) =>
+                o.label.toLowerCase().contains(q) ||
+                (o.subtitle ?? '').toLowerCase().contains(q))
+            .toList();
+
+    final screenSize = MediaQuery.sizeOf(context);
+    final modalMaxWidth = math.min(560.0, screenSize.width * 0.68);
+    final modalMaxHeight = screenSize.height * 0.78;
+
+    return PopScope(
+      canPop: true,
+      child: Focus(
+        canRequestFocus: false,
+        onKeyEvent: (_, event) {
+          if (event is KeyDownEvent && isTvBackKey(event.logicalKey)) {
+            Navigator.of(context).pop();
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.ignored;
+        },
+        child: Dialog(
+          backgroundColor: const Color(0xFF0E131F),
+          insetPadding:
+              const EdgeInsets.symmetric(horizontal: 32, vertical: 24),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+            side: BorderSide(
+              color: kFloxTvAccent.withValues(alpha: 0.58),
+              width: 1.4,
+            ),
+          ),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: modalMaxWidth,
+              maxHeight: modalMaxHeight,
+            ),
+            child: FocusTraversalGroup(
+              policy: OrderedTraversalPolicy(),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            widget.title,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.08),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: const Text(
+                            'UP/DOWN • SELECT',
+                            style: TextStyle(
+                              color: Colors.white60,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: _searchCtrl,
+                      focusNode: _searchFocus,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                      decoration: InputDecoration(
+                        hintText: 'Filter...',
+                        hintStyle: const TextStyle(color: Colors.white38),
+                        prefixIcon: const Icon(
+                          Icons.search_rounded,
+                          color: Colors.white54,
+                          size: 18,
+                        ),
+                        suffixIcon: _query.isNotEmpty
+                            ? IconButton(
+                                icon: const Icon(
+                                  Icons.clear_rounded,
+                                  color: Colors.white54,
+                                  size: 18,
+                                ),
+                                onPressed: () {
+                                  _searchCtrl.clear();
+                                  setState(() => _query = '');
+                                },
+                              )
+                            : null,
+                        isDense: true,
+                        filled: true,
+                        fillColor: const Color(0xFF161E2E),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                          borderSide: const BorderSide(color: Colors.white12),
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                          borderSide: const BorderSide(color: Colors.white12),
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                          borderSide: const BorderSide(color: kFloxTvAccent),
+                        ),
+                      ),
+                      onChanged: (v) => setState(() => _query = v),
+                    ),
+                    const SizedBox(height: 10),
+                    Flexible(
+                      child: filtered.isEmpty
+                          ? const Padding(
+                              padding: EdgeInsets.symmetric(vertical: 28),
+                              child: Center(
+                                child: Text(
+                                  'No matching options.',
+                                  style: TextStyle(
+                                    color: Colors.white54,
+                                    fontSize: 13,
+                                  ),
+                                ),
+                              ),
+                            )
+                          : ListView.separated(
+                              shrinkWrap: true,
+                              itemCount: filtered.length,
+                              separatorBuilder: (_, _) =>
+                                  const SizedBox(height: 6),
+                              itemBuilder: (ctx, idx) {
+                                final opt = filtered[idx];
+                                final selected =
+                                    _isSame(opt.value, widget.currentValue);
+                                final autoFocusItem =
+                                    q.isEmpty && (selected || idx == 0);
+                                return FloxTvFocusable(
+                                  autofocus: autoFocusItem,
+                                  onTap: () => widget.onSelected(opt.value),
+                                  borderRadius: BorderRadius.circular(10),
+                                  builder: (_, focused) => Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 10,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: focused
+                                          ? const Color(0xFF17243A)
+                                          : (selected
+                                              ? kFloxTvAccent.withValues(
+                                                  alpha: 0.14)
+                                              : const Color(0xFF131A29)),
+                                      borderRadius: BorderRadius.circular(10),
+                                      border: Border.all(
+                                        color: focused
+                                            ? kFloxTvAccent
+                                            : (selected
+                                                ? kFloxTvAccent.withValues(
+                                                    alpha: 0.55)
+                                                : Colors.white10),
+                                        width: focused ? 2.0 : 1.0,
+                                      ),
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        Expanded(
+                                          child: Text(
+                                            opt.label,
+                                            style: TextStyle(
+                                              color: opt.labelColor ??
+                                                  (focused || selected
+                                                      ? kFloxTvAccent
+                                                      : Colors.white),
+                                              fontSize: 13.5,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                        ),
+                                        if (selected)
+                                          const Icon(
+                                            Icons.check_rounded,
+                                            color: kFloxTvAccent,
+                                            size: 18,
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

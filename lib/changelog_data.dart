@@ -13,6 +13,15 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.2.64',
+      title: 'Wave 27.1 Web Cache Busting, Cloud Vault Profile Merge & Discover Stremio Sources',
+      changes: [
+        'Fixed Firebase Hosting Cache-Control ordering so index.html, version.json, flutter_bootstrap.js, main.dart.js, and canvaskit/** are always revalidated while hashed assets stay immutable',
+        'Hardened Cloud Vault profile sync with updatedAt timestamps, non-destructive remote merge before push, and automatic startup pull for persisted Web sessions',
+        'Added dynamic Source selector (TMDB + installed Stremio addon catalogs), searchable Filter... modals, stray Row 2 All label cleanup, isolated poster focus repaints, and static loading placeholders',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.2.63',
       title: 'Wave 26 Home Browse By Genre 16:9 Backdrops & Discover Deep-Link',
       changes: [
