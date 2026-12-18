@@ -34,6 +34,36 @@ class IptvIngestionProgress {
       : (isUpdating ? 'Syncing...' : '');
 }
 
+class FloxTmdbReleaseEntry {
+  final String tmdbId;
+  final String canonicalKey;
+  final String mediaType;
+  final String title;
+  final String overview;
+  final String releaseDate;
+  final String year;
+  final String rating;
+  final String posterUrl;
+  final String backdropUrl;
+  final List<int> genreIds;
+  final bool isAdult;
+
+  const FloxTmdbReleaseEntry({
+    required this.tmdbId,
+    required this.canonicalKey,
+    required this.mediaType,
+    required this.title,
+    required this.overview,
+    required this.releaseDate,
+    required this.year,
+    required this.rating,
+    required this.posterUrl,
+    required this.backdropUrl,
+    this.genreIds = const [],
+    this.isAdult = false,
+  });
+}
+
 class IptvHydratedCounts {
   final int liveCount;
   final int vodCount;
@@ -1551,6 +1581,157 @@ class FloxIptvIngestionService {
       _activeTmdbHost = _fallbackTmdbHost;
     }
     return resp;
+  }
+
+  static String formatYmd(DateTime dt) {
+    final y = dt.year.toString().padLeft(4, '0');
+    final m = dt.month.toString().padLeft(2, '0');
+    final d = dt.day.toString().padLeft(2, '0');
+    return '$y-$m-$d';
+  }
+
+  static Map<String, String> buildFreshGlobalQueryParams({
+    required bool isTv,
+    String? genreId,
+  }) {
+    final now = DateTime.now();
+    final start = formatYmd(now.subtract(const Duration(days: 180)));
+    final end = formatYmd(now);
+    final qp = <String, String>{
+      'include_adult': 'false',
+      if (!isTv) 'include_video': 'false',
+      if (isTv) 'include_null_first_air_dates': 'false',
+      'sort_by': isTv ? 'first_air_date.desc' : 'primary_release_date.desc',
+      if (!isTv) 'primary_release_date.gte': start,
+      if (!isTv) 'primary_release_date.lte': end,
+      if (isTv) 'first_air_date.gte': start,
+      if (isTv) 'first_air_date.lte': end,
+      if (!isTv) 'with_release_type': '1|2|3|4|5|6',
+    };
+    if (genreId != null && genreId.isNotEmpty && genreId != 'all') {
+      qp['with_genres'] = genreId;
+    }
+    return qp;
+  }
+
+  static Future<List<FloxTmdbReleaseEntry>> fetchTmdbDiscoverReleases({
+    required bool isTv,
+    required bool comingSoon,
+    required String apiKeyOrToken,
+    int limit = 24,
+  }) async {
+    if (apiKeyOrToken.trim().isEmpty) return const [];
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final path = isTv ? '/3/discover/tv' : '/3/discover/movie';
+
+    final Map<String, String> qp;
+    if (comingSoon) {
+      final tomorrow = today.add(const Duration(days: 1));
+      final end = today.add(const Duration(days: 90));
+      qp = <String, String>{
+        'include_adult': 'false',
+        if (!isTv) 'include_video': 'false',
+        if (isTv) 'include_null_first_air_dates': 'false',
+        'sort_by': 'popularity.desc',
+        if (!isTv) 'primary_release_date.gte': formatYmd(tomorrow),
+        if (!isTv) 'primary_release_date.lte': formatYmd(end),
+        if (isTv) 'first_air_date.gte': formatYmd(tomorrow),
+        if (isTv) 'first_air_date.lte': formatYmd(end),
+        if (!isTv) 'with_release_type': '1|2|3|4|5|6',
+        'page': '1',
+      };
+    } else {
+      qp = <String, String>{
+        ...buildFreshGlobalQueryParams(isTv: isTv),
+        'page': '1',
+      };
+    }
+
+    try {
+      final resp = await getTmdb(
+        path,
+        queryParameters: qp,
+        apiKeyOrToken: apiKeyOrToken,
+      );
+      if (resp.statusCode != 200) return const [];
+      final decoded = jsonDecode(utf8.decode(resp.bodyBytes, allowMalformed: true));
+      if (decoded is! Map || decoded['results'] is! List) return const [];
+      final rawList = decoded['results'] as List;
+
+      final seenKeys = <String>{};
+      final out = <FloxTmdbReleaseEntry>[];
+      for (final raw in rawList) {
+        if (raw is! Map) continue;
+        final id = (raw['id'] ?? '').toString().trim();
+        if (id.isEmpty) continue;
+        final canonicalKey = '${isTv ? 'tv' : 'movie'}:$id';
+        if (!seenKeys.add(canonicalKey)) continue;
+
+        final posterPath = (raw['poster_path'] ?? '').toString().trim();
+        final posterLower = posterPath.toLowerCase();
+        if (posterPath.isEmpty ||
+            posterLower == 'null' ||
+            posterLower == 'n/a' ||
+            posterLower == 'undefined') {
+          continue;
+        }
+
+        final title = (isTv
+                ? (raw['name'] ?? raw['original_name'] ?? '')
+                : (raw['title'] ?? raw['original_title'] ?? ''))
+            .toString()
+            .trim();
+        if (title.isEmpty) continue;
+
+        final releaseDate = (isTv
+                ? (raw['first_air_date'] ?? '')
+                : (raw['release_date'] ?? ''))
+            .toString()
+            .trim();
+        final backdropPath = (raw['backdrop_path'] ?? '').toString().trim();
+        final backdropLower = backdropPath.toLowerCase();
+        final validBackdrop = backdropPath.isNotEmpty &&
+                backdropLower != 'null' &&
+                backdropLower != 'n/a' &&
+                backdropLower != 'undefined'
+            ? 'https://image.tmdb.org/t/p/w780$backdropPath'
+            : 'https://image.tmdb.org/t/p/w500$posterPath';
+        final voteAvg = (raw['vote_average'] as num?)?.toDouble() ?? 0.0;
+        final yearMatch = RegExp(r'\b(19|20)\d{2}\b').firstMatch(releaseDate);
+        final genreIds = raw['genre_ids'] is List
+            ? (raw['genre_ids'] as List)
+                .map((e) => int.tryParse(e.toString()) ?? -1)
+                .where((e) => e > 0)
+                .toList()
+            : const <int>[];
+
+        out.add(FloxTmdbReleaseEntry(
+          tmdbId: id,
+          canonicalKey: canonicalKey,
+          mediaType: isTv ? 'series' : 'movie',
+          title: title,
+          overview: (raw['overview'] ?? '').toString().trim(),
+          releaseDate: releaseDate,
+          year: yearMatch?.group(0) ?? '',
+          rating: voteAvg > 0 ? voteAvg.toStringAsFixed(1) : '',
+          posterUrl: 'https://image.tmdb.org/t/p/w500$posterPath',
+          backdropUrl: validBackdrop,
+          genreIds: genreIds,
+          isAdult: raw['adult'] == true,
+        ));
+      }
+
+      if (comingSoon) {
+        out.sort((a, b) => a.releaseDate.compareTo(b.releaseDate));
+      }
+      if (out.length > limit) {
+        return out.sublist(0, limit);
+      }
+      return out;
+    } catch (_) {
+      return const [];
+    }
   }
 
   static String _decodeUserInfoSafe(String rawUserInfo) {

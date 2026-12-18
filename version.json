@@ -1,11 +1,11 @@
 {
   "app_name": "FLOX",
-  "version": "1.2.61",
-  "build_number": "90",
-  "buildNumber": 90,
+  "version": "1.2.62",
+  "build_number": "91",
+  "buildNumber": 91,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.61+90/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.61+90/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.61+90/app-release.apk",
-  "notes": "v1.2.61+90: Wave 24 Discover Header & Card Badge Cleanup: Collapsed the 4-row Discover header into 2 slim non-overlapping rows (Row 1: Menu clearance + Discover + single-line boxed dropdowns; Row 2: count + All / Playable / Refresh / Reset), separated card availability badge from the circular overflow button, eliminated the top-right 2026 fallback badge collision, and guarded Discover FocusNodes."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.62+91/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.62+91/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.62+91/app-release.apk",
+  "notes": "v1.2.62+91: Wave 25 Fresh Global & 90-Day Coming Soon: Added dynamic TMDB Discover endpoints (Fresh Global Movies/Series & 90-day Coming Soon Movies/Series) with api.tmdb.org fallback, null-poster filtering, and canonical movie/tv deduplication; added 4 new rows on Home with Coming Soon countdown badges (Tomorrow / In Xd / Mon DD) and Releases dates; and added a compact Fresh Global toggle pill to Discover Row 2."
 }

@@ -13,6 +13,15 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.2.62',
+      title: 'Wave 25 Fresh Global & 90-Day Coming Soon on Home and Discover',
+      changes: [
+        'Added dynamic TMDB Discover endpoints in FloxIptvIngestionService for Fresh Global Movies/Series (180-day global newest-first) and Coming Soon Movies/Series (90-day rolling future window sorted chronologically) with null-poster filtering, canonical deduplication, and zero-rating suppression',
+        'Added Fresh Global Movies, Fresh Global Series, Coming Soon Movies, and Coming Soon Series horizontal rows on Home with non-overlapping countdown badges (Tomorrow / In Xd / Mon DD) and Releases dates',
+        'Added a compact Fresh Global toggle pill to Discover Row 2 respecting Type and Genre filters while bypassing restrictive language/vote-count defaults',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.2.61',
       title: 'Wave 24 Discover Slim 2-Row Header, Menu Clearance & Card Badge Separation',
       changes: [

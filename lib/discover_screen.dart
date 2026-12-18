@@ -457,6 +457,7 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
   _DiscoverSortOption _selectedSort = _sortOptions.first; // Sort
 
   bool _playableNowOnly = false;
+  bool _freshGlobalMode = false;
   bool _isLoading = false;
   bool _isLoadingMore = false;
   String? _errorMessage;
@@ -480,6 +481,8 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
       FocusNode(debugLabel: 'discover_playable_pill');
   final FocusNode _refreshPillFocus =
       FocusNode(debugLabel: 'discover_refresh_pill');
+  final FocusNode _freshGlobalPillFocus =
+      FocusNode(debugLabel: 'discover_fresh_global_pill');
   final ScrollController _mainScrollCtrl = ScrollController();
 
   bool get _hasActiveFilters =>
@@ -492,7 +495,8 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
       _selectedScore.id != 'all' ||
       _selectedMaturity != null ||
       _selectedSort.id != 'popularity' ||
-      _playableNowOnly;
+      _playableNowOnly ||
+      _freshGlobalMode;
 
   bool get _effectiveIncludeAdult =>
       ParentalControlService.instance.isAdultUnlocked;
@@ -612,6 +616,7 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
     _allPillFocus.dispose();
     _playablePillFocus.dispose();
     _refreshPillFocus.dispose();
+    _freshGlobalPillFocus.dispose();
     _mainScrollCtrl.dispose();
     super.dispose();
   }
@@ -835,7 +840,8 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
     required int seq,
     required bool forceRefresh,
   }) async {
-    final canUseTrendingEndpoint = _selectedSort.isTrending &&
+    final canUseTrendingEndpoint = !_freshGlobalMode &&
+        _selectedSort.isTrending &&
         _selectedCategory == FloxMediaCategory.all &&
         _selectedGenre.id == 'all' &&
         provider == null &&
@@ -854,7 +860,21 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
       qp['_cb'] = '${DateTime.now().millisecondsSinceEpoch}';
     }
 
-    if (canUseTrendingEndpoint) {
+    if (_freshGlobalMode) {
+      path = isTv ? '/3/discover/tv' : '/3/discover/movie';
+      qp.addAll(
+        FloxIptvIngestionService.buildFreshGlobalQueryParams(isTv: isTv),
+      );
+      qp['include_adult'] = _effectiveIncludeAdult ? 'true' : 'false';
+      final genreQuery =
+          isTv ? _selectedGenre.tvGenreQuery : _selectedGenre.movieGenreQuery;
+      if (genreQuery.isNotEmpty) {
+        qp['with_genres'] = genreQuery;
+      }
+      if (_selectedLanguage.code != 'all') {
+        qp['with_original_language'] = _selectedLanguage.code;
+      }
+    } else if (canUseTrendingEndpoint) {
       path = isTv ? '/3/trending/tv/week' : '/3/trending/movie/week';
     } else {
       path = isTv ? '/3/discover/tv' : '/3/discover/movie';
@@ -1276,7 +1296,7 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
         });
       } else if (_selectedSort.id == 'top_rated') {
         parsed.sort((a, b) => b.voteAverage.compareTo(a.voteAverage));
-      } else if (_selectedSort.id == 'latest') {
+      } else if (_freshGlobalMode || _selectedSort.id == 'latest') {
         parsed.sort((a, b) => b.releaseDate.compareTo(a.releaseDate));
       } else if (_selectedSort.id == 'classic') {
         parsed.sort((a, b) => a.releaseDate.compareTo(b.releaseDate));
@@ -1519,8 +1539,16 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
       final voteAvg = (raw['vote_average'] as num?)?.toDouble() ?? 0.0;
       final rating = voteAvg > 0 ? voteAvg.toStringAsFixed(1) : '';
       final posterPath = (raw['poster_path'] ?? '').toString().trim();
+      final posterLower = posterPath.toLowerCase();
+      final hasValidPoster = posterPath.isNotEmpty &&
+          posterLower != 'null' &&
+          posterLower != 'n/a' &&
+          posterLower != 'undefined';
+      if (_freshGlobalMode && !hasValidPoster) {
+        continue;
+      }
       final backdropPath = (raw['backdrop_path'] ?? '').toString().trim();
-      final posterUrl = posterPath.isNotEmpty
+      final posterUrl = hasValidPoster
           ? 'https://image.tmdb.org/t/p/w500$posterPath'
           : '';
       final backdropUrl = backdropPath.isNotEmpty
@@ -2070,6 +2098,26 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
                                             );
                                           }
                                         }
+                                      },
+                                    ),
+                                    const SizedBox(width: 8),
+                                    _DiscoverFilterPill(
+                                      focusNode: _freshGlobalPillFocus,
+                                      onFocusGained: _scrollToTopIfNeeded,
+                                      icon: Icons.public_rounded,
+                                      label: 'Fresh Global',
+                                      selected: _freshGlobalMode,
+                                      compact: true,
+                                      onTap: () {
+                                        setState(() {
+                                          _freshGlobalMode = !_freshGlobalMode;
+                                        });
+                                        unawaited(
+                                          _executeDiscoverQuery(
+                                            page: 1,
+                                            append: false,
+                                          ),
+                                        );
                                       },
                                     ),
                                     const SizedBox(width: 8),

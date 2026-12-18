@@ -52,6 +52,8 @@ class _CinemetaItem {
   final bool isRestricted;
   final String heroBadge;
   final List<String> genres;
+  final String releaseDate;
+  final bool isComingSoon;
 
   const _CinemetaItem({
     required this.id,
@@ -68,6 +70,8 @@ class _CinemetaItem {
     this.isRestricted = false,
     this.heroBadge = '',
     this.genres = const [],
+    this.releaseDate = '',
+    this.isComingSoon = false,
   });
 
   String get displayGenres => genres.take(2).join(' • ');
@@ -206,6 +210,10 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
   List<_CinemetaItem> _rawNewSeries = [];
   List<_CinemetaItem> _rawPopularSoap = [];
   List<_CinemetaItem> _rawPopularShows = [];
+  List<_CinemetaItem> _rawFreshGlobalMovies = [];
+  List<_CinemetaItem> _rawFreshGlobalSeries = [];
+  List<_CinemetaItem> _rawComingSoonMovies = [];
+  List<_CinemetaItem> _rawComingSoonSeries = [];
 
   List<_CinemetaItem> heroItems = [];
   List<_CinemetaItem> popularMovies = [];
@@ -214,6 +222,10 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
   List<_CinemetaItem> newSeries = [];
   List<_CinemetaItem> popularSoap = [];
   List<_CinemetaItem> popularShows = [];
+  List<_CinemetaItem> freshGlobalMovies = [];
+  List<_CinemetaItem> freshGlobalSeries = [];
+  List<_CinemetaItem> comingSoonMovies = [];
+  List<_CinemetaItem> comingSoonSeries = [];
 
   FloxMediaCategory _homeCategory = FloxMediaCategory.all;
 
@@ -792,12 +804,31 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
   }
 
   List<String> _visibleHomeRowIds() {
-    final order = FloxHomeLayoutStore.instance.homeRowOrder;
+    final baseOrder = FloxHomeLayoutStore.instance.homeRowOrder;
+    const wave25Ids = [
+      'fresh_global_movies',
+      'fresh_global_series',
+      'coming_soon_movies',
+      'coming_soon_series',
+    ];
+    final order = <String>[
+      ...baseOrder,
+      for (final wId in wave25Ids)
+        if (!baseOrder.contains(wId)) wId,
+    ];
     return order.where((id) {
       if (_homeCategory != FloxMediaCategory.all) {
         final allowed = switch (_homeCategory) {
-          FloxMediaCategory.movies => id == 'popular_movies' || id == 'new_movies',
-          FloxMediaCategory.series => id == 'popular_series' || id == 'new_series',
+          FloxMediaCategory.movies =>
+            id == 'popular_movies' ||
+                id == 'new_movies' ||
+                id == 'fresh_global_movies' ||
+                id == 'coming_soon_movies',
+          FloxMediaCategory.series =>
+            id == 'popular_series' ||
+                id == 'new_series' ||
+                id == 'fresh_global_series' ||
+                id == 'coming_soon_series',
           FloxMediaCategory.soap => id == 'popular_soap',
           FloxMediaCategory.shows => id == 'popular_shows',
           FloxMediaCategory.all => true,
@@ -815,6 +846,10 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
         'genres' => true,
         'new_movies' => newMovies.isNotEmpty,
         'new_series' => newSeries.isNotEmpty,
+        'fresh_global_movies' => freshGlobalMovies.isNotEmpty,
+        'fresh_global_series' => freshGlobalSeries.isNotEmpty,
+        'coming_soon_movies' => comingSoonMovies.isNotEmpty,
+        'coming_soon_series' => comingSoonSeries.isNotEmpty,
         _ => false,
       };
     }).toList();
@@ -839,6 +874,10 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
         'live_tv' => _homeLiveChannels.length,
         'new_movies' => newMovies.length,
         'new_series' => newSeries.length,
+        'fresh_global_movies' => freshGlobalMovies.length,
+        'fresh_global_series' => freshGlobalSeries.length,
+        'coming_soon_movies' => comingSoonMovies.length,
+        'coming_soon_series' => comingSoonSeries.length,
         _ => 1,
       };
 
@@ -961,6 +1000,10 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
     newSeries = _filterForProfile(_rawNewSeries);
     popularSoap = _filterForProfile(_rawPopularSoap);
     popularShows = _filterForProfile(_rawPopularShows);
+    freshGlobalMovies = _filterForProfile(_rawFreshGlobalMovies);
+    freshGlobalSeries = _filterForProfile(_rawFreshGlobalSeries);
+    comingSoonMovies = _filterForProfile(_rawComingSoonMovies);
+    comingSoonSeries = _filterForProfile(_rawComingSoonSeries);
 
     final combinedHeroes = <_CinemetaItem>[];
     combinedHeroes.addAll(_dynamicHeroSlides);
@@ -1081,6 +1124,7 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
         });
         unawaited(_loadDynamicHeroSlides());
         unawaited(_loadTmdbSoapAndShowsRails());
+        unawaited(_loadTmdbFreshAndComingSoonRails());
       }
     } catch (err) {
       if (mounted) {
@@ -1090,6 +1134,73 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
         });
       }
     }
+  }
+
+  Future<void> _loadTmdbFreshAndComingSoonRails() async {
+    final tmdbKey = FloxSettingsStore.tmdbApiKey.trim();
+    if (tmdbKey.isEmpty) return;
+    try {
+      final results = await Future.wait([
+        FloxIptvIngestionService.fetchTmdbDiscoverReleases(
+          isTv: false,
+          comingSoon: false,
+          apiKeyOrToken: tmdbKey,
+        ),
+        FloxIptvIngestionService.fetchTmdbDiscoverReleases(
+          isTv: true,
+          comingSoon: false,
+          apiKeyOrToken: tmdbKey,
+        ),
+        FloxIptvIngestionService.fetchTmdbDiscoverReleases(
+          isTv: false,
+          comingSoon: true,
+          apiKeyOrToken: tmdbKey,
+        ),
+        FloxIptvIngestionService.fetchTmdbDiscoverReleases(
+          isTv: true,
+          comingSoon: true,
+          apiKeyOrToken: tmdbKey,
+        ),
+      ]);
+      if (!mounted) return;
+      List<_CinemetaItem> toItems(
+        List<FloxTmdbReleaseEntry> list, {
+        required bool comingSoon,
+      }) {
+        return list.map((e) {
+          final genres = [
+            for (final gid in e.genreIds)
+              if (_kHomeTmdbGenreNames.containsKey(gid))
+                _kHomeTmdbGenreNames[gid]!,
+          ];
+          return _CinemetaItem(
+            id: e.tmdbId,
+            title: e.title,
+            rating: e.rating,
+            year: e.year,
+            meta: e.releaseDate.isNotEmpty
+                ? e.releaseDate
+                : (e.mediaType == 'series' ? 'Series' : 'Movie'),
+            synopsis: e.overview,
+            posterUrl: e.posterUrl,
+            backdropUrl: e.backdropUrl,
+            mediaType: e.mediaType,
+            isRestricted: e.isAdult,
+            genres: genres,
+            releaseDate: e.releaseDate,
+            isComingSoon: comingSoon,
+          );
+        }).toList();
+      }
+
+      setState(() {
+        _rawFreshGlobalMovies = toItems(results[0], comingSoon: false);
+        _rawFreshGlobalSeries = toItems(results[1], comingSoon: false);
+        _rawComingSoonMovies = toItems(results[2], comingSoon: true);
+        _rawComingSoonSeries = toItems(results[3], comingSoon: true);
+        _applyFilteredCatalogsToState();
+      });
+    } catch (_) {}
   }
 
   Future<void> _loadTmdbSoapAndShowsRails() async {
@@ -2498,6 +2609,46 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
           prevRowId: prevRowId,
           nextRowId: nextRowId,
         );
+      case 'fresh_global_movies':
+        return buildMediaRow(
+          'Fresh Global Movies',
+          freshGlobalMovies,
+          rowId: rowId,
+          visualIndex: visualIndex,
+          isFirstRow: isFirst,
+          prevRowId: prevRowId,
+          nextRowId: nextRowId,
+        );
+      case 'fresh_global_series':
+        return buildMediaRow(
+          'Fresh Global Series',
+          freshGlobalSeries,
+          rowId: rowId,
+          visualIndex: visualIndex,
+          isFirstRow: isFirst,
+          prevRowId: prevRowId,
+          nextRowId: nextRowId,
+        );
+      case 'coming_soon_movies':
+        return buildMediaRow(
+          'Coming Soon Movies',
+          comingSoonMovies,
+          rowId: rowId,
+          visualIndex: visualIndex,
+          isFirstRow: isFirst,
+          prevRowId: prevRowId,
+          nextRowId: nextRowId,
+        );
+      case 'coming_soon_series':
+        return buildMediaRow(
+          'Coming Soon Series',
+          comingSoonSeries,
+          rowId: rowId,
+          visualIndex: visualIndex,
+          isFirstRow: isFirst,
+          prevRowId: prevRowId,
+          nextRowId: nextRowId,
+        );
       case 'live_tv':
         return _buildLiveTvHomeRow(
           rowId: rowId,
@@ -3374,6 +3525,39 @@ class _HomePosterCard extends StatefulWidget {
 }
 
 class _HomePosterCardState extends State<_HomePosterCard> {
+  static const List<String> _months = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+
+  String _comingSoonBadgeLabel(String ymd) {
+    final dt = DateTime.tryParse(ymd);
+    if (dt == null) return ymd;
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final target = DateTime(dt.year, dt.month, dt.day);
+    final days = target.difference(today).inDays;
+    if (days <= 1) return 'Tomorrow';
+    if (days <= 14) return 'In ${days}d';
+    return '${_months[(dt.month - 1).clamp(0, 11)]} ${dt.day}';
+  }
+
+  String _formatComingSoonDate(String ymd) {
+    final dt = DateTime.tryParse(ymd);
+    if (dt == null) return ymd;
+    return '${_months[(dt.month - 1).clamp(0, 11)]} ${dt.day}, ${dt.year}';
+  }
+
   bool isFocused = false;
   bool _trailerExpanded = false;
   bool _muted = true;
@@ -3713,7 +3897,36 @@ class _HomePosterCardState extends State<_HomePosterCard> {
                           onTap: _openPosterActions,
                         ),
                       ),
-                      if (active && widget.item.rating.isNotEmpty)
+                      if (widget.item.isComingSoon &&
+                          widget.item.releaseDate.isNotEmpty)
+                        Positioned(
+                          top: 7,
+                          left: 7,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xE60F172A),
+                              borderRadius: BorderRadius.circular(5),
+                              border: Border.all(
+                                color: accent.withValues(alpha: 0.7),
+                              ),
+                            ),
+                            child: Text(
+                              _comingSoonBadgeLabel(widget.item.releaseDate),
+                              style: TextStyle(
+                                color: accent,
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w900,
+                              ),
+                            ),
+                          ),
+                        )
+                      else if (active &&
+                          widget.item.rating.isNotEmpty &&
+                          widget.item.rating != '0.0')
                         Positioned(
                           top: 7,
                           left: 7,
@@ -3770,7 +3983,20 @@ class _HomePosterCardState extends State<_HomePosterCard> {
                                 height: 1.2,
                               ),
                             ),
-                            if (genreLine.isNotEmpty) ...[
+                            if (widget.item.isComingSoon &&
+                                widget.item.releaseDate.isNotEmpty) ...[
+                              const SizedBox(height: 3),
+                              Text(
+                                'Releases ${_formatComingSoonDate(widget.item.releaseDate)}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: accent.withValues(alpha: 0.92),
+                                  fontSize: 9.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ] else if (genreLine.isNotEmpty) ...[
                               const SizedBox(height: 3),
                               Text(
                                 genreLine,
