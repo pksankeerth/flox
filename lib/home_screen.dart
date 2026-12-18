@@ -1840,36 +1840,22 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
                     ),
                   ),
                 ),
-                if (currentHero != null && currentHero.backdropUrl.isNotEmpty)
+                if (currentHero != null &&
+                    (currentHero.backdropUrl.isNotEmpty ||
+                        currentHero.posterUrl.isNotEmpty))
                   AnimatedSwitcher(
                     duration: const Duration(milliseconds: 550),
-                    child: Image.network(
-                      currentHero.backdropUrl,
-                      key: ValueKey<String>(currentHero.backdropUrl),
+                    child: FloxBannerArtwork(
+                      key: ValueKey<String>(
+                        '${currentHero.id}_${currentHero.backdropUrl}',
+                      ),
+                      primaryUrl: currentHero.backdropUrl,
+                      posterFallbackUrl: currentHero.posterUrl,
+                      imdbId: currentHero.id.startsWith('tt')
+                          ? currentHero.id
+                          : '',
                       fit: BoxFit.cover,
-                      width: double.infinity,
-                      height: double.infinity,
                       filterQuality: FilterQuality.high,
-                      webHtmlElementStrategy: WebHtmlElementStrategy.prefer,
-                      errorBuilder: (ctx, err, stack) {
-                        final origUrl = currentHero.backdropUrl.replaceFirst(
-                          RegExp(r'/t/p/w\d+/'),
-                          '/t/p/original/',
-                        );
-                        if (origUrl != currentHero.backdropUrl) {
-                          return Image.network(
-                            origUrl,
-                            fit: BoxFit.cover,
-                            width: double.infinity,
-                            height: double.infinity,
-                            filterQuality: FilterQuality.high,
-                            webHtmlElementStrategy:
-                                WebHtmlElementStrategy.prefer,
-                            errorBuilder: (_, _, _) => const SizedBox.shrink(),
-                          );
-                        }
-                        return const SizedBox.shrink();
-                      },
                     ),
                   ),
                 Container(

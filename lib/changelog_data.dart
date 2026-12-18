@@ -13,6 +13,17 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.2.57',
+      title: 'Wave 21 Cross-Screen Artwork Reliability, TMDB Mirror & Bounded Image Cache',
+      changes: [
+        'Hardened FloxPosterArtwork, FloxProfileArtwork, and new FloxBannerArtwork with URL normalization (rejecting null/N/A/undefined, upgrading http->https, resolving relative TMDB paths) and sequential poster/banner/Metahub fallback chains',
+        'Added automatic api.themoviedb.org -> api.tmdb.org session fallback in FloxIptvIngestionService.getTmdb()',
+        'Capped PaintingBinding.instance.imageCache to 150 items / 50 MB in main.dart for low-RAM Fire TV stability',
+        'Routed bypassed Hero banners, backdrops, and posters in Home, Discover, Details, Movies, Series, and VOD screens through the shared artwork helpers',
+        'Added FloxArtworkDiagnostics ring buffer with compact Artwork Health status and Clear Image Cache button in Settings -> About',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.2.56',
       title: 'Wave 20 Player Hard-Reset, Fail-Closed Privacy Curtain & Single-Decoder Back Exit',
       changes: [

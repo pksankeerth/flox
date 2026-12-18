@@ -1,15 +1,108 @@
-import 'package:flutter/foundation.dart' show debugPrint;
+import 'dart:ui' show ImageFilter;
+import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
 import 'package:flutter/material.dart';
+
+/// Lightweight artwork health ring buffer & cache management helper surfaced in
+/// `Settings -> About`.
+class FloxArtworkDiagnostics {
+  FloxArtworkDiagnostics._();
+
+  static const int _maxSamples = 5;
+  static int loadedCount = 0;
+  static int failedCount = 0;
+  static final Map<String, int> _errorCategories = <String, int>{};
+  static final List<String> _recentFailures = <String>[];
+  static final ValueNotifier<int> revision = ValueNotifier<int>(0);
+
+  static String _categorize(Object error) {
+    final msg = error.toString().toLowerCase();
+    if (msg.contains('failed host lookup') ||
+        msg.contains('socketexception') ||
+        msg.contains('dns')) {
+      return 'DNS';
+    }
+    if (msg.contains('timeout') || msg.contains('timed out')) {
+      return 'timeout';
+    }
+    if (msg.contains('404')) return '404';
+    if (msg.contains('429')) return '429';
+    if (msg.contains('cors') ||
+        msg.contains('xmlhttprequest') ||
+        msg.contains('statuscode: 0')) {
+      return 'CORS';
+    }
+    if (msg.contains('decode') ||
+        msg.contains('codec') ||
+        msg.contains('invalid image data')) {
+      return 'decode';
+    }
+    return 'other';
+  }
+
+  static void recordLoaded() {
+    loadedCount++;
+  }
+
+  static void recordFailure(String url, Object error) {
+    failedCount++;
+    final cat = _categorize(error);
+    _errorCategories[cat] = (_errorCategories[cat] ?? 0) + 1;
+    final uri = Uri.tryParse(url);
+    final label = uri != null && uri.host.isNotEmpty
+        ? '${uri.host}${uri.path} ($cat)'
+        : '$url ($cat)';
+    _recentFailures.add(label);
+    if (_recentFailures.length > _maxSamples) {
+      _recentFailures.removeAt(0);
+    }
+    revision.value++;
+  }
+
+  static String get topErrorCategory {
+    if (_errorCategories.isEmpty) return 'none';
+    String bestKey = 'other';
+    int bestCount = -1;
+    for (final e in _errorCategories.entries) {
+      if (e.value > bestCount) {
+        bestCount = e.value;
+        bestKey = e.key;
+      }
+    }
+    return bestKey;
+  }
+
+  static List<String> get sampleFailures => List.unmodifiable(_recentFailures);
+
+  static String get summaryLine {
+    if (failedCount == 0) {
+      return 'Loaded: $loadedCount  |  Failed: 0  |  Status: Healthy';
+    }
+    final sample = _recentFailures.isNotEmpty ? '  |  ${_recentFailures.last}' : '';
+    return 'Loaded: $loadedCount  |  Failed: $failedCount (Top: $topErrorCategory)$sample';
+  }
+
+  static void clearImageCache() {
+    PaintingBinding.instance.imageCache.clear();
+    PaintingBinding.instance.imageCache.clearLiveImages();
+    loadedCount = 0;
+    failedCount = 0;
+    _errorCategories.clear();
+    _recentFailures.clear();
+    revision.value++;
+  }
+}
 
 /// Crisp 4K-ready poster artwork widget with automatic multi-tier fallbacks:
 /// 1. [primaryUrl] (typically TMDB `w500` poster)
-/// 2. [fallbackBackdropUrl] (typically TMDB `w780` backdrop)
-/// 3. [secondaryUrl] (IMDb / Metahub / addon artwork)
-/// 4. Styled gradient poster card with title, badge, and year (never a blank box).
+/// 2. [secondaryUrl] (alternative/secondary poster URL if distinct)
+/// 3. Metahub poster (`https://images.metahub.space/poster/medium/<imdbId>/img`) when valid `tt\d+`
+/// 4. [fallbackBackdropUrl] (typically TMDB `w780` backdrop)
+/// 5. Styled gradient poster card with title, badge, and year (never a blank box).
 class FloxPosterArtwork extends StatelessWidget {
   final String primaryUrl;
   final String fallbackBackdropUrl;
   final String secondaryUrl;
+  final String imdbId;
   final String title;
   final String badge;
   final String year;
@@ -24,6 +117,7 @@ class FloxPosterArtwork extends StatelessWidget {
     required this.primaryUrl,
     this.fallbackBackdropUrl = '',
     this.secondaryUrl = '',
+    this.imdbId = '',
     required this.title,
     this.badge = '',
     this.year = '',
@@ -34,22 +128,56 @@ class FloxPosterArtwork extends StatelessWidget {
     this.showTitleInFallback = true,
   });
 
-  /// Normalizes TMDB relative paths and external poster/backdrop URLs:
-  /// trims whitespace, forces `https://`, strips duplicate slashes after
-  /// `/t/p/w500` or `/t/p/w780`, and resolves relative TMDB paths.
-  static String normalizeImageUrl(String raw, {bool isBackdrop = false}) {
+  static final RegExp _imdbRx = RegExp(r'^tt\d+$', caseSensitive: false);
+
+  static String metahubPosterUrl(String rawImdbId) {
+    final id = rawImdbId.trim();
+    if (!_imdbRx.hasMatch(id)) return '';
+    return 'https://images.metahub.space/poster/medium/$id/img';
+  }
+
+  static String metahubBackdropUrl(String rawImdbId) {
+    final id = rawImdbId.trim();
+    if (!_imdbRx.hasMatch(id)) return '';
+    return 'https://images.metahub.space/background/medium/$id/img';
+  }
+
+  /// Normalizes TMDB relative paths and external poster/backdrop/avatar URLs:
+  /// trims whitespace, rejects `"null"`/`"N/A"`/`"undefined"`, upgrades
+  /// `http://image.tmdb.org` -> `https://image.tmdb.org`, strips duplicate
+  /// slashes/prefixes, and resolves relative TMDB paths.
+  static String normalizeImageUrl(
+    String raw, {
+    bool isBackdrop = false,
+    bool isAvatar = false,
+  }) {
     var url = raw.trim();
     if (url.isEmpty) return '';
+    final lower = url.toLowerCase();
+    if (lower == 'null' ||
+        lower == 'n/a' ||
+        lower == 'na' ||
+        lower == 'undefined' ||
+        lower == 'none') {
+      return '';
+    }
     if (url.startsWith('//')) {
       url = 'https:$url';
     } else if (url.startsWith('http://')) {
       url = 'https://${url.substring(7)}';
     } else if (!url.startsWith('https://') && !url.startsWith('http')) {
       final path = url.startsWith('/') ? url : '/$url';
-      final size = isBackdrop ? 'w780' : 'w500';
-      url = 'https://image.tmdb.org/t/p/$size$path';
+      final size = isAvatar ? 'w185' : (isBackdrop ? 'w780' : 'w500');
+      if (path.startsWith('/t/p/')) {
+        url = 'https://image.tmdb.org$path';
+      } else {
+        url = 'https://image.tmdb.org/t/p/$size$path';
+      }
     }
-    url = url.replaceAll(RegExp(r'(https://image\.tmdb\.org/t/p/[^/]+)/+'), r'$1/');
+    url = url.replaceAll(
+      RegExp(r'(https://image\.tmdb\.org/t/p/[^/]+)/+'),
+      r'$1/',
+    );
     return url;
   }
 
@@ -58,8 +186,9 @@ class FloxPosterArtwork extends StatelessWidget {
     final out = <String>[];
     final entries = [
       (raw: primaryUrl, isBackdrop: false),
-      (raw: fallbackBackdropUrl, isBackdrop: true),
       (raw: secondaryUrl, isBackdrop: false),
+      (raw: metahubPosterUrl(imdbId), isBackdrop: false),
+      (raw: fallbackBackdropUrl, isBackdrop: true),
     ];
     for (final e in entries) {
       final url = normalizeImageUrl(e.raw, isBackdrop: e.isBackdrop);
@@ -99,6 +228,99 @@ class FloxPosterArtwork extends StatelessWidget {
   }
 }
 
+/// Shared Hero Banner / Details Backdrop widget with sequential fallback chain:
+/// 1. Normalized primary backdrop URL (`w780` / `w1280`)
+/// 2. Metahub background (`https://images.metahub.space/background/medium/<imdbId>/img`)
+/// 3. Normalized poster URL softly blurred as ambient backdrop
+/// 4. Dark gradient backdrop (never broken).
+class FloxBannerArtwork extends StatelessWidget {
+  final String primaryUrl;
+  final String posterFallbackUrl;
+  final String imdbId;
+  final BoxFit fit;
+  final Alignment alignment;
+  final FilterQuality filterQuality;
+  final int? cacheWidth;
+  final Widget? emptyFallback;
+
+  const FloxBannerArtwork({
+    super.key,
+    required this.primaryUrl,
+    this.posterFallbackUrl = '',
+    this.imdbId = '',
+    this.fit = BoxFit.cover,
+    this.alignment = Alignment.center,
+    this.filterQuality = FilterQuality.high,
+    this.cacheWidth,
+    this.emptyFallback,
+  });
+
+  List<String> get _bannerCandidates {
+    final seen = <String>{};
+    final out = <String>[];
+    final normPrimary =
+        FloxPosterArtwork.normalizeImageUrl(primaryUrl, isBackdrop: true);
+    if (normPrimary.isNotEmpty && seen.add(normPrimary)) {
+      out.add(normPrimary);
+    }
+    final meta = FloxPosterArtwork.metahubBackdropUrl(imdbId);
+    if (meta.isNotEmpty && seen.add(meta)) {
+      out.add(meta);
+    }
+    return out;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final banners = _bannerCandidates;
+    final normPoster = FloxPosterArtwork.normalizeImageUrl(posterFallbackUrl);
+
+    Widget buildGradientFallback() {
+      return emptyFallback ??
+          const DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topRight,
+                end: Alignment.bottomLeft,
+                colors: [Color(0xFF162032), Color(0xFF090B10)],
+              ),
+            ),
+          );
+    }
+
+    Widget buildPosterBlurFallback() {
+      if (normPoster.isEmpty) return buildGradientFallback();
+      return _ChainedNetworkArtwork(
+        urls: [normPoster],
+        index: 0,
+        fit: BoxFit.cover,
+        alignment: Alignment.center,
+        cacheWidth: cacheWidth,
+        filterQuality: FilterQuality.medium,
+        imageWrapper: (img) => ImageFiltered(
+          imageFilter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+          child: Transform.scale(scale: 1.08, child: img),
+        ),
+        fallbackBuilder: buildGradientFallback,
+      );
+    }
+
+    if (banners.isEmpty) {
+      return buildPosterBlurFallback();
+    }
+
+    return _ChainedNetworkArtwork(
+      urls: banners,
+      index: 0,
+      fit: fit,
+      alignment: alignment,
+      cacheWidth: cacheWidth,
+      filterQuality: filterQuality,
+      fallbackBuilder: buildPosterBlurFallback,
+    );
+  }
+}
+
 /// Crisp portrait artwork widget for Cast & Crew cards with a rich styled
 /// gradient profile fallback (role badge + initials + name) when missing/broken.
 class FloxProfileArtwork extends StatelessWidget {
@@ -130,7 +352,10 @@ class FloxProfileArtwork extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final url = (avatarUrl ?? '').trim();
+    final url = FloxPosterArtwork.normalizeImageUrl(
+      avatarUrl ?? '',
+      isAvatar: true,
+    );
     if (url.isEmpty) {
       return _StyledProfileFallbackCard(
         initials: _initials,
@@ -140,13 +365,13 @@ class FloxProfileArtwork extends StatelessWidget {
         accentColor: accentColor,
       );
     }
-    return Image.network(
-      url,
+    return _ChainedNetworkArtwork(
+      urls: [url],
+      index: 0,
       fit: BoxFit.cover,
       alignment: Alignment.topCenter,
-      filterQuality: FilterQuality.medium,
-      webHtmlElementStrategy: WebHtmlElementStrategy.prefer,
-      errorBuilder: (_, _, _) => _StyledProfileFallbackCard(
+      cacheWidth: 220,
+      fallbackBuilder: () => _StyledProfileFallbackCard(
         initials: _initials,
         name: name,
         roleLabel: isDirector ? 'DIRECTOR' : roleLabel,
@@ -157,12 +382,14 @@ class FloxProfileArtwork extends StatelessWidget {
   }
 }
 
-class _ChainedNetworkArtwork extends StatelessWidget {
+class _ChainedNetworkArtwork extends StatefulWidget {
   final List<String> urls;
   final int index;
   final BoxFit fit;
   final Alignment alignment;
   final int? cacheWidth;
+  final FilterQuality filterQuality;
+  final Widget Function(Widget child)? imageWrapper;
   final Widget Function() fallbackBuilder;
 
   const _ChainedNetworkArtwork({
@@ -171,33 +398,63 @@ class _ChainedNetworkArtwork extends StatelessWidget {
     required this.fit,
     required this.alignment,
     this.cacheWidth,
+    this.filterQuality = FilterQuality.medium,
+    this.imageWrapper,
     required this.fallbackBuilder,
   });
 
   @override
+  State<_ChainedNetworkArtwork> createState() => _ChainedNetworkArtworkState();
+}
+
+class _ChainedNetworkArtworkState extends State<_ChainedNetworkArtwork> {
+  bool _recordedLoaded = false;
+
+  @override
+  void didUpdateWidget(covariant _ChainedNetworkArtwork oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.urls != widget.urls || oldWidget.index != widget.index) {
+      _recordedLoaded = false;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    if (index >= urls.length) return fallbackBuilder();
-    return Image.network(
-      urls[index],
-      fit: fit,
-      alignment: alignment,
-      cacheWidth: cacheWidth,
-      filterQuality: FilterQuality.medium,
-      webHtmlElementStrategy: WebHtmlElementStrategy.prefer,
+    if (widget.index >= widget.urls.length) return widget.fallbackBuilder();
+    final currentUrl = widget.urls[widget.index];
+    final img = Image.network(
+      currentUrl,
+      fit: widget.fit,
+      alignment: widget.alignment,
+      cacheWidth: widget.cacheWidth,
+      filterQuality: widget.filterQuality,
+      webHtmlElementStrategy:
+          kIsWeb ? WebHtmlElementStrategy.prefer : WebHtmlElementStrategy.never,
+      frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
+        if ((wasSynchronouslyLoaded || frame != null) && !_recordedLoaded) {
+          _recordedLoaded = true;
+          FloxArtworkDiagnostics.recordLoaded();
+        }
+        return child;
+      },
       errorBuilder: (_, error, _) {
         debugPrint(
-          '[FloxPosterArtwork] image load failed for ${urls[index]}: $error',
+          '[FloxPosterArtwork] image load failed for $currentUrl: $error',
         );
+        FloxArtworkDiagnostics.recordFailure(currentUrl, error);
         return _ChainedNetworkArtwork(
-          urls: urls,
-          index: index + 1,
-          fit: fit,
-          alignment: alignment,
-          cacheWidth: cacheWidth,
-          fallbackBuilder: fallbackBuilder,
+          urls: widget.urls,
+          index: widget.index + 1,
+          fit: widget.fit,
+          alignment: widget.alignment,
+          cacheWidth: widget.cacheWidth,
+          filterQuality: widget.filterQuality,
+          imageWrapper: widget.imageWrapper,
+          fallbackBuilder: widget.fallbackBuilder,
         );
       },
     );
+    return widget.imageWrapper != null ? widget.imageWrapper!(img) : img;
   }
 }
 

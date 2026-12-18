@@ -4665,32 +4665,11 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                         ),
                         if (backdropUrl.isNotEmpty)
                           Positioned.fill(
-                            child: Image.network(
-                              backdropUrl,
+                            child: FloxBannerArtwork(
+                              primaryUrl: backdropUrl,
                               fit: BoxFit.cover,
                               alignment: Alignment.topCenter,
                               filterQuality: FilterQuality.high,
-                              webHtmlElementStrategy:
-                                  WebHtmlElementStrategy.prefer,
-                              errorBuilder: (ctx, err, stack) {
-                                final orig = backdropUrl.replaceFirst(
-                                  RegExp(r'/t/p/w\d+/'),
-                                  '/t/p/original/',
-                                );
-                                if (orig != backdropUrl) {
-                                  return Image.network(
-                                    orig,
-                                    fit: BoxFit.cover,
-                                    alignment: Alignment.topCenter,
-                                    filterQuality: FilterQuality.high,
-                                    webHtmlElementStrategy:
-                                        WebHtmlElementStrategy.prefer,
-                                    errorBuilder: (_, _, _) =>
-                                        const SizedBox.shrink(),
-                                  );
-                                }
-                                return const SizedBox.shrink();
-                              },
                             ),
                           ),
                         Positioned.fill(
@@ -8490,19 +8469,11 @@ class _FloxActorProfileModalState extends State<_FloxActorProfileModal> {
                         child: Stack(
                           fit: StackFit.expand,
                           children: [
-                            Image.network(
-                              item.posterUrl,
-                              fit: BoxFit.cover,
-                              filterQuality: FilterQuality.high,
-                              webHtmlElementStrategy:
-                                  WebHtmlElementStrategy.prefer,
-                              errorBuilder: (_, _, _) => Container(
-                                color: Colors.white.withValues(alpha: 0.06),
-                                child: const Icon(
-                                  Icons.movie_outlined,
-                                  color: Colors.white38,
-                                ),
-                              ),
+                            FloxPosterArtwork(
+                              primaryUrl: item.posterUrl,
+                              title: item.title,
+                              cacheWidth: 320,
+                              showTitleInFallback: false,
                             ),
                             if (item.rating.isNotEmpty)
                               Positioned(

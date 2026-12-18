@@ -1474,12 +1474,18 @@ class FloxIptvIngestionService {
     return trimmed;
   }
 
+  static String _activeTmdbHost = 'api.themoviedb.org';
+  static const String _fallbackTmdbHost = 'api.tmdb.org';
+
+  static String get activeTmdbHost => _activeTmdbHost;
+
   /// Builds a TMDB v3 or v4-token authenticated request (URI + headers) from
   /// saved settings so both 32-char v3 API keys and `eyJ...` v4 JWT tokens work.
   static ({Uri uri, Map<String, String> headers}) buildTmdbRequest(
     String path, {
     Map<String, String> queryParameters = const {},
     required String apiKeyOrToken,
+    String? hostOverride,
   }) {
     final cleanKey = stripBearerPrefix(apiKeyOrToken)
         .replaceAll(RegExp(r'[\r\n\t ]+'), '')
@@ -1496,13 +1502,55 @@ class FloxIptvIngestionService {
         qp['certification.lte'] = 'PG-13';
       }
     }
-    final uri = Uri.https('api.themoviedb.org', path, qp.isEmpty ? null : qp);
+    final uri = Uri.https(
+      hostOverride ?? _activeTmdbHost,
+      path,
+      qp.isEmpty ? null : qp,
+    );
     final headers = <String, String>{
       ...buildApiHeaders(),
       'Accept': 'application/json',
       if (isV4Token && cleanKey.isNotEmpty) 'Authorization': 'Bearer $cleanKey',
     };
     return (uri: uri, headers: headers);
+  }
+
+  /// Executes a TMDB GET request with automatic fallback from
+  /// `api.themoviedb.org` to `api.tmdb.org` on timeout, DNS/connection error,
+  /// or 5xx, remembering the working host for the current session.
+  static Future<http.Response> getTmdb(
+    String path, {
+    Map<String, String> queryParameters = const {},
+    required String apiKeyOrToken,
+    Duration timeout = const Duration(seconds: 8),
+  }) async {
+    final primary = buildTmdbRequest(
+      path,
+      queryParameters: queryParameters,
+      apiKeyOrToken: apiKeyOrToken,
+    );
+    try {
+      final resp =
+          await http.get(primary.uri, headers: primary.headers).timeout(timeout);
+      if (resp.statusCode < 500 || _activeTmdbHost == _fallbackTmdbHost) {
+        return resp;
+      }
+    } catch (_) {
+      if (_activeTmdbHost == _fallbackTmdbHost) rethrow;
+    }
+
+    final fallback = buildTmdbRequest(
+      path,
+      queryParameters: queryParameters,
+      apiKeyOrToken: apiKeyOrToken,
+      hostOverride: _fallbackTmdbHost,
+    );
+    final resp =
+        await http.get(fallback.uri, headers: fallback.headers).timeout(timeout);
+    if (resp.statusCode < 500) {
+      _activeTmdbHost = _fallbackTmdbHost;
+    }
+    return resp;
   }
 
   static String _decodeUserInfoSafe(String rawUserInfo) {

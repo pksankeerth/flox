@@ -24,6 +24,7 @@ import 'settings_panes.dart';
 import 'settings_theme_store.dart';
 import 'sports_hub_screen.dart';
 import 'tv_focus.dart';
+import 'widgets/flox_poster_artwork.dart';
 import 'widgets/flox_search_bar.dart';
 
 enum DefaultPlayerMode {
@@ -3208,15 +3209,64 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
         : _lastExitDiagnostic;
     return Padding(
       padding: const EdgeInsets.fromLTRB(4, 8, 4, 2),
-      child: Text(
-        'Last Exit Reason: $text',
-        maxLines: 2,
-        overflow: TextOverflow.ellipsis,
-        style: TextStyle(
-          color: Colors.white.withValues(alpha: 0.55),
-          fontSize: 11.5,
-          fontWeight: FontWeight.w500,
-        ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            'Last Exit Reason: $text',
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: Colors.white.withValues(alpha: 0.55),
+              fontSize: 11.5,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+          const SizedBox(height: 6),
+          ValueListenableBuilder<int>(
+            valueListenable: FloxArtworkDiagnostics.revision,
+            builder: (context, _, _) => Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Artwork Health: ${FloxArtworkDiagnostics.summaryLine}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.55),
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                TextButton(
+                  onPressed: () {
+                    FloxArtworkDiagnostics.clearImageCache();
+                    if (!mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('Image cache cleared'),
+                        duration: Duration(seconds: 2),
+                      ),
+                    );
+                  },
+                  style: TextButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 10, vertical: 4),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  child: const Text(
+                    'Clear Image Cache',
+                    style: TextStyle(fontSize: 11.5),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

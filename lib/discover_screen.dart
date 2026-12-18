@@ -2660,14 +2660,19 @@ class _DiscoverUnifiedDetailModalState
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  if (item.posterUrl.isNotEmpty)
+                  if (item.posterUrl.isNotEmpty || item.backdropUrl.isNotEmpty)
                     ClipRRect(
                       borderRadius: BorderRadius.circular(10),
-                      child: Image.network(
-                        item.posterUrl,
+                      child: SizedBox(
                         width: 90,
                         height: 135,
-                        fit: BoxFit.cover,
+                        child: FloxPosterArtwork(
+                          primaryUrl: item.posterUrl,
+                          fallbackBackdropUrl: item.backdropUrl,
+                          title: item.canonicalTitle,
+                          cacheWidth: 240,
+                          showTitleInFallback: false,
+                        ),
                       ),
                     ),
                   if (item.posterUrl.isNotEmpty) const SizedBox(width: 16),

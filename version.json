@@ -1,11 +1,11 @@
 {
   "app_name": "FLOX",
-  "version": "1.2.56",
-  "build_number": "85",
-  "buildNumber": 85,
+  "version": "1.2.57",
+  "build_number": "86",
+  "buildNumber": 86,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.56+85/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.56+85/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.56+85/app-release.apk",
-  "notes": "v1.2.56+85: Wave 20 Player Hard-Reset, Fail-Closed Privacy Curtain & Single-Decoder Back Exit: Added monotonic session generation & bounded safeStopAndRelease() in FloxMediaEngine, synchronous black privacy curtains across Player/IPTV/SportsMatchDetail, single-decoder Fullscreen handoffs with 300ms return cooldown, Android API 30+ Last Exit Reason diagnostic in Settings About, and non-overlapping FLOX LIVE preview top bar clock & bottom-left resolution badge."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.57+86/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.57+86/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.57+86/app-release.apk",
+  "notes": "v1.2.57+86: Wave 21 Cross-Screen Artwork Reliability Fix: Unified poster, banner/backdrop, and cast/crew URL normalization & fallback chains (TMDB -> Metahub -> blurred poster -> dark gradient), added api.tmdb.org mirror fallback in FloxIptvIngestionService, capped PaintingBinding.instance.imageCache to 150 items / 50MB in main.dart, routed Home/Discover/Details/Movies/Series/VOD artwork through shared helpers, and added Artwork Health + Clear Image Cache in Settings -> About."
 }

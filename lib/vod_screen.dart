@@ -6,6 +6,7 @@ import 'flox_typography.dart';
 import 'iptv_service.dart';
 import 'player_screen.dart';
 import 'tv_focus.dart';
+import 'widgets/flox_poster_artwork.dart';
 import 'widgets/flox_search_bar.dart';
 
 /// FLOX Provider VOD Browser (`Movies | Series`), powered by indexed SQLite
@@ -991,14 +992,12 @@ class _VodPosterCardState extends State<_VodPosterCard> {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                if (widget.item.posterUrl.isNotEmpty)
-                  Image.network(
-                    widget.item.posterUrl,
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, __, ___) => _posterFallback(),
-                  )
-                else
-                  _posterFallback(),
+                FloxPosterArtwork(
+                  primaryUrl: widget.item.posterUrl,
+                  title: widget.item.name,
+                  cacheWidth: 320,
+                  showTitleInFallback: false,
+                ),
                 Positioned(
                   left: 0,
                   right: 0,
@@ -1041,19 +1040,6 @@ class _VodPosterCardState extends State<_VodPosterCard> {
             ),
           ),
         ),
-      ),
-    );
-  }
-
-  Widget _posterFallback() {
-    return Container(
-      color: const Color(0xFF182238),
-      alignment: Alignment.center,
-      padding: const EdgeInsets.all(10),
-      child: Icon(
-        widget.item.isSeries ? Icons.tv : Icons.movie_creation_outlined,
-        size: 36,
-        color: Colors.white24,
       ),
     );
   }
@@ -1334,27 +1320,12 @@ class _FloxVodDetailsScreenState extends State<FloxVodDetailsScreen> {
                         ),
                         child: ClipRRect(
                           borderRadius: BorderRadius.circular(13),
-                          child: item.posterUrl.isNotEmpty
-                              ? Image.network(
-                                  item.posterUrl,
-                                  fit: BoxFit.cover,
-                                  errorBuilder: (_, __, ___) => Container(
-                                    color: const Color(0xFF141C2E),
-                                    child: const Icon(
-                                      Icons.movie_outlined,
-                                      size: 56,
-                                      color: Colors.white24,
-                                    ),
-                                  ),
-                                )
-                              : Container(
-                                  color: const Color(0xFF141C2E),
-                                  child: const Icon(
-                                    Icons.movie_outlined,
-                                    size: 56,
-                                    color: Colors.white24,
-                                  ),
-                                ),
+                          child: FloxPosterArtwork(
+                            primaryUrl: item.posterUrl,
+                            title: item.name,
+                            cacheWidth: 360,
+                            showTitleInFallback: false,
+                          ),
                         ),
                       ),
                     ),

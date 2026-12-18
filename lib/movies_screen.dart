@@ -8,6 +8,7 @@ import 'flox_typography.dart';
 import 'profile_storage.dart';
 import 'services/parental_control_service.dart';
 import 'tv_focus.dart';
+import 'widgets/flox_poster_artwork.dart';
 
 class MovieCatalogEntry {
   final String id;
@@ -689,13 +690,9 @@ class _FloxMoviesScreenState extends State<FloxMoviesScreen> {
                       child: Stack(
                         fit: StackFit.expand,
                         children: [
-                          Image.network(
-                            spotlight.backdropUrl,
+                          FloxBannerArtwork(
+                            primaryUrl: spotlight.backdropUrl,
                             fit: BoxFit.cover,
-                            webHtmlElementStrategy:
-                                WebHtmlElementStrategy.prefer,
-                            errorBuilder: (_, __, ___) =>
-                                const SizedBox.shrink(),
                           ),
                           Container(
                             decoration: const BoxDecoration(
@@ -952,11 +949,11 @@ class _MovieGridCardState extends State<_MovieGridCard> {
         child: Stack(
               fit: StackFit.expand,
               children: [
-                Image.network(
-                  widget.item.backdropUrl,
+                FloxBannerArtwork(
+                  primaryUrl: widget.item.backdropUrl,
                   fit: BoxFit.cover,
-                  webHtmlElementStrategy: WebHtmlElementStrategy.prefer,
-                  errorBuilder: (_, __, ___) => Container(
+                  cacheWidth: 480,
+                  emptyFallback: Container(
                     color: const Color(0xFF1A2030),
                     alignment: Alignment.center,
                     child: const Icon(
