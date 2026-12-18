@@ -25,7 +25,8 @@ class SportsMatchDetailScreen extends StatefulWidget {
       _SportsMatchDetailScreenState();
 }
 
-class _SportsMatchDetailScreenState extends State<SportsMatchDetailScreen> {
+class _SportsMatchDetailScreenState extends State<SportsMatchDetailScreen>
+    with WidgetsBindingObserver {
   static const Color _bg = Color(0xFF070A12);
   static const Color _frameBg = Color(0xFF0C1222);
   static const Color _accentCyan = Color(0xFF00E5FF);
@@ -45,6 +46,9 @@ class _SportsMatchDetailScreenState extends State<SportsMatchDetailScreen> {
   VerifiedIptvChannel? _activePreviewChannel;
   bool _previewMuted = false;
   bool _launchingFullscreen = false;
+  bool _previewClosing = false;
+  bool _isExiting = false;
+  bool _appInBackground = false;
   bool _initialChannelFocused = false;
   int _rightFrameTab = 0; // 0 = Standings, 1 = Scores
 
@@ -71,6 +75,7 @@ class _SportsMatchDetailScreenState extends State<SportsMatchDetailScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _countdownTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) return;
       setState(() => _now = DateTime.now());
@@ -81,11 +86,25 @@ class _SportsMatchDetailScreenState extends State<SportsMatchDetailScreen> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final bg = state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden;
+    if (bg != _appInBackground && mounted) {
+      setState(() => _appInBackground = bg);
+    } else {
+      _appInBackground = bg;
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     FloxIptvDatabase.instance.revision.removeListener(_onDbRevision);
     _countdownTimer?.cancel();
-    if (!_launchingFullscreen) {
-      unawaited(_player.stop(ifOwnerId: _previewOwnerId));
+    _previewClosing = true;
+    if (!_launchingFullscreen && _player.isSessionActive) {
+      unawaited(_player.safeStopAndRelease(ifOwnerId: _previewOwnerId));
     }
     _backFocus.dispose();
     _menuFocus.dispose();
@@ -149,9 +168,12 @@ class _SportsMatchDetailScreenState extends State<SportsMatchDetailScreen> {
 
   void _focusFirstChannelOrRecheck() {
     if (!mounted) return;
-    if (_verifiedChannels.isNotEmpty && _firstChannelFocus.canRequestFocus) {
+    if (_verifiedChannels.isNotEmpty &&
+        _firstChannelFocus.context != null &&
+        _firstChannelFocus.canRequestFocus) {
       _firstChannelFocus.requestFocus();
-    } else if (_recheckFocus.canRequestFocus) {
+    } else if (_recheckFocus.context != null &&
+        _recheckFocus.canRequestFocus) {
       _recheckFocus.requestFocus();
     }
   }
@@ -203,10 +225,16 @@ class _SportsMatchDetailScreenState extends State<SportsMatchDetailScreen> {
   }
 
   Future<void> _startPreview(VerifiedIptvChannel item) async {
+    if (_isExiting) return;
     final ch = item.channel;
+    unawaited(FloxPlayerService.recordExitBreadcrumb('match_detail_preview_switch'));
     setState(() {
+      _previewClosing = true;
       _activePreviewChannel = item;
     });
+    await _player.safeStopAndRelease();
+    if (!mounted || _isExiting) return;
+    setState(() => _previewClosing = false);
     final auth = FloxIptvIngestionService.extractUrlAuthAndHeaders(
       ch.streamUrl,
       customHeader: ch.customHeader,
@@ -226,19 +254,27 @@ class _SportsMatchDetailScreenState extends State<SportsMatchDetailScreen> {
       customHeader: ch.customHeader,
       autoPlay: true,
     );
-    if (!mounted) return;
+    if (!mounted || _isExiting) return;
     await _player.setVolume(_previewMuted ? 0.0 : 1.0);
   }
 
   Future<void> _stopPreview() async {
+    _player.cancelPendingOpens();
     if (mounted) {
       setState(() {
+        _previewClosing = true;
         _activePreviewChannel = null;
       });
     } else {
+      _previewClosing = true;
       _activePreviewChannel = null;
     }
-    await _player.stop(ifOwnerId: _previewOwnerId);
+    await _player.safeStopAndRelease(ifOwnerId: _previewOwnerId);
+    if (mounted) {
+      setState(() => _previewClosing = false);
+    } else {
+      _previewClosing = false;
+    }
   }
 
   Future<void> _togglePreviewMute() async {
@@ -283,7 +319,14 @@ class _SportsMatchDetailScreenState extends State<SportsMatchDetailScreen> {
           )
         : const <String, String>{};
 
+    if (_isExiting) return;
+    unawaited(FloxPlayerService.recordExitBreadcrumb('match_detail_fullscreen_push'));
     _launchingFullscreen = true;
+    await _stopPreview();
+    if (!mounted) {
+      _launchingFullscreen = false;
+      return;
+    }
     await Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => FloxPlayerScreen(
@@ -312,15 +355,23 @@ class _SportsMatchDetailScreenState extends State<SportsMatchDetailScreen> {
     _launchingFullscreen = false;
     if (!mounted) return;
     await _stopPreview();
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    if (!mounted) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _focusFirstChannelOrRecheck();
     });
   }
 
   Future<void> _handleExit() async {
+    if (_isExiting) return;
+    _isExiting = true;
+    unawaited(FloxPlayerService.recordExitBreadcrumb('match_detail_back'));
+    _countdownTimer?.cancel();
     await _stopPreview();
-    if (!mounted) return;
-    Navigator.of(context).maybePop();
+    unawaited(FloxPlayerService.recordExitBreadcrumb('match_detail_back_done'));
+    if (mounted && Navigator.of(context).canPop()) {
+      Navigator.of(context).pop();
+    }
   }
 
   Color _parseTeamColor(String hex, Color fallback) {
@@ -378,7 +429,9 @@ class _SportsMatchDetailScreenState extends State<SportsMatchDetailScreen> {
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) {
-          unawaited(_stopPreview());
+          if (!_isExiting) {
+            unawaited(_stopPreview());
+          }
           return;
         }
         unawaited(_handleExit());
@@ -1347,7 +1400,7 @@ class _SportsMatchDetailScreenState extends State<SportsMatchDetailScreen> {
             Expanded(
               child: Container(
                 color: Colors.black,
-                child: active == null
+                child: active == null || _isExiting || _previewClosing || _appInBackground
                     ? Center(
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
@@ -1374,7 +1427,21 @@ class _SportsMatchDetailScreenState extends State<SportsMatchDetailScreen> {
                         children: [
                           _player.buildVideoSurface(
                             aspectMode: FloxVideoAspectMode.fit,
-                            surfaceKey: ValueKey('match_preview_${active.channel.id}'),
+                            surfaceKey: ValueKey(
+                              'match_preview_${_player.currentGeneration}_${active.channel.id}',
+                            ),
+                          ),
+                          ListenableBuilder(
+                            listenable: Listenable.merge([
+                              _player.firstFrameRendered,
+                              _player.errorMessage,
+                            ]),
+                            builder: (context, _) {
+                              final ready = _player.firstFrameRendered.value &&
+                                  _player.errorMessage.value == null;
+                              if (ready) return const SizedBox.shrink();
+                              return const ColoredBox(color: Colors.black);
+                            },
                           ),
                           ValueListenableBuilder<bool>(
                             valueListenable: _player.isBuffering,

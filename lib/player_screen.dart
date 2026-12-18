@@ -134,7 +134,8 @@ class FloxPlayerScreen extends StatefulWidget {
   State<FloxPlayerScreen> createState() => _FloxPlayerScreenState();
 }
 
-class _FloxPlayerScreenState extends State<FloxPlayerScreen> with RouteAware {
+class _FloxPlayerScreenState extends State<FloxPlayerScreen>
+    with RouteAware, WidgetsBindingObserver {
   static const Color _accentCyan = Color(0xFF00E5FF);
 
   final FloxPlayerService _player = FloxPlayerService.instance;
@@ -164,6 +165,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> with RouteAware {
   bool _triedHdSiblingFallback = false;
   bool _upNextTriggered = false;
   bool _exiting = false;
+  bool _appInBackground = false;
   String _clockText = '';
   int? _resumePromptMs;
   bool _resumePromptResolved = false;
@@ -294,6 +296,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> with RouteAware {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     FloxNavShell.instance.pushFullScreenVideo();
     _activeTitle = sanitizeFloxDisplayText(widget.title);
     _activeSubtitle = sanitizeFloxDisplayText(widget.subtitle);
@@ -397,7 +400,20 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> with RouteAware {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final bg = state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden;
+    if (bg != _appInBackground && mounted) {
+      setState(() => _appInBackground = bg);
+    } else {
+      _appInBackground = bg;
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     if (_subscribedRoute != null) {
       floxRouteObserver.unsubscribe(this);
       _subscribedRoute = null;
@@ -414,7 +430,9 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> with RouteAware {
     _player.cancelPendingOpens();
     _activeUrl = '';
     _activeChannelEntry = null;
-    unawaited(_player.stop());
+    if (_player.isSessionActive) {
+      unawaited(_player.safeStopAndRelease());
+    }
     _rootFocus.dispose();
     _errorVlcFocusNode.dispose();
     _osdPlayFocusNode.dispose();
@@ -1505,10 +1523,16 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> with RouteAware {
   Future<void> _exitPlayer() async {
     if (_exiting) return;
     _exiting = true;
+    unawaited(FloxPlayerService.recordExitBreadcrumb(
+      _isLiveMode ? 'player_live_back' : 'player_movie_back',
+    ));
+    _osdTimer?.cancel();
+    _clockTimer?.cancel();
+    _historyTimer?.cancel();
+    _actionBadgeTimer?.cancel();
     _stopStallWatchdog();
     _upNextCountdownTimer?.cancel();
     _player.cancelPendingOpens();
-    await _persistWatchProgress();
 
     if (mounted) {
       setState(() {
@@ -1520,9 +1544,14 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> with RouteAware {
       _activeChannelEntry = null;
     }
 
-    await _player.stop();
+    try {
+      await _persistWatchProgress().timeout(const Duration(milliseconds: 450));
+    } catch (_) {}
 
-    if (mounted) {
+    await _player.safeStopAndRelease();
+    unawaited(FloxPlayerService.recordExitBreadcrumb('player_back_done'));
+
+    if (mounted && Navigator.of(context).canPop()) {
       Navigator.of(context).pop();
     }
   }
@@ -2379,14 +2408,35 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen> with RouteAware {
                       child: ValueListenableBuilder<String>(
                         valueListenable: _player.activeUrl,
                         builder: (context, activeUrl, _) {
-                          if (_activeUrl.trim().isEmpty ||
+                          if (_exiting ||
+                              _appInBackground ||
+                              _activeUrl.trim().isEmpty ||
                               activeUrl.trim().isEmpty) {
                             return const ColoredBox(color: Colors.black);
                           }
-                          return _player.buildVideoSurface(
-                            aspectMode: _aspectMode,
-                            surfaceKey:
-                                ValueKey('player_${_ownerId}_$_activeUrl'),
+                          return Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              _player.buildVideoSurface(
+                                aspectMode: _aspectMode,
+                                surfaceKey: ValueKey(
+                                  'player_${_ownerId}_${_player.currentGeneration}_$_activeUrl',
+                                ),
+                              ),
+                              ListenableBuilder(
+                                listenable: Listenable.merge([
+                                  _player.firstFrameRendered,
+                                  _player.errorMessage,
+                                ]),
+                                builder: (context, _) {
+                                  final ready =
+                                      _player.firstFrameRendered.value &&
+                                          _player.errorMessage.value == null;
+                                  if (ready) return const SizedBox.shrink();
+                                  return const ColoredBox(color: Colors.black);
+                                },
+                              ),
+                            ],
                           );
                         },
                       ),

@@ -101,7 +101,8 @@ class FloxIptvScreen extends StatefulWidget {
   State<FloxIptvScreen> createState() => _FloxIptvScreenState();
 }
 
-class _FloxIptvScreenState extends State<FloxIptvScreen> with RouteAware {
+class _FloxIptvScreenState extends State<FloxIptvScreen>
+    with RouteAware, WidgetsBindingObserver {
   static const Color _bgDark = Color(0xFF070B12);
   static const Color _paneDark = Color(0xFF0C121E);
   static const Color _accentCyan = Color(0xFF00E5FF);
@@ -140,6 +141,9 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> with RouteAware {
   IptvChannelEntry? _focusedChannel;
   IptvChannelEntry? _previewChannel;
   bool _isFullscreenPushed = false;
+  bool _previewClosing = false;
+  bool _isExiting = false;
+  bool _appInBackground = false;
   bool _initialFocusRequested = false;
   Set<String> _suppressedLogoUrls = const {};
 
@@ -162,6 +166,7 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> with RouteAware {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _activeTab = widget.initialTabIndex == 1 ? 1 : 0;
     if (_activeTab == 1) {
       _sportsOnly = true;
@@ -193,22 +198,56 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> with RouteAware {
     }
   }
 
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final bg = state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden;
+    if (bg != _appInBackground && mounted) {
+      setState(() => _appInBackground = bg);
+    } else {
+      _appInBackground = bg;
+    }
+  }
+
   Future<void> _stopAndBlankPlayback() async {
     _player.cancelPendingOpens();
     if (mounted) {
       setState(() {
+        _previewClosing = true;
         _previewChannel = null;
         _isFullscreenPushed = false;
       });
     } else {
+      _previewClosing = true;
       _previewChannel = null;
       _isFullscreenPushed = false;
     }
-    await _player.stop();
+    await _player.safeStopAndRelease();
+    if (mounted) {
+      setState(() => _previewClosing = false);
+    } else {
+      _previewClosing = false;
+    }
+  }
+
+  Future<void> _handleBackExit() async {
+    if (_isExiting) return;
+    _isExiting = true;
+    unawaited(FloxPlayerService.recordExitBreadcrumb('iptv_back'));
+    await _stopAndBlankPlayback();
+    unawaited(FloxPlayerService.recordExitBreadcrumb('iptv_back_done'));
+    if (!mounted) return;
+    if (widget.onBackToChannels != null) {
+      widget.onBackToChannels!();
+    } else if (Navigator.of(context).canPop()) {
+      Navigator.of(context).pop();
+    }
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     if (_subscribedRoute != null) {
       floxRouteObserver.unsubscribe(this);
       _subscribedRoute = null;
@@ -227,8 +266,11 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> with RouteAware {
     _db.isSyncing.removeListener(_onSyncStateChanged);
     FloxExtendedSettingsStore.revision.removeListener(_onSettingsChanged);
     _player.cancelPendingOpens();
+    _previewClosing = true;
     _previewChannel = null;
-    unawaited(_player.stop());
+    if (_player.isSessionActive) {
+      unawaited(_player.safeStopAndRelease());
+    }
     super.dispose();
   }
 
@@ -394,7 +436,9 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> with RouteAware {
   }
 
   Future<void> _playChannelInPreview(IptvChannelEntry ch) async {
+    unawaited(FloxPlayerService.recordExitBreadcrumb('iptv_channel_switch'));
     setState(() {
+      _previewClosing = true;
       _previewChannel = ch;
       _focusedChannel = ch;
     });
@@ -420,8 +464,9 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> with RouteAware {
     final headers = FloxPlayerService.buildPlaybackHeaders(
       customHeader: ch.customHeader,
     );
-    await _player.stop();
-    if (!mounted) return;
+    await _player.safeStopAndRelease();
+    if (!mounted || _isExiting) return;
+    setState(() => _previewClosing = false);
     await _player.openStream(
       rawUrl: ch.streamUrl,
       ownerId: _previewOwnerId,
@@ -443,10 +488,11 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> with RouteAware {
   }
 
   Future<void> _expandToFullscreen(IptvChannelEntry ch) async {
-    if (_previewChannel?.id != ch.id ||
-        !_player.canPromoteActiveStream(url: ch.streamUrl, channelId: ch.id)) {
-      await _playChannelInPreview(ch);
-    }
+    if (_isExiting) return;
+    unawaited(FloxPlayerService.recordExitBreadcrumb('iptv_fullscreen_push'));
+    setState(() => _previewClosing = true);
+    await _player.safeStopAndRelease();
+    if (!mounted) return;
 
     _isFullscreenPushed = true;
     final queueUrls = [for (final c in _channels) c.streamUrl];
@@ -471,7 +517,7 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> with RouteAware {
           httpHeaders: FloxPlayerService.buildPlaybackHeaders(
             customHeader: ch.customHeader,
           ),
-          promoteActivePreview: true,
+          promoteActivePreview: false,
           onChannelIndexChanged: (nextIdx) {
             if (nextIdx >= 0 && nextIdx < _channels.length && mounted) {
               final switched = _channels[nextIdx];
@@ -485,6 +531,7 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> with RouteAware {
       ),
     );
     await _stopAndBlankPlayback();
+    await Future<void>.delayed(const Duration(milliseconds: 300));
   }
 
   Future<void> _showChannelContextMenu(IptvChannelEntry ch) async {
@@ -623,15 +670,17 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> with RouteAware {
         .toList();
 
     return PopScope(
-      canPop: _drawerStep == 0,
+      canPop: false,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && _drawerStep > 0) {
+        if (didPop) {
+          unawaited(_stopAndBlankPlayback());
+          return;
+        }
+        if (_drawerStep > 0) {
           _closeDrawerToChannels();
           return;
         }
-        if (didPop) {
-          unawaited(_stopAndBlankPlayback());
-        }
+        unawaited(_handleBackExit());
       },
       child: Scaffold(
       backgroundColor: _bgDark,
@@ -641,24 +690,14 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> with RouteAware {
             if (_drawerStep > 0) {
               _closeDrawerToChannels();
             } else {
-              unawaited(_stopAndBlankPlayback());
-              if (widget.onBackToChannels != null) {
-                widget.onBackToChannels!();
-              } else {
-                Navigator.of(context).maybePop();
-              }
+              unawaited(_handleBackExit());
             }
           },
           const SingleActivator(LogicalKeyboardKey.goBack): () {
             if (_drawerStep > 0) {
               _closeDrawerToChannels();
             } else {
-              unawaited(_stopAndBlankPlayback());
-              if (widget.onBackToChannels != null) {
-                widget.onBackToChannels!();
-              } else {
-                Navigator.of(context).maybePop();
-              }
+              unawaited(_handleBackExit());
             }
           },
         },
@@ -1238,17 +1277,38 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> with RouteAware {
                     return ValueListenableBuilder<String>(
                       valueListenable: _player.activeUrl,
                       builder: (context, activeUrl, __) {
-                        final isPreviewActive = _previewChannel != null &&
+                        final isPreviewActive = !_isExiting &&
+                            !_previewClosing &&
+                            !_appInBackground &&
+                            _previewChannel != null &&
                             ownerId == _previewOwnerId &&
                             activeUrl.trim().isNotEmpty;
                         if (!isPreviewActive) {
                           return const ColoredBox(color: Colors.black);
                         }
-                        return _player.buildVideoSurface(
-                          aspectMode: FloxVideoAspectMode.fit,
-                          surfaceKey: ValueKey(
-                            'iptv_preview_${_previewChannel!.streamUrl}',
-                          ),
+                        return Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            _player.buildVideoSurface(
+                              aspectMode: FloxVideoAspectMode.fit,
+                              surfaceKey: ValueKey(
+                                'iptv_preview_${_player.currentGeneration}_${_previewChannel!.id}_${_previewChannel!.streamUrl}',
+                              ),
+                            ),
+                            ListenableBuilder(
+                              listenable: Listenable.merge([
+                                _player.firstFrameRendered,
+                                _player.errorMessage,
+                              ]),
+                              builder: (context, _) {
+                                final ready =
+                                    _player.firstFrameRendered.value &&
+                                        _player.errorMessage.value == null;
+                                if (ready) return const SizedBox.shrink();
+                                return const ColoredBox(color: Colors.black);
+                              },
+                            ),
+                          ],
                         );
                       },
                     );
@@ -1316,66 +1376,159 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> with RouteAware {
                   },
                 ),
 
-              // Subtle top-left channel tag + live resolution badge when previewing
+              // Top overlay bar: Channel name/provider (left), Live Clock (center), Actions (right)
               if (_previewChannel != null)
                 Positioned(
                   top: 10,
                   left: 12,
-                  right: 120,
-                  child: Align(
-                    alignment: Alignment.topLeft,
-                    child: Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 10, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: Colors.black.withValues(alpha: 0.55),
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Text(
-                            _previewChannel!.sourceName.trim().isNotEmpty
-                                ? '${_previewChannel!.number}  ${_previewChannel!.name}  •  ${_previewChannel!.sourceName}'
-                                : '${_previewChannel!.number}  ${_previewChannel!.name}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w800,
+                  right: 12,
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Expanded(
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 5),
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.55),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              _previewChannel!.sourceName.trim().isNotEmpty
+                                  ? '${_previewChannel!.number}  ${_previewChannel!.name}  •  ${_previewChannel!.sourceName}'
+                                  : '${_previewChannel!.number}  ${_previewChannel!.name}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                              ),
                             ),
                           ),
                         ),
-                        ListenableBuilder(
-                          listenable: Listenable.merge([
-                            _player.videoSize,
-                            _player.activeChannelId,
-                            _player.isPlaying,
-                          ]),
-                          builder: (context, _) {
-                            final isCurrent = _player.activeChannelId.value ==
-                                _previewChannel!.id;
-                            final badge = _IptvChannelLogoHelper
-                                .formatResolutionBadge(
-                              _player.videoSize.value,
-                              _previewChannel!.name,
-                              hasDecodedDimensions: isCurrent,
-                            );
-                            if (badge.isEmpty) return const SizedBox.shrink();
-                            return Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 8, vertical: 4),
-                              decoration: BoxDecoration(
-                                color: Colors.black.withValues(alpha: 0.62),
-                                borderRadius: BorderRadius.circular(6),
-                                border: Border.all(
-                                  color: _accentCyan.withValues(alpha: 0.55),
+                      ),
+                      const SizedBox(width: 10),
+                      IgnorePointer(
+                        child: LiveClockWidget(
+                          compact: true,
+                          backgroundColor: Colors.black.withValues(alpha: 0.48),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          ValueListenableBuilder<List<FloxSubtitleTrack>>(
+                            valueListenable: _player.subtitleTracks,
+                            builder: (context, tracks, _) {
+                              if (tracks.isEmpty) {
+                                return const SizedBox.shrink();
+                              }
+                              final active = tracks.any((t) => t.selected);
+                              return Padding(
+                                padding: const EdgeInsets.only(right: 6),
+                                child: _RowActionIconButton(
+                                  icon: active
+                                      ? Icons.closed_caption_rounded
+                                      : Icons.closed_caption_off_rounded,
+                                  iconColor: active ? _accentCyan : Colors.white,
+                                  active: active,
+                                  accentColor: _accentCyan,
+                                  size: 32,
+                                  tooltip: active
+                                      ? 'Subtitles On (tap to turn off)'
+                                      : 'Subtitles Off (tap to enable)',
+                                  onTap: () =>
+                                      _player.toggleEmbeddedSubtitles(),
+                                ),
+                              );
+                            },
+                          ),
+                          _RowActionIconButton(
+                            icon: _favoriteIds.contains(_previewChannel!.id)
+                                ? Icons.star_rounded
+                                : Icons.star_outline_rounded,
+                            iconColor: _favoriteIds.contains(_previewChannel!.id)
+                                ? _accentPink
+                                : Colors.white,
+                            active: _favoriteIds.contains(_previewChannel!.id),
+                            accentColor: _accentPink,
+                            size: 32,
+                            tooltip: 'Toggle Favorite',
+                            onTap: () =>
+                                _toggleChannelFavorite(_previewChannel!),
+                          ),
+                          const SizedBox(width: 6),
+                          _RowActionIconButton(
+                            icon: Icons.fullscreen_rounded,
+                            iconColor: Colors.white,
+                            active: false,
+                            accentColor: _accentCyan,
+                            size: 32,
+                            tooltip: 'Fullscreen',
+                            onTap: () =>
+                                _expandToFullscreen(_previewChannel!),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+
+              // Bottom-Left live resolution badge (isolated from top-center clock)
+              if (_previewChannel != null)
+                Positioned(
+                  bottom: 10,
+                  left: 10,
+                  child: IgnorePointer(
+                    child: ListenableBuilder(
+                      listenable: Listenable.merge([
+                        _player.videoSize,
+                        _player.activeChannelId,
+                        _player.isPlaying,
+                      ]),
+                      builder: (context, _) {
+                        final isCurrent =
+                            _player.activeChannelId.value == _previewChannel!.id;
+                        final badge = _IptvChannelLogoHelper
+                            .formatResolutionBadge(
+                          _player.videoSize.value,
+                          _previewChannel!.name,
+                          hasDecodedDimensions: isCurrent,
+                        );
+                        if (badge.isEmpty) return const SizedBox.shrink();
+                        return Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.65),
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(
+                              color: _accentCyan.withValues(alpha: 0.55),
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                width: 6,
+                                height: 6,
+                                decoration: BoxDecoration(
+                                  color: _accentCyan,
+                                  shape: BoxShape.circle,
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: _accentCyan.withValues(alpha: 0.7),
+                                      blurRadius: 4,
+                                    ),
+                                  ],
                                 ),
                               ),
-                              child: Text(
+                              const SizedBox(width: 6),
+                              Text(
                                 badge,
                                 style: TextStyle(
                                   color: _accentCyan,
@@ -1383,85 +1536,11 @@ class _FloxIptvScreenState extends State<FloxIptvScreen> with RouteAware {
                                   fontWeight: FontWeight.w800,
                                 ),
                               ),
-                            );
-                          },
-                        ),
-                      ],
+                            ],
+                          ),
+                        );
+                      },
                     ),
-                  ),
-                ),
-
-              // Top-Center Live Clock Pill (avoids overlapping top-left/top-right channel logos)
-              if (_previewChannel != null)
-                Positioned(
-                  top: 10,
-                  left: 0,
-                  right: 0,
-                  child: IgnorePointer(
-                    child: Center(
-                      child: LiveClockWidget(
-                        compact: true,
-                        backgroundColor: Colors.black.withValues(alpha: 0.48),
-                      ),
-                    ),
-                  ),
-                ),
-
-              // Top-Right quick CC, Favorite & Fullscreen actions for the active preview
-              if (_previewChannel != null)
-                Positioned(
-                  top: 10,
-                  right: 12,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      ValueListenableBuilder<List<FloxSubtitleTrack>>(
-                        valueListenable: _player.subtitleTracks,
-                        builder: (context, tracks, _) {
-                          if (tracks.isEmpty) return const SizedBox.shrink();
-                          final active = tracks.any((t) => t.selected);
-                          return Padding(
-                            padding: const EdgeInsets.only(right: 6),
-                            child: _RowActionIconButton(
-                              icon: active
-                                  ? Icons.closed_caption_rounded
-                                  : Icons.closed_caption_off_rounded,
-                              iconColor: active ? _accentCyan : Colors.white,
-                              active: active,
-                              accentColor: _accentCyan,
-                              size: 32,
-                              tooltip: active
-                                  ? 'Subtitles On (tap to turn off)'
-                                  : 'Subtitles Off (tap to enable)',
-                              onTap: () => _player.toggleEmbeddedSubtitles(),
-                            ),
-                          );
-                        },
-                      ),
-                      _RowActionIconButton(
-                        icon: _favoriteIds.contains(_previewChannel!.id)
-                            ? Icons.star_rounded
-                            : Icons.star_outline_rounded,
-                        iconColor: _favoriteIds.contains(_previewChannel!.id)
-                            ? _accentPink
-                            : Colors.white,
-                        active: _favoriteIds.contains(_previewChannel!.id),
-                        accentColor: _accentPink,
-                        size: 32,
-                        tooltip: 'Toggle Favorite',
-                        onTap: () => _toggleChannelFavorite(_previewChannel!),
-                      ),
-                      const SizedBox(width: 6),
-                      _RowActionIconButton(
-                        icon: Icons.fullscreen_rounded,
-                        iconColor: Colors.white,
-                        active: false,
-                        accentColor: _accentCyan,
-                        size: 32,
-                        tooltip: 'Fullscreen',
-                        onTap: () => _expandToFullscreen(_previewChannel!),
-                      ),
-                    ],
                   ),
                 ),
 

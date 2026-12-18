@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart'
     show TargetPlatform, ValueListenable, ValueNotifier, debugPrint, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:video_player/video_player.dart';
 import 'flox_platform_io.dart' as flox_io;
 import 'iptv_ingestion.dart';
@@ -181,6 +182,8 @@ class FloxPlayerService {
   final ValueNotifier<String> activeUrl = ValueNotifier<String>('');
   final ValueNotifier<String> activeOwnerId = ValueNotifier<String>('');
   final ValueNotifier<String> activeChannelId = ValueNotifier<String>('');
+  final ValueNotifier<int> sessionGeneration = ValueNotifier<int>(0);
+  final ValueNotifier<bool> firstFrameRendered = ValueNotifier<bool>(false);
 
   // Web & Desktop handles when not using Android native ExoPlayer bridge.
   flox_io.FloxWebStreamHandle? _webHandle;
@@ -193,6 +196,9 @@ class FloxPlayerService {
   StreamSubscription<dynamic>? _eventSub;
   Future<void> _opQueue = Future<void>.value();
   int _openToken = 0;
+  int _sessionGeneration = 0;
+  bool _isStopping = false;
+  bool _isReleased = false;
   bool _bridgeInitialized = false;
   bool _isLiveStream = false;
   bool _userDisabledSubtitles = false;
@@ -221,6 +227,28 @@ class FloxPlayerService {
   String get activeRawUrl => _activeRawUrl;
   Map<String, String> get activeHeaders => _activeHeaders;
   flox_io.FloxWebStreamHandle? get webHandle => _webHandle;
+  int get currentGeneration => _sessionGeneration;
+  bool get isSessionActive =>
+      !_isStopping && !_isReleased && _activeRawUrl.isNotEmpty;
+
+  static const String _prefBreadcrumbKey = 'flox_last_playback_breadcrumb';
+
+  static Future<void> recordExitBreadcrumb(String tag) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final ts = DateTime.now().toIso8601String();
+      await prefs.setString(_prefBreadcrumbKey, '$tag @ $ts');
+    } catch (_) {}
+  }
+
+  static Future<String> readExitBreadcrumb() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return prefs.getString(_prefBreadcrumbKey) ?? '';
+    } catch (_) {
+      return '';
+    }
+  }
 
   bool get hasActiveMedia =>
       _activeRawUrl.isNotEmpty &&
@@ -311,6 +339,7 @@ class FloxPlayerService {
   }
 
   void _handleNativeEvent(Map<Object?, Object?> event) {
+    if (_isStopping || _isReleased || _activeRawUrl.isEmpty) return;
     final type = event['type']?.toString() ?? '';
     switch (type) {
       case 'position':
@@ -332,6 +361,9 @@ class FloxPlayerService {
         playbackSpeed.value = spd;
         if (w > 0 && h > 0) {
           videoSize.value = Size(w, h);
+        }
+        if (playing && (w > 0 && h > 0 || posMs > 0)) {
+          firstFrameRendered.value = true;
         }
         if (playing) {
           reconnectingStatus.value = null;
@@ -433,12 +465,23 @@ class FloxPlayerService {
     }
 
     final token = ++_openToken;
+    final gen = ++_sessionGeneration;
+    sessionGeneration.value = gen;
+    _isStopping = false;
+    _isReleased = false;
+    firstFrameRendered.value = false;
+    isPlaying.value = false;
+    isBuffering.value = true;
+    errorMessage.value = null;
+    reconnectingStatus.value = null;
     final effectiveLive = profile != null
         ? profile == FloxPlaybackProfile.liveIptv
         : isLive;
 
     return _serialize<FloxMediaOpenResult>(() async {
-      if (token != _openToken) return FloxMediaOpenResult.cancelled();
+      if (token != _openToken || gen != _sessionGeneration) {
+        return FloxMediaOpenResult.cancelled();
+      }
 
       _isLiveStream = effectiveLive;
       _userDisabledSubtitles = false;
@@ -556,18 +599,25 @@ class FloxPlayerService {
           );
         }
         handle.onPlayingChanged = (playing) {
+          if (gen != _sessionGeneration || _isStopping) return;
           isPlaying.value = playing;
           if (playing) {
+            firstFrameRendered.value = true;
             isBuffering.value = false;
             errorMessage.value = null;
           }
         };
-        handle.onBufferingChanged = (buf) => isBuffering.value = buf;
+        handle.onBufferingChanged = (buf) {
+          if (gen != _sessionGeneration || _isStopping) return;
+          isBuffering.value = buf;
+        };
         handle.onProgressChanged = (pos, dur) {
+          if (gen != _sessionGeneration || _isStopping) return;
           position.value = pos;
           duration.value = dur;
         };
         handle.onError = (err) {
+          if (gen != _sessionGeneration || _isStopping) return;
           isBuffering.value = false;
           isPlaying.value = false;
           errorMessage.value = err;
@@ -625,6 +675,7 @@ class FloxPlayerService {
         return FloxMediaOpenResult.cancelled();
       }
       _desktopListener = () {
+        if (gen != _sessionGeneration || _isStopping) return;
         final v = ctrl.value;
         isPlaying.value = v.isPlaying;
         isBuffering.value = v.isBuffering;
@@ -632,6 +683,9 @@ class FloxPlayerService {
         duration.value = v.duration;
         if (v.size.width > 0 && v.size.height > 0) {
           videoSize.value = v.size;
+        }
+        if (v.isPlaying && (v.size.width > 0 && v.size.height > 0 || v.position > Duration.zero)) {
+          firstFrameRendered.value = true;
         }
         if (v.hasError) {
           errorMessage.value = v.errorDescription ?? 'Playback error';
@@ -697,32 +751,78 @@ class FloxPlayerService {
         }
       });
 
-  Future<void> stop({String? ifOwnerId}) => _serialize(() async {
-        if (ifOwnerId != null && activeOwnerId.value != ifOwnerId) return;
-        _openToken++;
-        _activeRawUrl = '';
-        activeUrl.value = '';
-        activeChannelId.value = '';
-        activeOwnerId.value = '';
-        isPlaying.value = false;
-        isBuffering.value = false;
-        reconnectingStatus.value = null;
-        activeCues.value = const [];
-        audioTracks.value = const [];
-        subtitleTracks.value = const [];
-        videoSize.value = const Size(16, 9);
+  /// Idempotent hard reset & teardown for Back, Stop, and Channel/Movie switches.
+  /// Increments generation, clears all displayed metadata synchronously, mutes,
+  /// and bounds native stop/dispose waits so a stalled codec cannot freeze UI.
+  Future<void> safeStopAndRelease({
+    String? ifOwnerId,
+    Duration timeout = const Duration(milliseconds: 650),
+  }) async {
+    if (ifOwnerId != null && activeOwnerId.value != ifOwnerId) return;
+    if (_isStopping) return;
+    _isStopping = true;
+    _openToken++;
+    _sessionGeneration++;
+    sessionGeneration.value = _sessionGeneration;
+    _openSubsTimer?.cancel();
+    _openSubsTimer = null;
+
+    _activeRawUrl = '';
+    _activeHeaders = const {};
+    activeUrl.value = '';
+    activeChannelId.value = '';
+    activeOwnerId.value = '';
+    isPlaying.value = false;
+    isBuffering.value = false;
+    isCompleted.value = false;
+    firstFrameRendered.value = false;
+    errorMessage.value = null;
+    reconnectingStatus.value = null;
+    activeCues.value = const [];
+    audioTracks.value = const [];
+    subtitleTracks.value = const [];
+    externalSubtitles.value = const [];
+    selectedExternalSubtitleId.value = null;
+    _loadedExternalCues = const [];
+    videoSize.value = const Size(16, 9);
+    position.value = Duration.zero;
+    duration.value = Duration.zero;
+    bufferedPosition.value = Duration.zero;
+
+    try {
+      await _serialize(() async {
         if (isAndroidNative) {
           try {
-            await _methodChannel.invokeMethod('stop');
+            await _methodChannel
+                .invokeMethod('setVolume', {'volume': 0.0})
+                .timeout(const Duration(milliseconds: 250));
+          } catch (_) {}
+          try {
+            await _methodChannel.invokeMethod('stop').timeout(timeout);
           } catch (e) {
-            debugPrint('[FloxPlayerService] native stop ignored: $e');
+            debugPrint('[FloxPlayerService] native stop bounded/ignored: $e');
           }
+          textureId.value = null;
+          _bridgeInitialized = false;
         } else if (kIsWeb) {
           await _disposeWebLocked();
         } else {
-          await _disposeDesktopLocked();
+          await _disposeDesktopLocked().timeout(timeout);
         }
-      });
+      }).timeout(timeout + const Duration(milliseconds: 150));
+    } catch (e) {
+      debugPrint('[FloxPlayerService] safeStopAndRelease bounded: $e');
+    } finally {
+      _isStopping = false;
+      _isReleased = true;
+    }
+  }
+
+  Future<void> hardResetForNextSession({String? ifOwnerId}) =>
+      safeStopAndRelease(ifOwnerId: ifOwnerId);
+
+  Future<void> stop({String? ifOwnerId}) =>
+      safeStopAndRelease(ifOwnerId: ifOwnerId);
 
   Future<void> seekTo(Duration target) => _serialize(() async {
         final clamped = target < Duration.zero ? Duration.zero : target;
@@ -1296,8 +1396,13 @@ class FloxPlayerService {
     desktopControllerNotifier.value = null;
     if (old != null) {
       if (listener != null) old.removeListener(listener);
-      await old.pause();
-      await old.dispose();
+      try {
+        await old.setVolume(0.0);
+        await old.pause();
+      } catch (_) {}
+      try {
+        await old.dispose();
+      } catch (_) {}
     }
   }
 

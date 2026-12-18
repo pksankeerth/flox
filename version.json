@@ -1,11 +1,11 @@
 {
   "app_name": "FLOX",
-  "version": "1.2.55",
-  "build_number": "84",
-  "buildNumber": 84,
+  "version": "1.2.56",
+  "build_number": "85",
+  "buildNumber": 85,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.55+84/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.55+84/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.55+84/app-release.apk",
-  "notes": "v1.2.55+84: Wave 19 Home Screen Single-Row Top Bar Standardization: Collapsed the 2-row Home header into a single horizontal top bar (Menu, Settings, Reorder Rows, and Category dropdown pill), wired the Category dropdown to the shared FloxFilterBoxDialog modal (All, Movies, Series, Soap, Shows) with D-pad focus restoration, and reclaimed vertical hero space."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.56+85/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.56+85/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.56+85/app-release.apk",
+  "notes": "v1.2.56+85: Wave 20 Player Hard-Reset, Fail-Closed Privacy Curtain & Single-Decoder Back Exit: Added monotonic session generation & bounded safeStopAndRelease() in FloxMediaEngine, synchronous black privacy curtains across Player/IPTV/SportsMatchDetail, single-decoder Fullscreen handoffs with 300ms return cooldown, Android API 30+ Last Exit Reason diagnostic in Settings About, and non-overlapping FLOX LIVE preview top bar clock & bottom-left resolution badge."
 }

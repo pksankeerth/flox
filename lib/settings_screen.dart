@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:qr_flutter/qr_flutter.dart';
+import 'flox_media_engine.dart';
 import 'flox_qr_import.dart';
 import 'flox_typography.dart';
 import 'flox_version_service.dart';
@@ -545,6 +547,7 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
   late final List<FocusNode> _categoryFocusNodes;
   String _installedVersionLabel =
       FloxVersionService.instance.current.displayVersion;
+  String _lastExitDiagnostic = '';
 
   List<_SettingsNavEntry> get navEntries => [
     _SettingsNavEntry(
@@ -675,6 +678,7 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
   @override
   void initState() {
     super.initState();
+    _loadLastExitDiagnostic();
     selectedCategoryIndex =
         widget.initialCategoryIndex.clamp(0, navEntries.length - 1);
     FloxTvBackCoordinator.register(_handleSettingsInnerBack);
@@ -3180,6 +3184,43 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
     if (mounted) setState(() {});
   }
 
+  Future<void> _loadLastExitDiagnostic() async {
+    final breadcrumb = await FloxPlayerService.readExitBreadcrumb();
+    String osReason = '';
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      try {
+        const ch = MethodChannel('com.flox.app.flox/system');
+        osReason = (await ch.invokeMethod<String>('getLastExitReason')) ?? '';
+      } catch (_) {}
+    }
+    final parts = <String>[];
+    if (osReason.trim().isNotEmpty) parts.add('OS: ${osReason.trim()}');
+    if (breadcrumb.trim().isNotEmpty) parts.add('Last: ${breadcrumb.trim()}');
+    if (!mounted) return;
+    setState(() {
+      _lastExitDiagnostic = parts.isEmpty ? 'Clean / None recorded' : parts.join('  |  ');
+    });
+  }
+
+  Widget _buildLastExitReasonLine() {
+    final text = _lastExitDiagnostic.isEmpty
+        ? 'Clean / None recorded'
+        : _lastExitDiagnostic;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 8, 4, 2),
+      child: Text(
+        'Last Exit Reason: $text',
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          color: Colors.white.withValues(alpha: 0.55),
+          fontSize: 11.5,
+          fontWeight: FontWeight.w500,
+        ),
+      ),
+    );
+  }
+
   Future<void> _openTmdbKeyDialog() async {
     final returnNode = FocusManager.instance.primaryFocus;
     final controller =
@@ -3618,7 +3659,13 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
                                 'Live TV & EPG' => buildLiveTvPane(),
                                 'Stream Filters' =>
                                   buildSourcesAndAddonsPane(),
-                                'About' => const FloxAboutPane(),
+                                'About' => Column(
+                                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                                    children: [
+                                      const Expanded(child: FloxAboutPane()),
+                                      _buildLastExitReasonLine(),
+                                    ],
+                                  ),
                                 _ => buildGenericSettingsPane(activeCategory),
                               },
                             ),

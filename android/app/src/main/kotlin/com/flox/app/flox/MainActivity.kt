@@ -1,6 +1,9 @@
 package com.flox.app.flox
 
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -11,6 +14,9 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 class MainActivity : FlutterActivity() {
     private val systemChannelName = "com.flox.app.flox/system"
@@ -89,6 +95,9 @@ class MainActivity : FlutterActivity() {
                         }
                         result.success(launchExternalVideoPlayer(url, title, rawHeaders))
                     }
+                    "getLastExitReason" -> {
+                        result.success(readLastProcessExitReason())
+                    }
                     else -> result.notImplemented()
                 }
             }
@@ -102,6 +111,38 @@ class MainActivity : FlutterActivity() {
     override fun onDestroy() {
         FloxExoPlayerBridge.detach()
         super.onDestroy()
+    }
+
+    private fun readLastProcessExitReason(): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            return "unsupported (API ${Build.VERSION.SDK_INT})"
+        }
+        return try {
+            val am = getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+                ?: return "unavailable"
+            val reasons = am.getHistoricalProcessExitReasons(packageName, 0, 3)
+            if (reasons.isEmpty()) return "None"
+            val latest = reasons.first()
+            val reasonLabel = when (latest.reason) {
+                ApplicationExitInfo.REASON_ANR -> "ANR"
+                ApplicationExitInfo.REASON_CRASH -> "CRASH"
+                ApplicationExitInfo.REASON_CRASH_NATIVE -> "CRASH_NATIVE"
+                ApplicationExitInfo.REASON_LOW_MEMORY -> "LOW_MEMORY"
+                ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> "EXCESSIVE_RESOURCE"
+                ApplicationExitInfo.REASON_EXIT_SELF -> "EXIT_SELF"
+                ApplicationExitInfo.REASON_USER_REQUESTED -> "USER_REQUESTED"
+                ApplicationExitInfo.REASON_USER_STOPPED -> "USER_STOPPED"
+                ApplicationExitInfo.REASON_SIGNALED -> "SIGNALED"
+                ApplicationExitInfo.REASON_INITIALIZATION_FAILURE -> "INIT_FAILURE"
+                else -> "CODE_${latest.reason}"
+            }
+            val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
+            val ts = fmt.format(Date(latest.timestamp))
+            val desc = latest.description?.trim().orEmpty()
+            if (desc.isNotEmpty()) "$reasonLabel • $ts • $desc" else "$reasonLabel • $ts"
+        } catch (e: Exception) {
+            "unavailable (${e.message ?: "error"})"
+        }
     }
 
     private fun launchExternalVideoPlayer(

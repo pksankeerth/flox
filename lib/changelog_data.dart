@@ -13,6 +13,17 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.2.56',
+      title: 'Wave 20 Player Hard-Reset, Fail-Closed Privacy Curtain & Single-Decoder Back Exit',
+      changes: [
+        'Added strict single-active-session generation tokens, firstFrameRendered gating, and bounded safeStopAndRelease() in FloxPlayerService to prevent stalled native flushes from freezing Fire TV on Back',
+        'Added synchronous opaque black privacy curtains and generation-keyed video surfaces across FloxPlayerScreen, FloxIptvScreen, and SportsMatchDetailScreen so previous Movie/Channel frames never bleed through on Back, Stop, buffering, errors, or backgrounding',
+        'Enforced single-decoder Fullscreen handoffs (stopping preview before push, 300ms cooldown on return) and resolved Back/PopScope collisions in SportsMatchDetailScreen',
+        'Added lightweight playback exit breadcrumbs and Android API 30+ ActivityManager exit-reason diagnostics in Settings -> About',
+        'Separated the FLOX LIVE preview pane top-center live clock pill and bottom-left live resolution badge into non-overlapping layouts',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.2.55',
       title: 'Wave 19 Home Screen Single-Row Top Bar Standardization',
       changes: [
