@@ -222,6 +222,14 @@ class _SportsMatchDetailScreenState extends State<SportsMatchDetailScreen>
         _focusFirstChannelOrRecheck();
       });
     }
+    if (_activePreviewChannel == null &&
+        verified.isNotEmpty &&
+        verified.first.streamReachable &&
+        verified.first.tier <= 3 &&
+        !_isExiting &&
+        !_launchingFullscreen) {
+      unawaited(_startPreview(verified.first));
+    }
   }
 
   Future<void> _startPreview(VerifiedIptvChannel item) async {
@@ -381,6 +389,22 @@ class _SportsMatchDetailScreenState extends State<SportsMatchDetailScreen>
       if (val != null) return Color(val);
     }
     return fallback;
+  }
+
+  String _formatTeamScore(
+    String raw,
+    String other, {
+    required bool isCricket,
+    bool forCard = false,
+  }) {
+    final s = raw.trim();
+    final o = other.trim();
+    final unstarted = s.isEmpty || s == '0';
+    final otherHasInnings = o.isNotEmpty && o != '0';
+    if (isCricket && unstarted && otherHasInnings) {
+      return forCard ? 'Yet to bat' : '-';
+    }
+    return s.isEmpty ? (forCard ? '-' : '0') : s;
   }
 
   String _formatCountdownOrStatus() {
@@ -791,7 +815,7 @@ class _SportsMatchDetailScreenState extends State<SportsMatchDetailScreen>
                       ),
                       child: Text(
                         showScores
-                            ? '${f.awayScore.isEmpty ? '0' : f.awayScore}  -  ${f.homeScore.isEmpty ? '0' : f.homeScore}'
+                            ? '${_formatTeamScore(f.awayScore, f.homeScore, isCricket: f.sport.toLowerCase() == 'cricket')}  -  ${_formatTeamScore(f.homeScore, f.awayScore, isCricket: f.sport.toLowerCase() == 'cricket')}'
                             : 'VS',
                         style: const TextStyle(
                           color: Colors.white,
@@ -1129,7 +1153,13 @@ class _SportsMatchDetailScreenState extends State<SportsMatchDetailScreen>
                                                   child: Text(
                                                     isPreviewing
                                                         ? 'PREVIEWING'
-                                                        : 'VERIFIED LIVE STREAM',
+                                                        : item.badgeTag ==
+                                                                'EPG Match'
+                                                            ? 'EPG MATCH'
+                                                            : item.badgeTag ==
+                                                                    'Unverified'
+                                                                ? 'UNVERIFIED'
+                                                                : 'BROADCASTER',
                                                     style: TextStyle(
                                                       color: isPreviewing
                                                           ? _accentCyan
@@ -1879,7 +1909,7 @@ class _SportsMatchDetailScreenState extends State<SportsMatchDetailScreen>
             children: [
               Expanded(
                 child: Text(
-                  '${f.awayTeam}: ${f.awayScore.isEmpty ? '-' : f.awayScore}',
+                  '${f.awayTeam}: ${_formatTeamScore(f.awayScore, f.homeScore, isCricket: f.sport.toLowerCase() == 'cricket', forCard: true)}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
@@ -1892,7 +1922,7 @@ class _SportsMatchDetailScreenState extends State<SportsMatchDetailScreen>
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  '${f.homeTeam}: ${f.homeScore.isEmpty ? '-' : f.homeScore}',
+                  '${f.homeTeam}: ${_formatTeamScore(f.homeScore, f.awayScore, isCricket: f.sport.toLowerCase() == 'cricket', forCard: true)}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   textAlign: TextAlign.right,

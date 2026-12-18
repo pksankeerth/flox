@@ -13,6 +13,16 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.2.60',
+      title: 'Wave 23 SportsHub Filter Bar, 4-Tier Live/EPG/Rights Ranking & Unstarted Cricket Score',
+      changes: [
+        'Rebuilt the SportsHub Today / Tomorrow / This Week / Live Now / Region / League filter row into a single Clip.none scrollable Row with divider spacing and explicit D-pad traversal so Live Now never clips or overlaps',
+        'Added defensive ESPN geoBroadcasts parsing and bilateral tour-aware cricket broadcaster priorities (e.g. Fox Cricket, Seven, Kayo, Sky Sport NZ, Willow, TNT Sports ahead of generic Sky Sports Cricket / Star Sports for Australia vs New Zealand)',
+        'Implemented deterministic 4-tier channel ranking (Tier 1 EPG Match -> Tier 2 Primary/API Broadcaster -> Tier 3 Generic Fallback -> Tier 4 Unverified) with subtle EPG MATCH / BROADCASTER badges and #1 auto-preview',
+        'Replaced misleading 0 with - (and Yet to bat in Scores card) for unstarted cricket innings when the opponent has already batted',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.2.59',
       title: 'Wave 22 FLOX LIVE Filter Bar Cleanup, Resolution Badge Nudge & Preview D-Pad Lock',
       changes: [

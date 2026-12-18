@@ -574,6 +574,8 @@ class VerifiedIptvChannel {
   final bool streamReachable;
   final bool epgMatched;
   final int score;
+  final int tier;
+  final String badgeTag;
 
   const VerifiedIptvChannel({
     required this.channel,
@@ -582,6 +584,8 @@ class VerifiedIptvChannel {
     required this.streamReachable,
     required this.epgMatched,
     required this.score,
+    this.tier = 3,
+    this.badgeTag = 'Broadcaster',
   });
 }
 
@@ -1155,20 +1159,7 @@ class FloxSportsService {
                         }
                       }
                     }
-                    final broadcasts = comp['broadcasts'] as List?;
-                    if (broadcasts != null) {
-                      for (final b in broadcasts) {
-                        if (b is Map && b['names'] is List) {
-                          for (final n in (b['names'] as List)) {
-                            final name = n.toString().trim();
-                            if (name.isNotEmpty) broadcastSet.add(name);
-                          }
-                        } else if (b is Map && b['media'] is Map) {
-                          final name = (b['media']['shortName'] ?? '').toString().trim();
-                          if (name.isNotEmpty) broadcastSet.add(name);
-                        }
-                      }
-                    }
+                    _extractBroadcastNamesFromComp(comp, broadcastSet);
                   }
                 }
 
@@ -1553,20 +1544,42 @@ class FloxSportsService {
     List<String> extraBroadcastNetworks = const [],
   }) async {
     final db = FloxIptvDatabase.instance;
-    final candidates =
-        <String, ({IptvChannelEntry ch, int score, String reason})>{};
+    final candidates = <String, ({
+      IptvChannelEntry ch,
+      int score,
+      String reason,
+      bool matchedPrimary,
+    })>{};
 
     final cfg = SportsCatalog.byKey(fixture.leagueKey);
-    final allNetworks = <String>{
+    final isCricket = fixture.sport.toLowerCase() == 'cricket' ||
+        fixture.leagueKey.startsWith('cricket_');
+    final cricketTour = isCricket
+        ? _cricketBroadcastersForTeams(
+            fixture.homeTeam,
+            fixture.awayTeam,
+            fixture.league,
+          )
+        : (primary: const <String>[], fallback: const <String>[]);
+    final primaryNetworks = <String>{
       ...fixture.broadcastNetworks,
       ...extraBroadcastNetworks,
-      if (fixture.broadcastHint.isNotEmpty)
+      if (fixture.broadcastHint.isNotEmpty && !isCricket)
         ...fixture.broadcastHint.split(RegExp(r'[,|/]+')),
-      ...?cfg?.defaultNetworks,
+      ...cricketTour.primary,
+      if (!isCricket) ...?cfg?.defaultNetworks,
     }
         .map((e) => e.trim())
         .where((e) => e.length >= 2)
         .toList();
+    final fallbackNetworks = <String>{
+      ...cricketTour.fallback,
+      if (isCricket) ...?cfg?.defaultNetworks,
+    }
+        .map((e) => e.trim())
+        .where((e) => e.length >= 2 && !primaryNetworks.contains(e))
+        .toList();
+    final allNetworks = <String>[...primaryNetworks, ...fallbackNetworks];
 
     final teamAliases = <String>{
       ..._buildTeamAliases(fixture.homeTeam),
@@ -1582,6 +1595,7 @@ class FloxSportsService {
           ch: exact,
           score: 140,
           reason: 'Direct EPG channel match',
+          matchedPrimary: true,
         );
       }
     }
@@ -1602,6 +1616,7 @@ class FloxSportsService {
           ch,
           fixture,
           allNetworks,
+          primaryNetworks: primaryNetworks,
           teamAliases: teamAliases,
           leagueAliases: leagueAliases,
         );
@@ -1610,6 +1625,7 @@ class FloxSportsService {
             ch: ch,
             score: scored.score,
             reason: scored.reason,
+            matchedPrimary: scored.matchedPrimary,
           );
         }
       }
@@ -1646,6 +1662,7 @@ class FloxSportsService {
           ch,
           fixture,
           allNetworks,
+          primaryNetworks: primaryNetworks,
           teamAliases: teamAliases,
           leagueAliases: leagueAliases,
         );
@@ -1654,6 +1671,7 @@ class FloxSportsService {
             ch: ch,
             score: scored.score,
             reason: scored.reason,
+            matchedPrimary: scored.matchedPrimary,
           );
         }
       }
@@ -1662,8 +1680,13 @@ class FloxSportsService {
     if (candidates.isEmpty) return const [];
 
     final sortedCandidates = candidates.values.toList()
-      ..sort((a, b) => b.score.compareTo(a.score));
-    final topCandidates = sortedCandidates.take(12).toList();
+      ..sort((a, b) {
+        if (a.matchedPrimary != b.matchedPrimary) {
+          return a.matchedPrimary ? -1 : 1;
+        }
+        return b.score.compareTo(a.score);
+      });
+    final topCandidates = sortedCandidates.take(16).toList();
 
     // Rank purely from already-loaded playlist metadata + local EPG without
     // firing HTTP GET stream probes (which trigger 1-connection IPTV server locks).
@@ -1671,10 +1694,8 @@ class FloxSportsService {
     for (final cand in topCandidates) {
       final ch = cand.ch;
       final url = ch.streamUrl.trim();
-      if (url.isEmpty ||
-          (!url.startsWith('http://') && !url.startsWith('https://'))) {
-        continue;
-      }
+      final reachable =
+          url.isNotEmpty && (url.startsWith('http://') || url.startsWith('https://'));
 
       // Check local EPG schedule for this channel
       String epgTitle = ch.currentProgram.trim();
@@ -1711,24 +1732,127 @@ class FloxSportsService {
         }
       }
 
+      final int tier;
+      final String badgeTag;
+      if (!reachable) {
+        tier = 4;
+        badgeTag = 'Unverified';
+      } else if (epgMatched) {
+        tier = 1;
+        badgeTag = 'EPG Match';
+      } else if (cand.matchedPrimary) {
+        tier = 2;
+        badgeTag = 'Broadcaster';
+      } else {
+        tier = 3;
+        badgeTag = 'Broadcaster';
+      }
+
       verified.add(VerifiedIptvChannel(
         channel: ch,
         epgProgramTitle: epgTitle,
         matchReason: epgMatched ? 'Live EPG + Playlist Verified' : cand.reason,
-        streamReachable: true,
+        streamReachable: reachable,
         epgMatched: epgMatched,
         score: cand.score + (epgMatched ? 40 : 0),
+        tier: tier,
+        badgeTag: badgeTag,
       ));
     }
 
-    verified.sort((a, b) => b.score.compareTo(a.score));
+    verified.sort((a, b) {
+      final tierCmp = a.tier.compareTo(b.tier);
+      if (tierCmp != 0) return tierCmp;
+      return b.score.compareTo(a.score);
+    });
     return verified;
   }
 
-  ({int score, String reason}) _scoreChannelForFixture(
+  static void _extractBroadcastNamesFromComp(
+    Map comp,
+    Set<String> out,
+  ) {
+    for (final key in const ['broadcasts', 'geoBroadcasts']) {
+      final list = comp[key];
+      if (list is! List) continue;
+      for (final b in list) {
+        if (b is! Map) continue;
+        if (b['names'] is List) {
+          for (final n in (b['names'] as List)) {
+            final name = n?.toString().trim() ?? '';
+            if (name.isNotEmpty) out.add(name);
+          }
+        }
+        final media = b['media'];
+        if (media is Map) {
+          final shortName = (media['shortName'] ?? '').toString().trim();
+          final fullName = (media['name'] ?? '').toString().trim();
+          if (shortName.isNotEmpty) out.add(shortName);
+          if (fullName.isNotEmpty) out.add(fullName);
+        }
+      }
+    }
+  }
+
+  static ({List<String> primary, List<String> fallback})
+      _cricketBroadcastersForTeams(
+    String home,
+    String away,
+    String league,
+  ) {
+    final combined = '$home $away $league'.toLowerCase();
+    final isAusOrNz = combined.contains('australia') ||
+        combined.contains('new zealand') ||
+        combined.contains('big bash') ||
+        combined.contains('bbl');
+    final isIndia = combined.contains('india') || combined.contains('ipl');
+    final isEngland = combined.contains('england');
+
+    if (isAusOrNz) {
+      return (
+        primary: const [
+          'Fox Cricket',
+          'Seven',
+          '7plus',
+          'Kayo',
+          'Sky Sport NZ',
+          'Willow',
+          'TNT Sports',
+          'Eurosport',
+          'FanCode',
+        ],
+        fallback: const ['Sky Sports Cricket', 'Star Sports'],
+      );
+    }
+    if (isIndia) {
+      return (
+        primary: const [
+          'Star Sports',
+          'JioCinema',
+          'Willow',
+          'Fox Cricket',
+          'TNT Sports',
+        ],
+        fallback: const ['Sky Sports Cricket'],
+      );
+    }
+    if (isEngland) {
+      return (
+        primary: const ['Sky Sports Cricket', 'TNT Sports', 'Willow'],
+        fallback: const ['Star Sports', 'Fox Cricket'],
+      );
+    }
+    return (
+      primary: const ['Willow', 'Fox Cricket', 'Sky Sport NZ', 'TNT Sports'],
+      fallback: const ['Sky Sports Cricket', 'Star Sports'],
+    );
+  }
+
+  ({int score, String reason, bool matchedPrimary}) _scoreChannelForFixture(
     IptvChannelEntry ch,
     SportsFixture match,
     List<String> networks, {
+    List<String> primaryNetworks = const [],
     List<String>? teamAliases,
     List<String>? leagueAliases,
   }) {
@@ -1739,6 +1863,7 @@ class FloxSportsService {
 
     int score = 0;
     String reason = '';
+    bool matchedPrimary = false;
 
     final homeFull = _normalizeSportsText(match.homeTeam);
     final awayFull = _normalizeSportsText(match.awayTeam);
@@ -1767,16 +1892,20 @@ class FloxSportsService {
       }
     }
 
+    final primarySet = primaryNetworks.map(_normalizeSportsText).toSet();
     for (final net in networks) {
       final nl = _normalizeSportsText(net);
       if (nl.length >= 2) {
+        final isPrimaryNet = primarySet.contains(nl);
         final exactWordMatch =
             RegExp('\\b${RegExp.escape(nl)}\\b').hasMatch(normName);
         if (exactWordMatch) {
-          score += 46;
+          score += isPrimaryNet ? 56 : 36;
+          if (isPrimaryNet) matchedPrimary = true;
           if (reason.isEmpty) reason = 'Broadcast network ($net)';
         } else if (normName.contains(nl) || normGroup.contains(nl)) {
-          score += 32;
+          score += isPrimaryNet ? 40 : 24;
+          if (isPrimaryNet) matchedPrimary = true;
           if (reason.isEmpty) reason = 'Broadcast network ($net)';
         }
       }
@@ -1821,7 +1950,7 @@ class FloxSportsService {
       if (isHd && !isHeavy) score += isFhd ? 22 : 18;
       if (isHeavy) score -= 24;
     }
-    return (score: score, reason: reason);
+    return (score: score, reason: reason, matchedPrimary: matchedPrimary);
   }
 
   /// Resolves the best live IPTV broadcast channel for a [SportsFixture],
@@ -1997,18 +2126,21 @@ class FloxSportsService {
                   : (isLive ? 'LIVE' : _formatLocalKickoff(parsedDt)),
               kickoffMs: kickoffMs,
               dateBucket: bucket,
-              broadcastHint: 'Willow Star Sports Sky Sports Cricket',
+              broadcastHint: _cricketBroadcastersForTeams(
+                homeTeam,
+                awayTeam,
+                leagueName,
+              ).primary.take(4).join(' '),
               leagueKey: lKey,
               countryCodes: cCodes,
               espnSport: 'cricket',
               espnLeague: 'icc',
               espnEventId: evId,
-              broadcastNetworks: const [
-                'Willow',
-                'Star Sports',
-                'Sky Sports Cricket',
-                'Fox Cricket',
-              ],
+              broadcastNetworks: _cricketBroadcastersForTeams(
+                homeTeam,
+                awayTeam,
+                leagueName,
+              ).primary,
             ));
           }
         }
@@ -2105,18 +2237,21 @@ class FloxSportsService {
               : (isLive ? 'LIVE' : _formatLocalKickoff(parsedDt)),
           kickoffMs: kickoffMs,
           dateBucket: bucket,
-          broadcastHint: 'Willow Star Sports Sky Sports Cricket',
+          broadcastHint: _cricketBroadcastersForTeams(
+            homeTeam,
+            awayTeam,
+            leagueName,
+          ).primary.take(4).join(' '),
           leagueKey: lKey,
           countryCodes: cCodes,
           espnSport: 'cricket',
           espnLeague: 'icc',
           espnEventId: objId,
-          broadcastNetworks: const [
-            'Willow',
-            'Star Sports',
-            'Sky Sports Cricket',
-            'Fox Cricket',
-          ],
+          broadcastNetworks: _cricketBroadcastersForTeams(
+            homeTeam,
+            awayTeam,
+            leagueName,
+          ).primary,
         ));
       }
     } catch (e) {
@@ -2253,20 +2388,10 @@ class FloxSportsService {
           venue = [vName, city].where((e) => e.isNotEmpty).join(', ');
         }
 
-        // Broadcasts
-        final broadcasts =
-            comp['broadcasts'] is List ? comp['broadcasts'] as List : const [];
-        final broadcastNames = <String>[];
-        for (final b in broadcasts) {
-          if (b is Map && b['names'] is List) {
-            for (final n in (b['names'] as List)) {
-              final s = n.toString().trim();
-              if (s.isNotEmpty && !broadcastNames.contains(s)) {
-                broadcastNames.add(s);
-              }
-            }
-          }
-        }
+        // Broadcasts & geoBroadcasts
+        final broadcastSet = <String>{};
+        _extractBroadcastNamesFromComp(comp, broadcastSet);
+        final broadcastNames = broadcastSet.toList();
 
         final competitors =
             comp['competitors'] is List ? comp['competitors'] as List : const [];

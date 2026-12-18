@@ -53,6 +53,14 @@ class _FloxSportsHubScreenState extends State<FloxSportsHubScreen>
 
   final FocusNode _firstCountryFocus =
       FocusNode(debugLabel: 'sports_first_country');
+  final List<FocusNode> _timeTabFocusNodes = List.generate(
+    _timeWindows.length,
+    (i) => FocusNode(debugLabel: 'sports_time_tab_$i'),
+  );
+  final FocusNode _regionPickerFocus =
+      FocusNode(debugLabel: 'sports_region_picker');
+  final FocusNode _leaguePickerFocus =
+      FocusNode(debugLabel: 'sports_league_picker');
   final ScrollController _railScrollController = ScrollController();
   final ScrollController _gridScrollController = ScrollController();
   final ScrollController _timeTabsScrollController = ScrollController();
@@ -86,10 +94,23 @@ class _FloxSportsHubScreenState extends State<FloxSportsHubScreen>
     _clockTick.dispose();
     _pulseController.dispose();
     _firstCountryFocus.dispose();
+    for (final n in _timeTabFocusNodes) {
+      n.dispose();
+    }
+    _regionPickerFocus.dispose();
+    _leaguePickerFocus.dispose();
     _railScrollController.dispose();
     _gridScrollController.dispose();
     _timeTabsScrollController.dispose();
     super.dispose();
+  }
+
+  bool _focusSafe(FocusNode node) {
+    if (mounted && node.context != null && node.canRequestFocus) {
+      node.requestFocus();
+      return true;
+    }
+    return false;
   }
 
   void _safeJumpToTop(ScrollController controller) {
@@ -653,128 +674,196 @@ class _FloxSportsHubScreenState extends State<FloxSportsHubScreen>
             const SizedBox(width: 10),
           ],
 
-          // Time-window tabs: Today | Tomorrow | This Week | Live Now
+          // Unified scrollable filter bar: Today | Tomorrow | This Week | Live Now | Region | League
           Expanded(
             child: SingleChildScrollView(
               controller: _timeTabsScrollController,
               scrollDirection: Axis.horizontal,
+              clipBehavior: Clip.none,
+              padding: const EdgeInsets.symmetric(vertical: 2),
               child: Row(
-                children: _timeWindows.map((tw) {
-                  final selected = _selectedTimeWindow == tw.id;
-                  final isLiveTab = tw.id == 'live';
-                  final activeColor = isLiveTab ? _liveRed : _accentCyan;
-                  return Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: FloxTvFocusable(
-                      onTap: () {
-                        setState(() => _selectedTimeWindow = tw.id);
-                        _safeJumpToTop(_gridScrollController);
-                      },
-                      borderRadius: BorderRadius.circular(10),
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 14, vertical: 8),
-                      idleFillColor: selected
-                          ? activeColor.withValues(alpha: 0.2)
-                          : Colors.white.withValues(alpha: 0.05),
-                      idleBorderColor: selected
-                          ? activeColor
-                          : Colors.white.withValues(alpha: 0.1),
-                      focusBorderColor: activeColor,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (isLiveTab) ...[
-                            Container(
-                              width: 7,
-                              height: 7,
-                              decoration: const BoxDecoration(
-                                color: _liveRed,
-                                shape: BoxShape.circle,
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                          ],
-                          Text(
-                            tw.label,
-                            style: TextStyle(
-                              color: selected ? activeColor : Colors.white70,
-                              fontSize: 13,
-                              fontWeight: FontWeight.w800,
+                children: [
+                  for (int i = 0; i < _timeWindows.length; i++) ...[
+                    Builder(
+                      builder: (_) {
+                        final tw = _timeWindows[i];
+                        final selected = _selectedTimeWindow == tw.id;
+                        final isLiveTab = tw.id == 'live';
+                        final activeColor =
+                            isLiveTab ? _liveRed : _accentCyan;
+                        return Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: FloxTvFocusable(
+                            focusNode: _timeTabFocusNodes[i],
+                            onKeyEvent: (_, event) {
+                              if (event is! KeyDownEvent) {
+                                return KeyEventResult.ignored;
+                              }
+                              if (event.logicalKey ==
+                                  LogicalKeyboardKey.arrowLeft) {
+                                if (i > 0) {
+                                  _focusSafe(_timeTabFocusNodes[i - 1]);
+                                  return KeyEventResult.handled;
+                                }
+                              }
+                              if (event.logicalKey ==
+                                  LogicalKeyboardKey.arrowRight) {
+                                if (i + 1 < _timeTabFocusNodes.length) {
+                                  _focusSafe(_timeTabFocusNodes[i + 1]);
+                                } else {
+                                  _focusSafe(_regionPickerFocus);
+                                }
+                                return KeyEventResult.handled;
+                              }
+                              return KeyEventResult.ignored;
+                            },
+                            onTap: () {
+                              setState(() => _selectedTimeWindow = tw.id);
+                              _safeJumpToTop(_gridScrollController);
+                            },
+                            borderRadius: BorderRadius.circular(10),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 13, vertical: 8),
+                            idleFillColor: selected
+                                ? activeColor.withValues(alpha: 0.2)
+                                : Colors.white.withValues(alpha: 0.05),
+                            idleBorderColor: selected
+                                ? activeColor
+                                : Colors.white.withValues(alpha: 0.1),
+                            focusBorderColor: activeColor,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (isLiveTab) ...[
+                                  Container(
+                                    width: 7,
+                                    height: 7,
+                                    decoration: const BoxDecoration(
+                                      color: _liveRed,
+                                      shape: BoxShape.circle,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                ],
+                                Text(
+                                  tw.label,
+                                  style: TextStyle(
+                                    color: selected
+                                        ? activeColor
+                                        : Colors.white70,
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                        ],
-                      ),
+                        );
+                      },
                     ),
-                  );
-                }).toList(),
+                  ],
+                  const SizedBox(width: 4),
+                  Container(
+                    width: 1,
+                    height: 22,
+                    color: Colors.white.withValues(alpha: 0.14),
+                  ),
+                  const SizedBox(width: 12),
+                  FloxTvFocusable(
+                    focusNode: _regionPickerFocus,
+                    onKeyEvent: (_, event) {
+                      if (event is! KeyDownEvent) {
+                        return KeyEventResult.ignored;
+                      }
+                      if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
+                        _focusSafe(_timeTabFocusNodes.last);
+                        return KeyEventResult.handled;
+                      }
+                      if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
+                        _focusSafe(_leaguePickerFocus);
+                        return KeyEventResult.handled;
+                      }
+                      return KeyEventResult.ignored;
+                    },
+                    onTap: _openCountryModalPicker,
+                    borderRadius: BorderRadius.circular(10),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 11, vertical: 8),
+                    idleFillColor: Colors.white.withValues(alpha: 0.06),
+                    idleBorderColor: Colors.white.withValues(alpha: 0.12),
+                    focusBorderColor: _accentCyan,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          'Region: $_selectedCountry',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        const Icon(
+                          Icons.keyboard_arrow_down_rounded,
+                          color: Colors.white70,
+                          size: 16,
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  FloxTvFocusable(
+                    focusNode: _leaguePickerFocus,
+                    onKeyEvent: (_, event) {
+                      if (event is! KeyDownEvent) {
+                        return KeyEventResult.ignored;
+                      }
+                      if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
+                        _focusSafe(_regionPickerFocus);
+                        return KeyEventResult.handled;
+                      }
+                      return KeyEventResult.ignored;
+                    },
+                    onTap: _openLeagueModalPicker,
+                    borderRadius: BorderRadius.circular(10),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 11, vertical: 8),
+                    idleFillColor: _selectedLeagueKey != 'all'
+                        ? _accentCyan.withValues(alpha: 0.16)
+                        : Colors.white.withValues(alpha: 0.06),
+                    idleBorderColor: _selectedLeagueKey != 'all'
+                        ? _accentCyan.withValues(alpha: 0.55)
+                        : Colors.white.withValues(alpha: 0.12),
+                    focusBorderColor: _accentCyan,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          _selectedLeagueKey == 'all'
+                              ? 'League: All'
+                              : 'League: ${SportsCatalog.byKey(_selectedLeagueKey)?.label ?? _selectedLeagueKey}',
+                          style: TextStyle(
+                            color: _selectedLeagueKey != 'all'
+                                ? _accentCyan
+                                : Colors.white,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        Icon(
+                          Icons.keyboard_arrow_down_rounded,
+                          color: _selectedLeagueKey != 'all'
+                              ? _accentCyan
+                              : Colors.white70,
+                          size: 16,
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
-            ),
-          ),
-
-          const SizedBox(width: 8),
-          FloxTvFocusable(
-            onTap: _openCountryModalPicker,
-            borderRadius: BorderRadius.circular(10),
-            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
-            idleFillColor: Colors.white.withValues(alpha: 0.06),
-            idleBorderColor: Colors.white.withValues(alpha: 0.12),
-            focusBorderColor: _accentCyan,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  'Region: $_selectedCountry',
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                const SizedBox(width: 4),
-                const Icon(
-                  Icons.keyboard_arrow_down_rounded,
-                  color: Colors.white70,
-                  size: 16,
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          FloxTvFocusable(
-            onTap: _openLeagueModalPicker,
-            borderRadius: BorderRadius.circular(10),
-            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
-            idleFillColor: _selectedLeagueKey != 'all'
-                ? _accentCyan.withValues(alpha: 0.16)
-                : Colors.white.withValues(alpha: 0.06),
-            idleBorderColor: _selectedLeagueKey != 'all'
-                ? _accentCyan.withValues(alpha: 0.55)
-                : Colors.white.withValues(alpha: 0.12),
-            focusBorderColor: _accentCyan,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  _selectedLeagueKey == 'all'
-                      ? 'League: All'
-                      : 'League: ${SportsCatalog.byKey(_selectedLeagueKey)?.label ?? _selectedLeagueKey}',
-                  style: TextStyle(
-                    color: _selectedLeagueKey != 'all'
-                        ? _accentCyan
-                        : Colors.white,
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                const SizedBox(width: 4),
-                Icon(
-                  Icons.keyboard_arrow_down_rounded,
-                  color: _selectedLeagueKey != 'all'
-                      ? _accentCyan
-                      : Colors.white70,
-                  size: 16,
-                ),
-              ],
             ),
           ),
           const SizedBox(width: 10),
