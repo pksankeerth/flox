@@ -1,11 +1,11 @@
 {
   "app_name": "FLOX",
-  "version": "1.2.58",
-  "build_number": "87",
-  "buildNumber": 87,
+  "version": "1.2.59",
+  "build_number": "88",
+  "buildNumber": 88,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.58+87/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.58+87/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.58+87/app-release.apk",
-  "notes": "v1.2.58+87: Wave 20.1 Player/IPTV Privacy Curtain Completion, Clock Isolation & VOD Stall Diagnostics: Isolated player clock updates from full-screen rebuilds via ValueNotifier, guarded FocusNode.requestFocus() with context checks in Player & IPTV screens, added in-memory VOD stall counter (>= 400ms pauses + watchdog_triggered) in FloxPlayerService, and surfaced Last VOD Stalls in Settings -> About."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.59+88/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.59+88/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.59+88/app-release.apk",
+  "notes": "v1.2.59+88: Wave 22 FLOX LIVE Filter Bar, Bottom-Left Resolution Badge & Preview Button D-Pad Lock: Removed Recents and trailing group pills from the top filter row, nudged the bottom-left resolution badge above active subtitles, wired FocusNodes and 4-way D-pad traversal across channel rows <-> CC <-> Favorite <-> Fullscreen <-> top bar, and added a SnackBar toast when CC has no subtitle tracks."
 }

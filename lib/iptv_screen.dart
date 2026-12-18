@@ -122,7 +122,6 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
   String _selectedCountry = 'All Countries';
   String _selectedGroup = 'All';
   bool _favoritesOnly = false;
-  bool _recentsOnly = false;
   bool _sportsOnly = false;
   String _sportsRegion = 'All Regions';
   String _sportsLeague = 'All Sports';
@@ -162,6 +161,13 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
       FocusNode(debugLabel: 'flox_drawer_mode_series');
   final FocusNode _firstAppRailFocus =
       FocusNode(debugLabel: 'flox_drawer_app_first');
+  final FocusNode _syncFocusNode = FocusNode(debugLabel: 'flox_live_sync');
+  final FocusNode _sportsChipFocus =
+      FocusNode(debugLabel: 'flox_live_sports_chip');
+  final FocusNode _previewCcFocus = FocusNode(debugLabel: 'flox_preview_cc');
+  final FocusNode _previewFavFocus = FocusNode(debugLabel: 'flox_preview_fav');
+  final FocusNode _previewFullscreenFocus =
+      FocusNode(debugLabel: 'flox_preview_fullscreen');
 
   @override
   void initState() {
@@ -262,6 +268,11 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
     _drawerModeMoviesFocus.dispose();
     _drawerModeSeriesFocus.dispose();
     _firstAppRailFocus.dispose();
+    _syncFocusNode.dispose();
+    _sportsChipFocus.dispose();
+    _previewCcFocus.dispose();
+    _previewFavFocus.dispose();
+    _previewFullscreenFocus.dispose();
     _db.revision.removeListener(_onDbUpdated);
     _db.isSyncing.removeListener(_onSyncStateChanged);
     FloxExtendedSettingsStore.revision.removeListener(_onSettingsChanged);
@@ -362,7 +373,6 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
         providerName: _selectedProvider,
         country: _selectedCountry,
         favoritesOnly: _favoritesOnly,
-        recentlyWatchedOnly: _recentsOnly,
         sportsOnly: _sportsOnly,
         sportsRegion: _sportsRegion,
         sportsLeague: _sportsLeague,
@@ -421,7 +431,6 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
       providerName: _selectedProvider,
       country: _selectedCountry,
       favoritesOnly: _favoritesOnly,
-      recentlyWatchedOnly: _recentsOnly,
       sportsOnly: _sportsOnly,
       sportsRegion: _sportsRegion,
       sportsLeague: _sportsLeague,
@@ -603,11 +612,17 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
     await _reloadGroupsAndChannels(resetScroll: false);
   }
 
+  bool _focusNodeSafe(FocusNode node) {
+    if (mounted && node.context != null && node.canRequestFocus) {
+      node.requestFocus();
+      return true;
+    }
+    return false;
+  }
+
   void _deferFocus(FocusNode node) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && node.context != null && node.canRequestFocus) {
-        node.requestFocus();
-      }
+      _focusNodeSafe(node);
     });
   }
 
@@ -651,7 +666,6 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
 
   String get _activeCategoryHeading {
     if (_favoritesOnly) return 'Favorites';
-    if (_recentsOnly) return 'Recents';
     if (_sportsOnly) {
       final parts = ['Sports'];
       if (_sportsRegion != 'All Regions') parts.add(_sportsRegion);
@@ -667,11 +681,6 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
 
   @override
   Widget build(BuildContext context) {
-    final topGroups = _groups
-        .where((g) => !g.name.toLowerCase().contains('sport'))
-        .take(4)
-        .toList();
-
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
@@ -713,7 +722,7 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    _buildTopBarAndSportsFilters(topGroups),
+                    _buildTopBarAndSportsFilters(),
                     Expanded(
                       child: _buildTwoFrameLiveLayout(),
                     ),
@@ -843,7 +852,6 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
     if (chosen != null && mounted) {
       setState(() {
         _favoritesOnly = false;
-        _recentsOnly = false;
         _sportsOnly = false;
         _selectedGroup = chosen;
       });
@@ -851,7 +859,7 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
     }
   }
 
-  Widget _buildTopBarAndSportsFilters(List<FloxGroupCount> topGroups) {
+  Widget _buildTopBarAndSportsFilters() {
     final allProviderTotal =
         _providers.fold<int>(0, (sum, p) => sum + p.count);
     final activeProviderCount = _selectedProvider == 'All'
@@ -941,6 +949,7 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
               ValueListenableBuilder<bool>(
                 valueListenable: _db.isSyncing,
                 builder: (context, syncing, _) => _LiveChipPill(
+                  focusNode: _syncFocusNode,
                   icon: syncing ? Icons.sync : Icons.refresh,
                   label: syncing ? 'Syncing...' : 'Sync',
                   selected: syncing,
@@ -952,7 +961,7 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
           ),
           const SizedBox(height: 8),
 
-          // Live Filter Bar: Provider, Country, Category/Group, All, Favorites, Recents, Sports + Top Groups
+          // Live Filter Bar: Provider, Country, Category/Group, All, Favorites, Sports
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(
@@ -977,7 +986,6 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
                   icon: Icons.category_outlined,
                   label: groupPillLabel,
                   selected: !_favoritesOnly &&
-                      !_recentsOnly &&
                       !_sportsOnly &&
                       _selectedGroup != 'All',
                   onPressed: _openGroupPicker,
@@ -986,13 +994,11 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
                 _LiveChipPill(
                   label: 'All',
                   selected: !_favoritesOnly &&
-                      !_recentsOnly &&
                       !_sportsOnly &&
                       _selectedGroup == 'All',
                   onPressed: () {
                     setState(() {
                       _favoritesOnly = false;
-                      _recentsOnly = false;
                       _sportsOnly = false;
                       _selectedGroup = 'All';
                     });
@@ -1008,7 +1014,6 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
                     setState(() {
                       _favoritesOnly = !_favoritesOnly;
                       if (_favoritesOnly) {
-                        _recentsOnly = false;
                         _sportsOnly = false;
                         _selectedGroup = 'Favorites';
                       } else {
@@ -1020,23 +1025,7 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
                 ),
                 const SizedBox(width: 8),
                 _LiveChipPill(
-                  icon: Icons.history,
-                  label: 'Recents',
-                  selected: _recentsOnly,
-                  onPressed: () {
-                    setState(() {
-                      _recentsOnly = !_recentsOnly;
-                      if (_recentsOnly) {
-                        _favoritesOnly = false;
-                        _sportsOnly = false;
-                        _selectedGroup = 'All';
-                      }
-                    });
-                    unawaited(_reloadGroupsAndChannels(resetScroll: true));
-                  },
-                ),
-                const SizedBox(width: 8),
-                _LiveChipPill(
+                  focusNode: _sportsChipFocus,
                   icon: Icons.sports_football,
                   label: 'Sports',
                   selected: _sportsOnly,
@@ -1046,7 +1035,6 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
                       _sportsOnly = !_sportsOnly;
                       if (_sportsOnly) {
                         _favoritesOnly = false;
-                        _recentsOnly = false;
                         _selectedGroup = 'Sports';
                       } else {
                         _selectedGroup = 'All';
@@ -1055,25 +1043,6 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
                     unawaited(_reloadGroupsAndChannels(resetScroll: true));
                   },
                 ),
-                for (final g in topGroups) ...[
-                  const SizedBox(width: 8),
-                  _LiveChipPill(
-                    label: '${g.name} (${g.count})',
-                    selected: !_sportsOnly &&
-                        !_favoritesOnly &&
-                        !_recentsOnly &&
-                        _selectedGroup == g.name,
-                    onPressed: () {
-                      setState(() {
-                        _sportsOnly = false;
-                        _favoritesOnly = false;
-                        _recentsOnly = false;
-                        _selectedGroup = g.name;
-                      });
-                      unawaited(_reloadGroupsAndChannels(resetScroll: true));
-                    },
-                  ),
-                ],
               ],
             ),
           ),
@@ -1242,6 +1211,7 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
               onToggleFavorite: () => _toggleChannelFavorite(ch),
               onPlayArrowTap: () => _playChannelInPreview(ch),
               onFullscreenTap: () => _expandToFullscreen(ch),
+              onRightArrowToPreview: () => _focusNodeSafe(_previewCcFocus),
               onActivate: () => _onChannelActivated(ch),
               onLongPress: () => _showChannelContextMenu(ch),
             );
@@ -1427,30 +1397,80 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
                           ValueListenableBuilder<List<FloxSubtitleTrack>>(
                             valueListenable: _player.subtitleTracks,
                             builder: (context, tracks, _) {
-                              if (tracks.isEmpty) {
-                                return const SizedBox.shrink();
-                              }
-                              final active = tracks.any((t) => t.selected);
+                              final hasTracks = tracks.isNotEmpty;
+                              final active =
+                                  hasTracks && tracks.any((t) => t.selected);
                               return Padding(
                                 padding: const EdgeInsets.only(right: 6),
                                 child: _RowActionIconButton(
+                                  focusNode: _previewCcFocus,
                                   icon: active
                                       ? Icons.closed_caption_rounded
                                       : Icons.closed_caption_off_rounded,
-                                  iconColor: active ? _accentCyan : Colors.white,
+                                  iconColor: !hasTracks
+                                      ? Colors.white54
+                                      : active
+                                          ? _accentCyan
+                                          : Colors.white,
                                   active: active,
                                   accentColor: _accentCyan,
                                   size: 32,
-                                  tooltip: active
-                                      ? 'Subtitles On (tap to turn off)'
-                                      : 'Subtitles Off (tap to enable)',
-                                  onTap: () =>
-                                      _player.toggleEmbeddedSubtitles(),
+                                  tooltip: !hasTracks
+                                      ? 'Subtitles unavailable'
+                                      : active
+                                          ? 'Subtitles On (tap to turn off)'
+                                          : 'Subtitles Off (tap to enable)',
+                                  onKeyEvent: (_, event) {
+                                    if (event is! KeyDownEvent) {
+                                      return KeyEventResult.ignored;
+                                    }
+                                    if (event.logicalKey ==
+                                        LogicalKeyboardKey.arrowLeft) {
+                                      _focusNodeSafe(_firstChannelFocus);
+                                      return KeyEventResult.handled;
+                                    }
+                                    if (event.logicalKey ==
+                                        LogicalKeyboardKey.arrowRight) {
+                                      _focusNodeSafe(_previewFavFocus);
+                                      return KeyEventResult.handled;
+                                    }
+                                    if (event.logicalKey ==
+                                        LogicalKeyboardKey.arrowUp) {
+                                      if (!_focusNodeSafe(_searchFocusNode)) {
+                                        _focusNodeSafe(_sportsChipFocus);
+                                      }
+                                      return KeyEventResult.handled;
+                                    }
+                                    if (event.logicalKey ==
+                                        LogicalKeyboardKey.arrowDown) {
+                                      _focusNodeSafe(_firstChannelFocus);
+                                      return KeyEventResult.handled;
+                                    }
+                                    return KeyEventResult.ignored;
+                                  },
+                                  onTap: () {
+                                    if (!hasTracks) {
+                                      if (mounted) {
+                                        ScaffoldMessenger.of(context)
+                                          ..hideCurrentSnackBar()
+                                          ..showSnackBar(
+                                            const SnackBar(
+                                              content: Text(
+                                                  'No subtitle tracks available'),
+                                              duration: Duration(seconds: 2),
+                                            ),
+                                          );
+                                      }
+                                      return;
+                                    }
+                                    _player.toggleEmbeddedSubtitles();
+                                  },
                                 ),
                               );
                             },
                           ),
                           _RowActionIconButton(
+                            focusNode: _previewFavFocus,
                             icon: _favoriteIds.contains(_previewChannel!.id)
                                 ? Icons.star_rounded
                                 : Icons.star_outline_rounded,
@@ -1461,17 +1481,69 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
                             accentColor: _accentPink,
                             size: 32,
                             tooltip: 'Toggle Favorite',
+                            onKeyEvent: (_, event) {
+                              if (event is! KeyDownEvent) {
+                                return KeyEventResult.ignored;
+                              }
+                              if (event.logicalKey ==
+                                  LogicalKeyboardKey.arrowLeft) {
+                                _focusNodeSafe(_previewCcFocus);
+                                return KeyEventResult.handled;
+                              }
+                              if (event.logicalKey ==
+                                  LogicalKeyboardKey.arrowRight) {
+                                _focusNodeSafe(_previewFullscreenFocus);
+                                return KeyEventResult.handled;
+                              }
+                              if (event.logicalKey ==
+                                  LogicalKeyboardKey.arrowUp) {
+                                if (!_focusNodeSafe(_searchFocusNode)) {
+                                  _focusNodeSafe(_sportsChipFocus);
+                                }
+                                return KeyEventResult.handled;
+                              }
+                              if (event.logicalKey ==
+                                  LogicalKeyboardKey.arrowDown) {
+                                _focusNodeSafe(_firstChannelFocus);
+                                return KeyEventResult.handled;
+                              }
+                              return KeyEventResult.ignored;
+                            },
                             onTap: () =>
                                 _toggleChannelFavorite(_previewChannel!),
                           ),
                           const SizedBox(width: 6),
                           _RowActionIconButton(
+                            focusNode: _previewFullscreenFocus,
                             icon: Icons.fullscreen_rounded,
                             iconColor: Colors.white,
                             active: false,
                             accentColor: _accentCyan,
                             size: 32,
                             tooltip: 'Fullscreen',
+                            onKeyEvent: (_, event) {
+                              if (event is! KeyDownEvent) {
+                                return KeyEventResult.ignored;
+                              }
+                              if (event.logicalKey ==
+                                  LogicalKeyboardKey.arrowLeft) {
+                                _focusNodeSafe(_previewFavFocus);
+                                return KeyEventResult.handled;
+                              }
+                              if (event.logicalKey ==
+                                  LogicalKeyboardKey.arrowUp) {
+                                if (!_focusNodeSafe(_syncFocusNode)) {
+                                  _focusNodeSafe(_searchFocusNode);
+                                }
+                                return KeyEventResult.handled;
+                              }
+                              if (event.logicalKey ==
+                                  LogicalKeyboardKey.arrowDown) {
+                                _focusNodeSafe(_firstChannelFocus);
+                                return KeyEventResult.handled;
+                              }
+                              return KeyEventResult.ignored;
+                            },
                             onTap: () =>
                                 _expandToFullscreen(_previewChannel!),
                           ),
@@ -1481,11 +1553,13 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
                   ),
                 ),
 
-              // Bottom-Left live resolution badge (isolated from top-center clock)
+              // Bottom-Left live resolution badge (nudged above subtitles when active)
               if (_previewChannel != null)
-                Positioned(
-                  bottom: 10,
-                  left: 10,
+                ValueListenableBuilder<List<String>>(
+                  valueListenable: _player.activeCues,
+                  builder: (context, cues, _) => Positioned(
+                    bottom: cues.isNotEmpty ? 54 : 10,
+                    left: 10,
                   child: IgnorePointer(
                     child: ListenableBuilder(
                       listenable: Listenable.merge([
@@ -1544,6 +1618,7 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
                         );
                       },
                     ),
+                  ),
                   ),
                 ),
 
@@ -2039,6 +2114,7 @@ class _LiveChannelRow extends StatefulWidget {
   final VoidCallback onToggleFavorite;
   final VoidCallback onPlayArrowTap;
   final VoidCallback onFullscreenTap;
+  final VoidCallback? onRightArrowToPreview;
   final VoidCallback onActivate;
   final VoidCallback onLongPress;
 
@@ -2054,6 +2130,7 @@ class _LiveChannelRow extends StatefulWidget {
     required this.onToggleFavorite,
     required this.onPlayArrowTap,
     required this.onFullscreenTap,
+    this.onRightArrowToPreview,
     required this.onActivate,
     required this.onLongPress,
   });
@@ -2253,6 +2330,7 @@ class _LiveChannelRowState extends State<_LiveChannelRow> {
           onToggleFavorite: widget.onToggleFavorite,
           onPlayTap: widget.onPlayArrowTap,
           onFullscreenTap: widget.onFullscreenTap,
+          onArrowRightFromLast: widget.onRightArrowToPreview,
           onArrowLeftFromFirst: () {
             if (mounted &&
                 _effectiveCardFocus.context != null &&
@@ -2267,21 +2345,25 @@ class _LiveChannelRowState extends State<_LiveChannelRow> {
 }
 
 class _RowActionIconButton extends StatefulWidget {
+  final FocusNode? focusNode;
   final IconData icon;
   final Color iconColor;
   final bool active;
   final Color accentColor;
   final double? size;
   final String tooltip;
+  final KeyEventResult Function(FocusNode, KeyEvent)? onKeyEvent;
   final VoidCallback onTap;
 
   const _RowActionIconButton({
+    this.focusNode,
     required this.icon,
     required this.iconColor,
     required this.active,
     required this.accentColor,
     this.size,
     required this.tooltip,
+    this.onKeyEvent,
     required this.onTap,
   });
 
@@ -2299,6 +2381,8 @@ class _RowActionIconButtonState extends State<_RowActionIconButton> {
     return Tooltip(
       message: widget.tooltip,
       child: FloxTvFocusable(
+        focusNode: widget.focusNode,
+        onKeyEvent: widget.onKeyEvent,
         onFocusChange: (f) => setState(() => _focused = f),
         onTap: widget.onTap,
         child: AnimatedScale(

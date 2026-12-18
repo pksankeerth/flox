@@ -13,6 +13,16 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.2.59',
+      title: 'Wave 22 FLOX LIVE Filter Bar Cleanup, Resolution Badge Nudge & Preview D-Pad Lock',
+      changes: [
+        'Removed Recents and trailing playlist-group shortcut pills from the FLOX LIVE top filter row while keeping Provider, Country, Group, All, Favorites, Sports, Search, and Sync intact',
+        'Nudged the bottom-left live resolution badge cleanly above active subtitle cues so captions are never covered',
+        'Wired FocusNodes and 4-way D-pad traversal between channel rows (FloxChannelActionRow), preview CC / Favorite / Fullscreen buttons, and the top bar with mounted/context FocusNode guards',
+        'Kept the preview CC button visible and focusable with an auto-hiding toast when no subtitle tracks are available',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.2.58',
       title: 'Wave 20.1 Player/IPTV Privacy Curtain Completion, Clock Isolation & VOD Stall Diagnostics',
       changes: [
