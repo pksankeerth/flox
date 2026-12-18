@@ -475,6 +475,11 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
 
   final FocusNode _firstFilterNode =
       FocusNode(debugLabel: 'discover_first_filter');
+  final FocusNode _allPillFocus = FocusNode(debugLabel: 'discover_all_pill');
+  final FocusNode _playablePillFocus =
+      FocusNode(debugLabel: 'discover_playable_pill');
+  final FocusNode _refreshPillFocus =
+      FocusNode(debugLabel: 'discover_refresh_pill');
   final ScrollController _mainScrollCtrl = ScrollController();
 
   bool get _hasActiveFilters =>
@@ -521,7 +526,9 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
         curve: Curves.easeOut,
       );
     }
-    if (_firstFilterNode.canRequestFocus) {
+    if (mounted &&
+        _firstFilterNode.context != null &&
+        _firstFilterNode.canRequestFocus) {
       _firstFilterNode.requestFocus();
     }
   }
@@ -540,7 +547,9 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
     _mainScrollCtrl.addListener(_onMainScroll);
     _bootstrap();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _firstFilterNode.canRequestFocus) {
+      if (mounted &&
+          _firstFilterNode.context != null &&
+          _firstFilterNode.canRequestFocus) {
         _firstFilterNode.requestFocus();
       }
     });
@@ -600,6 +609,9 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
     _activeClient?.close();
     _probeTick.dispose();
     _firstFilterNode.dispose();
+    _allPillFocus.dispose();
+    _playablePillFocus.dispose();
+    _refreshPillFocus.dispose();
     _mainScrollCtrl.dispose();
     super.dispose();
   }
@@ -1688,364 +1700,423 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
               slivers: [
                 SliverPadding(
                   padding: EdgeInsets.fromLTRB(
-                      horizontalPad, 16, horizontalPad, 10),
+                      horizontalPad, 10, horizontalPad, 8),
                   sliver: SliverToBoxAdapter(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Padding(
-                          padding: const EdgeInsets.only(left: 56),
-                          child: Row(
-                            children: [
-                              const Text(
-                                'Discover',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: FloxTypography.screenTitleSize,
-                                  fontWeight: FontWeight.w900,
-                                ),
-                              ),
-                              const SizedBox(width: 12),
-                              if (_isLoading)
-                                const SizedBox(
-                                  width: 16,
-                                  height: 16,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: _accentCyan,
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 12),
+                        // Row 1: Menu clearance + Discover title + single-line boxed filter dropdowns
                         RepaintBoundary(
                           child: FocusTraversalGroup(
                             policy: OrderedTraversalPolicy(),
-                            child: Wrap(
-                              spacing: 8,
-                              runSpacing: 8,
-                              crossAxisAlignment: WrapCrossAlignment.center,
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.center,
                               children: [
-                                _DiscoverDropdownPill<FloxMediaCategory>(
-                                  focusNode: _firstFilterNode,
-                                  autofocus: true,
-                                  onFocusGained: _scrollToTopIfNeeded,
-                                  icon: switch (_selectedCategory) {
-                                  FloxMediaCategory.all =>
-                                    Icons.apps_rounded,
-                                  FloxMediaCategory.movies =>
-                                    Icons.movie_rounded,
-                                  FloxMediaCategory.series =>
-                                    Icons.tv_rounded,
-                                  FloxMediaCategory.soap =>
-                                    Icons.auto_stories_rounded,
-                                  FloxMediaCategory.shows =>
-                                    Icons.live_tv_rounded,
-                                },
-                                label: 'Type',
-                                valueLabel: _selectedCategory.label,
-                                active:
-                                    _selectedCategory != FloxMediaCategory.all,
-                                options: const [
-                                  _DiscoverDropdownOption(
-                                    value: FloxMediaCategory.all,
-                                    label: 'All',
+                                const SizedBox(width: 118),
+                                const Text(
+                                  'Discover',
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: FloxTypography.screenTitleSize,
+                                    fontWeight: FontWeight.w900,
                                   ),
-                                  _DiscoverDropdownOption(
-                                    value: FloxMediaCategory.movies,
-                                    label: 'Movies',
-                                  ),
-                                  _DiscoverDropdownOption(
-                                    value: FloxMediaCategory.series,
-                                    label: 'Series',
-                                  ),
-                                  _DiscoverDropdownOption(
-                                    value: FloxMediaCategory.soap,
-                                    label: 'Soap',
-                                  ),
-                                  _DiscoverDropdownOption(
-                                    value: FloxMediaCategory.shows,
-                                    label: 'Shows',
+                                ),
+                                if (_isLoading) ...[
+                                  const SizedBox(width: 10),
+                                  const SizedBox(
+                                    width: 15,
+                                    height: 15,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: _accentCyan,
+                                    ),
                                   ),
                                 ],
-                                currentValue: _selectedCategory,
-                                equals: (a, b) => a == b,
-                                onSelected: _selectCategory,
-                              ),
-                              _DiscoverDropdownPill<FloxGenreOption>(
-                                onFocusGained: _scrollToTopIfNeeded,
-                                label: 'Genre',
-                                valueLabel: _selectedGenre.label,
-                                active: _selectedGenre.id != 'all',
-                                options: [
-                                  for (final g in _genreOptions.where((g) =>
-                                      ParentalControlService
-                                          .instance.isAdultUnlocked ||
-                                      (!g.includeAdult &&
-                                          !ParentalControlService.instance
-                                              .isAdultLabel(g.label))))
-                                    _DiscoverDropdownOption(
-                                      value: g,
-                                      label: g.label,
+                                const SizedBox(width: 14),
+                                Expanded(
+                                  child: SingleChildScrollView(
+                                    scrollDirection: Axis.horizontal,
+                                    clipBehavior: Clip.none,
+                                    padding:
+                                        const EdgeInsets.symmetric(vertical: 2),
+                                    child: Row(
+                                      children: [
+                                        _DiscoverDropdownPill<
+                                            FloxMediaCategory>(
+                                          focusNode: _firstFilterNode,
+                                          autofocus: true,
+                                          onFocusGained: _scrollToTopIfNeeded,
+                                          icon: switch (_selectedCategory) {
+                                            FloxMediaCategory.all =>
+                                              Icons.apps_rounded,
+                                            FloxMediaCategory.movies =>
+                                              Icons.movie_rounded,
+                                            FloxMediaCategory.series =>
+                                              Icons.tv_rounded,
+                                            FloxMediaCategory.soap =>
+                                              Icons.auto_stories_rounded,
+                                            FloxMediaCategory.shows =>
+                                              Icons.live_tv_rounded,
+                                          },
+                                          label: 'Type',
+                                          valueLabel: _selectedCategory.label,
+                                          active: _selectedCategory !=
+                                              FloxMediaCategory.all,
+                                          options: const [
+                                            _DiscoverDropdownOption(
+                                              value: FloxMediaCategory.all,
+                                              label: 'All',
+                                            ),
+                                            _DiscoverDropdownOption(
+                                              value: FloxMediaCategory.movies,
+                                              label: 'Movies',
+                                            ),
+                                            _DiscoverDropdownOption(
+                                              value: FloxMediaCategory.series,
+                                              label: 'Series',
+                                            ),
+                                            _DiscoverDropdownOption(
+                                              value: FloxMediaCategory.soap,
+                                              label: 'Soap',
+                                            ),
+                                            _DiscoverDropdownOption(
+                                              value: FloxMediaCategory.shows,
+                                              label: 'Shows',
+                                            ),
+                                          ],
+                                          currentValue: _selectedCategory,
+                                          equals: (a, b) => a == b,
+                                          onSelected: _selectCategory,
+                                        ),
+                                        const SizedBox(width: 8),
+                                        _DiscoverDropdownPill<FloxGenreOption>(
+                                          onFocusGained: _scrollToTopIfNeeded,
+                                          label: 'Genre',
+                                          valueLabel: _selectedGenre.label,
+                                          active: _selectedGenre.id != 'all',
+                                          options: [
+                                            for (final g
+                                                in _genreOptions.where((g) =>
+                                                    ParentalControlService
+                                                        .instance
+                                                        .isAdultUnlocked ||
+                                                    (!g.includeAdult &&
+                                                        !ParentalControlService
+                                                            .instance
+                                                            .isAdultLabel(
+                                                                g.label))))
+                                              _DiscoverDropdownOption(
+                                                value: g,
+                                                label: g.label,
+                                              ),
+                                          ],
+                                          currentValue: _selectedGenre,
+                                          equals: (a, b) => a.id == b.id,
+                                          onSelected: _selectGenre,
+                                        ),
+                                        const SizedBox(width: 8),
+                                        _DiscoverDropdownPill<
+                                            FloxStreamingServiceSpec?>(
+                                          onFocusGained: _scrollToTopIfNeeded,
+                                          label: 'OTT',
+                                          valueLabel:
+                                              _selectedProvider?.name ??
+                                                  'All Providers',
+                                          active: _selectedProvider != null,
+                                          options: [
+                                            const _DiscoverDropdownOption(
+                                              value: null,
+                                              label: 'All Providers',
+                                            ),
+                                            for (final svc in _ottProviders)
+                                              _DiscoverDropdownOption(
+                                                value: svc,
+                                                label: svc.name,
+                                              ),
+                                          ],
+                                          currentValue: _selectedProvider,
+                                          equals: (a, b) => a?.id == b?.id,
+                                          onSelected: _selectProvider,
+                                        ),
+                                        const SizedBox(width: 8),
+                                        _DiscoverDropdownPill<
+                                            _DiscoverLanguageOption>(
+                                          onFocusGained: _scrollToTopIfNeeded,
+                                          label: 'Lang',
+                                          valueLabel: _selectedLanguage.label,
+                                          active:
+                                              _selectedLanguage.code != 'all',
+                                          options: [
+                                            for (final lang in _languageOptions)
+                                              _DiscoverDropdownOption(
+                                                value: lang,
+                                                label: lang.label,
+                                              ),
+                                          ],
+                                          currentValue: _selectedLanguage,
+                                          equals: (a, b) => a.code == b.code,
+                                          onSelected: _selectLanguage,
+                                        ),
+                                        const SizedBox(width: 8),
+                                        _DiscoverDropdownPill<
+                                            _DiscoverYearOption>(
+                                          onFocusGained: _scrollToTopIfNeeded,
+                                          label: 'Year',
+                                          valueLabel: _selectedYear.label,
+                                          active: _selectedYear.id != 'all',
+                                          options: [
+                                            for (final yr in _yearOptions)
+                                              _DiscoverDropdownOption(
+                                                value: yr,
+                                                label: yr.label,
+                                              ),
+                                          ],
+                                          currentValue: _selectedYear,
+                                          equals: (a, b) => a.id == b.id,
+                                          onSelected: _selectYear,
+                                        ),
+                                        const SizedBox(width: 8),
+                                        _DiscoverDropdownPill<
+                                            _DiscoverScoreOption>(
+                                          onFocusGained: _scrollToTopIfNeeded,
+                                          label: 'Score',
+                                          valueLabel: _selectedScore.label,
+                                          active: _selectedScore.id != 'all',
+                                          options: [
+                                            for (final s in _scoreOptions)
+                                              _DiscoverDropdownOption(
+                                                value: s,
+                                                label: s.label,
+                                              ),
+                                          ],
+                                          currentValue: _selectedScore,
+                                          equals: (a, b) => a.id == b.id,
+                                          onSelected: (s) {
+                                            if (s.id == 'all') {
+                                              setState(() => _selectedScore =
+                                                  _scoreOptions.first);
+                                              _scheduleQuery();
+                                            } else {
+                                              _selectScore(s);
+                                            }
+                                          },
+                                        ),
+                                        const SizedBox(width: 8),
+                                        _DiscoverDropdownPill<
+                                            _DiscoverMaturityOption?>(
+                                          onFocusGained: _scrollToTopIfNeeded,
+                                          label: 'Maturity',
+                                          valueLabel:
+                                              _selectedMaturity?.label ?? 'All',
+                                          active: _selectedMaturity != null,
+                                          options: [
+                                            const _DiscoverDropdownOption(
+                                              value: null,
+                                              label: 'All',
+                                            ),
+                                            for (final m in _maturityOptions
+                                                .where((m) =>
+                                                    ParentalControlService
+                                                        .instance
+                                                        .isAdultUnlocked ||
+                                                    (!m.includeAdult &&
+                                                        !ParentalControlService
+                                                            .instance
+                                                            .isAdultLabel(
+                                                                m.label))))
+                                              _DiscoverDropdownOption(
+                                                value: m,
+                                                label: m.label,
+                                              ),
+                                          ],
+                                          currentValue: _selectedMaturity,
+                                          equals: (a, b) => a?.id == b?.id,
+                                          onSelected: (m) {
+                                            setState(
+                                                () => _selectedMaturity = m);
+                                            _scheduleQuery();
+                                          },
+                                        ),
+                                        const SizedBox(width: 8),
+                                        _DiscoverFilterPill(
+                                          onFocusGained: _scrollToTopIfNeeded,
+                                          icon: Icons.public_rounded,
+                                          label: _selectedCountry.code == 'ALL'
+                                              ? 'Country: All'
+                                              : 'Country: ${_selectedCountry.name}',
+                                          selected:
+                                              _selectedCountry.code != 'ALL',
+                                          compact: true,
+                                          onTap: _openCountryPickerDialog,
+                                        ),
+                                        const SizedBox(width: 8),
+                                        _DiscoverDropdownPill<
+                                            _DiscoverSortOption>(
+                                          onFocusGained: _scrollToTopIfNeeded,
+                                          label: 'Sort',
+                                          valueLabel: _selectedSort.label,
+                                          active:
+                                              _selectedSort.id != 'popularity',
+                                          options: [
+                                            for (final sort in _sortOptions)
+                                              _DiscoverDropdownOption(
+                                                value: sort,
+                                                label: sort.label,
+                                              ),
+                                          ],
+                                          currentValue: _selectedSort,
+                                          equals: (a, b) => a.id == b.id,
+                                          onSelected: _selectSort,
+                                        ),
+                                      ],
                                     ),
-                                ],
-                                currentValue: _selectedGenre,
-                                equals: (a, b) => a.id == b.id,
-                                onSelected: _selectGenre,
-                              ),
-                              _DiscoverDropdownPill<FloxStreamingServiceSpec?>(
-                                onFocusGained: _scrollToTopIfNeeded,
-                                label: 'OTT',
-                                valueLabel:
-                                    _selectedProvider?.name ?? 'All Providers',
-                                active: _selectedProvider != null,
-                                options: [
-                                  const _DiscoverDropdownOption(
-                                    value: null,
-                                    label: 'All Providers',
                                   ),
-                                  for (final svc in _ottProviders)
-                                    _DiscoverDropdownOption(
-                                      value: svc,
-                                      label: svc.name,
-                                    ),
-                                ],
-                                currentValue: _selectedProvider,
-                                equals: (a, b) => a?.id == b?.id,
-                                onSelected: _selectProvider,
-                              ),
-                              _DiscoverDropdownPill<_DiscoverLanguageOption>(
-                                onFocusGained: _scrollToTopIfNeeded,
-                                label: 'Language',
-                                valueLabel: _selectedLanguage.label,
-                                active: _selectedLanguage.code != 'all',
-                                options: [
-                                  for (final lang in _languageOptions)
-                                    _DiscoverDropdownOption(
-                                      value: lang,
-                                      label: lang.label,
-                                    ),
-                                ],
-                                currentValue: _selectedLanguage,
-                                equals: (a, b) => a.code == b.code,
-                                onSelected: _selectLanguage,
-                              ),
-                              _DiscoverDropdownPill<_DiscoverYearOption>(
-                                onFocusGained: _scrollToTopIfNeeded,
-                                label: 'Year',
-                                valueLabel: _selectedYear.label,
-                                active: _selectedYear.id != 'all',
-                                options: [
-                                  for (final yr in _yearOptions)
-                                    _DiscoverDropdownOption(
-                                      value: yr,
-                                      label: yr.label,
-                                    ),
-                                ],
-                                currentValue: _selectedYear,
-                                equals: (a, b) => a.id == b.id,
-                                onSelected: _selectYear,
-                              ),
-                              _DiscoverDropdownPill<_DiscoverScoreOption>(
-                                onFocusGained: _scrollToTopIfNeeded,
-                                label: 'Score',
-                                valueLabel: _selectedScore.label,
-                                active: _selectedScore.id != 'all',
-                                options: [
-                                  for (final s in _scoreOptions)
-                                    _DiscoverDropdownOption(
-                                      value: s,
-                                      label: s.label,
-                                    ),
-                                ],
-                                currentValue: _selectedScore,
-                                equals: (a, b) => a.id == b.id,
-                                onSelected: (s) {
-                                  if (s.id == 'all') {
-                                    setState(
-                                        () => _selectedScore = _scoreOptions.first);
-                                    _scheduleQuery();
-                                  } else {
-                                    _selectScore(s);
-                                  }
-                                },
-                              ),
-                              _DiscoverDropdownPill<_DiscoverMaturityOption?>(
-                                onFocusGained: _scrollToTopIfNeeded,
-                                label: 'Maturity',
-                                valueLabel: _selectedMaturity?.label ?? 'All',
-                                active: _selectedMaturity != null,
-                                options: [
-                                  const _DiscoverDropdownOption(
-                                    value: null,
-                                    label: 'All',
-                                  ),
-                                  for (final m in _maturityOptions.where((m) =>
-                                      ParentalControlService
-                                          .instance.isAdultUnlocked ||
-                                      (!m.includeAdult &&
-                                          !ParentalControlService.instance
-                                              .isAdultLabel(m.label))))
-                                    _DiscoverDropdownOption(
-                                      value: m,
-                                      label: m.label,
-                                    ),
-                                ],
-                                currentValue: _selectedMaturity,
-                                equals: (a, b) => a?.id == b?.id,
-                                onSelected: (m) {
-                                  setState(() => _selectedMaturity = m);
-                                  _scheduleQuery();
-                                },
-                              ),
-                              _DiscoverFilterPill(
-                                onFocusGained: _scrollToTopIfNeeded,
-                                icon: Icons.public_rounded,
-                                label: _selectedCountry.code == 'ALL'
-                                    ? 'Country: All'
-                                    : 'Country: ${_selectedCountry.name}',
-                                selected: _selectedCountry.code != 'ALL',
-                                compact: true,
-                                onTap: _openCountryPickerDialog,
-                              ),
-                              _DiscoverDropdownPill<_DiscoverSortOption>(
-                                onFocusGained: _scrollToTopIfNeeded,
-                                label: 'Sort',
-                                valueLabel: _selectedSort.label,
-                                active: _selectedSort.id != 'popularity',
-                                options: [
-                                  for (final sort in _sortOptions)
-                                    _DiscoverDropdownOption(
-                                      value: sort,
-                                      label: sort.label,
-                                    ),
-                                ],
-                                currentValue: _selectedSort,
-                                equals: (a, b) => a.id == b.id,
-                                onSelected: _selectSort,
-                              ),
-                            ],
+                                ),
+                              ],
+                            ),
                           ),
                         ),
-                        ),
-                        const SizedBox(height: 10),
-                        // Sleek Inline Utility Bar directly above the poster grid
+                        const SizedBox(height: 8),
+                        // Row 2: Compact action/status strip directly above the poster grid
                         RepaintBoundary(
                           child: Container(
                             padding: const EdgeInsets.symmetric(
-                                horizontal: 14, vertical: 8),
+                                horizontal: 12, vertical: 6),
                             decoration: BoxDecoration(
                               color: const Color(0xB8101624),
-                              borderRadius: BorderRadius.circular(12),
+                              borderRadius: BorderRadius.circular(10),
                               border: Border.all(
                                 color: Colors.white.withValues(alpha: 0.10),
                               ),
                             ),
                             child: FocusTraversalGroup(
                               policy: OrderedTraversalPolicy(),
-                              child: Wrap(
-                                spacing: 10,
-                                runSpacing: 8,
-                                crossAxisAlignment: WrapCrossAlignment.center,
-                                children: [
-                                  ValueListenableBuilder<int>(
-                                    valueListenable: _probeTick,
-                                    builder: (context, _, _) {
-                                      final playableCount = _results
-                                          .where((e) =>
-                                              probeSvc
-                                                  .getCached(
-                                                      e.mediaType, e.tmdbId)
-                                                  ?.hasStreams ??
-                                              false)
-                                          .length;
-                                      return Text(
-                                        _totalResults > displayed.length
-                                            ? '${displayed.length} of $_totalResults titles • $playableCount playable'
-                                            : '${displayed.length} titles • $playableCount playable',
-                                        style: const TextStyle(
-                                          color: _accentCyan,
-                                          fontSize: 12.5,
-                                          fontWeight: FontWeight.w800,
-                                        ),
-                                      );
-                                    },
-                                  ),
-                                  Text(
-                                    _activeFilterSummaryText(),
-                                    style: const TextStyle(
-                                      color: Colors.white70,
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                  _DiscoverFilterPill(
-                                    onFocusGained: _scrollToTopIfNeeded,
-                                    icon: _playableNowOnly
-                                      ? Icons.play_circle_filled_rounded
-                                      : Icons.play_circle_outline_rounded,
-                                  label: 'Playable Now',
-                                  selected: _playableNowOnly,
-                                  compact: true,
-                                  onTap: () {
-                                    setState(() {
-                                      _playableNowOnly = !_playableNowOnly;
-                                      _playableAutoDeepenCount = 0;
-                                    });
-                                    if (_playableNowOnly &&
-                                        _currentPage < _totalPages) {
-                                      final playableSoFar = _results
-                                          .where((i) =>
-                                              DiscoverStreamProbeService
-                                                  .instance
-                                                  .getCached(
-                                                      i.mediaType, i.tmdbId)
-                                                  ?.hasStreams ==
-                                              true)
-                                          .length;
-                                      if (playableSoFar < 18) {
-                                        unawaited(
-                                          _executeDiscoverQuery(
-                                            page: _currentPage + 1,
-                                            append: true,
+                              child: SingleChildScrollView(
+                                scrollDirection: Axis.horizontal,
+                                clipBehavior: Clip.none,
+                                child: Row(
+                                  children: [
+                                    ValueListenableBuilder<int>(
+                                      valueListenable: _probeTick,
+                                      builder: (context, _, _) {
+                                        final playableCount = _results
+                                            .where((e) =>
+                                                probeSvc
+                                                    .getCached(
+                                                        e.mediaType, e.tmdbId)
+                                                    ?.hasStreams ??
+                                                false)
+                                            .length;
+                                        return Text(
+                                          _totalResults > displayed.length
+                                              ? '${displayed.length} of $_totalResults titles • $playableCount playable'
+                                              : '${displayed.length} titles • $playableCount playable',
+                                          style: const TextStyle(
+                                            color: _accentCyan,
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w800,
                                           ),
                                         );
-                                      }
-                                    }
-                                  },
-                                ),
-                                  _DiscoverFilterPill(
-                                    onFocusGained: _scrollToTopIfNeeded,
-                                    icon: Icons.refresh_rounded,
-                                  label: 'Refresh Streams',
-                                  selected: false,
-                                  compact: true,
-                                  onTap: () {
-                                    DiscoverStreamProbeService.instance
-                                        .clearSessionCache();
-                                    FloxOttCatalogRepository.instance
-                                        .clearCache();
-                                    _tvCertCache.clear();
-                                    unawaited(
-                                      _executeDiscoverQuery(
-                                        page: 1,
-                                        append: false,
-                                        forceRefresh: true,
-                                      ),
-                                    );
-                                  },
-                                ),
-                                  if (_hasActiveFilters)
+                                      },
+                                    ),
+                                    const SizedBox(width: 12),
                                     _DiscoverFilterPill(
+                                      focusNode: _allPillFocus,
                                       onFocusGained: _scrollToTopIfNeeded,
-                                      icon: Icons.restart_alt_rounded,
-                                      label: 'Reset Filters',
+                                      label: 'All',
+                                      selected: !_playableNowOnly,
+                                      compact: true,
+                                      onTap: () {
+                                        if (_playableNowOnly) {
+                                          setState(() {
+                                            _playableNowOnly = false;
+                                            _playableAutoDeepenCount = 0;
+                                          });
+                                        }
+                                      },
+                                    ),
+                                    const SizedBox(width: 8),
+                                    _DiscoverFilterPill(
+                                      focusNode: _playablePillFocus,
+                                      onFocusGained: _scrollToTopIfNeeded,
+                                      icon: _playableNowOnly
+                                          ? Icons.play_circle_filled_rounded
+                                          : Icons.play_circle_outline_rounded,
+                                      label: 'Playable',
+                                      selected: _playableNowOnly,
+                                      compact: true,
+                                      onTap: () {
+                                        setState(() {
+                                          _playableNowOnly = !_playableNowOnly;
+                                          _playableAutoDeepenCount = 0;
+                                        });
+                                        if (_playableNowOnly &&
+                                            _currentPage < _totalPages) {
+                                          final playableSoFar = _results
+                                              .where((i) =>
+                                                  DiscoverStreamProbeService
+                                                      .instance
+                                                      .getCached(i.mediaType,
+                                                          i.tmdbId)
+                                                      ?.hasStreams ==
+                                                  true)
+                                              .length;
+                                          if (playableSoFar < 18) {
+                                            unawaited(
+                                              _executeDiscoverQuery(
+                                                page: _currentPage + 1,
+                                                append: true,
+                                              ),
+                                            );
+                                          }
+                                        }
+                                      },
+                                    ),
+                                    const SizedBox(width: 8),
+                                    _DiscoverFilterPill(
+                                      focusNode: _refreshPillFocus,
+                                      onFocusGained: _scrollToTopIfNeeded,
+                                      icon: Icons.refresh_rounded,
+                                      label: 'Refresh',
                                       selected: false,
                                       compact: true,
-                                      onTap: _resetFilters,
+                                      onTap: () {
+                                        DiscoverStreamProbeService.instance
+                                            .clearSessionCache();
+                                        FloxOttCatalogRepository.instance
+                                            .clearCache();
+                                        _tvCertCache.clear();
+                                        unawaited(
+                                          _executeDiscoverQuery(
+                                            page: 1,
+                                            append: false,
+                                            forceRefresh: true,
+                                          ),
+                                        );
+                                      },
                                     ),
-                                ],
+                                    if (_hasActiveFilters) ...[
+                                      const SizedBox(width: 8),
+                                      _DiscoverFilterPill(
+                                        onFocusGained: _scrollToTopIfNeeded,
+                                        icon: Icons.restart_alt_rounded,
+                                        label: 'Reset',
+                                        selected: false,
+                                        compact: true,
+                                        onTap: _resetFilters,
+                                      ),
+                                    ],
+                                    const SizedBox(width: 12),
+                                    Text(
+                                      _activeFilterSummaryText(),
+                                      style: const TextStyle(
+                                        color: Colors.white60,
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
                           ),
@@ -2395,28 +2466,30 @@ class _DiscoverPosterCardState extends State<_DiscoverPosterCard> {
                           primaryUrl: img,
                           fallbackBackdropUrl: item.backdropUrl,
                           title: item.canonicalTitle,
-                          badge: item.mediaType == 'series' ? 'Series' : 'Movie',
-                          year: item.releaseYear,
                           cacheWidth: widget.posterCacheWidth,
                         ),
                         Positioned(
                           top: 6,
                           left: 6,
-                          right: 34,
-                          child: Align(
-                            alignment: Alignment.topLeft,
-                            child: ValueListenableBuilder<int>(
-                              valueListenable: widget.probeTick,
-                              builder: (context, _, _) =>
-                                  _buildAvailabilityBadge(),
-                            ),
-                          ),
-                        ),
-                        Positioned(
-                          top: 6,
                           right: 6,
-                          child: FloxPosterOverflowButton(
-                            onTap: _openPosterActions,
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.center,
+                            children: [
+                              Expanded(
+                                child: Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: ValueListenableBuilder<int>(
+                                    valueListenable: widget.probeTick,
+                                    builder: (context, _, _) =>
+                                        _buildAvailabilityBadge(),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              FloxPosterOverflowButton(
+                                onTap: _openPosterActions,
+                              ),
+                            ],
                           ),
                         ),
                         if (item.adult)
@@ -2902,6 +2975,7 @@ class _DiscoverUnifiedDetailModalState
 }
 
 class _DiscoverFilterPill extends StatefulWidget {
+  final FocusNode? focusNode;
   final bool autofocus;
   final IconData? icon;
   final String label;
@@ -2911,6 +2985,7 @@ class _DiscoverFilterPill extends StatefulWidget {
   final VoidCallback onTap;
 
   const _DiscoverFilterPill({
+    this.focusNode,
     this.autofocus = false,
     this.icon,
     required this.label,
@@ -2937,6 +3012,7 @@ class _DiscoverFilterPillState extends State<_DiscoverFilterPill> {
         onEnter: (_) => setState(() => _hovered = true),
         onExit: (_) => setState(() => _hovered = false),
         child: FloxTvFocusable(
+          focusNode: widget.focusNode,
           autofocus: widget.autofocus,
           ensureVisible: false,
           onFocusChange: (f) {

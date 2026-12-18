@@ -1,11 +1,11 @@
 {
   "app_name": "FLOX",
-  "version": "1.2.60",
-  "build_number": "89",
-  "buildNumber": 89,
+  "version": "1.2.61",
+  "build_number": "90",
+  "buildNumber": 90,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.60+89/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.60+89/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.60+89/app-release.apk",
-  "notes": "v1.2.60+89: Wave 23 SportsHub Filter Bar, 4-Tier Live/EPG/Rights Channel Ranking & Unstarted Cricket Score: Unified the Today/Tomorrow/This Week/Live Now/Region/League filter bar into a single Clip.none scrollable Row with explicit D-pad traversal, added ESPN geoBroadcasts parsing + tour-aware cricket rights + 4-tier EPG/broadcaster ranking with #1 auto-preview, and replaced misleading 0 with - / Yet to bat for unstarted cricket innings."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.61+90/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.61+90/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.61+90/app-release.apk",
+  "notes": "v1.2.61+90: Wave 24 Discover Header & Card Badge Cleanup: Collapsed the 4-row Discover header into 2 slim non-overlapping rows (Row 1: Menu clearance + Discover + single-line boxed dropdowns; Row 2: count + All / Playable / Refresh / Reset), separated card availability badge from the circular overflow button, eliminated the top-right 2026 fallback badge collision, and guarded Discover FocusNodes."
 }

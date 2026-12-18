@@ -13,6 +13,15 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.2.61',
+      title: 'Wave 24 Discover Slim 2-Row Header, Menu Clearance & Card Badge Separation',
+      changes: [
+        'Collapsed the 4-row Discover header into 2 slim non-overlapping rows: Row 1 (118px Menu clearance + Discover + single-line horizontal boxed dropdowns) and Row 2 (result count + All / Playable / Refresh / Reset)',
+        'Separated card availability badge and circular overflow button into a single top Row and removed redundant top-right fallback year badge so 2026 never overlaps the overflow icon',
+        'Added FocusNodes for Row 2 pills and guarded FocusNode.requestFocus() calls with mounted && context != null && canRequestFocus',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.2.60',
       title: 'Wave 23 SportsHub Filter Bar, 4-Tier Live/EPG/Rights Ranking & Unstarted Cricket Score',
       changes: [

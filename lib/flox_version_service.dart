@@ -60,10 +60,10 @@ class FloxVersionService {
   FloxVersionService._();
   static final FloxVersionService instance = FloxVersionService._();
 
-  static const String appVersion = '1.2.60';
-  static const String appBuildNumber = '89';
+  static const String appVersion = '1.2.61';
+  static const String appBuildNumber = '90';
   static const String defaultReleaseApkUrl =
-      'https://github.com/pksankeerth/flox/releases/download/v1.2.60+89/app-release.apk';
+      'https://github.com/pksankeerth/flox/releases/download/v1.2.61+90/app-release.apk';
 
   static String get _fallbackSemver {
     final latest = FloxChangelogData.releases.isNotEmpty
