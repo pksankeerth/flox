@@ -198,6 +198,8 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
   bool get isMenuOpen => FloxNavShell.instance.isMenuOpen;
   bool _openedSportsHubFromSettings = false;
   int _settingsInitialCategory = 0;
+  String? _discoverInitialGenreId;
+  Map<String, String> _genreBackdrops = const {};
   int heroIndex = 0;
 
   FloxProfile? _activeProfile;
@@ -262,6 +264,7 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
     });
     unawaited(FloxHomeLayoutStore.instance.load());
     unawaited(_loadHomeLiveChannels());
+    unawaited(_loadHomeGenreBackdrops());
     unawaited(FloxVersionService.instance.load(forceRefresh: kIsWeb));
     FloxProfileStorage.activeProfileNotifier.addListener(
       _onActiveProfileChanged,
@@ -454,6 +457,7 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
     setState(() {
       selectedMenuIndex = index;
       _focusedDrawerIndex = index;
+      if (index != 2) _discoverInitialGenreId = null;
       if (index != 4) _openedSportsHubFromSettings = false;
       if (index != 7) _settingsInitialCategory = 0;
     });
@@ -461,6 +465,21 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
       _registerHomeFocusAnchor();
       _focusFirstHomeItem();
     }
+  }
+
+  void _openDiscoverWithGenre(String genreId) {
+    if (selectedMenuIndex == 3) {
+      FloxPlayerService.instance.cancelPendingOpens();
+      unawaited(FloxPlayerService.instance.stop());
+    }
+    FloxNavShell.instance.setSelectedMenuIndex(2);
+    setState(() {
+      _discoverInitialGenreId = genreId;
+      selectedMenuIndex = 2;
+      _focusedDrawerIndex = 2;
+      _openedSportsHubFromSettings = false;
+      _settingsInitialCategory = 0;
+    });
   }
 
   Future<void> _initProfileAndCatalogs() async {
@@ -1125,6 +1144,7 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
         unawaited(_loadDynamicHeroSlides());
         unawaited(_loadTmdbSoapAndShowsRails());
         unawaited(_loadTmdbFreshAndComingSoonRails());
+        unawaited(_loadHomeGenreBackdrops());
       }
     } catch (err) {
       if (mounted) {
@@ -1134,6 +1154,22 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
         });
       }
     }
+  }
+
+  Future<void> _loadHomeGenreBackdrops() async {
+    final tmdbKey = FloxSettingsStore.tmdbApiKey.trim();
+    try {
+      final map = await FloxIptvIngestionService.fetchUniqueGenreBackdrops(
+        genreIdToTmdbMovieGenreId: {
+          for (final g in _kHomeBrowseGenres) g.id: g.tmdbMovieGenreId,
+        },
+        apiKeyOrToken: tmdbKey,
+      );
+      if (!mounted || map.isEmpty) return;
+      setState(() {
+        _genreBackdrops = map;
+      });
+    } catch (_) {}
   }
 
   Future<void> _loadTmdbFreshAndComingSoonRails() async {
@@ -1558,7 +1594,12 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
                 : selectedMenuIndex == 1
                     ? buildHomeCanvas()
                     : selectedMenuIndex == 2
-                        ? const FloxDiscoverScreen()
+                        ? FloxDiscoverScreen(
+                            key: ValueKey(
+                              'discover_${_discoverInitialGenreId ?? 'default'}',
+                            ),
+                            initialGenreId: _discoverInitialGenreId,
+                          )
                         : selectedMenuIndex == 3
                             ? FloxIptvScreen(
                                 onBackToChannels: () {
@@ -2690,7 +2731,8 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
           onHeaderReorderRequested: _openReorderHomeRowsDialog,
         );
       case 'genres':
-        return FloxGenresRailSection(
+        return _HomeBrowseByGenreRail(
+          backdropsByGenre: _genreBackdrops,
           firstCardFocusNode: isFirst ? _firstCatalogCardNode : _genresFirstNode,
           onMoveLeftFromFirst: _openMenuDrawer,
           onMoveUp: upCb,
@@ -2700,6 +2742,7 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
             _activeHomeItemIndex = idx;
           },
           onHeaderReorderRequested: _openReorderHomeRowsDialog,
+          onSelectGenre: _openDiscoverWithGenre,
         );
       default:
         return const SizedBox.shrink();
@@ -4891,6 +4934,499 @@ class _HomeChannelLogoImageState extends State<_HomeChannelLogoImage> {
           Icons.live_tv_rounded,
           size: 22,
           color: Color(0xFF38BDF8),
+        );
+      },
+    );
+  }
+}
+
+class _HomeGenreCardSpec {
+  final String id;
+  final String label;
+  final int tmdbMovieGenreId;
+  final IconData icon;
+  final Color accentColor;
+
+  const _HomeGenreCardSpec({
+    required this.id,
+    required this.label,
+    required this.tmdbMovieGenreId,
+    required this.icon,
+    required this.accentColor,
+  });
+}
+
+const List<_HomeGenreCardSpec> _kHomeBrowseGenres = [
+  _HomeGenreCardSpec(
+    id: 'action',
+    label: 'Action',
+    tmdbMovieGenreId: 28,
+    icon: Icons.local_fire_department_rounded,
+    accentColor: Color(0xFFF43F5E),
+  ),
+  _HomeGenreCardSpec(
+    id: 'scifi',
+    label: 'Sci-Fi',
+    tmdbMovieGenreId: 878,
+    icon: Icons.rocket_launch_rounded,
+    accentColor: Color(0xFF38BDF8),
+  ),
+  _HomeGenreCardSpec(
+    id: 'horror',
+    label: 'Horror',
+    tmdbMovieGenreId: 27,
+    icon: Icons.dark_mode_rounded,
+    accentColor: Color(0xFFDC2626),
+  ),
+  _HomeGenreCardSpec(
+    id: 'thriller',
+    label: 'Thriller',
+    tmdbMovieGenreId: 53,
+    icon: Icons.bolt_rounded,
+    accentColor: Color(0xFFEF4444),
+  ),
+  _HomeGenreCardSpec(
+    id: 'drama',
+    label: 'Drama',
+    tmdbMovieGenreId: 18,
+    icon: Icons.theater_comedy_rounded,
+    accentColor: Color(0xFFA855F7),
+  ),
+  _HomeGenreCardSpec(
+    id: 'romance',
+    label: 'Romance',
+    tmdbMovieGenreId: 10749,
+    icon: Icons.favorite_rounded,
+    accentColor: Color(0xFFFB7185),
+  ),
+  _HomeGenreCardSpec(
+    id: 'comedy',
+    label: 'Comedy',
+    tmdbMovieGenreId: 35,
+    icon: Icons.sentiment_very_satisfied_rounded,
+    accentColor: Color(0xFFFBBF24),
+  ),
+  _HomeGenreCardSpec(
+    id: 'crime',
+    label: 'Crime',
+    tmdbMovieGenreId: 80,
+    icon: Icons.policy_rounded,
+    accentColor: Color(0xFFF97316),
+  ),
+  _HomeGenreCardSpec(
+    id: 'animation',
+    label: 'Animation',
+    tmdbMovieGenreId: 16,
+    icon: Icons.auto_awesome_rounded,
+    accentColor: Color(0xFF34D399),
+  ),
+  _HomeGenreCardSpec(
+    id: 'family',
+    label: 'Family',
+    tmdbMovieGenreId: 10751,
+    icon: Icons.family_restroom_rounded,
+    accentColor: Color(0xFF22D3EE),
+  ),
+  _HomeGenreCardSpec(
+    id: 'documentary',
+    label: 'Documentary',
+    tmdbMovieGenreId: 99,
+    icon: Icons.public_rounded,
+    accentColor: Color(0xFF60A5FA),
+  ),
+  _HomeGenreCardSpec(
+    id: 'war',
+    label: 'War',
+    tmdbMovieGenreId: 10752,
+    icon: Icons.shield_rounded,
+    accentColor: Color(0xFF94A3B8),
+  ),
+  _HomeGenreCardSpec(
+    id: 'western',
+    label: 'Western',
+    tmdbMovieGenreId: 37,
+    icon: Icons.landscape_rounded,
+    accentColor: Color(0xFFD97706),
+  ),
+];
+
+class _HomeBrowseByGenreRail extends StatefulWidget {
+  final Map<String, String> backdropsByGenre;
+  final FocusNode? firstCardFocusNode;
+  final VoidCallback? onMoveLeftFromFirst;
+  final VoidCallback? onMoveUp;
+  final VoidCallback? onMoveDown;
+  final ValueChanged<int>? onItemFocused;
+  final VoidCallback? onHeaderReorderRequested;
+  final ValueChanged<String> onSelectGenre;
+
+  const _HomeBrowseByGenreRail({
+    required this.backdropsByGenre,
+    this.firstCardFocusNode,
+    this.onMoveLeftFromFirst,
+    this.onMoveUp,
+    this.onMoveDown,
+    this.onItemFocused,
+    this.onHeaderReorderRequested,
+    required this.onSelectGenre,
+  });
+
+  @override
+  State<_HomeBrowseByGenreRail> createState() => _HomeBrowseByGenreRailState();
+}
+
+class _HomeBrowseByGenreRailState extends State<_HomeBrowseByGenreRail> {
+  static const Color _cyanFocus = Color(0xFF00E5FF);
+  String? _movingGenreId;
+  final Map<String, FocusNode> _tileNodes = {};
+
+  @override
+  void dispose() {
+    for (final n in _tileNodes.values) {
+      if (n != widget.firstCardFocusNode) n.dispose();
+    }
+    _tileNodes.clear();
+    super.dispose();
+  }
+
+  List<_HomeGenreCardSpec> _orderedGenres() {
+    final savedIds = FloxHomeLayoutStore.instance.genreOrder;
+    if (savedIds.isEmpty) return _kHomeBrowseGenres;
+    final byId = {for (final g in _kHomeBrowseGenres) g.id: g};
+    final out = <_HomeGenreCardSpec>[];
+    for (final id in savedIds) {
+      final g = byId.remove(id);
+      if (g != null) out.add(g);
+    }
+    out.addAll(byId.values);
+    return out;
+  }
+
+  Future<void> _swapMoving(int delta) async {
+    final movingId = _movingGenreId;
+    if (movingId == null) return;
+    final list = List<_HomeGenreCardSpec>.from(_orderedGenres());
+    final idx = list.indexWhere((g) => g.id == movingId);
+    if (idx < 0) return;
+    final nextIdx = (idx + delta).clamp(0, list.length - 1);
+    if (nextIdx == idx) return;
+    final item = list.removeAt(idx);
+    list.insert(nextIdx, item);
+    await FloxHomeLayoutStore.instance.setGenreOrder(
+      list.map((g) => g.id).toList(),
+    );
+    if (!mounted) return;
+    setState(() {});
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final node = _tileNodes[movingId];
+      if (mounted &&
+          node != null &&
+          node.context != null &&
+          node.canRequestFocus) {
+        node.requestFocus();
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: FloxHomeLayoutStore.instance,
+      builder: (context, _) {
+        final genres = _orderedGenres();
+        final isMovingAny = _movingGenreId != null;
+
+        return Padding(
+          padding: const EdgeInsets.only(top: 18),
+          child: FocusTraversalGroup(
+            policy: OrderedTraversalPolicy(),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 44),
+                  child: Row(
+                    children: [
+                      GestureDetector(
+                        onLongPress: widget.onHeaderReorderRequested,
+                        child: const Text(
+                          'Browse By Genre',
+                          style: TextStyle(
+                            fontSize: FloxTypography.sectionHeaderSize,
+                            fontWeight: FontWeight.w800,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                      if (isMovingAny) ...[
+                        const SizedBox(width: 12),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF59E0B)
+                                .withValues(alpha: 0.18),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: const Color(0xFFF59E0B),
+                            ),
+                          ),
+                          child: const Text(
+                            '◄ MOVE MODE ► Press Left/Right to move • Select to place',
+                            style: TextStyle(
+                              color: Color(0xFFFDE68A),
+                              fontSize: FloxTypography.badgeSize,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                      ] else ...[
+                        const SizedBox(width: 10),
+                        Text(
+                          'Hold Select to reorder',
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.36),
+                            fontSize: FloxTypography.badgeSize,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 6),
+                SizedBox(
+                  height: 154,
+                  child: ListView.separated(
+                    clipBehavior: Clip.none,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 44,
+                      vertical: 14,
+                    ),
+                    scrollDirection: Axis.horizontal,
+                    itemCount: genres.length,
+                    separatorBuilder: (_, _) => const SizedBox(width: 14),
+                    itemBuilder: (context, index) {
+                      final genre = genres[index];
+                      final backdropUrl =
+                          widget.backdropsByGenre[genre.id] ?? '';
+                      final isMovingThis = _movingGenreId == genre.id;
+                      final node =
+                          index == 0 && widget.firstCardFocusNode != null
+                              ? widget.firstCardFocusNode!
+                              : _tileNodes.putIfAbsent(
+                                  genre.id,
+                                  () => FocusNode(
+                                    debugLabel: 'home_genre_${genre.id}',
+                                  ),
+                                );
+
+                      return FloxTvFocusable(
+                        focusNode: node,
+                        borderRadius: BorderRadius.circular(14),
+                        scaleOnFocus: isMovingThis ? 1.09 : 1.07,
+                        onFocusChange: (f) {
+                          if (f) widget.onItemFocused?.call(index);
+                        },
+                        onLongPress: () => setState(() {
+                          _movingGenreId = isMovingThis ? null : genre.id;
+                        }),
+                        onKeyEvent: (_, event) {
+                          if (event is! KeyDownEvent &&
+                              event is! KeyRepeatEvent) {
+                            return KeyEventResult.ignored;
+                          }
+                          if (isTvBackKey(event.logicalKey) && isMovingThis) {
+                            setState(() => _movingGenreId = null);
+                            return KeyEventResult.handled;
+                          }
+                          if (event.logicalKey ==
+                              LogicalKeyboardKey.arrowLeft) {
+                            if (isMovingThis) {
+                              unawaited(_swapMoving(-1));
+                              return KeyEventResult.handled;
+                            }
+                            if (index == 0 &&
+                                widget.onMoveLeftFromFirst != null) {
+                              widget.onMoveLeftFromFirst!();
+                              return KeyEventResult.handled;
+                            }
+                          }
+                          if (event.logicalKey ==
+                                  LogicalKeyboardKey.arrowRight &&
+                              isMovingThis) {
+                            unawaited(_swapMoving(1));
+                            return KeyEventResult.handled;
+                          }
+                          if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
+                            if (isMovingThis) return KeyEventResult.handled;
+                            if (widget.onMoveUp != null) {
+                              widget.onMoveUp!();
+                              return KeyEventResult.handled;
+                            }
+                          }
+                          if (event.logicalKey ==
+                              LogicalKeyboardKey.arrowDown) {
+                            if (isMovingThis) return KeyEventResult.handled;
+                            if (widget.onMoveDown != null) {
+                              widget.onMoveDown!();
+                              return KeyEventResult.handled;
+                            }
+                          }
+                          return KeyEventResult.ignored;
+                        },
+                        onTap: () {
+                          if (isMovingThis) {
+                            setState(() => _movingGenreId = null);
+                            return;
+                          }
+                          widget.onSelectGenre(genre.id);
+                        },
+                        builder: (_, focused) {
+                          final borderColor = isMovingThis
+                              ? const Color(0xFFF59E0B)
+                              : (focused
+                                  ? _cyanFocus
+                                  : const Color(0xFF262A36));
+                          final fallbackTile = Container(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                                colors: [
+                                  genre.accentColor.withValues(alpha: 0.45),
+                                  const Color(0xFF141824),
+                                  const Color(0xFF090B10),
+                                ],
+                              ),
+                            ),
+                          );
+
+                          return SizedBox(
+                            width: 224,
+                            child: AspectRatio(
+                              aspectRatio: 16 / 9,
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 120),
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(
+                                    color: borderColor,
+                                    width: (focused || isMovingThis) ? 2.5 : 1.2,
+                                  ),
+                                  boxShadow: (focused || isMovingThis)
+                                      ? [
+                                          BoxShadow(
+                                            color: (isMovingThis
+                                                    ? const Color(0xFFF59E0B)
+                                                    : _cyanFocus)
+                                                .withValues(alpha: 0.48),
+                                            blurRadius: 18,
+                                            spreadRadius: 1.5,
+                                          ),
+                                        ]
+                                      : null,
+                                ),
+                                child: ClipRRect(
+                                  borderRadius: BorderRadius.circular(12),
+                                  child: Stack(
+                                    fit: StackFit.expand,
+                                    children: [
+                                      if (backdropUrl.isNotEmpty)
+                                        FloxBannerArtwork(
+                                          primaryUrl: backdropUrl,
+                                          fit: BoxFit.cover,
+                                          cacheWidth: 520,
+                                          emptyFallback: fallbackTile,
+                                        )
+                                      else
+                                        fallbackTile,
+                                      Container(
+                                        decoration: const BoxDecoration(
+                                          gradient: LinearGradient(
+                                            begin: Alignment.topCenter,
+                                            end: Alignment.bottomCenter,
+                                            stops: [0.0, 0.45, 1.0],
+                                            colors: [
+                                              Color(0x28090B10),
+                                              Color(0x66090B10),
+                                              Color(0xE8090B10),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                      Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 14,
+                                          vertical: 12,
+                                        ),
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.spaceBetween,
+                                          children: [
+                                            Container(
+                                              padding: const EdgeInsets.all(6),
+                                              decoration: BoxDecoration(
+                                                color: const Color(0xB8090B10),
+                                                borderRadius:
+                                                    BorderRadius.circular(8),
+                                                border: Border.all(
+                                                  color: focused
+                                                      ? _cyanFocus.withValues(
+                                                          alpha: 0.7,
+                                                        )
+                                                      : Colors.white.withValues(
+                                                          alpha: 0.16,
+                                                        ),
+                                                ),
+                                              ),
+                                              child: Icon(
+                                                genre.icon,
+                                                size: 16,
+                                                color: focused
+                                                    ? _cyanFocus
+                                                    : Colors.white,
+                                              ),
+                                            ),
+                                            Text(
+                                              genre.label,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                color: Colors.white,
+                                                fontSize: 16,
+                                                fontWeight: FontWeight.w800,
+                                                letterSpacing: 0.2,
+                                                shadows: [
+                                                  Shadow(
+                                                    color: Color(0xDD000000),
+                                                    blurRadius: 8,
+                                                    offset: Offset(0, 1),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          );
+                        },
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
         );
       },
     );

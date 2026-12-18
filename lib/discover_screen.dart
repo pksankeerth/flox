@@ -260,7 +260,12 @@ class _DiscoverTitleItem {
 }
 
 class FloxDiscoverScreen extends StatefulWidget {
-  const FloxDiscoverScreen({super.key});
+  final String? initialGenreId;
+
+  const FloxDiscoverScreen({
+    super.key,
+    this.initialGenreId,
+  });
 
   @override
   State<FloxDiscoverScreen> createState() => _FloxDiscoverScreenState();
@@ -549,6 +554,24 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
         .addListener(_onParentalChanged);
     unawaited(FloxWatchProviderCatalog.ensureProviderLogosLoaded());
     _mainScrollCtrl.addListener(_onMainScroll);
+    final rawInitialGenre = widget.initialGenreId?.trim();
+    if (rawInitialGenre != null && rawInitialGenre.isNotEmpty) {
+      final norm =
+          rawInitialGenre.toLowerCase().replaceAll(RegExp(r'[\s_-]+'), '');
+      for (final g in _genreOptions) {
+        final gIdNorm = g.id.toLowerCase().replaceAll(RegExp(r'[\s_-]+'), '');
+        final gLabelNorm =
+            g.label.toLowerCase().replaceAll(RegExp(r'[\s_-]+'), '');
+        if (gIdNorm == norm || gLabelNorm == norm) {
+          if (!g.includeAdult ||
+              ParentalControlService.instance.isAdultUnlocked) {
+            _selectedGenre = g;
+            _freshGlobalMode = false;
+          }
+          break;
+        }
+      }
+    }
     _bootstrap();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted &&

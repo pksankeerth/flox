@@ -13,6 +13,15 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.2.63',
+      title: 'Wave 26 Home Browse By Genre 16:9 Backdrops & Discover Deep-Link',
+      changes: [
+        'Added deduplicated TMDB w780 genre backdrop fetcher in FloxIptvIngestionService with SharedPreferences 7-day TTL caching and graceful dark gradient fallback',
+        'Upgraded Home Browse By Genre row to 16:9 landscape FloxBannerArtwork cards with dark scrims, crisp white genre titles, and soft cyan outer focus glow',
+        'Wired direct OK/tap navigation from Home genre cards into Discover pre-filtered to that exact genre',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.2.62',
       title: 'Wave 25 Fresh Global & 90-Day Coming Soon on Home and Discover',
       changes: [

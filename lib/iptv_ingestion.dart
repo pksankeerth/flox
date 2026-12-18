@@ -1734,6 +1734,167 @@ class FloxIptvIngestionService {
     }
   }
 
+  static const String _genreBackdropCacheKey = 'flox_tmdb_genre_backdrops_v1';
+  static const String _genreBackdropCacheTsKey =
+      'flox_tmdb_genre_backdrops_ts_v1';
+  static const Duration _genreBackdropCacheTtl = Duration(days: 7);
+
+  static bool _isValidTmdbPath(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty || !trimmed.startsWith('/')) return false;
+    final lower = trimmed.toLowerCase();
+    return lower != 'null' && lower != 'n/a' && lower != 'undefined';
+  }
+
+  /// Fetches unique `w780` TMDB movie backdrop URLs for each genre ID in
+  /// [genreIdToTmdbMovieGenreId], deduplicating movie IDs and backdrop URLs
+  /// across all genres and caching the result in `SharedPreferences` (7-day TTL).
+  static Future<Map<String, String>> fetchUniqueGenreBackdrops({
+    required Map<String, int> genreIdToTmdbMovieGenreId,
+    required String apiKeyOrToken,
+    bool forceRefresh = false,
+  }) async {
+    if (genreIdToTmdbMovieGenreId.isEmpty) return const {};
+
+    final cachedByGenre = <String, ({String movieId, String backdropUrl})>{};
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final rawJson = prefs.getString(_genreBackdropCacheKey);
+      final tsMs = prefs.getInt(_genreBackdropCacheTsKey) ?? 0;
+      if (rawJson != null && rawJson.isNotEmpty) {
+        final decoded = jsonDecode(rawJson);
+        if (decoded is Map) {
+          for (final entry in decoded.entries) {
+            final genreId = entry.key.toString();
+            final val = entry.value;
+            if (val is Map) {
+              final movieId = (val['movieId'] ?? '').toString().trim();
+              final url = (val['backdropUrl'] ?? '').toString().trim();
+              if (movieId.isNotEmpty && url.isNotEmpty) {
+                cachedByGenre[genreId] = (movieId: movieId, backdropUrl: url);
+              }
+            }
+          }
+        }
+      }
+
+      final ageMs = DateTime.now().millisecondsSinceEpoch - tsMs;
+      final cacheFresh = tsMs > 0 &&
+          ageMs >= 0 &&
+          ageMs < _genreBackdropCacheTtl.inMilliseconds;
+
+      final cachedUniqueMovieIds = <String>{};
+      final allPresentAndUnique = genreIdToTmdbMovieGenreId.keys.every((gid) {
+        final item = cachedByGenre[gid];
+        return item != null && cachedUniqueMovieIds.add(item.movieId);
+      });
+
+      if (!forceRefresh && cacheFresh && allPresentAndUnique) {
+        return {
+          for (final gid in genreIdToTmdbMovieGenreId.keys)
+            gid: cachedByGenre[gid]!.backdropUrl,
+        };
+      }
+    } catch (_) {}
+
+    final trimmedKey = apiKeyOrToken.trim();
+    if (trimmedKey.isEmpty) {
+      return {
+        for (final entry in cachedByGenre.entries)
+          if (genreIdToTmdbMovieGenreId.containsKey(entry.key))
+            entry.key: entry.value.backdropUrl,
+      };
+    }
+
+    final candidatesByGenre =
+        <String, List<({String movieId, String backdropUrl})>>{};
+    await Future.wait(
+      genreIdToTmdbMovieGenreId.entries.map((entry) async {
+        final genreId = entry.key;
+        final tmdbGenreId = entry.value;
+        try {
+          final resp = await getTmdb(
+            '/3/discover/movie',
+            queryParameters: {
+              'include_adult': 'false',
+              'include_video': 'false',
+              'sort_by': 'popularity.desc',
+              'with_genres': '$tmdbGenreId',
+              'language': 'en-US',
+              'page': '1',
+            },
+            apiKeyOrToken: trimmedKey,
+          );
+          if (resp.statusCode != 200) return;
+          final decoded =
+              jsonDecode(utf8.decode(resp.bodyBytes, allowMalformed: true));
+          if (decoded is! Map || decoded['results'] is! List) return;
+          final list = <({String movieId, String backdropUrl})>[];
+          for (final raw in decoded['results'] as List) {
+            if (raw is! Map) continue;
+            final movieId = (raw['id'] ?? '').toString().trim();
+            final backdropPath = (raw['backdrop_path'] ?? '').toString().trim();
+            if (movieId.isEmpty || !_isValidTmdbPath(backdropPath)) continue;
+            list.add((
+              movieId: movieId,
+              backdropUrl: 'https://image.tmdb.org/t/p/w780$backdropPath',
+            ));
+          }
+          candidatesByGenre[genreId] = list;
+        } catch (_) {}
+      }),
+    );
+
+    final usedMovieIds = <String>{};
+    final usedUrls = <String>{};
+    final selected = <String, ({String movieId, String backdropUrl})>{};
+
+    for (final genreId in genreIdToTmdbMovieGenreId.keys) {
+      final candidates = candidatesByGenre[genreId] ?? const [];
+      for (final c in candidates) {
+        if (!usedMovieIds.contains(c.movieId) &&
+            !usedUrls.contains(c.backdropUrl)) {
+          usedMovieIds.add(c.movieId);
+          usedUrls.add(c.backdropUrl);
+          selected[genreId] = c;
+          break;
+        }
+      }
+      if (!selected.containsKey(genreId)) {
+        final cached = cachedByGenre[genreId];
+        if (cached != null &&
+            !usedMovieIds.contains(cached.movieId) &&
+            !usedUrls.contains(cached.backdropUrl)) {
+          usedMovieIds.add(cached.movieId);
+          usedUrls.add(cached.backdropUrl);
+          selected[genreId] = cached;
+        }
+      }
+    }
+
+    if (selected.isNotEmpty) {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        final encoded = jsonEncode({
+          for (final e in selected.entries)
+            e.key: {
+              'movieId': e.value.movieId,
+              'backdropUrl': e.value.backdropUrl,
+            },
+        });
+        await prefs.setString(_genreBackdropCacheKey, encoded);
+        await prefs.setInt(
+          _genreBackdropCacheTsKey,
+          DateTime.now().millisecondsSinceEpoch,
+        );
+      } catch (_) {}
+    }
+
+    return {
+      for (final e in selected.entries) e.key: e.value.backdropUrl,
+    };
+  }
+
   static String _decodeUserInfoSafe(String rawUserInfo) {
     final colonIdx = rawUserInfo.indexOf(':');
     if (colonIdx < 0) {

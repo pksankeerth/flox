@@ -1,11 +1,11 @@
 {
   "app_name": "FLOX",
-  "version": "1.2.62",
-  "build_number": "91",
-  "buildNumber": 91,
+  "version": "1.2.63",
+  "build_number": "92",
+  "buildNumber": 92,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.62+91/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.62+91/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.62+91/app-release.apk",
-  "notes": "v1.2.62+91: Wave 25 Fresh Global & 90-Day Coming Soon: Added dynamic TMDB Discover endpoints (Fresh Global Movies/Series & 90-day Coming Soon Movies/Series) with api.tmdb.org fallback, null-poster filtering, and canonical movie/tv deduplication; added 4 new rows on Home with Coming Soon countdown badges (Tomorrow / In Xd / Mon DD) and Releases dates; and added a compact Fresh Global toggle pill to Discover Row 2."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.63+92/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.63+92/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.63+92/app-release.apk",
+  "notes": "v1.2.63+92: Wave 26 Home Browse By Genre Backdrops: Upgraded Home Browse By Genre row to 16:9 w780 TMDB backdrop cards with dark gradient scrims, crisp white genre titles, soft cyan outer focus glow, deduplicated SharedPreferences-cached movie backdrops (7-day TTL), and direct click-through to Discover pre-filtered to that genre."
 }
