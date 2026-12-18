@@ -403,7 +403,10 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
     if (!_initialFocusRequested && _channels.isNotEmpty && _drawerStep == 0) {
       _initialFocusRequested = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _drawerStep == 0 && _firstChannelFocus.canRequestFocus) {
+        if (mounted &&
+            _drawerStep == 0 &&
+            _firstChannelFocus.context != null &&
+            _firstChannelFocus.canRequestFocus) {
           _firstChannelFocus.requestFocus();
         }
       });
@@ -602,7 +605,7 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
 
   void _deferFocus(FocusNode node) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && node.canRequestFocus) {
+      if (mounted && node.context != null && node.canRequestFocus) {
         node.requestFocus();
       }
     });

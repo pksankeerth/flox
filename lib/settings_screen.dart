@@ -3225,6 +3225,20 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
           ),
           const SizedBox(height: 6),
           ValueListenableBuilder<int>(
+            valueListenable: FloxPlayerService.instance.vodStallCount,
+            builder: (context, _, _) => Text(
+              'Last VOD Stalls: ${FloxPlayerService.instance.lastVodStallsSummary}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: Colors.white.withValues(alpha: 0.55),
+                fontSize: 11.5,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
+          const SizedBox(height: 6),
+          ValueListenableBuilder<int>(
             valueListenable: FloxArtworkDiagnostics.revision,
             builder: (context, _, _) => Row(
               children: [

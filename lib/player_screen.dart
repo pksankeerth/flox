@@ -166,7 +166,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
   bool _upNextTriggered = false;
   bool _exiting = false;
   bool _appInBackground = false;
-  String _clockText = '';
+  final ValueNotifier<String> _clockNotifier = ValueNotifier<String>('');
   int? _resumePromptMs;
   bool _resumePromptResolved = false;
   int _openGeneration = 0;
@@ -453,6 +453,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
     _resumeFocusScopeNode.dispose();
     _resumeBtnFocusNode.dispose();
     _dismissBtnFocusNode.dispose();
+    _clockNotifier.dispose();
     super.dispose();
   }
 
@@ -460,9 +461,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
     final now = DateTime.now();
     final hh = now.hour.toString().padLeft(2, '0');
     final mm = now.minute.toString().padLeft(2, '0');
-    if (mounted) {
-      setState(() => _clockText = '$hh:$mm');
-    }
+    _clockNotifier.value = '$hh:$mm';
   }
 
   FocusNode get _firstUtilityFocusNode {
@@ -795,6 +794,9 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
       final threshold =
           isLiveTarget ? _liveStallThresholdTicks : _vodStallThresholdTicks;
       if (_frozenWatchdogTicks >= threshold) {
+        if (!isLiveTarget) {
+          _player.recordVodStall('watchdog_triggered');
+        }
         final reason = isLiveTarget
             ? 'Live stream stalled for 18s'
             : 'Playback stalled for 12s';
@@ -2545,12 +2547,15 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
                           color: Colors.black.withValues(alpha: 0.45),
                           borderRadius: BorderRadius.circular(8),
                         ),
-                        child: Text(
-                          _clockText,
-                          style: TextStyle(
-                            color: Colors.white.withValues(alpha: 0.85),
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
+                        child: ValueListenableBuilder<String>(
+                          valueListenable: _clockNotifier,
+                          builder: (_, clockText, __) => Text(
+                            clockText,
+                            style: TextStyle(
+                              color: Colors.white.withValues(alpha: 0.85),
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
                         ),
                       ),

@@ -13,6 +13,16 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.2.58',
+      title: 'Wave 20.1 Player/IPTV Privacy Curtain Completion, Clock Isolation & VOD Stall Diagnostics',
+      changes: [
+        'Isolated FloxPlayerScreen clock updates into a leaf ValueListenableBuilder so periodic clock ticks never rebuild the video surface tree',
+        'Guarded FocusNode.requestFocus() calls in FloxIptvScreen with mounted && context != null && canRequestFocus checks',
+        'Added in-memory VOD stall counter in FloxPlayerService tracking >= 400ms buffering pauses and watchdog_triggered events per VOD session',
+        'Added compact read-only Last VOD Stalls diagnostic line alongside Last Exit Reason and Artwork Health in Settings -> About',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.2.57',
       title: 'Wave 21 Cross-Screen Artwork Reliability, TMDB Mirror & Bounded Image Cache',
       changes: [

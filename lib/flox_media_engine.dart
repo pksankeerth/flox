@@ -184,6 +184,11 @@ class FloxPlayerService {
   final ValueNotifier<String> activeChannelId = ValueNotifier<String>('');
   final ValueNotifier<int> sessionGeneration = ValueNotifier<int>(0);
   final ValueNotifier<bool> firstFrameRendered = ValueNotifier<bool>(false);
+  final ValueNotifier<int> vodStallCount = ValueNotifier<int>(0);
+  final ValueNotifier<String> lastVodStallReason = ValueNotifier<String>('none');
+  DateTime? _vodBufferingStartedAt;
+  int _lastVodSessionStalls = 0;
+  String _lastVodSessionReason = 'none';
 
   // Web & Desktop handles when not using Android native ExoPlayer bridge.
   flox_io.FloxWebStreamHandle? _webHandle;
@@ -230,6 +235,35 @@ class FloxPlayerService {
   int get currentGeneration => _sessionGeneration;
   bool get isSessionActive =>
       !_isStopping && !_isReleased && _activeRawUrl.isNotEmpty;
+
+  String get lastVodStallsSummary {
+    final count = vodStallCount.value > 0 ? vodStallCount.value : _lastVodSessionStalls;
+    final reason = vodStallCount.value > 0 ? lastVodStallReason.value : _lastVodSessionReason;
+    if (count == 0) return '0 stalls (Clean)';
+    return '$count stalls (Last: $reason)';
+  }
+
+  void recordVodStall(String reason) {
+    if (_isLiveStream) return;
+    vodStallCount.value = vodStallCount.value + 1;
+    lastVodStallReason.value = reason;
+    _lastVodSessionStalls = vodStallCount.value;
+    _lastVodSessionReason = reason;
+  }
+
+  void _trackVodBufferingTransition(bool buffering) {
+    if (_isLiveStream || !firstFrameRendered.value) return;
+    if (buffering) {
+      _vodBufferingStartedAt ??= DateTime.now();
+    } else if (_vodBufferingStartedAt != null) {
+      final elapsedMs =
+          DateTime.now().difference(_vodBufferingStartedAt!).inMilliseconds;
+      _vodBufferingStartedAt = null;
+      if (elapsedMs >= 400) {
+        recordVodStall('buffering');
+      }
+    }
+  }
 
   static const String _prefBreadcrumbKey = 'flox_last_playback_breadcrumb';
 
@@ -358,6 +392,7 @@ class FloxPlayerService {
         bufferedPosition.value = Duration(milliseconds: bufMs < 0 ? 0 : bufMs);
         isPlaying.value = playing;
         isBuffering.value = buffering;
+        _trackVodBufferingTransition(buffering);
         playbackSpeed.value = spd;
         if (w > 0 && h > 0) {
           videoSize.value = Size(w, h);
@@ -477,6 +512,13 @@ class FloxPlayerService {
     final effectiveLive = profile != null
         ? profile == FloxPlaybackProfile.liveIptv
         : isLive;
+    _vodBufferingStartedAt = null;
+    if (!effectiveLive) {
+      vodStallCount.value = 0;
+      lastVodStallReason.value = 'none';
+      _lastVodSessionStalls = 0;
+      _lastVodSessionReason = 'none';
+    }
 
     return _serialize<FloxMediaOpenResult>(() async {
       if (token != _openToken || gen != _sessionGeneration) {
@@ -610,6 +652,7 @@ class FloxPlayerService {
         handle.onBufferingChanged = (buf) {
           if (gen != _sessionGeneration || _isStopping) return;
           isBuffering.value = buf;
+          _trackVodBufferingTransition(buf);
         };
         handle.onProgressChanged = (pos, dur) {
           if (gen != _sessionGeneration || _isStopping) return;
@@ -679,6 +722,7 @@ class FloxPlayerService {
         final v = ctrl.value;
         isPlaying.value = v.isPlaying;
         isBuffering.value = v.isBuffering;
+        _trackVodBufferingTransition(v.isBuffering);
         position.value = v.position;
         duration.value = v.duration;
         if (v.size.width > 0 && v.size.height > 0) {

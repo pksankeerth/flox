@@ -1,11 +1,11 @@
 {
   "app_name": "FLOX",
-  "version": "1.2.57",
-  "build_number": "86",
-  "buildNumber": 86,
+  "version": "1.2.58",
+  "build_number": "87",
+  "buildNumber": 87,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.57+86/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.57+86/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.57+86/app-release.apk",
-  "notes": "v1.2.57+86: Wave 21 Cross-Screen Artwork Reliability Fix: Unified poster, banner/backdrop, and cast/crew URL normalization & fallback chains (TMDB -> Metahub -> blurred poster -> dark gradient), added api.tmdb.org mirror fallback in FloxIptvIngestionService, capped PaintingBinding.instance.imageCache to 150 items / 50MB in main.dart, routed Home/Discover/Details/Movies/Series/VOD artwork through shared helpers, and added Artwork Health + Clear Image Cache in Settings -> About."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.58+87/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.58+87/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.58+87/app-release.apk",
+  "notes": "v1.2.58+87: Wave 20.1 Player/IPTV Privacy Curtain Completion, Clock Isolation & VOD Stall Diagnostics: Isolated player clock updates from full-screen rebuilds via ValueNotifier, guarded FocusNode.requestFocus() with context checks in Player & IPTV screens, added in-memory VOD stall counter (>= 400ms pauses + watchdog_triggered) in FloxPlayerService, and surfaced Last VOD Stalls in Settings -> About."
 }
