@@ -598,7 +598,12 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
       ),
     );
 
-    if (saved == null || !mounted) return;
+    if (!mounted) return;
+    if (saved == null) {
+      // Reload in case the profile was deleted inside FloxEditProfileScreen.
+      await _loadProfilesFromStorage();
+      return;
+    }
     if (index != null) {
       final next = [
         for (int i = 0; i < profiles.length; i++)
@@ -1422,6 +1427,9 @@ class _FloxEditProfileScreenState extends State<FloxEditProfileScreen> {
   late Map<String, bool> _abilities;
   late List<String> _allowedAddons;
   late List<String> _allowedConnections;
+  bool _canDelete = false;
+  String? _deleteDisabledReason;
+  List<FloxProfile> _allProfiles = const [];
 
   @override
   void initState() {
@@ -1440,11 +1448,114 @@ class _FloxEditProfileScreenState extends State<FloxEditProfileScreen> {
     _allowedConnections = _draft.allowedConnectionIds.isNotEmpty
         ? List<String>.from(_draft.allowedConnectionIds)
         : FloxSettingsStore.connections.map((c) => c.id).toList();
+    if (!widget.isNew) {
+      unawaited(_loadDeleteEligibility());
+    }
+  }
+
+  Future<void> _loadDeleteEligibility() async {
+    final all = await FloxProfileStorage.loadProfiles();
+    if (!mounted) return;
+    final adminCount = all.where((p) => p.role == ProfileRole.admin).length;
+    bool canDel = true;
+    String? reason;
+    if (all.length <= 1) {
+      canDel = false;
+      reason = 'Cannot delete the only profile';
+    } else if (widget.profile.role == ProfileRole.admin && adminCount <= 1) {
+      canDel = false;
+      reason = 'Cannot delete the sole Admin profile';
+    }
+    setState(() {
+      _allProfiles = all;
+      _canDelete = canDel;
+      _deleteDisabledReason = reason;
+    });
+  }
+
+  Future<void> _handleDeleteProfile() async {
+    if (widget.isNew || !_canDelete) return;
+
+    // PIN verification: target profile PIN first, or configured Admin PIN for Admin profiles.
+    FloxProfile? pinTarget;
+    if (widget.profile.hasPin) {
+      pinTarget = widget.profile;
+    } else if (widget.profile.role == ProfileRole.admin) {
+      for (final p in _allProfiles) {
+        if (p.role == ProfileRole.admin && p.hasPin) {
+          pinTarget = p;
+          break;
+        }
+      }
+    }
+    if (pinTarget != null) {
+      final verified = await showDialog<bool>(
+        context: context,
+        builder: (_) => _PinPromptDialog(profile: pinTarget!),
+      );
+      if (verified != true || !mounted) return;
+    }
+
+    final confirmed = await showFloxDialogWithFocusRestore<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF0E131D),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(
+            color: const Color(0xFFEF4444).withValues(alpha: 0.7),
+          ),
+        ),
+        title: const Text(
+          'Delete Profile?',
+          style: TextStyle(
+            color: Colors.white,
+            fontSize: FloxTypography.sectionHeaderSize,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        content: Text(
+          'Permanently delete "${widget.profile.name}"? It will be removed from this device and Cloud Vault.',
+          style: const TextStyle(
+            color: Colors.white70,
+            fontSize: FloxTypography.bodyTitleSize,
+          ),
+        ),
+        actions: [
+          TextButton(
+            autofocus: true,
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text(
+              'Cancel',
+              style: TextStyle(color: Colors.white70),
+            ),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFEF4444),
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text(
+              'Delete',
+              style: TextStyle(fontWeight: FontWeight.w800),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    final deleted = await FloxProfileStorage.deleteProfile(widget.profile.id);
+    if (deleted && mounted) {
+      Navigator.of(context).pop(null);
+    }
   }
 
   final FocusNode _nameFocus = FocusNode();
   final FocusNode _pinFocus = FocusNode();
   final FocusNode _saveFocus = FocusNode();
+  final FocusNode _deleteFocus = FocusNode();
 
   @override
   void dispose() {
@@ -1453,6 +1564,7 @@ class _FloxEditProfileScreenState extends State<FloxEditProfileScreen> {
     _nameFocus.dispose();
     _pinFocus.dispose();
     _saveFocus.dispose();
+    _deleteFocus.dispose();
     super.dispose();
   }
 
@@ -1680,6 +1792,90 @@ class _FloxEditProfileScreenState extends State<FloxEditProfileScreen> {
                                 ),
                               ),
                             ),
+                            if (!widget.isNew) ...[
+                              const SizedBox(height: 8),
+                              FloxTvFocusable(
+                                focusNode: _deleteFocus,
+                                autofocus: false,
+                                borderRadius: BorderRadius.circular(10),
+                                onTap: _canDelete ? _handleDeleteProfile : null,
+                                builder: (context, focused) {
+                                  const danger = Color(0xFFEF4444);
+                                  final borderColor = !_canDelete
+                                      ? Colors.white12
+                                      : (focused
+                                          ? const Color(0xFFFCA5A5)
+                                          : danger.withValues(alpha: 0.65));
+                                  final bgColor = !_canDelete
+                                      ? const Color(0xFF111520)
+                                      : (focused
+                                          ? danger.withValues(alpha: 0.28)
+                                          : danger.withValues(alpha: 0.12));
+                                  final fgColor = !_canDelete
+                                      ? Colors.white30
+                                      : (focused
+                                          ? Colors.white
+                                          : const Color(0xFFF87171));
+                                  return Container(
+                                    width: double.infinity,
+                                    padding:
+                                        const EdgeInsets.symmetric(vertical: 10),
+                                    decoration: BoxDecoration(
+                                      color: bgColor,
+                                      borderRadius: BorderRadius.circular(10),
+                                      border: Border.all(
+                                        color: borderColor,
+                                        width: focused && _canDelete ? 2.0 : 1.0,
+                                      ),
+                                      boxShadow: focused && _canDelete
+                                          ? [
+                                              BoxShadow(
+                                                color: danger.withValues(
+                                                    alpha: 0.45),
+                                                blurRadius: 12,
+                                              ),
+                                            ]
+                                          : null,
+                                    ),
+                                    child: Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      children: [
+                                        Icon(
+                                          Icons.delete_outline_rounded,
+                                          size: 15,
+                                          color: fgColor,
+                                        ),
+                                        const SizedBox(width: 6),
+                                        Text(
+                                          'Delete Profile',
+                                          style: TextStyle(
+                                            color: fgColor,
+                                            fontSize:
+                                                FloxTypography.subtitleSize,
+                                            fontWeight: FontWeight.w800,
+                                            letterSpacing: 0.4,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  );
+                                },
+                              ),
+                              if (!_canDelete && _deleteDisabledReason != null)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 5),
+                                  child: Text(
+                                    _deleteDisabledReason!,
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(
+                                      color: Colors.white54,
+                                      fontSize: FloxTypography.badgeSize,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                            ],
                           ],
                         ),
                       ),

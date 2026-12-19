@@ -1,11 +1,11 @@
 {
   "app_name": "FLOX",
-  "version": "1.2.66",
-  "build_number": "95",
-  "buildNumber": 95,
+  "version": "1.2.67",
+  "build_number": "96",
+  "buildNumber": 96,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.66+95/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.66+95/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.66+95/app-release.apk",
-  "notes": "v1.2.66+95: Wave 27.3 Unified 3-Tab Browser D-Pad State Machine: Replaced geometric focus traversal in FloxVodScreen with a single persistent root Focus Zone+Index state machine (tabs/sidebar/grid), ExcludeFocus isolation on all child widgets, deterministic Back unwind via PopScope, analytical scroll offset calculation for 254k+ items, and high-contrast cyan cursor vs muted teal active states."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.67+96/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.67+96/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.67+96/app-release.apk",
+  "notes": "v1.2.67+96: Wave 27.4 Cloud Vault Pull Safety, Profile Delete Tombstones & Real-Debrid Key Fix: Non-destructive Cloud Vault pull/push merge (preserving playlists, Stremio addons, API keys, and TMDB key), TV-safe Delete Profile with PIN verification and Firestore tombstone sync, and masked Real-Debrid API key modal with live verification and inline errors."
 }

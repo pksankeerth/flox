@@ -847,96 +847,306 @@ class FloxPlaybackProviderService {
     };
     final ctrl = TextEditingController();
     final keyFocus = FocusNode();
+    final cancelFocus = FocusNode();
     final saveFocus = FocusNode();
+    bool obscureToken = true;
+    bool isSaving = false;
+    String? errorText;
+
     final result = await showFloxDialogWithFocusRestore<String>(
       context: context,
-      builder: (ctx) => PopScope(
-        canPop: true,
-        child: Focus(
-          canRequestFocus: false,
-          onKeyEvent: (_, event) {
-            if (event is KeyDownEvent && isTvBackKey(event.logicalKey)) {
-              if (MediaQuery.viewInsetsOf(ctx).bottom > 0) {
-                FocusScope.of(ctx).unfocus();
-                SystemChannels.textInput.invokeMethod<void>('TextInput.hide');
-                if (saveFocus.canRequestFocus) saveFocus.requestFocus();
-              } else {
-                Navigator.pop(ctx);
-              }
-              return KeyEventResult.handled;
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          Future<void> handleSave() async {
+            if (isSaving) return;
+            final token =
+                FloxIptvIngestionService.stripBearerPrefix(ctrl.text).trim();
+            if (token.isEmpty) {
+              setDialogState(() {
+                errorText = 'Please enter your $label API key.';
+              });
+              return;
             }
-            return KeyEventResult.ignored;
-          },
-          child: AlertDialog(
-            backgroundColor: _surface,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-              side: const BorderSide(color: _accent),
-            ),
-            title: Text(
-              'Connect $label API Key',
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: FloxTypography.sectionHeaderSize,
-                fontWeight: FontWeight.w800,
-              ),
-            ),
-            content: SizedBox(
-              width: 420,
-              child: FloxTvDialogTextField(
-                controller: ctrl,
-                focusNode: keyFocus,
-                nextFocusNode: saveFocus,
-                autofocus: true,
-                textInputAction: TextInputAction.done,
-                labelText: '$label API Key',
-                hintText: 'Paste your $label API token',
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: FloxTypography.bodyTitleSize,
-                  fontFamily: 'monospace',
+            setDialogState(() {
+              isSaving = true;
+              errorText = null;
+            });
+
+            String statusText = 'Connected ($label Active)';
+            try {
+              if (providerId == 'real_debrid') {
+                final uri = Uri.https('api.real-debrid.com', '/rest/1.0/user');
+                final res = await http
+                    .get(uri, headers: {'Authorization': 'Bearer $token'})
+                    .timeout(const Duration(seconds: 10));
+                if (res.statusCode == 200) {
+                  final data = jsonDecode(res.body);
+                  if (data is Map &&
+                      (data['username'] ?? '').toString().trim().isNotEmpty) {
+                    statusText =
+                        'Connected (${data['username'].toString().trim()})';
+                  }
+                } else if (res.statusCode == 401 || res.statusCode == 403) {
+                  setDialogState(() {
+                    isSaving = false;
+                    errorText =
+                        'Invalid or expired Real-Debrid API key (HTTP ${res.statusCode}).';
+                  });
+                  return;
+                } else {
+                  setDialogState(() {
+                    isSaving = false;
+                    errorText =
+                        'Real-Debrid verification failed (HTTP ${res.statusCode}).';
+                  });
+                  return;
+                }
+              } else if (providerId == 'torbox') {
+                final uri = Uri.https('api.torbox.app', '/v1/api/user/me');
+                final res = await http
+                    .get(uri, headers: {'Authorization': 'Bearer $token'})
+                    .timeout(const Duration(seconds: 10));
+                if (res.statusCode == 401 || res.statusCode == 403) {
+                  setDialogState(() {
+                    isSaving = false;
+                    errorText =
+                        'Invalid or expired TorBox API key (HTTP ${res.statusCode}).';
+                  });
+                  return;
+                } else if (res.statusCode != 200) {
+                  setDialogState(() {
+                    isSaving = false;
+                    errorText =
+                        'TorBox verification failed (HTTP ${res.statusCode}).';
+                  });
+                  return;
+                }
+              } else if (providerId == 'alldebrid') {
+                final uri = Uri.https(
+                  'api.alldebrid.com',
+                  '/v4/user',
+                  {'agent': 'FLOX', 'apikey': token},
+                );
+                final res =
+                    await http.get(uri).timeout(const Duration(seconds: 10));
+                if (res.statusCode == 401 || res.statusCode == 403) {
+                  setDialogState(() {
+                    isSaving = false;
+                    errorText =
+                        'Invalid or expired AllDebrid API key (HTTP ${res.statusCode}).';
+                  });
+                  return;
+                } else if (res.statusCode != 200) {
+                  setDialogState(() {
+                    isSaving = false;
+                    errorText =
+                        'AllDebrid verification failed (HTTP ${res.statusCode}).';
+                  });
+                  return;
+                }
+              } else if (providerId == 'premiumize') {
+                final uri = Uri.https(
+                  'www.premiumize.me',
+                  '/api/account/info',
+                  {'apikey': token},
+                );
+                final res =
+                    await http.get(uri).timeout(const Duration(seconds: 10));
+                if (res.statusCode == 401 || res.statusCode == 403) {
+                  setDialogState(() {
+                    isSaving = false;
+                    errorText =
+                        'Invalid or expired Premiumize API key (HTTP ${res.statusCode}).';
+                  });
+                  return;
+                } else if (res.statusCode == 200) {
+                  final data = jsonDecode(res.body);
+                  if (data is Map && data['status'] != 'success') {
+                    setDialogState(() {
+                      isSaving = false;
+                      errorText = (data['message'] ??
+                              'Invalid Premiumize API key.')
+                          .toString();
+                    });
+                    return;
+                  }
+                } else {
+                  setDialogState(() {
+                    isSaving = false;
+                    errorText =
+                        'Premiumize verification failed (HTTP ${res.statusCode}).';
+                  });
+                  return;
+                }
+              }
+
+              final conn = FloxSettingsStore.connectionById(providerId);
+              conn.apiKey = token;
+              conn.isConnected = true;
+              conn.statusText = statusText;
+              await FloxProfileStorage.saveConnections();
+              FloxSettingsStore.notifySyncChanged();
+              if (ctx.mounted) Navigator.pop(ctx, token);
+            } on TimeoutException {
+              if (!ctx.mounted) return;
+              setDialogState(() {
+                isSaving = false;
+                errorText =
+                    'Verification timed out. Check your connection and try again.';
+              });
+            } catch (e) {
+              if (!ctx.mounted) return;
+              setDialogState(() {
+                isSaving = false;
+                errorText = kIsWeb
+                    ? 'Unable to verify $label key from browser (network or CORS blocked).'
+                    : 'Unable to verify $label key: $e';
+              });
+            }
+          }
+
+          return PopScope(
+            canPop: true,
+            child: Focus(
+              canRequestFocus: false,
+              onKeyEvent: (_, event) {
+                if (event is KeyDownEvent && isTvBackKey(event.logicalKey)) {
+                  if (MediaQuery.viewInsetsOf(ctx).bottom > 0) {
+                    FocusScope.of(ctx).unfocus();
+                    SystemChannels.textInput.invokeMethod<void>('TextInput.hide');
+                    if (saveFocus.canRequestFocus) saveFocus.requestFocus();
+                  } else {
+                    Navigator.pop(ctx);
+                  }
+                  return KeyEventResult.handled;
+                }
+                return KeyEventResult.ignored;
+              },
+              child: AlertDialog(
+                backgroundColor: _surface,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                  side: const BorderSide(color: _accent),
                 ),
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text(
-                  'Cancel',
-                  style: TextStyle(color: Colors.white70),
-                ),
-              ),
-              Focus(
-                focusNode: saveFocus,
-                child: ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: _accent,
-                    foregroundColor: _bg,
+                title: Text(
+                  'Connect $label API Key',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: FloxTypography.sectionHeaderSize,
+                    fontWeight: FontWeight.w800,
                   ),
-                  onPressed: () async {
-                    final token = ctrl.text.trim();
-                    if (token.isEmpty) return;
-                    final conn = FloxSettingsStore.connectionById(providerId);
-                    conn.apiKey = token;
-                    conn.isConnected = true;
-                    conn.statusText = 'Connected ($label Active)';
-                    await FloxProfileStorage.saveConnections();
-                    FloxSettingsStore.notifySyncChanged();
-                    if (ctx.mounted) Navigator.pop(ctx, token);
-                  },
-                  child: const Text(
-                    'Save & Continue',
-                    style: TextStyle(fontWeight: FontWeight.w800),
+                ),
+                content: SizedBox(
+                  width: 440,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      FloxTvDialogTextField(
+                        controller: ctrl,
+                        focusNode: keyFocus,
+                        nextFocusNode: saveFocus,
+                        autofocus: true,
+                        obscureText: obscureToken,
+                        textInputAction: TextInputAction.done,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: FloxTypography.bodyTitleSize,
+                          fontFamily: 'monospace',
+                        ),
+                        decoration: InputDecoration(
+                          labelText: '$label API Key',
+                          hintText: 'Paste your $label API token',
+                          labelStyle: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.65),
+                            fontSize: FloxTypography.bodyTitleSize,
+                          ),
+                          hintStyle: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.35),
+                            fontSize: FloxTypography.bodyTitleSize,
+                          ),
+                          suffixIcon: IconButton(
+                            tooltip: obscureToken ? 'Show token' : 'Hide token',
+                            onPressed: () => setDialogState(
+                              () => obscureToken = !obscureToken,
+                            ),
+                            icon: Icon(
+                              obscureToken
+                                  ? Icons.visibility_rounded
+                                  : Icons.visibility_off_rounded,
+                              color: Colors.white60,
+                              size: 18,
+                            ),
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            borderSide: BorderSide(
+                              color: Colors.white.withValues(alpha: 0.2),
+                            ),
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            borderSide: const BorderSide(
+                              color: _accent,
+                              width: 1.5,
+                            ),
+                          ),
+                        ),
+                      ),
+                      if (errorText != null) ...[
+                        const SizedBox(height: 10),
+                        Text(
+                          errorText!,
+                          style: const TextStyle(
+                            color: Color(0xFFF87171),
+                            fontSize: FloxTypography.subtitleSize,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
                 ),
+                actions: [
+                  TextButton(
+                    focusNode: cancelFocus,
+                    onPressed: isSaving ? null : () => Navigator.pop(ctx),
+                    child: const Text(
+                      'Cancel',
+                      style: TextStyle(color: Colors.white70),
+                    ),
+                  ),
+                  ElevatedButton(
+                    focusNode: saveFocus,
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: _accent,
+                      foregroundColor: _bg,
+                    ),
+                    onPressed: isSaving ? null : handleSave,
+                    child: isSaving
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: _bg,
+                            ),
+                          )
+                        : const Text(
+                            'Save & Continue',
+                            style: TextStyle(fontWeight: FontWeight.w800),
+                          ),
+                  ),
+                ],
               ),
-            ],
-          ),
-        ),
+            ),
+          );
+        },
       ),
     );
     ctrl.dispose();
     keyFocus.dispose();
+    cancelFocus.dispose();
     saveFocus.dispose();
     return result;
   }

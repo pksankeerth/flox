@@ -13,6 +13,15 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.2.67',
+      title: 'Wave 27.4 Cloud Vault Safety, Profile Delete Tombstones & Debrid Key Fix',
+      changes: [
+        'Hardened Cloud Vault pull and push with non-destructive field-level merging and empty-payload omission so saved IPTV playlists, Stremio addons, API keys, and TMDB credentials are never wiped',
+        'Added TV-safe Delete Profile on the Profile Edit screen with PIN verification, last-profile/sole-Admin lockout protection, and Firestore deletion tombstones so deleted profiles stay deleted across Fire TV and Web',
+        'Fixed Connect Real-Debrid API Key -> Save & Continue D-pad OK focus handling, added masked token entry with visibility toggle, live API verification, and clear inline error messages',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.2.66',
       title: 'Wave 27.3 Unified 3-Tab Browser D-Pad State Machine',
       changes: [

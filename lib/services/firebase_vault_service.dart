@@ -6,6 +6,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart' show ChangeNotifier, debugPrint;
 import 'package:http/http.dart' as http;
+import '../addons_screen.dart';
 import '../firebase_options.dart';
 import '../profile_storage.dart';
 import '../settings_screen.dart';
@@ -442,15 +443,37 @@ class FloxFirebaseVaultService extends ChangeNotifier {
     if (appSnap.exists && appSnap.data() != null) {
       final appData = Map<String, dynamic>.from(appSnap.data()!);
 
-      if (appData['profiles'] is List && (appData['profiles'] as List).isNotEmpty) {
+      if ((appData['profiles'] is List &&
+              (appData['profiles'] as List).isNotEmpty) ||
+          appData['deletedProfiles'] is Map) {
         final mergedActive = await FloxProfileStorage.mergeRemoteProfiles(
-          appData['profiles'] as List,
+          (appData['profiles'] as List?) ?? const [],
           activeProfileIdHint: appData['activeProfileId']?.toString(),
+          remoteDeletedTombstones: appData['deletedProfiles'],
         );
         if (mergedActive != null) {
           syncedProfileName = mergedActive.name;
           mergedProfilesFromAppDoc = true;
         }
+      }
+
+      if (appData['_stremio_addons'] is List &&
+          (appData['_stremio_addons'] as List).isNotEmpty) {
+        try {
+          final restoredAddons = (appData['_stremio_addons'] as List)
+              .whereType<Map>()
+              .map((e) => FloxExtensionItem.fromJson(Map<String, dynamic>.from(e)))
+              .toList();
+          if (restoredAddons.isNotEmpty) {
+            AddonsRegistry.mergeRestoredList(
+              AddonsRegistry.sharedStremioAddons,
+              AddonsRegistry.defaultStremioAddons(),
+              restoredAddons,
+            );
+            AddonsRegistry.notifyChanged();
+            await FloxProfileStorage.saveAddons();
+          }
+        } catch (_) {}
       }
 
       if (appData['parentalControl'] is Map) {
@@ -534,25 +557,39 @@ class FloxFirebaseVaultService extends ChangeNotifier {
 
     try {
       // Non-destructive guard: if this session hasn't pulled yet, merge any
-      // existing remote profiles first so a fresh Web session never drops Kam.
+      // existing remote profiles, tombstones, and connections first so a fresh
+      // Web session never drops Kam or overwrites populated cloud configs.
       if (_pulledUid != user.uid) {
         try {
           final appSnap = await _getDocServerFirst(_floxAppDoc(user.uid));
           final appData = appSnap.exists ? appSnap.data() : null;
           if (appData != null &&
-              appData['profiles'] is List &&
-              (appData['profiles'] as List).isNotEmpty) {
+              ((appData['profiles'] is List &&
+                      (appData['profiles'] as List).isNotEmpty) ||
+                  appData['deletedProfiles'] is Map)) {
             await FloxProfileStorage.mergeRemoteProfiles(
-              appData['profiles'] as List,
+              (appData['profiles'] as List?) ?? const [],
               activeProfileIdHint: appData['activeProfileId']?.toString(),
+              remoteDeletedTombstones: appData['deletedProfiles'],
+            );
+          }
+          final sharedSnap =
+              await _getDocServerFirst(_sharedConnectionsDoc(user.uid));
+          final sharedData = sharedSnap.exists ? sharedSnap.data() : null;
+          if (sharedData != null && sharedData.isNotEmpty) {
+            await FloxProfileStorage.applyMasterConnectionsConfig(
+              sharedData,
+              persist: true,
+              hydrateIptvCache: true,
             );
           }
         } catch (_) {}
       }
       final profiles = await FloxProfileStorage.loadProfiles();
+      final tombstones = await FloxProfileStorage.loadDeletedProfileTombstones();
       final activeProfile = await FloxProfileStorage.getActiveProfile();
       final masterConnections =
-          FloxProfileStorage.exportMasterConnectionsConfig();
+          FloxProfileStorage.exportMasterConnectionsConfig(omitEmpty: true);
       final nowIso = DateTime.now().toUtc().toIso8601String();
       final sharedPayload = <String, dynamic>{
         ...masterConnections,
@@ -567,12 +604,17 @@ class FloxFirebaseVaultService extends ChangeNotifier {
         },
       };
 
+      final watchlist = FloxWatchlistRepository.instance.toJsonList();
+      final stremioAddons =
+          AddonsRegistry.sharedStremioAddons.map((a) => a.toJson()).toList();
       final appPayload = <String, dynamic>{
         'appId': 'flox',
         'activeProfileId':
             activeProfile?.id ?? FloxProfileStorage.activeProfileId,
-        'profiles':
-            profiles.map(FloxProfileStorage.buildCloudProfileEntry).toList(),
+        if (profiles.isNotEmpty)
+          'profiles':
+              profiles.map(FloxProfileStorage.buildCloudProfileEntry).toList(),
+        if (tombstones.isNotEmpty) 'deletedProfiles': tombstones,
         'profilesUpdatedAt': nowIso,
         'parentalControl': {
           'isAdultUnlocked': ParentalControlService.instance.isAdultUnlocked,
@@ -586,7 +628,8 @@ class FloxFirebaseVaultService extends ChangeNotifier {
         'hardwareDecoding': FloxSettingsStore.hardwareDecoding,
         'extendedSettings': FloxExtendedSettingsStore.toJson(),
         ...FloxHomeLayoutStore.instance.toJson(),
-        'watchlist': FloxWatchlistRepository.instance.toJsonList(),
+        if (stremioAddons.isNotEmpty) '_stremio_addons': stremioAddons,
+        if (watchlist.isNotEmpty) 'watchlist': watchlist,
         'updatedAtClient': nowIso,
         'updatedAtServer': FieldValue.serverTimestamp(),
       };

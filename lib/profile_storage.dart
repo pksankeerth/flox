@@ -242,6 +242,7 @@ class FloxProfileStorage {
   static const String _profilesListKey = 'flox_profiles_list_v2';
   static const String _profileOrderKey = 'flox_profile_order_v1';
   static const String _lastProfileIdKey = 'flox_last_active_profile_id_v2';
+  static const String _deletedProfilesKey = 'flox_deleted_profiles_v1';
 
   static String get _connectionsKey => 'flox_${activeProfileId}_connections';
   static String get _persistentConfigFileName =>
@@ -744,41 +745,87 @@ class FloxProfileStorage {
     } catch (_) {}
   }
 
-  static Map<String, dynamic> exportMasterConnectionsConfig() {
+  static Map<String, dynamic> exportMasterConnectionsConfig({
+    bool omitEmpty = false,
+  }) {
     final Map<String, dynamic> out = {
       '_schema': 'flox_connections_v1',
       '_exported_at': DateTime.now().toUtc().toIso8601String(),
       '_profile_id': activeProfileId,
     };
     for (final conn in FloxSettingsStore.connections) {
-      out[conn.id] = {
-        'apiKey': conn.apiKey,
-        'serverUrl': conn.serverUrl,
-        'username': conn.username,
-        'password': conn.password,
-        'macAddress': conn.macAddress,
-        'isConnected': conn.isConnected,
-        'statusText': conn.statusText,
-      };
+      final hasApiKey = conn.apiKey.trim().isNotEmpty;
+      final hasServerUrl = conn.serverUrl.trim().isNotEmpty;
+      final hasUsername = conn.username.trim().isNotEmpty;
+      final hasPassword = conn.password.trim().isNotEmpty;
+      final hasMac = conn.macAddress.trim().isNotEmpty;
+      final hasData = conn.isConnected ||
+          hasApiKey ||
+          hasServerUrl ||
+          hasUsername ||
+          hasPassword ||
+          hasMac;
+      if (omitEmpty && !hasData) continue;
+      if (omitEmpty) {
+        out[conn.id] = {
+          if (hasApiKey) 'apiKey': conn.apiKey,
+          if (hasServerUrl) 'serverUrl': conn.serverUrl,
+          if (hasUsername) 'username': conn.username,
+          if (hasPassword) 'password': conn.password,
+          if (hasMac) 'macAddress': conn.macAddress,
+          if (conn.isConnected) 'isConnected': true,
+          if (conn.statusText.trim().isNotEmpty &&
+              conn.statusText.trim() != 'Not connected')
+            'statusText': conn.statusText,
+        };
+      } else {
+        out[conn.id] = {
+          'apiKey': conn.apiKey,
+          'serverUrl': conn.serverUrl,
+          'username': conn.username,
+          'password': conn.password,
+          'macAddress': conn.macAddress,
+          'isConnected': conn.isConnected,
+          'statusText': conn.statusText,
+        };
+      }
     }
-    out['_iptv_sources'] =
-        FloxSettingsStore.iptvSources.map((s) => s.toJson()).toList();
+    if (!omitEmpty || FloxSettingsStore.iptvSources.isNotEmpty) {
+      out['_iptv_sources'] =
+          FloxSettingsStore.iptvSources.map((s) => s.toJson()).toList();
+    }
     final cleanTmdb = normalizeTmdbCredential(FloxSettingsStore.tmdbApiKey);
     final cleanGemini =
         normalizeGeminiCredential(FloxSettingsStore.geminiApiKey);
-    out['_tmdb_api_key'] = cleanTmdb;
-    out['tmdbApiKey'] = cleanTmdb;
-    out['_gemini_api_key'] = cleanGemini;
-    out['geminiApiKey'] = cleanGemini;
-    out['metadata'] = <String, dynamic>{
-      'tmdbApiKey': cleanTmdb,
-      'geminiApiKey': cleanGemini,
-    };
-    out['_linked_account_email'] = FloxSettingsStore.linkedAccountEmail;
-    out['_linked_device_label'] = FloxSettingsStore.linkedDeviceLabel;
-    out['_last_synced_at'] = FloxSettingsStore.lastSyncedAt;
-    out['_last_sync_updated_at'] = FloxSettingsStore.lastSyncUpdatedAt;
-    out['_web_cors_proxy_url'] = FloxSettingsStore.webCorsProxyUrl.trim();
+    if (!omitEmpty || cleanTmdb.isNotEmpty) {
+      out['_tmdb_api_key'] = cleanTmdb;
+      out['tmdbApiKey'] = cleanTmdb;
+    }
+    if (!omitEmpty || cleanGemini.isNotEmpty) {
+      out['_gemini_api_key'] = cleanGemini;
+      out['geminiApiKey'] = cleanGemini;
+    }
+    if (!omitEmpty || cleanTmdb.isNotEmpty || cleanGemini.isNotEmpty) {
+      out['metadata'] = <String, dynamic>{
+        if (!omitEmpty || cleanTmdb.isNotEmpty) 'tmdbApiKey': cleanTmdb,
+        if (!omitEmpty || cleanGemini.isNotEmpty) 'geminiApiKey': cleanGemini,
+      };
+    }
+    if (!omitEmpty || FloxSettingsStore.linkedAccountEmail.trim().isNotEmpty) {
+      out['_linked_account_email'] = FloxSettingsStore.linkedAccountEmail;
+    }
+    if (!omitEmpty || FloxSettingsStore.linkedDeviceLabel.trim().isNotEmpty) {
+      out['_linked_device_label'] = FloxSettingsStore.linkedDeviceLabel;
+    }
+    if (!omitEmpty || FloxSettingsStore.lastSyncedAt.trim().isNotEmpty) {
+      out['_last_synced_at'] = FloxSettingsStore.lastSyncedAt;
+    }
+    if (!omitEmpty || FloxSettingsStore.lastSyncUpdatedAt.trim().isNotEmpty) {
+      out['_last_sync_updated_at'] = FloxSettingsStore.lastSyncUpdatedAt;
+    }
+    if (!omitEmpty || FloxSettingsStore.webCorsProxyUrl.trim().isNotEmpty) {
+      out['_web_cors_proxy_url'] = FloxSettingsStore.webCorsProxyUrl.trim();
+    }
     return out;
   }
 
@@ -797,13 +844,32 @@ class FloxProfileStorage {
     for (final conn in FloxSettingsStore.connections) {
       if (connSource.containsKey(conn.id) && connSource[conn.id] is Map) {
         final map = Map<String, dynamic>.from(connSource[conn.id] as Map);
-        conn.apiKey = (map['apiKey'] ?? '').toString();
-        conn.serverUrl = (map['serverUrl'] ?? '').toString();
-        conn.username = (map['username'] ?? '').toString();
-        conn.password = (map['password'] ?? '').toString();
-        conn.macAddress = (map['macAddress'] ?? '').toString();
-        conn.isConnected = map['isConnected'] == true;
-        conn.statusText = (map['statusText'] ?? 'Not connected').toString();
+        final nextApiKey = (map['apiKey'] ?? '').toString().trim();
+        final nextServerUrl = (map['serverUrl'] ?? '').toString().trim();
+        final nextUsername = (map['username'] ?? '').toString().trim();
+        final nextPassword = (map['password'] ?? '').toString().trim();
+        final nextMac = (map['macAddress'] ?? '').toString().trim();
+        final nextStatus = (map['statusText'] ?? '').toString().trim();
+        final nextConnected = map['isConnected'] == true;
+
+        // Non-destructive merge: never overwrite populated local credentials
+        // with null/empty cloud values.
+        if (nextApiKey.isNotEmpty) conn.apiKey = nextApiKey;
+        if (nextServerUrl.isNotEmpty) conn.serverUrl = nextServerUrl;
+        if (nextUsername.isNotEmpty) conn.username = nextUsername;
+        if (nextPassword.isNotEmpty) conn.password = nextPassword;
+        if (nextMac.isNotEmpty) conn.macAddress = nextMac;
+        if (nextConnected) {
+          conn.isConnected = true;
+        } else if (conn.apiKey.trim().isEmpty &&
+            conn.serverUrl.trim().isEmpty &&
+            conn.username.trim().isEmpty) {
+          conn.isConnected = false;
+        }
+        if (nextStatus.isNotEmpty &&
+            (nextStatus != 'Not connected' || !conn.isConnected)) {
+          conn.statusText = nextStatus;
+        }
         if (conn.isConnected ||
             conn.apiKey.trim().isNotEmpty ||
             conn.serverUrl.trim().isNotEmpty) {
@@ -812,25 +878,46 @@ class FloxProfileStorage {
       }
     }
 
-    if (decoded['_iptv_sources'] is List) {
-      FloxSettingsStore.iptvSources.clear();
+    if (decoded['_iptv_sources'] is List &&
+        (decoded['_iptv_sources'] as List).isNotEmpty) {
+      final incomingSources = <IptvPlaylistSource>[];
       for (final rawSrc in (decoded['_iptv_sources'] as List)) {
         if (rawSrc is Map) {
-          FloxSettingsStore.iptvSources.add(
+          incomingSources.add(
             IptvPlaylistSource.fromJson(Map<String, dynamic>.from(rawSrc)),
           );
         }
       }
-      FloxSettingsStore.syncIptvConnectionSummary();
-      FloxIptvIngestionStore.hydrateFromSources(
-        FloxSettingsStore.iptvSources,
-      );
-      if (hydrateIptvCache) {
-        unawaited(
-          FloxIptvIngestionStore.loadCachedIntoStoreIfNeeded(
-            profileIdForCache ?? activeProfileId,
-          ),
+      if (incomingSources.isNotEmpty) {
+        final merged = List<IptvPlaylistSource>.from(FloxSettingsStore.iptvSources);
+        for (final inc in incomingSources) {
+          final incUrl = inc.serverOrUrl.trim().toLowerCase();
+          final incUser = inc.username.trim().toLowerCase();
+          final existingIdx = merged.indexWhere((s) =>
+              s.id == inc.id ||
+              (incUrl.isNotEmpty &&
+                  s.serverOrUrl.trim().toLowerCase() == incUrl &&
+                  s.username.trim().toLowerCase() == incUser));
+          if (existingIdx >= 0) {
+            merged[existingIdx] = inc;
+          } else {
+            merged.add(inc);
+          }
+        }
+        FloxSettingsStore.iptvSources
+          ..clear()
+          ..addAll(merged);
+        FloxSettingsStore.syncIptvConnectionSummary();
+        FloxIptvIngestionStore.hydrateFromSources(
+          FloxSettingsStore.iptvSources,
         );
+        if (hydrateIptvCache) {
+          unawaited(
+            FloxIptvIngestionStore.loadCachedIntoStoreIfNeeded(
+              profileIdForCache ?? activeProfileId,
+            ),
+          );
+        }
       }
     }
 
@@ -871,36 +958,32 @@ class FloxProfileStorage {
     final extractedTmdb = extractTmdbKeyFromMap(decoded);
     if (extractedTmdb.isNotEmpty) {
       FloxSettingsStore.tmdbApiKey = extractedTmdb;
-    } else if (decoded.containsKey('_tmdb_api_key')) {
-      FloxSettingsStore.tmdbApiKey =
-          normalizeTmdbCredential((decoded['_tmdb_api_key'] ?? '').toString());
     }
     final extractedGemini = extractGeminiKeyFromMap(decoded);
     if (extractedGemini.isNotEmpty) {
       FloxSettingsStore.geminiApiKey = extractedGemini;
-    } else if (decoded.containsKey('_gemini_api_key')) {
-      FloxSettingsStore.geminiApiKey = normalizeGeminiCredential(
-          (decoded['_gemini_api_key'] ?? '').toString());
     }
-    if (decoded.containsKey('_linked_account_email')) {
-      FloxSettingsStore.linkedAccountEmail =
-          (decoded['_linked_account_email'] ?? '').toString();
+    final savedEmail = (decoded['_linked_account_email'] ?? '').toString().trim();
+    if (savedEmail.isNotEmpty) {
+      FloxSettingsStore.linkedAccountEmail = savedEmail;
     }
-    final savedLabel = (decoded['_linked_device_label'] ?? '').toString();
+    final savedLabel = (decoded['_linked_device_label'] ?? '').toString().trim();
     if (savedLabel.isNotEmpty) {
       FloxSettingsStore.linkedDeviceLabel = savedLabel;
     }
-    if (decoded.containsKey('_last_synced_at')) {
-      FloxSettingsStore.lastSyncedAt =
-          (decoded['_last_synced_at'] ?? '').toString();
+    final savedSyncedAt = (decoded['_last_synced_at'] ?? '').toString().trim();
+    if (savedSyncedAt.isNotEmpty) {
+      FloxSettingsStore.lastSyncedAt = savedSyncedAt;
     }
-    if (decoded.containsKey('_last_sync_updated_at')) {
-      FloxSettingsStore.lastSyncUpdatedAt =
-          (decoded['_last_sync_updated_at'] ?? '').toString();
+    final savedSyncUpdatedAt =
+        (decoded['_last_sync_updated_at'] ?? '').toString().trim();
+    if (savedSyncUpdatedAt.isNotEmpty) {
+      FloxSettingsStore.lastSyncUpdatedAt = savedSyncUpdatedAt;
     }
-    if (decoded.containsKey('_web_cors_proxy_url')) {
-      FloxSettingsStore.webCorsProxyUrl =
-          (decoded['_web_cors_proxy_url'] ?? '').toString();
+    final savedCorsProxy =
+        (decoded['_web_cors_proxy_url'] ?? '').toString().trim();
+    if (savedCorsProxy.isNotEmpty) {
+      FloxSettingsStore.webCorsProxyUrl = savedCorsProxy;
     }
 
     if (persist) {
@@ -1474,18 +1557,120 @@ class FloxProfileStorage {
     };
   }
 
+  /// Loads deleted profile tombstones (`profileId -> deletedAtIso`).
+  static Future<Map<String, String>> loadDeletedProfileTombstones() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = _safePrefsGetString(prefs, _deletedProfilesKey);
+    if (raw == null || raw.trim().isEmpty) return <String, String>{};
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) {
+        return {
+          for (final entry in decoded.entries)
+            if (entry.key.toString().trim().isNotEmpty &&
+                entry.value.toString().trim().isNotEmpty)
+              entry.key.toString().trim(): entry.value.toString().trim(),
+        };
+      }
+    } catch (_) {}
+    return <String, String>{};
+  }
+
+  static Future<void> _saveDeletedProfileTombstones(
+    Map<String, String> tombstones,
+  ) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_deletedProfilesKey, jsonEncode(tombstones));
+  }
+
+  /// Merges remote tombstone entries into local storage, keeping the newest
+  /// deletion timestamp per profile ID.
+  static Future<Map<String, String>> mergeDeletedProfileTombstones(
+    dynamic rawTombstones,
+  ) async {
+    final current = await loadDeletedProfileTombstones();
+    if (rawTombstones is Map) {
+      for (final entry in rawTombstones.entries) {
+        final id = entry.key.toString().trim();
+        final iso = entry.value.toString().trim();
+        if (id.isEmpty || iso.isEmpty) continue;
+        final existingTime = DateTime.tryParse(current[id] ?? '')?.toUtc();
+        final incomingTime = DateTime.tryParse(iso)?.toUtc();
+        if (existingTime == null ||
+            (incomingTime != null && incomingTime.isAfter(existingTime))) {
+          current[id] = iso;
+        }
+      }
+      await _saveDeletedProfileTombstones(current);
+    }
+    return current;
+  }
+
+  /// Deletes a profile locally, records a deletion tombstone so Cloud Vault
+  /// sync does not resurrect it across devices, switches active profile if
+  /// needed, and schedules a cloud push.
+  static Future<bool> deleteProfile(String profileId) async {
+    final profiles = List<FloxProfile>.from(await loadProfiles());
+    if (profiles.length <= 1) return false;
+    final targetIdx = profiles.indexWhere((p) => p.id == profileId);
+    if (targetIdx < 0) return false;
+    final target = profiles[targetIdx];
+    final adminCount =
+        profiles.where((p) => p.role == ProfileRole.admin).length;
+    if (target.role == ProfileRole.admin && adminCount <= 1) {
+      return false;
+    }
+
+    profiles.removeAt(targetIdx);
+    final tombstones = await loadDeletedProfileTombstones();
+    tombstones[profileId] = DateTime.now().toUtc().toIso8601String();
+    await _saveDeletedProfileTombstones(tombstones);
+
+    if (activeProfileId == profileId && profiles.isNotEmpty) {
+      final fallback = profiles.firstWhere(
+        (p) => p.role == ProfileRole.admin,
+        orElse: () => profiles.first,
+      );
+      activeProfileId = fallback.id;
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_lastProfileIdKey, activeProfileId);
+    }
+
+    await saveProfiles(profiles, triggerCloudSync: true);
+    return true;
+  }
+
+  static bool _isProfileTombstoned(
+    FloxProfile profile,
+    Map<String, String> tombstones,
+  ) {
+    final deletedIso = tombstones[profile.id];
+    if (deletedIso == null || deletedIso.isEmpty) return false;
+    final deletedAt = DateTime.tryParse(deletedIso)?.toUtc();
+    if (deletedAt == null) return true;
+    final updatedAt = DateTime.tryParse(profile.updatedAt)?.toUtc();
+    if (updatedAt == null) return true;
+    return !updatedAt.isAfter(deletedAt);
+  }
+
   /// Merges remote `apps/flox` profiles into local storage by ID/name without
-  /// dropping PIN-protected profiles (e.g. `Kam`) or leaving only local defaults.
+  /// dropping PIN-protected profiles (e.g. `Kam`) or resurrecting tombstoned
+  /// deleted profiles.
   static Future<FloxProfile?> mergeRemoteProfiles(
     List<dynamic> remoteList, {
     String? activeProfileIdHint,
+    dynamic remoteDeletedTombstones,
   }) async {
+    final tombstones =
+        await mergeDeletedProfileTombstones(remoteDeletedTombstones);
+
     final parsedRemote = <FloxProfile>[];
     for (final raw in remoteList) {
       if (raw is! Map) continue;
       try {
         final map = Map<String, dynamic>.from(raw);
         var p = FloxProfile.fromJson(map);
+        if (_isProfileTombstoned(p, tombstones)) continue;
         if (p.hasPin && (p.pinHash == null || p.pinHash!.isEmpty)) {
           final salt = (p.pinSalt != null && p.pinSalt!.isNotEmpty)
               ? p.pinSalt!
@@ -1501,15 +1686,32 @@ class FloxProfileStorage {
         parsedRemote.add(p);
       } catch (_) {}
     }
-    if (parsedRemote.isEmpty) return null;
 
     final localProfiles = List<FloxProfile>.from(await loadProfiles());
-    final List<FloxProfile> merged;
+    // Apply tombstones to local profiles as well, while never deleting down
+    // to zero profiles or removing the sole remaining Admin.
+    final filteredLocal = <FloxProfile>[];
+    for (final p in localProfiles) {
+      if (!_isProfileTombstoned(p, tombstones)) {
+        filteredLocal.add(p);
+      }
+    }
+    if (filteredLocal.isEmpty && localProfiles.isNotEmpty) {
+      filteredLocal.add(localProfiles.first);
+    }
 
-    if (hasOnlyUntouchedDefaultProfiles(localProfiles)) {
+    if (parsedRemote.isEmpty) {
+      if (filteredLocal.length != localProfiles.length) {
+        await saveProfiles(filteredLocal, triggerCloudSync: false);
+      }
+      return activeProfileNotifier.value;
+    }
+
+    final List<FloxProfile> merged;
+    if (hasOnlyUntouchedDefaultProfiles(filteredLocal)) {
       merged = parsedRemote;
     } else {
-      merged = List<FloxProfile>.from(localProfiles);
+      merged = List<FloxProfile>.from(filteredLocal);
       for (final remote in parsedRemote) {
         final remoteLowerName = remote.name.trim().toLowerCase();
         var idx = merged.indexWhere((l) => l.id == remote.id);
@@ -1537,8 +1739,8 @@ class FloxProfileStorage {
             );
           } else {
             merged[idx] = local.copyWith(
-              name: remote.name,
-              tag: remote.tag,
+              name: remote.name.trim().isNotEmpty ? remote.name : local.name,
+              tag: remote.tag.trim().isNotEmpty ? remote.tag : local.tag,
               role: remote.role,
               pin: remote.hasPin ? remote.pin : local.pin,
               pinSalt: remote.hasPin ? remote.pinSalt : local.pinSalt,
@@ -1548,12 +1750,24 @@ class FloxProfileStorage {
               color1Value: remote.color1Value,
               color2Value: remote.color2Value,
               iconCodePoint: remote.iconCodePoint,
-              avatarId: remote.avatarId,
-              customAvatarPath: remote.customAvatarPath,
-              pagesConfig: remote.pagesConfig,
-              abilities: remote.abilities,
-              allowedAddonIds: remote.allowedAddonIds,
-              allowedConnectionIds: remote.allowedConnectionIds,
+              avatarId: remote.avatarId.trim().isNotEmpty
+                  ? remote.avatarId
+                  : local.avatarId,
+              customAvatarPath: remote.customAvatarPath.trim().isNotEmpty
+                  ? remote.customAvatarPath
+                  : local.customAvatarPath,
+              pagesConfig: remote.pagesConfig.isNotEmpty
+                  ? remote.pagesConfig
+                  : local.pagesConfig,
+              abilities: remote.abilities.isNotEmpty
+                  ? remote.abilities
+                  : local.abilities,
+              allowedAddonIds: remote.allowedAddonIds.isNotEmpty
+                  ? remote.allowedAddonIds
+                  : local.allowedAddonIds,
+              allowedConnectionIds: remote.allowedConnectionIds.isNotEmpty
+                  ? remote.allowedConnectionIds
+                  : local.allowedConnectionIds,
               lockOnResume: remote.lockOnResume,
               autoLockMinutes: remote.autoLockMinutes,
               updatedAt: remote.updatedAt.isNotEmpty
