@@ -199,8 +199,20 @@ jobs:
       - name: Generate APK SHA-256 checksum
         run: sha256sum app-release.apk > app-release.apk.sha256
 
+      - name: Check public releases configuration
+        id: public_release
+        env:
+          PUBLIC_RELEASES_REPO: ${{ vars.PUBLIC_RELEASES_REPO }}
+          PUBLIC_RELEASES_TOKEN: ${{ secrets.PUBLIC_RELEASES_TOKEN }}
+        run: |
+          if [ -n "$PUBLIC_RELEASES_REPO" ] && [ -n "$PUBLIC_RELEASES_TOKEN" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Publish GitHub Release with APK (current repository)
-        if: ${{ vars.PUBLIC_RELEASES_REPO == '' || secrets.PUBLIC_RELEASES_TOKEN == '' }}
+        if: ${{ steps.public_release.outputs.enabled != 'true' }}
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
@@ -213,7 +225,7 @@ jobs:
           generate_release_notes: true
 
       - name: Publish GitHub Release with APK (public releases repository)
-        if: ${{ vars.PUBLIC_RELEASES_REPO != '' && secrets.PUBLIC_RELEASES_TOKEN != '' }}
+        if: ${{ steps.public_release.outputs.enabled == 'true' }}
         uses: softprops/action-gh-release@v3
         with:
           repository: ${{ vars.PUBLIC_RELEASES_REPO }}
