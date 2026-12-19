@@ -13,6 +13,16 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.2.65',
+      title: 'Wave 27.2 IPTV Sync, Stop Update & Connection Diagnostics',
+      changes: [
+        'Fixed stuck IPTV sync state and unresponsive Update button with cold-start stale state cleanup, live elapsed/item progress, and explicit already-running feedback',
+        'Wired real HTTP AbortableRequest + per-sync client cancellation for Stop update, plus HTTP status and HTML challenge validation before JSON parsing',
+        'Moved TEST CONNECTION directly below Update in Playlists & Updates with lightweight player_api.php diagnostics (Server, Auth, Latency, Active/Max Connections)',
+        'Added per-provider TTL/in-flight locks, streaming XMLTV EPG parsing, and non-blocking inline sync progress on Live TV',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.2.64',
       title: 'Wave 27.1 Web Cache Busting, Cloud Vault Profile Merge & Discover Stremio Sources',
       changes: [

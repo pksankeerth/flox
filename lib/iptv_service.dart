@@ -11,7 +11,10 @@ import 'package:flutter/foundation.dart'
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart';
+import 'package:xml/xml.dart';
+import 'package:xml/xml_events.dart';
 import 'iptv_ingestion.dart';
+import 'profile_storage.dart';
 import 'services/parental_control_service.dart';
 import 'settings_screen.dart';
 import 'settings_theme_store.dart';
@@ -757,53 +760,74 @@ String _unescapeXml(String raw) {
       .replaceAll('&#39;', "'");
 }
 
-List<Map<String, Object?>> _parseXmltvProgramsIsolate(Map<String, Object> args) {
+Future<List<Map<String, Object?>>> _parseXmltvProgramsIsolate(
+  Map<String, Object> args,
+) async {
   final xmlText = (args['xml'] ?? '').toString();
   if (xmlText.isEmpty) return const [];
+  final nowUtc = DateTime.now().toUtc();
   final minWindowMs = (args['minWindowMs'] as int?) ??
-      DateTime.now().toUtc().subtract(const Duration(hours: 6)).millisecondsSinceEpoch;
+      nowUtc.subtract(const Duration(hours: 24)).millisecondsSinceEpoch;
   final maxWindowMs = (args['maxWindowMs'] as int?) ??
-      DateTime.now().toUtc().add(const Duration(hours: 36)).millisecondsSinceEpoch;
+      nowUtc.add(const Duration(hours: 48)).millisecondsSinceEpoch;
+  final rawChannelIds = args['liveChannelIds'];
+  final liveChannelIds = rawChannelIds is List
+      ? rawChannelIds
+          .map((e) => e.toString().trim().toLowerCase())
+          .where((e) => e.isNotEmpty)
+          .toSet()
+      : const <String>{};
 
   final out = <Map<String, Object?>>[];
-  final progRe = RegExp(
-    r'<programme\b([^>]*)>([\s\S]*?)</programme>',
-    caseSensitive: false,
-  );
-  final attrStartRe = RegExp(r'''start\s*=\s*["']([^"']+)["']''', caseSensitive: false);
-  final attrStopRe = RegExp(r'''stop\s*=\s*["']([^"']+)["']''', caseSensitive: false);
-  final attrChanRe = RegExp(r'''channel\s*=\s*["']([^"']+)["']''', caseSensitive: false);
-  final titleRe = RegExp(r'<title\b[^>]*>([\s\S]*?)</title>', caseSensitive: false);
-  final descRe = RegExp(r'<desc\b[^>]*>([\s\S]*?)</desc>', caseSensitive: false);
+  try {
+    final nodesStream = Stream.value(xmlText)
+        .toXmlEvents()
+        .normalizeEvents()
+        .selectSubtreeEvents((e) => e.name.toLowerCase() == 'programme')
+        .toXmlNodes();
 
-  for (final match in progRe.allMatches(xmlText)) {
-    final attrs = match.group(1) ?? '';
-    final body = match.group(2) ?? '';
-    final chan = attrChanRe.firstMatch(attrs)?.group(1)?.trim() ?? '';
-    final startRaw = attrStartRe.firstMatch(attrs)?.group(1) ?? '';
-    final stopRaw = attrStopRe.firstMatch(attrs)?.group(1) ?? '';
-    if (chan.isEmpty || startRaw.isEmpty || stopRaw.isEmpty) continue;
+    await for (final nodeList in nodesStream) {
+      for (final node in nodeList) {
+        if (node is! XmlElement) continue;
+        final chan = (node.getAttribute('channel') ?? '').trim();
+        if (chan.isEmpty) continue;
+        final chanLower = chan.toLowerCase();
+        if (liveChannelIds.isNotEmpty && !liveChannelIds.contains(chanLower)) {
+          continue;
+        }
 
-    final startMs = _parseXmltvTimestampMs(startRaw);
-    final stopMs = _parseXmltvTimestampMs(stopRaw);
-    if (startMs == null || stopMs == null || stopMs < minWindowMs || startMs > maxWindowMs) {
-      continue;
+        final startRaw = (node.getAttribute('start') ?? '').trim();
+        final stopRaw = (node.getAttribute('stop') ?? '').trim();
+        if (startRaw.isEmpty || stopRaw.isEmpty) continue;
+
+        final startMs = _parseXmltvTimestampMs(startRaw);
+        final stopMs = _parseXmltvTimestampMs(stopRaw);
+        if (startMs == null ||
+            stopMs == null ||
+            stopMs < minWindowMs ||
+            startMs > maxWindowMs) {
+          continue;
+        }
+
+        final titleEl = node.findElements('title').firstOrNull;
+        final rawTitle = (titleEl?.innerText ?? '').trim();
+        if (rawTitle.isEmpty) continue;
+        final descEl = node.findElements('desc').firstOrNull;
+        final rawDesc = (descEl?.innerText ?? '').trim();
+
+        out.add({
+          'channel_id': chan,
+          'channel_key_lower': chanLower,
+          'title': _unescapeXml(rawTitle),
+          'description': _unescapeXml(rawDesc),
+          'start_ms': startMs,
+          'stop_ms': stopMs,
+        });
+        if (out.length >= 120000) break;
+      }
+      if (out.length >= 120000) break;
     }
-
-    final rawTitle = titleRe.firstMatch(body)?.group(1)?.trim() ?? '';
-    if (rawTitle.isEmpty) continue;
-    final rawDesc = descRe.firstMatch(body)?.group(1)?.trim() ?? '';
-
-    out.add({
-      'channel_id': chan,
-      'channel_key_lower': chan.toLowerCase(),
-      'title': _unescapeXml(rawTitle),
-      'description': _unescapeXml(rawDesc),
-      'start_ms': startMs,
-      'stop_ms': stopMs,
-    });
-    if (out.length >= 120000) break;
-  }
+  } catch (_) {}
   return out;
 }
 
@@ -813,7 +837,9 @@ List<Map<String, Object?>> _parseXmltvProgramsIsolate(Map<String, Object> args) 
 /// Uses real SQLite `sqflite` indexed queries (`<15ms`) on Android/iOS/macOS, and
 /// a lightweight in-memory indexed store fallback on Web and Windows desktop.
 class FloxIptvDatabase {
-  FloxIptvDatabase._();
+  FloxIptvDatabase._() {
+    FloxIptvIngestionService.addExternalCancelListener(cancelActiveSync);
+  }
 
   static final FloxIptvDatabase instance = FloxIptvDatabase._();
 
@@ -848,6 +874,30 @@ class FloxIptvDatabase {
       _inFlightSync;
   Future<({int vodCount, int seriesCount, int providerCount, String? error})>?
       _inFlightVodHarvest;
+  final Set<String> _inFlightProviders = <String>{};
+  IptvSyncCancellationToken? _activeSyncCancelToken;
+
+  void cancelActiveSync() {
+    _activeSyncCancelToken?.cancel();
+  }
+
+  Duration? _parseAutoUpdateInterval() {
+    switch (FloxExtendedSettingsStore.iptvAutoUpdateInterval) {
+      case 'Every 6 hours':
+        return const Duration(hours: 6);
+      case 'Every 12 hours':
+        return const Duration(hours: 12);
+      case 'Every 24 hours':
+        return const Duration(hours: 24);
+      case 'Every 48 hours':
+        return const Duration(hours: 48);
+      case 'Manual':
+      case 'Manual only':
+        return null;
+      default:
+        return const Duration(hours: 24);
+    }
+  }
 
   /// Resolves ALL enabled IPTV/Xtream providers (`PrimeHub`, `Flix Stream`, and
   /// any other saved playlists + legacy `'iptv'` connection) regardless of the
@@ -1302,7 +1352,10 @@ class FloxIptvDatabase {
   ) async {
     final db = await _getDb();
     if (db == null) {
-      if (table == 'vod_movies') {
+      if (table == 'live_channels') {
+        _memLive.removeWhere((r) => (r['source_name'] ?? '') == sourceName);
+        _memLive.addAll(rows);
+      } else if (table == 'vod_movies') {
         _memMovies.removeWhere((r) => (r['source_name'] ?? '') == sourceName);
         _memMovies.addAll(rows);
       } else if (table == 'vod_series') {
@@ -1523,24 +1576,31 @@ class FloxIptvDatabase {
   Future<({int liveCount, int vodCount, int seriesCount, int epgCount, String? error})>
       syncActivePlaylistToSqlite({
     bool includeEpg = true,
+    bool force = false,
   }) =>
-      syncConfiguredSources(includeEpg: includeEpg);
+      syncConfiguredSources(includeEpg: includeEpg, force: force);
 
   /// Syncs configured Xtream / M3U playlists & XMLTV EPG feeds directly into
   /// SQLite (`flox_iptv.db`) in background isolates without storing 100k+ entries
   /// in Dart heap.
   ///
-  /// Commits `live_channels` immediately before VOD/Series/EPG so Live TV shows
-  /// all channels within seconds even for large catalogs, and guarantees
-  /// `isSyncing` is reset inside `finally`.
+  /// Uses per-provider TTL + in-flight locks so adding or refreshing one
+  /// provider never wipes or re-indexes already-fresh providers, and wires
+  /// [IptvSyncCancellationToken] so `Stop update` aborts active HTTP sockets.
   Future<({int liveCount, int vodCount, int seriesCount, int epgCount, String? error})>
       syncConfiguredSources({
     bool includeEpg = true,
+    bool force = false,
+    List<String>? onlySourceIds,
   }) {
     if (_inFlightSync != null) {
       return _inFlightSync!;
     }
-    final fut = _executeSyncConfiguredSources(includeEpg: includeEpg);
+    final fut = _executeSyncConfiguredSources(
+      includeEpg: includeEpg,
+      force: force,
+      onlySourceIds: onlySourceIds,
+    );
     _inFlightSync = fut.whenComplete(() {
       _inFlightSync = null;
     });
@@ -1550,20 +1610,81 @@ class FloxIptvDatabase {
   Future<({int liveCount, int vodCount, int seriesCount, int epgCount, String? error})>
       _executeSyncConfiguredSources({
     required bool includeEpg,
+    required bool force,
+    List<String>? onlySourceIds,
   }) async {
     isSyncing.value = true;
+    FloxIptvIngestionStore.isSyncing = true;
+    final cancelToken = FloxIptvIngestionService.beginCancelToken();
+    _activeSyncCancelToken = cancelToken;
+    final sw = Stopwatch()..start();
+    Timer? elapsedTimer;
+    String currentPhase = 'Connecting to playlists...';
+    int currentProcessed = 0;
+
+    void emitProgress({
+      required String phase,
+      int? processed,
+      String sourceName = '',
+      double? fraction,
+    }) {
+      currentPhase = phase;
+      if (processed != null) currentProcessed = processed;
+      if (cancelToken.isCancelled || FloxIptvIngestionStore.stopRequested) return;
+      FloxIptvIngestionStore.progressNotifier.value = IptvIngestionProgress(
+        isUpdating: true,
+        phaseLabel: currentPhase,
+        processedCount: currentProcessed,
+        currentSourceName: sourceName,
+        fraction: fraction,
+        elapsedSeconds: sw.elapsed.inSeconds,
+      );
+    }
+
+    elapsedTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (cancelToken.isCancelled || FloxIptvIngestionStore.stopRequested) return;
+      final cur = FloxIptvIngestionStore.progressNotifier.value;
+      if (!cur.isUpdating) return;
+      FloxIptvIngestionStore.progressNotifier.value = IptvIngestionProgress(
+        isUpdating: true,
+        phaseLabel: currentPhase,
+        processedCount: currentProcessed,
+        currentSourceName: cur.currentSourceName,
+        fraction: cur.fraction,
+        elapsedSeconds: sw.elapsed.inSeconds,
+      );
+    });
+
     syncStatus.value = 'Connecting to configured IPTV playlists...';
+    emitProgress(phase: 'Connecting to playlists...', fraction: 0.05);
 
     int liveTotal = 0;
     int vodTotal = 0;
     int seriesTotal = 0;
     int epgTotal = 0;
     final errors = <String>[];
+    final lockedProviders = <String>[];
+    bool wasCancelled = false;
 
     try {
-      final sources = resolveActivePlaylists();
+      var sources = resolveActivePlaylists();
+      if (FloxExtendedSettingsStore.iptvAutoUpdateMode == 'active_only' &&
+          FloxExtendedSettingsStore.iptvActivePlaylistId != 'all') {
+        final activeOnly = sources
+            .where((s) => s.id == FloxExtendedSettingsStore.iptvActivePlaylistId)
+            .toList();
+        if (activeOnly.isNotEmpty) {
+          sources = activeOnly;
+        }
+      }
+      if (onlySourceIds != null && onlySourceIds.isNotEmpty) {
+        final idSet = onlySourceIds.toSet();
+        final filtered = sources.where((s) => idSet.contains(s.id)).toList();
+        if (filtered.isNotEmpty) sources = filtered;
+      }
+
       debugPrint(
-        '[FloxIptvDatabase] syncConfiguredSources: activeSources=${sources.length}',
+        '[FloxIptvDatabase] syncConfiguredSources: activeSources=${sources.length} force=$force',
       );
 
       if (sources.isEmpty) {
@@ -1571,9 +1692,50 @@ class FloxIptvDatabase {
         return (liveCount: 0, vodCount: 0, seriesCount: 0, epgCount: 0, error: null);
       }
 
-      final allLiveRows = <Map<String, Object?>>[];
-      final allMovieRows = <Map<String, Object?>>[];
-      final allSeriesRows = <Map<String, Object?>>[];
+      final ttl = _parseAutoUpdateInterval();
+      final existingCounts = await getCounts();
+      final hasExistingDb = existingCounts.live > 0 ||
+          existingCounts.movies > 0 ||
+          existingCounts.series > 0;
+      final now = DateTime.now();
+
+      final sourcesToSync = <IptvPlaylistSource>[];
+      for (final src in sources) {
+        final lockKey = src.id.isNotEmpty ? src.id : src.name;
+        if (_inFlightProviders.contains(lockKey)) {
+          debugPrint('[FloxIptvDatabase] Skipping ${src.name} (already in-flight)');
+          continue;
+        }
+        if (!force && hasExistingDb) {
+          final lastDt = DateTime.tryParse(src.lastUpdatedAt.trim());
+          final hasSrcCounts =
+              src.tvCount > 0 || src.movieCount > 0 || src.seriesCount > 0;
+          if (lastDt != null && hasSrcCounts) {
+            if (ttl == null || now.difference(lastDt) < ttl) {
+              debugPrint('[FloxIptvDatabase] Skipping fresh provider ${src.name}');
+              continue;
+            }
+          }
+        }
+        _inFlightProviders.add(lockKey);
+        lockedProviders.add(lockKey);
+        sourcesToSync.add(src);
+      }
+
+      if (sourcesToSync.isEmpty) {
+        final counts = await getCounts();
+        syncStatus.value =
+            'Playlists up to date (${counts.live} Live • ${counts.movies} Movies • ${counts.series} Series)';
+        return (
+          liveCount: counts.live,
+          vodCount: counts.movies,
+          seriesCount: counts.series,
+          epgCount: counts.epg,
+          error: null,
+        );
+      }
+
+      final allLiveChannelIds = <String>{};
       final xmltvUrls = <({String url, String customHeader})>[];
       final resolvedXtream = <({
         IptvPlaylistSource src,
@@ -1585,7 +1747,7 @@ class FloxIptvDatabase {
       })>[];
       final m3uSources = <IptvPlaylistSource>[];
 
-      for (final src in sources) {
+      for (final src in sourcesToSync) {
         if (src.epgUrl.trim().isNotEmpty) {
           xmltvUrls.add((url: src.epgUrl.trim(), customHeader: src.customHeader));
         }
@@ -1629,22 +1791,36 @@ class FloxIptvDatabase {
         }
       }
 
-      // Phase 1: Download & insert Live TV channels FIRST so UI shows all channels fast!
+      // Phase 1: Download & insert Live TV channels per provider FIRST so UI shows channels fast!
       final liveExt = FloxIptvIngestionService.effectiveXtreamLiveExtension;
       for (final xt in resolvedXtream) {
+        if (cancelToken.isCancelled || FloxIptvIngestionStore.stopRequested) {
+          wasCancelled = true;
+          break;
+        }
         try {
-          syncStatus.value = 'Indexing Live TV (${xt.src.name})...';
+          syncStatus.value = 'Fetching Live TV channels (${xt.src.name})...';
+          emitProgress(
+            phase: 'Fetching Live TV channels (${xt.src.name})...',
+            sourceName: xt.src.name,
+            fraction: 0.15,
+          );
           final liveCatMap = await _fetchXtreamCatMap(
             '${xt.base}/player_api.php?username=${xt.encUser}&password=${xt.encPass}&action=get_live_categories',
             customHeader: xt.src.customHeader,
           );
+          if (cancelToken.isCancelled || FloxIptvIngestionStore.stopRequested) {
+            wasCancelled = true;
+            break;
+          }
           final res = await FloxIptvIngestionService.resilientGet(
             '${xt.base}/player_api.php?username=${xt.encUser}&password=${xt.encPass}&action=get_live_streams',
             customHeader: xt.src.customHeader,
             useStreamHeaders: true,
             timeout: const Duration(seconds: 60),
+            cancelToken: cancelToken,
           );
-          if (res.statusCode == 200) {
+          if (FloxIptvIngestionService.isValidJsonResponse(res)) {
             final rows =
                 await compute(_parseXtreamLiveSqlRowsIsolate, <String, Object>{
               'bytes': res.bodyBytes,
@@ -1657,208 +1833,363 @@ class FloxIptvDatabase {
               'password': xt.pass,
               'liveExt': liveExt,
               'customHeader': xt.src.customHeader,
-              'startOrder': allLiveRows.length,
+              'startOrder': liveTotal,
             });
-            allLiveRows.addAll(rows);
+            if (cancelToken.isCancelled || FloxIptvIngestionStore.stopRequested) {
+              wasCancelled = true;
+              break;
+            }
+            for (final r in rows) {
+              final eid = (r['epg_channel_id'] ?? '').toString().trim().toLowerCase();
+              if (eid.isNotEmpty) allLiveChannelIds.add(eid);
+            }
+            await _batchReplaceProviderTable('live_channels', xt.src.name, rows);
+            liveTotal += rows.length;
             xt.src.tvCount = rows.length;
             xt.src.serverStatus = 'Online';
+            xt.src.lastUpdatedAt = DateTime.now().toIso8601String();
+            emitProgress(
+              phase: 'Loaded ${rows.length} Live TV (${xt.src.name})',
+              processed: liveTotal + vodTotal + seriesTotal,
+              sourceName: xt.src.name,
+              fraction: 0.35,
+            );
+            revision.value++;
           } else {
-            errors.add('${xt.src.name} Live HTTP ${res.statusCode}');
+            final err = FloxIptvIngestionService.describeHttpError(res);
+            errors.add('${xt.src.name} Live $err');
+            xt.src.lastError = err;
+            xt.src.serverStatus = 'Error: $err';
           }
+        } on IptvSyncCancelledException {
+          wasCancelled = true;
+          break;
         } catch (e) {
           errors.add('${xt.src.name} Live: $e');
         }
       }
 
       for (final src in m3uSources) {
+        if (cancelToken.isCancelled || FloxIptvIngestionStore.stopRequested) {
+          wasCancelled = true;
+          break;
+        }
         try {
-          syncStatus.value = 'Indexing M3U (${src.name})...';
+          syncStatus.value = 'Fetching Live TV channels (${src.name})...';
+          emitProgress(
+            phase: 'Fetching Live TV channels (${src.name})...',
+            sourceName: src.name,
+            fraction: 0.25,
+          );
           final res = await FloxIptvIngestionService.resilientGet(
             src.serverOrUrl.trim(),
             customHeader: src.customHeader,
             useStreamHeaders: true,
             timeout: const Duration(seconds: 60),
+            cancelToken: cancelToken,
           );
-          if (res.statusCode == 200) {
+          if (res.statusCode >= 200 &&
+              res.statusCode < 300 &&
+              !FloxIptvIngestionService.looksLikeHtmlBody(res.bodyBytes)) {
             final text = utf8.decode(res.bodyBytes, allowMalformed: true);
             final rows =
                 await compute(_parseM3uLiveSqlRowsIsolate, <String, Object>{
               'content': text,
               'sourceLabel': src.name,
               'customHeader': src.customHeader,
-              'startOrder': allLiveRows.length,
+              'startOrder': liveTotal,
             });
-            allLiveRows.addAll(rows);
+            if (cancelToken.isCancelled || FloxIptvIngestionStore.stopRequested) {
+              wasCancelled = true;
+              break;
+            }
+            for (final r in rows) {
+              final eid = (r['epg_channel_id'] ?? '').toString().trim().toLowerCase();
+              if (eid.isNotEmpty) allLiveChannelIds.add(eid);
+            }
+            await _batchReplaceProviderTable('live_channels', src.name, rows);
+            liveTotal += rows.length;
             src.tvCount = rows.length;
             src.serverStatus = 'Online';
+            src.lastUpdatedAt = DateTime.now().toIso8601String();
+            emitProgress(
+              phase: 'Loaded ${rows.length} M3U channels (${src.name})',
+              processed: liveTotal + vodTotal + seriesTotal,
+              sourceName: src.name,
+              fraction: 0.4,
+            );
+            revision.value++;
           } else {
-            errors.add('${src.name} M3U HTTP ${res.statusCode}');
+            final err = FloxIptvIngestionService.describeHttpError(res);
+            errors.add('${src.name} M3U $err');
+            src.lastError = err;
+            src.serverStatus = 'Error: $err';
           }
+        } on IptvSyncCancelledException {
+          wasCancelled = true;
+          break;
         } catch (e) {
           errors.add('${src.name} M3U: $e');
         }
       }
 
-      if (allLiveRows.isNotEmpty) {
-        syncStatus.value =
-            'Writing ${allLiveRows.length} live channels to SQLite...';
-        await _batchInsertTable('live_channels', allLiveRows, clearExisting: true);
-        liveTotal = allLiveRows.length;
-        FloxIptvIngestionStore.liveCount = liveTotal;
-        FloxIptvIngestionStore.serverStatus = 'Online';
-        FloxIptvIngestionStore.summaryText =
-            'Live Channels: $liveTotal | Movies: $vodTotal | Series: $seriesTotal';
-        revision.value++;
-      }
-
-      // Phase 2: Index Provider VOD Movies & Series in background
-      for (final xt in resolvedXtream) {
-        try {
-          syncStatus.value = 'Indexing Movies (${xt.src.name})...';
-          final vodCatMap = await _fetchXtreamCatMap(
-            '${xt.base}/player_api.php?username=${xt.encUser}&password=${xt.encPass}&action=get_vod_categories',
-            customHeader: xt.src.customHeader,
-          );
-          final res = await FloxIptvIngestionService.resilientGet(
-            '${xt.base}/player_api.php?username=${xt.encUser}&password=${xt.encPass}&action=get_vod_streams',
-            customHeader: xt.src.customHeader,
-            useStreamHeaders: true,
-            timeout: const Duration(seconds: 60),
-          );
-          if (res.statusCode == 200) {
-            final rows =
-                await compute(_parseXtreamVodSqlRowsIsolate, <String, Object>{
-              'bytes': res.bodyBytes,
-              'catMap': vodCatMap,
-              'sourceLabel': xt.src.name,
-              'base': xt.base,
-              'pathUser': xt.encUser,
-              'pathPass': xt.encPass,
-              'username': xt.user,
-              'password': xt.pass,
-              'customHeader': xt.src.customHeader,
-              'startOrder': allMovieRows.length,
-            });
-            allMovieRows.addAll(rows);
-            xt.src.movieCount = rows.length;
+      if (!wasCancelled) {
+        // Phase 2: Index Provider VOD Movies & Series per provider
+        for (final xt in resolvedXtream) {
+          if (cancelToken.isCancelled || FloxIptvIngestionStore.stopRequested) {
+            wasCancelled = true;
+            break;
           }
-        } catch (e) {
-          errors.add('${xt.src.name} Movies: $e');
-        }
-
-        try {
-          syncStatus.value = 'Indexing Series (${xt.src.name})...';
-          final seriesCatMap = await _fetchXtreamCatMap(
-            '${xt.base}/player_api.php?username=${xt.encUser}&password=${xt.encPass}&action=get_series_categories',
-            customHeader: xt.src.customHeader,
-          );
-          final res = await FloxIptvIngestionService.resilientGet(
-            '${xt.base}/player_api.php?username=${xt.encUser}&password=${xt.encPass}&action=get_series',
-            customHeader: xt.src.customHeader,
-            useStreamHeaders: true,
-            timeout: const Duration(seconds: 60),
-          );
-          if (res.statusCode == 200) {
-            final rows =
-                await compute(_parseXtreamSeriesSqlRowsIsolate, <String, Object>{
-              'bytes': res.bodyBytes,
-              'catMap': seriesCatMap,
-              'sourceLabel': xt.src.name,
-              'base': xt.base,
-              'username': xt.user,
-              'password': xt.pass,
-              'customHeader': xt.src.customHeader,
-              'startOrder': allSeriesRows.length,
-            });
-            allSeriesRows.addAll(rows);
-            xt.src.seriesCount = rows.length;
+          try {
+            syncStatus.value = 'Indexing Movies (${xt.src.name})...';
+            emitProgress(
+              phase: 'Indexing Movies (${xt.src.name})...',
+              processed: liveTotal + vodTotal + seriesTotal,
+              sourceName: xt.src.name,
+              fraction: 0.55,
+            );
+            final vodCatMap = await _fetchXtreamCatMap(
+              '${xt.base}/player_api.php?username=${xt.encUser}&password=${xt.encPass}&action=get_vod_categories',
+              customHeader: xt.src.customHeader,
+            );
+            if (cancelToken.isCancelled || FloxIptvIngestionStore.stopRequested) {
+              wasCancelled = true;
+              break;
+            }
+            final res = await FloxIptvIngestionService.resilientGet(
+              '${xt.base}/player_api.php?username=${xt.encUser}&password=${xt.encPass}&action=get_vod_streams',
+              customHeader: xt.src.customHeader,
+              useStreamHeaders: true,
+              timeout: const Duration(seconds: 60),
+              cancelToken: cancelToken,
+            );
+            if (FloxIptvIngestionService.isValidJsonResponse(res)) {
+              final rows =
+                  await compute(_parseXtreamVodSqlRowsIsolate, <String, Object>{
+                'bytes': res.bodyBytes,
+                'catMap': vodCatMap,
+                'sourceLabel': xt.src.name,
+                'base': xt.base,
+                'pathUser': xt.encUser,
+                'pathPass': xt.encPass,
+                'username': xt.user,
+                'password': xt.pass,
+                'customHeader': xt.src.customHeader,
+                'startOrder': vodTotal,
+              });
+              if (cancelToken.isCancelled || FloxIptvIngestionStore.stopRequested) {
+                wasCancelled = true;
+                break;
+              }
+              await _batchReplaceProviderTable('vod_movies', xt.src.name, rows);
+              vodTotal += rows.length;
+              xt.src.movieCount = rows.length;
+              xt.src.lastUpdatedAt = DateTime.now().toIso8601String();
+              emitProgress(
+                phase: 'Indexed ${rows.length} Movies (${xt.src.name})',
+                processed: liveTotal + vodTotal + seriesTotal,
+                sourceName: xt.src.name,
+                fraction: 0.7,
+              );
+            } else {
+              errors.add('${xt.src.name} Movies ${FloxIptvIngestionService.describeHttpError(res)}');
+            }
+          } on IptvSyncCancelledException {
+            wasCancelled = true;
+            break;
+          } catch (e) {
+            errors.add('${xt.src.name} Movies: $e');
           }
-        } catch (e) {
-          errors.add('${xt.src.name} Series: $e');
+
+          if (cancelToken.isCancelled || FloxIptvIngestionStore.stopRequested) {
+            wasCancelled = true;
+            break;
+          }
+
+          try {
+            syncStatus.value = 'Indexing Series (${xt.src.name})...';
+            emitProgress(
+              phase: 'Indexing Series (${xt.src.name})...',
+              processed: liveTotal + vodTotal + seriesTotal,
+              sourceName: xt.src.name,
+              fraction: 0.8,
+            );
+            final seriesCatMap = await _fetchXtreamCatMap(
+              '${xt.base}/player_api.php?username=${xt.encUser}&password=${xt.encPass}&action=get_series_categories',
+              customHeader: xt.src.customHeader,
+            );
+            if (cancelToken.isCancelled || FloxIptvIngestionStore.stopRequested) {
+              wasCancelled = true;
+              break;
+            }
+            final res = await FloxIptvIngestionService.resilientGet(
+              '${xt.base}/player_api.php?username=${xt.encUser}&password=${xt.encPass}&action=get_series',
+              customHeader: xt.src.customHeader,
+              useStreamHeaders: true,
+              timeout: const Duration(seconds: 60),
+              cancelToken: cancelToken,
+            );
+            if (FloxIptvIngestionService.isValidJsonResponse(res)) {
+              final rows = await compute(
+                  _parseXtreamSeriesSqlRowsIsolate, <String, Object>{
+                'bytes': res.bodyBytes,
+                'catMap': seriesCatMap,
+                'sourceLabel': xt.src.name,
+                'base': xt.base,
+                'username': xt.user,
+                'password': xt.pass,
+                'customHeader': xt.src.customHeader,
+                'startOrder': seriesTotal,
+              });
+              if (cancelToken.isCancelled || FloxIptvIngestionStore.stopRequested) {
+                wasCancelled = true;
+                break;
+              }
+              await _batchReplaceProviderTable('vod_series', xt.src.name, rows);
+              seriesTotal += rows.length;
+              xt.src.seriesCount = rows.length;
+              xt.src.lastUpdatedAt = DateTime.now().toIso8601String();
+              emitProgress(
+                phase: 'Indexed ${rows.length} Series (${xt.src.name})',
+                processed: liveTotal + vodTotal + seriesTotal,
+                sourceName: xt.src.name,
+                fraction: 0.88,
+              );
+            } else {
+              errors.add('${xt.src.name} Series ${FloxIptvIngestionService.describeHttpError(res)}');
+            }
+          } on IptvSyncCancelledException {
+            wasCancelled = true;
+            break;
+          } catch (e) {
+            errors.add('${xt.src.name} Series: $e');
+          }
         }
       }
 
-      if (allMovieRows.isNotEmpty) {
-        await _batchInsertTable('vod_movies', allMovieRows, clearExisting: true);
-        vodTotal = allMovieRows.length;
-      }
-      if (allSeriesRows.isNotEmpty) {
-        await _batchInsertTable('vod_series', allSeriesRows, clearExisting: true);
-        seriesTotal = allSeriesRows.length;
-      }
-
-      // Phase 3: Index XMLTV EPG feed
-      if (includeEpg && xmltvUrls.isNotEmpty) {
+      // Phase 3: Streaming XMLTV EPG feed
+      if (!wasCancelled &&
+          includeEpg &&
+          xmltvUrls.isNotEmpty &&
+          !cancelToken.isCancelled &&
+          !FloxIptvIngestionStore.stopRequested) {
         final seenEpg = <String>{};
         final allEpgRows = <Map<String, Object?>>[];
         final nowUtc = DateTime.now().toUtc();
         final minWin =
-            nowUtc.subtract(const Duration(hours: 4)).millisecondsSinceEpoch;
+            nowUtc.subtract(const Duration(hours: 24)).millisecondsSinceEpoch;
         final maxWin =
-            nowUtc.add(const Duration(hours: 36)).millisecondsSinceEpoch;
+            nowUtc.add(const Duration(hours: 48)).millisecondsSinceEpoch;
 
         for (final feed in xmltvUrls) {
+          if (cancelToken.isCancelled || FloxIptvIngestionStore.stopRequested) {
+            wasCancelled = true;
+            break;
+          }
           if (!seenEpg.add(feed.url)) continue;
           try {
             syncStatus.value = 'Parsing XMLTV TV Guide...';
+            emitProgress(
+              phase: 'Parsing XMLTV TV Guide...',
+              processed: liveTotal + vodTotal + seriesTotal,
+              fraction: 0.94,
+            );
             final res = await FloxIptvIngestionService.resilientGet(
               feed.url,
               customHeader: feed.customHeader,
               useStreamHeaders: true,
               timeout: const Duration(seconds: 45),
+              cancelToken: cancelToken,
             );
-            if (res.statusCode == 200 && res.bodyBytes.isNotEmpty) {
+            if (res.statusCode >= 200 &&
+                res.statusCode < 300 &&
+                res.bodyBytes.isNotEmpty) {
               final xml = utf8.decode(res.bodyBytes, allowMalformed: true);
               final rows =
                   await compute(_parseXmltvProgramsIsolate, <String, Object>{
                 'xml': xml,
                 'minWindowMs': minWin,
                 'maxWindowMs': maxWin,
+                'liveChannelIds': allLiveChannelIds.toList(),
               });
               allEpgRows.addAll(rows);
               if (allEpgRows.isNotEmpty) break;
             }
+          } on IptvSyncCancelledException {
+            wasCancelled = true;
+            break;
           } catch (e) {
             debugPrint('[FloxIptvDatabase] XMLTV fetch skipped (${feed.url}): $e');
           }
         }
-        if (allEpgRows.isNotEmpty) {
+        if (!wasCancelled && allEpgRows.isNotEmpty) {
           await _batchInsertTable('epg_programs', allEpgRows, clearExisting: true);
           epgTotal = allEpgRows.length;
         }
       }
 
-      FloxIptvIngestionStore.liveCount = liveTotal;
-      FloxIptvIngestionStore.vodCount = vodTotal;
-      FloxIptvIngestionStore.seriesCount = seriesTotal;
+      if (wasCancelled || cancelToken.isCancelled || FloxIptvIngestionStore.stopRequested) {
+        syncStatus.value = 'Update cancelled';
+        return (
+          liveCount: liveTotal,
+          vodCount: vodTotal,
+          seriesCount: seriesTotal,
+          epgCount: epgTotal,
+          error: 'Update cancelled',
+        );
+      }
+
+      final dbCounts = await getCounts();
+      final totalLiveAll = dbCounts.live > 0 ? dbCounts.live : liveTotal;
+      final totalVodAll = dbCounts.movies > 0 ? dbCounts.movies : vodTotal;
+      final totalSeriesAll = dbCounts.series > 0 ? dbCounts.series : seriesTotal;
+      final totalEpgAll = epgTotal > 0 ? epgTotal : dbCounts.epg;
+
+      FloxIptvIngestionStore.liveCount = totalLiveAll;
+      FloxIptvIngestionStore.vodCount = totalVodAll;
+      FloxIptvIngestionStore.seriesCount = totalSeriesAll;
       FloxIptvIngestionStore.epgProgramCount =
-          epgTotal > 0 ? epgTotal : liveTotal * 2;
+          totalEpgAll > 0 ? totalEpgAll : totalLiveAll * 2;
       FloxIptvIngestionStore.lastUpdatedAt = DateTime.now();
+      FloxIptvIngestionStore.lastError = errors.isEmpty ? '' : errors.join('; ');
       FloxIptvIngestionStore.summaryText =
-          'Live Channels: $liveTotal | Movies: $vodTotal | Series: $seriesTotal';
-      FloxIptvIngestionStore.serverStatus = liveTotal > 0 ? 'Online' : 'Standby';
+          'Live Channels: $totalLiveAll | Movies: $totalVodAll | Series: $totalSeriesAll';
+      FloxIptvIngestionStore.serverStatus =
+          totalLiveAll > 0 ? 'Online' : 'Standby';
       FloxIptvIngestionStore.countsNotifier.value = IptvHydratedCounts(
-        liveCount: liveTotal,
-        vodCount: vodTotal,
-        seriesCount: seriesTotal,
-        programCount: epgTotal > 0 ? epgTotal : liveTotal * 2,
+        liveCount: totalLiveAll,
+        vodCount: totalVodAll,
+        seriesCount: totalSeriesAll,
+        programCount: totalEpgAll > 0 ? totalEpgAll : totalLiveAll * 2,
         lastUpdatedAt: FloxIptvIngestionStore.lastUpdatedAt,
         serverStatus: FloxIptvIngestionStore.serverStatus,
       );
+      await FloxProfileStorage.saveConnections();
       FloxSettingsStore.notifySyncChanged();
       syncStatus.value =
-          'Synced $liveTotal Live • $vodTotal Movies • $seriesTotal Series';
+          'Synced $totalLiveAll Live • $totalVodAll Movies • $totalSeriesAll Series';
 
+      return (
+        liveCount: totalLiveAll,
+        vodCount: totalVodAll,
+        seriesCount: totalSeriesAll,
+        epgCount: totalEpgAll,
+        error: errors.isEmpty ? null : errors.join('; '),
+      );
+    } on IptvSyncCancelledException {
+      wasCancelled = true;
+      syncStatus.value = 'Update cancelled';
       return (
         liveCount: liveTotal,
         vodCount: vodTotal,
         seriesCount: seriesTotal,
         epgCount: epgTotal,
-        error: errors.isEmpty ? null : errors.join('; '),
+        error: 'Update cancelled',
       );
     } catch (e) {
       errors.add('$e');
       syncStatus.value = 'Sync error: $e';
+      FloxIptvIngestionStore.lastError = errors.join('; ');
       return (
         liveCount: liveTotal,
         vodCount: vodTotal,
@@ -1867,7 +2198,24 @@ class FloxIptvDatabase {
         error: errors.join('; '),
       );
     } finally {
+      elapsedTimer.cancel();
+      for (final key in lockedProviders) {
+        _inFlightProviders.remove(key);
+      }
+      FloxIptvIngestionService.clearCancelToken(cancelToken);
+      if (identical(_activeSyncCancelToken, cancelToken)) {
+        _activeSyncCancelToken = null;
+      }
       isSyncing.value = false;
+      FloxIptvIngestionStore.isSyncing = false;
+      FloxIptvIngestionStore.progressNotifier.value = IptvIngestionProgress(
+        isUpdating: false,
+        phaseLabel: (wasCancelled || FloxIptvIngestionStore.stopRequested)
+            ? 'Update cancelled'
+            : 'Idle',
+        processedCount: liveTotal + vodTotal + seriesTotal,
+        elapsedSeconds: sw.elapsed.inSeconds,
+      );
       revision.value++;
     }
   }

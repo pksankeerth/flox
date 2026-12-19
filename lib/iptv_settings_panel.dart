@@ -54,14 +54,21 @@ class _FloxIptvSettingsPanelState extends State<FloxIptvSettingsPanel> {
       FocusNode(debugLabel: 'net_ua_preset_default');
   final FocusNode _userAgentFocus = FocusNode(debugLabel: 'net_user_agent');
   final FocusNode _saveNetworkFocus = FocusNode(debugLabel: 'net_save_btn');
+  final FocusNode _updateRowFocus = FocusNode(debugLabel: 'iptv_update_row');
+  final FocusNode _testConnectionRowFocus =
+      FocusNode(debugLabel: 'iptv_test_connection_row');
 
   @override
   void initState() {
     super.initState();
     FloxTvBackCoordinator.register(_handlePanelBack);
+    FloxIptvIngestionStore.resetStaleSyncStateOnColdStart(
+      hasActiveWorker: FloxIptvDatabase.instance.isSyncing.value,
+    );
     FloxIptvIngestionStore.hydrateFromSources(FloxSettingsStore.iptvSources);
     FloxIptvIngestionStore.progressNotifier.addListener(_onProgressChanged);
     FloxIptvIngestionStore.countsNotifier.addListener(_onProgressChanged);
+    FloxIptvDatabase.instance.isSyncing.addListener(_onProgressChanged);
     FloxSettingsStore.syncRevision.addListener(_onProgressChanged);
   }
 
@@ -75,8 +82,11 @@ class _FloxIptvSettingsPanelState extends State<FloxIptvSettingsPanel> {
     _userAgentPresetFocus.dispose();
     _userAgentFocus.dispose();
     _saveNetworkFocus.dispose();
+    _updateRowFocus.dispose();
+    _testConnectionRowFocus.dispose();
     FloxIptvIngestionStore.progressNotifier.removeListener(_onProgressChanged);
     FloxIptvIngestionStore.countsNotifier.removeListener(_onProgressChanged);
+    FloxIptvDatabase.instance.isSyncing.removeListener(_onProgressChanged);
     FloxSettingsStore.syncRevision.removeListener(_onProgressChanged);
     super.dispose();
   }
@@ -129,6 +139,169 @@ class _FloxIptvSettingsPanelState extends State<FloxIptvSettingsPanel> {
           ),
         ),
       );
+  }
+
+  Future<void> _runTestConnectionModal() async {
+    if (_isTestingConnection) return;
+    setState(() => _isTestingConnection = true);
+    final results = await FloxIptvIngestionService.testActiveConnectionsDetailed();
+    if (!mounted) return;
+    final summary = results.isEmpty
+        ? 'No IPTV playlist configured to test.'
+        : results
+            .map((r) =>
+                '${r.name}: ${r.ok ? r.auth : r.status} (${r.latencyMs}ms${r.connections != '—' ? ', ${r.connections}' : ''})')
+            .join(' • ');
+    setState(() {
+      _isTestingConnection = false;
+      _connectionTestStatus = summary;
+    });
+    if (results.isEmpty) {
+      _showSnack(summary);
+      if (_testConnectionRowFocus.canRequestFocus) {
+        _testConnectionRowFocus.requestFocus();
+      }
+      return;
+    }
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => Dialog(
+        backgroundColor: _bg,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: const BorderSide(color: Colors.white12),
+        ),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 560, maxHeight: 460),
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'IPTV Connection Diagnostics',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: FloxTypography.sectionHeaderSize,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Flexible(
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    itemCount: results.length,
+                    separatorBuilder: (_, __) => const SizedBox(height: 8),
+                    itemBuilder: (_, idx) {
+                      final r = results[idx];
+                      final badgeColor = r.ok ? _emerald : _crimson;
+                      return Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: _surface,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: badgeColor.withValues(alpha: 0.45),
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    r.name,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: FloxTypography.bodyTitleSize,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 8, vertical: 3),
+                                  decoration: BoxDecoration(
+                                    color: badgeColor.withValues(alpha: 0.16),
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(
+                                    r.ok ? 'ONLINE' : 'ERROR',
+                                    style: TextStyle(
+                                      color: badgeColor,
+                                      fontSize: FloxTypography.badgeSize,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              'Server: ${r.server}  •  Auth: ${r.auth}  •  Latency: ${r.latencyMs}ms',
+                              style: TextStyle(
+                                color: Colors.white.withValues(alpha: 0.78),
+                                fontSize: FloxTypography.subtitleSize,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              'Active / Max Connections: ${r.connections}'
+                              '${!r.ok ? '  •  ${r.status}' : ''}',
+                              style: TextStyle(
+                                color: r.ok
+                                    ? Colors.white.withValues(alpha: 0.6)
+                                    : const Color(0xFFFCA5A5),
+                                fontSize: FloxTypography.subtitleSize,
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: FloxTvFocusable(
+                    autofocus: true,
+                    borderRadius: BorderRadius.circular(9),
+                    onTap: () => Navigator.of(ctx).pop(),
+                    builder: (_, focused) => Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 18, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: focused ? _accent : _surface,
+                        borderRadius: BorderRadius.circular(9),
+                        border: Border.all(
+                          color: focused ? _accent : Colors.white24,
+                        ),
+                      ),
+                      child: Text(
+                        'Close',
+                        style: TextStyle(
+                          color: focused ? _bg : Colors.white,
+                          fontSize: FloxTypography.bodyTitleSize,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    if (mounted && _testConnectionRowFocus.canRequestFocus) {
+      _testConnectionRowFocus.requestFocus();
+    }
   }
 
   String _formatUpdatedTimestamp(DateTime? dt) {
@@ -1012,12 +1185,14 @@ class _FloxIptvSettingsPanelState extends State<FloxIptvSettingsPanel> {
     required String subtitle,
     String? trailing,
     Color? accentOverride,
+    FocusNode? focusNode,
     required VoidCallback onTap,
   }) {
     final c = accentOverride ?? _accent;
     return Padding(
       padding: const EdgeInsets.only(bottom: 6),
       child: FloxTvFocusable(
+        focusNode: focusNode,
         borderRadius: BorderRadius.circular(11),
         onTap: onTap,
         builder: (_, focused) => Container(
@@ -1366,7 +1541,10 @@ class _FloxIptvSettingsPanelState extends State<FloxIptvSettingsPanel> {
                     ),
                     FloxTvFocusable(
                       borderRadius: BorderRadius.circular(8),
-                      onTap: FloxIptvIngestionStore.requestStopUpdate,
+                      onTap: () {
+                        FloxIptvIngestionStore.requestStopUpdate();
+                        _showSnack('Update cancelled');
+                      },
                       builder: (_, focused) => Container(
                         padding: const EdgeInsets.symmetric(
                             horizontal: 10, vertical: 5),
@@ -1613,21 +1791,33 @@ class _FloxIptvSettingsPanelState extends State<FloxIptvSettingsPanel> {
         // PLAYLISTS & UPDATES
         _sectionLabel('Playlists & Updates'),
         _actionRow(
+          focusNode: _updateRowFocus,
           icon: Icons.sync_rounded,
           title: 'Update',
-          subtitle: progress.isUpdating
+          subtitle: (progress.isUpdating || FloxIptvDatabase.instance.isSyncing.value)
               ? (progress.etaLabel.isNotEmpty
                   ? '${progress.phaseLabel} • ${progress.etaLabel}'
                   : progress.phaseLabel)
               : (FloxIptvIngestionStore.lastError.isNotEmpty
                   ? 'Last sync error: ${FloxIptvIngestionStore.lastError}'
-                  : 'Sync all active playlists, Live TV, VOD Movies, Series & EPG now'),
-          trailing: progress.isUpdating ? 'Running...' : 'Update now',
+                  : 'Sync active playlists, Live TV, VOD Movies, Series & EPG now'),
+          trailing: (progress.isUpdating || FloxIptvDatabase.instance.isSyncing.value)
+              ? 'Running...'
+              : 'Update now',
           onTap: () async {
-            final res = await FloxIptvDatabase.instance.syncConfiguredSources();
+            if (FloxIptvIngestionStore.progressNotifier.value.isUpdating ||
+                FloxIptvDatabase.instance.isSyncing.value ||
+                FloxIptvIngestionService.isRefreshing) {
+              _showSnack('Sync already running — press Stop update to cancel');
+              return;
+            }
+            final res = await FloxIptvDatabase.instance
+                .syncConfiguredSources(force: true);
             if (!mounted) return;
             setState(() {});
-            if (res.liveCount > 0 || res.vodCount > 0 || res.seriesCount > 0) {
+            if (res.error == 'Update cancelled') {
+              _showSnack('Update cancelled');
+            } else if (res.liveCount > 0 || res.vodCount > 0 || res.seriesCount > 0) {
               _showSnack(
                 'Synced ${res.liveCount} Live • ${res.vodCount} Movies • ${res.seriesCount} Series',
               );
@@ -1638,6 +1828,19 @@ class _FloxIptvSettingsPanelState extends State<FloxIptvSettingsPanel> {
               );
             }
           },
+        ),
+        _actionRow(
+          focusNode: _testConnectionRowFocus,
+          icon: Icons.network_check_rounded,
+          title: 'TEST CONNECTION',
+          subtitle: _isTestingConnection
+              ? 'Probing configured IPTV endpoints...'
+              : (_connectionTestStatus.isNotEmpty
+                  ? _connectionTestStatus
+                  : 'Test server reachability, auth & latency across all playlists'),
+          trailing: _isTestingConnection ? '...' : 'TEST',
+          accentOverride: _emerald,
+          onTap: _runTestConnectionModal,
         ),
         _actionRow(
           icon: Icons.assessment_outlined,
@@ -2334,28 +2537,6 @@ class _FloxIptvSettingsPanelState extends State<FloxIptvSettingsPanel> {
             FloxExtendedSettingsStore.resetIptvShortcutDefaults();
             await _saveSettings();
             _showSnack('Remote shortcuts reset to defaults');
-          },
-        ),
-        _actionRow(
-          icon: Icons.network_check_rounded,
-          title: 'TEST CONNECTION',
-          subtitle: _isTestingConnection
-              ? 'Probing configured IPTV endpoints...'
-              : (_connectionTestStatus.isNotEmpty
-                  ? _connectionTestStatus
-                  : 'Test server reachability, auth & latency across all playlists'),
-          trailing: _isTestingConnection ? '...' : 'TEST',
-          accentOverride: _emerald,
-          onTap: () async {
-            setState(() => _isTestingConnection = true);
-            final result =
-                await FloxIptvIngestionService.testActiveConnections();
-            if (!mounted) return;
-            setState(() {
-              _isTestingConnection = false;
-              _connectionTestStatus = result;
-            });
-            _showSnack(result);
           },
         ),
         _actionRow(

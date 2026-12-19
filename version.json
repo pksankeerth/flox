@@ -1,11 +1,11 @@
 {
   "app_name": "FLOX",
-  "version": "1.2.64",
-  "build_number": "93",
-  "buildNumber": 93,
+  "version": "1.2.65",
+  "build_number": "94",
+  "buildNumber": 94,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.64+93/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.64+93/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.64+93/app-release.apk",
-  "notes": "v1.2.64+93: Wave 27.1 Web Cache Busting, Cloud Vault Profile Merge & Discover Stremio Sources: Fixed Firebase Hosting Cache-Control ordering, added non-destructive Cloud Vault profile merge with startup pull, added dynamic Discover Source selector for installed Stremio addon catalogs + searchable Filter... modals + stray Row 2 All label removal, and isolated Discover poster focus repaints with static loading placeholders."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.65+94/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.65+94/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.65+94/app-release.apk",
+  "notes": "v1.2.65+94: Wave 27.2 IPTV Sync, Stop Update & Connection Diagnostics: Fixed stuck IPTV sync state and unresponsive Update button, wired real HTTP AbortableRequest cancellation for Stop update, moved TEST CONNECTION directly below Update with lightweight per-playlist diagnostics, added per-provider TTL/locks and streaming XMLTV EPG parsing, and replaced blocking full-screen sync spinners with non-blocking inline progress."
 }

@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
-import 'package:flutter/foundation.dart' show ValueNotifier, compute, kIsWeb;
+import 'package:flutter/foundation.dart' show ValueNotifier, VoidCallback, compute, kIsWeb;
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'flox_platform_io.dart' as flox_io;
@@ -29,9 +29,58 @@ class IptvIngestionProgress {
     this.elapsedSeconds = 0,
   });
 
-  String get etaLabel => (isUpdating && etaSeconds != null && etaSeconds! > 0)
-      ? '~${etaSeconds}s remaining'
-      : (isUpdating ? 'Syncing...' : '');
+  String get etaLabel {
+    if (!isUpdating) return '';
+    final parts = <String>[];
+    if (elapsedSeconds > 0) parts.add('${elapsedSeconds}s elapsed');
+    if (processedCount > 0) parts.add('Live: $processedCount items');
+    return parts.isEmpty ? 'Syncing...' : parts.join(' • ');
+  }
+}
+
+class IptvSyncCancelledException implements Exception {
+  final String message;
+  const IptvSyncCancelledException([this.message = 'Update cancelled']);
+  @override
+  String toString() => message;
+}
+
+class IptvSyncCancellationToken {
+  bool _cancelled = false;
+  final Completer<void> _abortCompleter = Completer<void>();
+  final Set<http.Client> _activeClients = {};
+
+  bool get isCancelled => _cancelled;
+  Future<void> get abortTrigger => _abortCompleter.future;
+
+  void registerClient(http.Client client) {
+    if (_cancelled) {
+      try {
+        client.close();
+      } catch (_) {}
+      return;
+    }
+    _activeClients.add(client);
+  }
+
+  void unregisterClient(http.Client client) {
+    _activeClients.remove(client);
+  }
+
+  void cancel() {
+    if (_cancelled) return;
+    _cancelled = true;
+    if (!_abortCompleter.isCompleted) {
+      _abortCompleter.complete();
+    }
+    final clients = List<http.Client>.from(_activeClients);
+    _activeClients.clear();
+    for (final c in clients) {
+      try {
+        c.close();
+      } catch (_) {}
+    }
+  }
 }
 
 class FloxTmdbReleaseEntry {
@@ -893,6 +942,7 @@ class FloxIptvIngestionStore {
   }
 
   static void hydrateFromSources(List<IptvPlaylistSource> sources) {
+    resetStaleSyncStateOnColdStart();
     final enabled = sources.where((s) => s.isEnabled).toList();
     if (enabled.isEmpty) {
       _emitCounts();
@@ -996,14 +1046,33 @@ class FloxIptvIngestionStore {
     } catch (_) {}
   }
 
+  static void resetStaleSyncStateOnColdStart({bool hasActiveWorker = false}) {
+    if (hasActiveWorker || FloxIptvIngestionService.isRefreshing || isSyncing) {
+      return;
+    }
+    if (progressNotifier.value.isUpdating) {
+      stopRequested = false;
+      progressNotifier.value = const IptvIngestionProgress(
+        isUpdating: false,
+        phaseLabel: 'Idle',
+        processedCount: 0,
+        etaSeconds: 0,
+        elapsedSeconds: 0,
+      );
+    }
+  }
+
   static void requestStopUpdate() {
     stopRequested = true;
+    isSyncing = false;
+    FloxIptvIngestionService.cancelActiveSync();
     FloxIptvIngestionService._stopEtaTicker();
     progressNotifier.value = const IptvIngestionProgress(
       isUpdating: false,
-      phaseLabel: 'Update stopped by user',
+      phaseLabel: 'Update cancelled',
       processedCount: 0,
       etaSeconds: 0,
+      elapsedSeconds: 0,
     );
   }
 
@@ -1099,6 +1168,73 @@ class FloxIptvIngestionService {
   static bool _isRefreshing = false;
   static bool get isRefreshing => _isRefreshing;
   static Future<IptvIngestionResult>? _inFlightSyncFuture;
+  static IptvSyncCancellationToken? _activeCancelToken;
+  static IptvSyncCancellationToken? get activeCancelToken => _activeCancelToken;
+  static final List<VoidCallback> _externalCancelListeners = [];
+
+  static void addExternalCancelListener(VoidCallback listener) {
+    if (!_externalCancelListeners.contains(listener)) {
+      _externalCancelListeners.add(listener);
+    }
+  }
+
+  static void removeExternalCancelListener(VoidCallback listener) {
+    _externalCancelListeners.remove(listener);
+  }
+
+  static IptvSyncCancellationToken beginCancelToken() {
+    _activeCancelToken?.cancel();
+    final token = IptvSyncCancellationToken();
+    _activeCancelToken = token;
+    FloxIptvIngestionStore.stopRequested = false;
+    return token;
+  }
+
+  static void cancelActiveSync() {
+    _activeCancelToken?.cancel();
+    for (final cb in List<VoidCallback>.from(_externalCancelListeners)) {
+      try {
+        cb();
+      } catch (_) {}
+    }
+  }
+
+  static void clearCancelToken(IptvSyncCancellationToken token) {
+    if (identical(_activeCancelToken, token)) {
+      _activeCancelToken = null;
+    }
+  }
+
+  static bool looksLikeHtmlBody(List<int> bytes) {
+    if (bytes.isEmpty) return false;
+    final sampleLen = bytes.length < 256 ? bytes.length : 256;
+    final prefix = utf8.decode(bytes.sublist(0, sampleLen), allowMalformed: true).trimLeft().toLowerCase();
+    return prefix.startsWith('<!doctype') ||
+        prefix.startsWith('<html') ||
+        prefix.startsWith('<head') ||
+        prefix.startsWith('<body') ||
+        prefix.startsWith('<?xml');
+  }
+
+  static bool isValidJsonResponse(http.Response res) {
+    return res.statusCode >= 200 &&
+        res.statusCode < 300 &&
+        !looksLikeHtmlBody(res.bodyBytes);
+  }
+
+  static String describeHttpError(http.Response res) {
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      if (looksLikeHtmlBody(res.bodyBytes)) {
+        return 'HTTP ${res.statusCode} (provider returned HTML/challenge page)';
+      }
+      return 'HTTP ${res.statusCode}';
+    }
+    if (looksLikeHtmlBody(res.bodyBytes)) {
+      return 'Provider returned HTML/challenge page instead of JSON';
+    }
+    return 'HTTP ${res.statusCode}';
+  }
+
   static DateTime? _lastSuccessfulSyncAt;
   static DateTime? _lastSyncAttemptAt;
   static String _lastSyncedProfileId = '';
@@ -2245,7 +2381,16 @@ class FloxIptvIngestionService {
     bool useStreamHeaders = false,
     bool retryOnAuthFailure = true,
     Duration timeout = const Duration(seconds: 60),
+    IptvSyncCancellationToken? cancelToken,
+    bool useActiveCancelToken = true,
   }) async {
+    final effectiveToken =
+        cancelToken ?? (useActiveCancelToken ? _activeCancelToken : null);
+    if (effectiveToken?.isCancelled == true ||
+        (useActiveCancelToken && FloxIptvIngestionStore.stopRequested)) {
+      throw const IptvSyncCancelledException();
+    }
+
     final initialAuth = extractUrlAuthAndHeaders(
       rawUrl.trim(),
       baseHeaders: extraHeaders,
@@ -2253,15 +2398,40 @@ class FloxIptvIngestionService {
       useStreamHeaders: useStreamHeaders,
     );
     final initialHeaders = initialAuth.headers;
+    if (!kIsWeb && !initialHeaders.containsKey('Accept-Encoding')) {
+      initialHeaders['Accept-Encoding'] = 'gzip';
+    }
     final initialUri = proxiedUri(initialAuth.url);
     final initialMethod = method.toUpperCase();
     final client = createClient(connectionTimeout: timeout);
+    effectiveToken?.registerClient(client);
+    final requestAbort = Completer<void>();
+    Timer? timeoutTimer;
+    bool timedOut = false;
+    timeoutTimer = Timer(timeout, () {
+      timedOut = true;
+      if (!requestAbort.isCompleted) {
+        requestAbort.complete();
+      }
+    });
+    if (effectiveToken != null) {
+      unawaited(effectiveToken.abortTrigger.then((_) {
+        if (!requestAbort.isCompleted) {
+          requestAbort.complete();
+        }
+      }));
+    }
+
     try {
       Future<http.Response> runAttempt(Map<String, String> attemptHeaders) async {
         var currentUri = initialUri;
         var currentHeaders = Map<String, String>.from(attemptHeaders);
         var currentMethod = initialMethod;
         for (int hop = 0; hop < 6; hop++) {
+          if (effectiveToken?.isCancelled == true ||
+              (useActiveCancelToken && FloxIptvIngestionStore.stopRequested)) {
+            throw const IptvSyncCancelledException();
+          }
           final hopAuth = kIsWeb
               ? (url: currentUri.toString(), headers: currentHeaders)
               : extractUrlAuthAndHeaders(
@@ -2271,7 +2441,11 @@ class FloxIptvIngestionService {
                 );
           currentUri = Uri.parse(hopAuth.url);
           currentHeaders = hopAuth.headers;
-          final req = http.Request(currentMethod, currentUri);
+          final req = http.AbortableRequest(
+            currentMethod,
+            currentUri,
+            abortTrigger: requestAbort.future,
+          );
           if (!kIsWeb) {
             req.followRedirects = false;
           }
@@ -2321,6 +2495,10 @@ class FloxIptvIngestionService {
           if (firstUa != defaultBrowserUserAgent) defaultBrowserUserAgent,
         ];
         for (final altUa in fallbackUas) {
+          if (effectiveToken?.isCancelled == true ||
+              (useActiveCancelToken && FloxIptvIngestionStore.stopRequested)) {
+            throw const IptvSyncCancelledException();
+          }
           response = await runAttempt(
             _withFallbackUserAgent(initialHeaders, altUa),
           );
@@ -2330,15 +2508,34 @@ class FloxIptvIngestionService {
         }
       }
       return response;
+    } on IptvSyncCancelledException {
+      rethrow;
+    } on http.RequestAbortedException {
+      if (effectiveToken?.isCancelled == true ||
+          (useActiveCancelToken && FloxIptvIngestionStore.stopRequested)) {
+        throw const IptvSyncCancelledException();
+      }
+      if (timedOut) {
+        throw Exception(
+          'TimeoutException (${initialUri.host}): Request timed out after ${timeout.inSeconds}s',
+        );
+      }
+      rethrow;
     } on TimeoutException {
       throw Exception(
         'TimeoutException (${initialUri.host}): Request timed out after ${timeout.inSeconds}s',
       );
     } catch (e) {
+      if (effectiveToken?.isCancelled == true ||
+          (useActiveCancelToken && FloxIptvIngestionStore.stopRequested)) {
+        throw const IptvSyncCancelledException();
+      }
       final mapped = flox_io.mapNetworkException(e, initialUri.host);
       if (mapped != null) throw mapped;
       rethrow;
     } finally {
+      timeoutTimer.cancel();
+      effectiveToken?.unregisterClient(client);
       client.close();
     }
   }
@@ -2368,6 +2565,8 @@ class FloxIptvIngestionService {
     bool useStreamHeaders = false,
     bool retryOnAuthFailure = true,
     Duration timeout = const Duration(seconds: 60),
+    IptvSyncCancellationToken? cancelToken,
+    bool useActiveCancelToken = true,
   }) =>
       resilientSend(
         method: 'GET',
@@ -2377,6 +2576,8 @@ class FloxIptvIngestionService {
         useStreamHeaders: useStreamHeaders,
         retryOnAuthFailure: retryOnAuthFailure,
         timeout: timeout,
+        cancelToken: cancelToken,
+        useActiveCancelToken: useActiveCancelToken,
       );
 
   static ({
@@ -2667,8 +2868,8 @@ class FloxIptvIngestionService {
           useStreamHeaders: true,
           timeout: const Duration(seconds: 60),
         );
-        if (res.statusCode != 200) {
-          errors.add('Live HTTP ${res.statusCode}');
+        if (!isValidJsonResponse(res)) {
+          errors.add('Live ${describeHttpError(res)}');
           return;
         }
         final liveEntries = await compute(_parseXtreamLiveCompute, <String, Object>{
@@ -2725,8 +2926,8 @@ class FloxIptvIngestionService {
           useStreamHeaders: true,
           timeout: const Duration(seconds: 60),
         );
-        if (res.statusCode != 200) {
-          errors.add('VOD HTTP ${res.statusCode}');
+        if (!isValidJsonResponse(res)) {
+          errors.add('VOD ${describeHttpError(res)}');
           return;
         }
         final vodEntries = await compute(_parseXtreamVodCompute, <String, Object>{
@@ -2776,8 +2977,8 @@ class FloxIptvIngestionService {
           useStreamHeaders: true,
           timeout: const Duration(seconds: 60),
         );
-        if (res.statusCode != 200) {
-          errors.add('Series HTTP ${res.statusCode}');
+        if (!isValidJsonResponse(res)) {
+          errors.add('Series ${describeHttpError(res)}');
           return;
         }
         final seriesEntries =
@@ -3644,7 +3845,7 @@ class FloxIptvIngestionService {
     // Hydrate persisted counts immediately before network calls so UI never displays 0
     FloxIptvIngestionStore.hydrateFromSources(FloxSettingsStore.iptvSources);
     FloxIptvIngestionStore.isSyncing = true;
-    FloxIptvIngestionStore.stopRequested = false;
+    final cancelToken = beginCancelToken();
 
     final totalSw = Stopwatch()..start();
     final initialEta = _lastMeasuredSyncSeconds.clamp(6, 30);
@@ -3967,7 +4168,18 @@ class FloxIptvIngestionService {
       );
     } finally {
       _stopEtaTicker();
+      clearCancelToken(cancelToken);
       FloxIptvIngestionStore.isSyncing = false;
+      if (FloxIptvIngestionStore.progressNotifier.value.isUpdating) {
+        FloxIptvIngestionStore.progressNotifier.value = IptvIngestionProgress(
+          isUpdating: false,
+          phaseLabel: FloxIptvIngestionStore.stopRequested
+              ? 'Update cancelled'
+              : 'Idle',
+          processedCount: FloxIptvIngestionStore.entries.length,
+          elapsedSeconds: totalSw.elapsed.inSeconds,
+        );
+      }
     }
   }
 
@@ -4068,25 +4280,69 @@ class FloxIptvIngestionService {
     }
   }
 
-  static Future<String> testActiveConnections() async {
-    final sources = FloxSettingsStore.iptvSources.where((s) => s.isEnabled).toList();
+  static Future<
+      List<({
+        String name,
+        String server,
+        String auth,
+        int latencyMs,
+        String connections,
+        bool ok,
+        String status,
+      })>> testActiveConnectionsDetailed() async {
+    final sources = FloxSettingsStore.iptvSources.toList();
     if (sources.isEmpty) {
       final conn = FloxSettingsStore.connectionById('iptv');
       if (conn.serverUrl.trim().isEmpty) {
-        return 'No IPTV playlist configured to test.';
+        return const [];
       }
       final sw = Stopwatch()..start();
       try {
-        final r = await resilientGet(conn.serverUrl.trim(),
-            useStreamHeaders: true, timeout: const Duration(seconds: 10));
+        final r = await resilientGet(
+          conn.serverUrl.trim(),
+          useStreamHeaders: true,
+          timeout: const Duration(seconds: 10),
+          useActiveCancelToken: false,
+        );
         sw.stop();
-        return 'IPTV reachable • HTTP ${r.statusCode} (${sw.elapsedMilliseconds}ms)';
+        final ok = r.statusCode >= 200 && r.statusCode < 300;
+        return [
+          (
+            name: 'IPTV',
+            server: Uri.tryParse(conn.serverUrl.trim())?.host ?? conn.serverUrl.trim(),
+            auth: ok ? 'OK' : 'HTTP ${r.statusCode}',
+            latencyMs: sw.elapsedMilliseconds,
+            connections: '—',
+            ok: ok,
+            status: 'HTTP ${r.statusCode}',
+          ),
+        ];
       } catch (e) {
-        return 'Connection failed: $e';
+        sw.stop();
+        return [
+          (
+            name: 'IPTV',
+            server: Uri.tryParse(conn.serverUrl.trim())?.host ?? conn.serverUrl.trim(),
+            auth: 'Failed',
+            latencyMs: sw.elapsedMilliseconds,
+            connections: '—',
+            ok: false,
+            status: FloxIptvIngestionStore.formatErrorStatus('$e'),
+          ),
+        ];
       }
     }
 
-    final reports = <String>[];
+    final results = <({
+      String name,
+      String server,
+      String auth,
+      int latencyMs,
+      String connections,
+      bool ok,
+      String status,
+    })>[];
+
     for (final src in sources) {
       final sw = Stopwatch()..start();
       try {
@@ -4095,27 +4351,109 @@ class FloxIptvIngestionService {
           username: src.username,
           password: src.password,
         );
-        final probeUrl = src.loginType == IptvSourceLoginType.xtreamLogin
-            ? '${sanitized.serverUrl}/player_api.php?username=${Uri.encodeComponent(sanitized.username)}&password=${Uri.encodeComponent(sanitized.password)}'
+        final extracted = extractXtreamCredentials(sanitized.serverUrl);
+        final isXtream = src.loginType == IptvSourceLoginType.xtreamLogin ||
+            (sanitized.username.isNotEmpty && sanitized.password.isNotEmpty) ||
+            extracted != null;
+        final baseUrl = extracted != null ? extracted.baseUrl : sanitized.serverUrl;
+        final user = sanitized.username.isNotEmpty
+            ? sanitized.username
+            : (extracted?.username ?? '');
+        final pass = sanitized.password.isNotEmpty
+            ? sanitized.password
+            : (extracted?.password ?? '');
+        final probeUrl = isXtream && baseUrl.isNotEmpty && user.isNotEmpty
+            ? '$baseUrl/player_api.php?username=${Uri.encodeComponent(user)}&password=${Uri.encodeComponent(pass)}'
             : src.resolvedPlaybackUrl;
+        final serverHost = Uri.tryParse(baseUrl)?.host ?? baseUrl;
+
         final res = await resilientGet(
           probeUrl,
           customHeader: src.customHeader,
           useStreamHeaders: true,
-          timeout: const Duration(seconds: 15),
+          timeout: const Duration(seconds: 10),
+          useActiveCancelToken: false,
         );
         sw.stop();
         src.lastLatencyMs = sw.elapsedMilliseconds;
-        src.serverStatus =
-            res.statusCode == 200 ? 'Online' : 'Error: HTTP ${res.statusCode}';
-        reports.add('${src.name}: HTTP ${res.statusCode} (${sw.elapsedMilliseconds}ms)');
+
+        String authLabel = res.statusCode >= 200 && res.statusCode < 300
+            ? 'OK'
+            : 'HTTP ${res.statusCode}';
+        String connectionsLabel = '—';
+        bool ok = res.statusCode >= 200 && res.statusCode < 300;
+        String statusMsg = ok ? 'Online' : describeHttpError(res);
+
+        if (ok && isXtream && isValidJsonResponse(res)) {
+          try {
+            final dec = jsonDecode(utf8.decode(res.bodyBytes, allowMalformed: true));
+            if (dec is Map && dec['user_info'] is Map) {
+              final ui = dec['user_info'] as Map;
+              final authFlag = (ui['auth'] ?? '').toString();
+              final userStatus = (ui['status'] ?? '').toString();
+              final activeCons = (ui['active_cons'] ?? '').toString().trim();
+              final maxCons = (ui['max_connections'] ?? '').toString().trim();
+              if (activeCons.isNotEmpty || maxCons.isNotEmpty) {
+                connectionsLabel =
+                    '${activeCons.isEmpty ? '?' : activeCons} / ${maxCons.isEmpty ? '∞' : maxCons}';
+              }
+              if (authFlag == '0' ||
+                  userStatus.toLowerCase() == 'expired' ||
+                  userStatus.toLowerCase() == 'banned' ||
+                  userStatus.toLowerCase() == 'disabled') {
+                ok = false;
+                authLabel = userStatus.isNotEmpty ? userStatus : 'Auth failed';
+                statusMsg = 'Auth: $authLabel';
+              } else {
+                authLabel = userStatus.isNotEmpty ? userStatus : 'Active';
+              }
+            }
+          } catch (_) {}
+        } else if (ok && isXtream && looksLikeHtmlBody(res.bodyBytes)) {
+          ok = false;
+          authLabel = 'Blocked (HTML)';
+          statusMsg = 'Provider returned HTML/challenge page';
+        }
+
+        src.serverStatus = ok ? 'Online' : 'Error: $statusMsg';
+        results.add((
+          name: src.name,
+          server: serverHost.isEmpty ? src.name : serverHost,
+          auth: authLabel,
+          latencyMs: sw.elapsedMilliseconds,
+          connections: connectionsLabel,
+          ok: ok,
+          status: statusMsg,
+        ));
       } catch (e) {
-        src.serverStatus = FloxIptvIngestionStore.formatErrorStatus('$e');
-        reports.add('${src.name}: Failed ($e)');
+        sw.stop();
+        final err = FloxIptvIngestionStore.formatErrorStatus('$e');
+        src.serverStatus = err;
+        results.add((
+          name: src.name,
+          server: Uri.tryParse(src.serverOrUrl.trim())?.host ?? src.name,
+          auth: 'Failed',
+          latencyMs: sw.elapsedMilliseconds,
+          connections: '—',
+          ok: false,
+          status: err,
+        ));
       }
     }
+
     FloxIptvIngestionStore.lastLatencyMs =
-        sources.map((s) => s.lastLatencyMs).where((ms) => ms > 0).firstOrNull ?? 0;
-    return reports.join(' • ');
+        results.map((r) => r.latencyMs).where((ms) => ms > 0).firstOrNull ?? 0;
+    return results;
+  }
+
+  static Future<String> testActiveConnections() async {
+    final detailed = await testActiveConnectionsDetailed();
+    if (detailed.isEmpty) {
+      return 'No IPTV playlist configured to test.';
+    }
+    return detailed
+        .map((r) =>
+            '${r.name}: ${r.ok ? r.auth : r.status} (${r.latencyMs}ms${r.connections != '—' ? ', ${r.connections} conn' : ''})')
+        .join(' • ');
   }
 }
