@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'addons_screen.dart';
 import 'changelog_data.dart';
 import 'flox_logo.dart';
+import 'flox_media_engine.dart';
 import 'flox_platform_io.dart' as flox_io;
 import 'flox_typography.dart';
 import 'flox_version_service.dart';
