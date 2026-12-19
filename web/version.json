@@ -1,11 +1,11 @@
 {
   "app_name": "FLOX",
-  "version": "1.2.71",
-  "build_number": "100",
-  "buildNumber": 100,
+  "version": "1.2.72",
+  "build_number": "101",
+  "buildNumber": 101,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.71+100/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.71+100/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.71+100/app-release.apk",
-  "notes": "v1.2.71+100: Wave 27.8 Shared 2-Screen Multiview: Added FloxMultiviewScreen launched from FLOX LIVE and SportsHub top bars with side-by-side 16:9 playback, single active audio focus, max_connections <= 1 amber warning, HD/FHD preference, staggered dual-decoder startup, and clean dual-decoder teardown."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.72+101/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.72+101/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.72+101/app-release.apk",
+  "notes": "v1.2.72+101: Wave 27.9 Cleanup: Removed the temporary D-pad focus debug readout pill and unused debug-only key label state from the unified 3-tab Live TV / Movies / Series browser footer after soak testing."
 }

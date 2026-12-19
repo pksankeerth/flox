@@ -84,7 +84,6 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
   int _focusedSidebarIndex = 1;
   int _focusedGridIndex = 0;
   bool _isEditingSearch = false;
-  String _lastKeyLabel = 'init';
   double _gridViewportWidth = 0.0;
   int _loadSeq = 0;
   Timer? _tabSwitchDebounce;
@@ -590,17 +589,6 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
     _returnToLiveTv();
   }
 
-  String _shortKeyLabel(LogicalKeyboardKey key) {
-    if (key == LogicalKeyboardKey.arrowLeft) return 'Left';
-    if (key == LogicalKeyboardKey.arrowRight) return 'Right';
-    if (key == LogicalKeyboardKey.arrowUp) return 'Up';
-    if (key == LogicalKeyboardKey.arrowDown) return 'Down';
-    if (isTvSelectKey(key) || key == LogicalKeyboardKey.space) return 'OK';
-    if (isTvBackKey(key)) return 'Back';
-    if (isTvMenuKey(key)) return 'Menu';
-    return key.keyLabel.isNotEmpty ? key.keyLabel : 'Key';
-  }
-
   KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
     if (event is KeyUpEvent) return KeyEventResult.ignored;
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
@@ -613,7 +601,6 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
     if (_isEditingSearch) {
       if (isTvBackKey(key) || key == LogicalKeyboardKey.arrowDown) {
         if (event is KeyDownEvent) {
-          _lastKeyLabel = _shortKeyLabel(key);
           _exitSearchEditing();
         }
         return KeyEventResult.handled;
@@ -623,7 +610,6 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
 
     if (isTvBackKey(key)) {
       if (event is KeyDownEvent) {
-        setState(() => _lastKeyLabel = 'Back');
         _handleBackAction();
       }
       return KeyEventResult.handled;
@@ -644,8 +630,6 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
         !isArrowDown) {
       return KeyEventResult.ignored;
     }
-
-    _lastKeyLabel = _shortKeyLabel(key);
 
     switch (_zone) {
       case _BrowserZone.tabs:
@@ -857,12 +841,6 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
 
   Widget _buildLeftRail() {
     final kindLabel = _kind == 'series' ? 'All series' : 'All movies';
-    final zoneShort = switch (_zone) {
-      _BrowserZone.tabs => 'tabs',
-      _BrowserZone.sidebar => 'side',
-      _BrowserZone.grid => 'grid',
-    };
-    final rootHasFocus = _rootFocus.hasFocus ? 'Y' : 'N';
 
     return Container(
       width: 264,
@@ -1061,54 +1039,23 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
                 top: BorderSide(color: Colors.white.withValues(alpha: 0.08)),
               ),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      '< Back',
-                      style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.72),
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    Text(
-                      'Hold OK: Menu',
-                      style: TextStyle(
-                        color: _accentCyan.withValues(alpha: 0.85),
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 5),
-                // Temporary Focus Debug Readout (remove in Wave 27.9)
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.06),
-                    borderRadius: BorderRadius.circular(5),
-                    border: Border.all(
-                      color: _rootFocus.hasFocus
-                          ? _accentCyan.withValues(alpha: 0.45)
-                          : Colors.amber.withValues(alpha: 0.6),
-                      width: 0.8,
-                    ),
+                Text(
+                  '< Back',
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.72),
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
                   ),
-                  child: Text(
-                    '$zoneShort | T$_focusedTabIndex | S$_focusedSidebarIndex | G$_focusedGridIndex | R:$rootHasFocus | $_lastKeyLabel',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: Colors.white.withValues(alpha: 0.78),
-                      fontSize: 10,
-                      fontWeight: FontWeight.w700,
-                      fontFamily: 'monospace',
-                    ),
+                ),
+                Text(
+                  'Hold OK: Menu',
+                  style: TextStyle(
+                    color: _accentCyan.withValues(alpha: 0.85),
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
               ],

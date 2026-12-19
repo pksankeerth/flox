@@ -13,6 +13,13 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.2.72',
+      title: 'Wave 27.9 Unified Browser Footer Cleanup',
+      changes: [
+        'Removed the temporary D-pad focus debug readout pill and unused key-label debug state from the unified 3-tab Live TV / Movies / Series browser footer after soak testing',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.2.71',
       title: 'Wave 27.8 Shared 2-Screen Multiview (FLOX LIVE & SportsHub)',
       changes: [
