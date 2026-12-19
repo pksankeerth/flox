@@ -13,6 +13,13 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.6.3',
+      title: 'Android Native Splash OmiaTV Logo',
+      changes: [
+        'Replaced Android native launch_logo.png splash asset with the OmiaTV icon',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.6.2',
       title: 'About Download Code & Direct APK Link',
       changes: [

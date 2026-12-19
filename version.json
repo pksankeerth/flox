@@ -1,11 +1,11 @@
 {
   "app_name": "OmiaTV",
-  "version": "1.6.2",
-  "build_number": "109",
-  "buildNumber": 109,
+  "version": "1.6.3",
+  "build_number": "110",
+  "buildNumber": 110,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.2+109/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.6.2+109/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.2+109/app-release.apk",
-  "notes": "v1.6.2+109: Added D-pad friendly Download / Update App section with short code, short URL, and direct APK link in Settings > About."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.3+110/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.6.3+110/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.3+110/app-release.apk",
+  "notes": "v1.6.3+110: Replaced Android native splash launch_logo.png with the OmiaTV icon."
 }
