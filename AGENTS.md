@@ -8,14 +8,15 @@
 
 2. **Mandatory Version Bump Policy (Every Change):**
    - Every single bug fix, enhancement, or update MUST increment the app version (`MAJOR.MINOR.PATCH+BUILD`):
-     - **Bug fix:** Increment `PATCH` + `BUILD` (e.g., `1.1.2+13` -> `1.1.3+14`).
-     - **Enhancement / Feature:** Increment `MINOR` (reset `PATCH` to `0`) + `BUILD` (e.g., `1.1.3+14` -> `1.2.0+15`).
-     - **Major update:** Increment `MAJOR` (reset `MINOR.PATCH` to `0.0`) + `BUILD` (e.g., `1.2.0+15` -> `2.0.0+16`).
-   - Keep all 4 version references strictly synchronized on every bump so every platform reflects the new version:
+     - **Bug fix / Polish (`PATCH` 0–25):** Increment `PATCH` + `BUILD` (e.g., `1.6.1+108` -> `1.6.2+109` -> ... -> `1.6.25+132`). Once `PATCH` reaches `25`, roll over to the next `MINOR` (`1.7.0+133`, resetting `PATCH` to `0`) while continuing to increment `BUILD`.
+     - **Enhancement / Feature:** Increment `MINOR` (reset `PATCH` to `0`) + `BUILD` (e.g., `1.6.1+108` -> `1.7.0+109`).
+     - **Major update:** Increment `MAJOR` (reset `MINOR.PATCH` to `0.0`) + `BUILD` (e.g., `1.7.0+109` -> `2.0.0+110`).
+   - Keep all 5 version references strictly synchronized on every bump so every platform reflects the new version:
      1. `pubspec.yaml` (`version:`)
      2. `lib/changelog_data.dart` (add a clear entry describing the fix/update)
-     3. The `About` screen / version constants
+     3. The `About` screen / version constants (`lib/flox_version_service.dart`)
      4. `version.json` (used by the cross-platform OTA updater on Android, Web, and Windows)
+     5. `web/version.json` (synced into `build/web/version.json` for Web & CI builds)
 
 3. **Multi-Platform Build & OTA Update Rollout (Android, Web, Windows):**
    - Whenever a bug fix or feature is completed, ensure the updated version is built and pushed to all active platforms (currently **Android / Fire TV** and **Web**, plus **Windows** when applicable):
