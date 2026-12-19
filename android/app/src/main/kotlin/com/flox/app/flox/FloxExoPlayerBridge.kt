@@ -56,13 +56,13 @@ private class FloxAdaptiveLoadControl : LoadControl {
     private val liveControl = DefaultLoadControl.Builder()
         .setAllocator(sharedAllocator)
         .setBufferDurationsMs(
-            8_000,   // minBufferMs (bounded IPTV read-ahead for 1.5-2GB Fire TV)
-            20_000,  // maxBufferMs (absorbs segment jitter without memory bloat)
-            1_500,   // bufferForPlaybackMs
-            3_000,   // bufferForPlaybackAfterRebufferMs
+            12_000,  // minBufferMs (absorbs live sports HLS/TS segment jitter on 1.5-2GB Fire TV)
+            28_000,  // maxBufferMs
+            2_500,   // bufferForPlaybackMs
+            4_500,   // bufferForPlaybackAfterRebufferMs
         )
-        .setTargetBufferBytes(24 * 1024 * 1024)
-        .setPrioritizeTimeOverSizeThresholds(false)
+        .setTargetBufferBytes(32 * 1024 * 1024)
+        .setPrioritizeTimeOverSizeThresholds(true)
         .setBackBuffer(5_000, false)
         .build()
 
@@ -157,6 +157,8 @@ object FloxExoPlayerBridge : SurfaceProducer.Callback, Player.Listener {
     private var currentSubtitleUrl: String? = null
     private var currentSubtitleMime: String? = null
     private var currentSubtitleLabel: String? = null
+    private var currentAudioCompatMode: String = "auto"
+    private var audioTrackAuditSessionId: Long = -1L
     private var reconnectAttempts: Int = 0
     private var hasActiveMedia: Boolean = false
     private var lastStallCheckTime: Long = 0L
@@ -377,9 +379,11 @@ object FloxExoPlayerBridge : SurfaceProducer.Callback, Player.Listener {
                 val subtitleUrl = call.argument<String>("subtitleUrl")?.trim()?.takeIf { it.isNotEmpty() }
                 val subtitleMime = call.argument<String>("subtitleMimeType")?.trim()?.takeIf { it.isNotEmpty() }
                 val subtitleLabel = call.argument<String>("subtitleLabel")?.trim()?.takeIf { it.isNotEmpty() }
+                val initialVolume = (call.argument<Number>("volume")?.toDouble()) ?: 1.0
+                val audioCompatMode = (call.argument<String>("audioCompatMode") ?: "auto").trim().lowercase()
 
                 try {
-                    val (_, texId) = ensurePlayer()
+                    val (player, texId) = ensurePlayer()
                     mediaSessionId++
                     mainHandler.removeCallbacks(stallWatchdog)
                     mainHandler.removeCallbacks(pendingReconnectRunnable)
@@ -390,20 +394,25 @@ object FloxExoPlayerBridge : SurfaceProducer.Callback, Player.Listener {
                     currentSubtitleUrl = subtitleUrl
                     currentSubtitleMime = subtitleMime
                     currentSubtitleLabel = subtitleLabel
+                    currentAudioCompatMode = audioCompatMode
+                    audioTrackAuditSessionId = -1L
                     reconnectAttempts = 0
                     hasActiveMedia = true
                     emitEvent(mapOf("type" to "cues", "lines" to emptyList<String>()))
 
+                    // Always restore requested volume (default 1.0) and bypass 1.0x audio resampling
+                    player.volume = min(1.0, max(0.0, initialVolume)).toFloat()
+                    player.playbackParameters = PlaybackParameters.DEFAULT
+
                     adaptiveLoadControl?.isLiveProfile = isLive
-                    // Clear previous track overrides cleanly when opening a new stream
+                    // Clear previous track overrides cleanly and apply Audio Compatibility Mode
                     trackSelector?.let { ts ->
-                        ts.setParameters(
-                            ts.buildUponParameters()
-                                .clearOverrides()
-                                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-                                .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
-                                .build()
-                        )
+                        val builder = ts.buildUponParameters()
+                            .clearOverrides()
+                            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                            .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+                        applyAudioCompatParams(builder, audioCompatMode)
+                        ts.setParameters(builder.build())
                     }
 
                     loadCurrentSource(
@@ -478,7 +487,21 @@ object FloxExoPlayerBridge : SurfaceProducer.Callback, Player.Listener {
 
             "setPlaybackSpeed" -> {
                 val speed = (call.argument<Number>("speed")?.toDouble()) ?: 1.0
-                exoPlayer?.playbackParameters = PlaybackParameters(speed.toFloat().coerceIn(0.25f, 4.0f))
+                val clamped = speed.toFloat().coerceIn(0.25f, 4.0f)
+                exoPlayer?.playbackParameters =
+                    if (kotlin.math.abs(clamped - 1.0f) < 0.01f) PlaybackParameters.DEFAULT
+                    else PlaybackParameters(clamped)
+                result.success(true)
+            }
+
+            "setAudioCompatibilityMode" -> {
+                val mode = (call.argument<String>("mode") ?: "auto").trim().lowercase()
+                currentAudioCompatMode = mode
+                trackSelector?.let { ts ->
+                    val builder = ts.buildUponParameters()
+                    applyAudioCompatParams(builder, mode)
+                    ts.setParameters(builder.build())
+                }
                 result.success(true)
             }
 
@@ -651,6 +674,7 @@ object FloxExoPlayerBridge : SurfaceProducer.Callback, Player.Listener {
             }
             Player.STATE_READY -> {
                 reconnectAttempts = 0
+                auditAndEnsurePlayableAudioTrack()
                 emitStateSnapshot()
                 emitTracksPayload()
             }
@@ -673,6 +697,7 @@ object FloxExoPlayerBridge : SurfaceProducer.Callback, Player.Listener {
     }
 
     override fun onTracksChanged(tracks: Tracks) {
+        auditAndEnsurePlayableAudioTrack()
         emitTracksPayload()
     }
 
@@ -784,6 +809,96 @@ object FloxExoPlayerBridge : SurfaceProducer.Callback, Player.Listener {
         )
     }
 
+    private fun applyAudioCompatParams(
+        builder: DefaultTrackSelector.Parameters.Builder,
+        mode: String
+    ) {
+        builder.setAudioOffloadPreferences(
+            TrackSelectionParameters.AudioOffloadPreferences.Builder()
+                .setAudioOffloadMode(
+                    TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED
+                )
+                .setIsGaplessSupportRequired(false)
+                .build()
+        )
+        when (mode) {
+            "stereo_pcm", "software" -> {
+                builder
+                    .setMaxAudioChannelCount(2)
+                    .setAllowAudioMixedChannelCountAdaptiveness(false)
+                    .setExceedRendererCapabilitiesIfNecessary(true)
+            }
+            else -> {
+                builder
+                    .setMaxAudioChannelCount(Int.MAX_VALUE)
+                    .setAllowAudioMixedChannelCountAdaptiveness(true)
+                    .setExceedRendererCapabilitiesIfNecessary(true)
+            }
+        }
+    }
+
+    private fun auditAndEnsurePlayableAudioTrack() {
+        val player = exoPlayer ?: return
+        val selector = trackSelector ?: return
+        val tracks = player.currentTracks
+        val audioGroups = tracks.groups.mapIndexedNotNull { idx, g ->
+            if (g.type == C.TRACK_TYPE_AUDIO) idx to g else null
+        }
+        if (audioGroups.isEmpty()) return
+
+        var hasSelectedSupported = false
+        var firstSupported: Pair<androidx.media3.common.TrackGroup, Int>? = null
+        var firstStereoSupported: Pair<androidx.media3.common.TrackGroup, Int>? = null
+
+        val shouldLog = audioTrackAuditSessionId != mediaSessionId
+        if (shouldLog) {
+            audioTrackAuditSessionId = mediaSessionId
+        }
+
+        for ((groupIndex, group) in audioGroups) {
+            for (i in 0 until group.length) {
+                val fmt = group.getTrackFormat(i)
+                val supported = group.isTrackSupported(i)
+                val selected = group.isTrackSelected(i)
+                if (shouldLog) {
+                    Log.i(
+                        TAG,
+                        "[AudioTrack] g=$groupIndex t=$i mime=${fmt.sampleMimeType} codecs=${fmt.codecs} " +
+                            "ch=${fmt.channelCount} hz=${fmt.sampleRate} lang=${fmt.language} " +
+                            "supported=$supported selected=$selected mode=$currentAudioCompatMode"
+                    )
+                }
+                if (selected && supported) {
+                    hasSelectedSupported = true
+                }
+                if (supported) {
+                    if (firstSupported == null) {
+                        firstSupported = group.mediaTrackGroup to i
+                    }
+                    if (firstStereoSupported == null && fmt.channelCount in 1..2) {
+                        firstStereoSupported = group.mediaTrackGroup to i
+                    }
+                }
+            }
+        }
+
+        if (!hasSelectedSupported) {
+            val pick = if (currentAudioCompatMode == "stereo_pcm" || currentAudioCompatMode == "software") {
+                firstStereoSupported ?: firstSupported
+            } else {
+                firstSupported
+            }
+            if (pick != null) {
+                Log.i(TAG, "[AudioTrack] Auto-selecting first playable audio track index=${pick.second}")
+                val builder = selector.buildUponParameters()
+                builder.clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+                builder.setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+                builder.setOverrideForType(TrackSelectionOverride(pick.first, pick.second))
+                selector.setParameters(builder.build())
+            }
+        }
+    }
+
     private fun buildTracksPayload(): Map<String, Any?> {
         val audioList = mutableListOf<Map<String, Any?>>()
         val subList = mutableListOf<Map<String, Any?>>()
@@ -801,8 +916,10 @@ object FloxExoPlayerBridge : SurfaceProducer.Callback, Player.Listener {
                                 "label" to (fmt.label ?: ""),
                                 "language" to (fmt.language ?: ""),
                                 "codecs" to (fmt.codecs ?: fmt.sampleMimeType ?: ""),
+                                "mimeType" to (fmt.sampleMimeType ?: ""),
                                 "channelCount" to fmt.channelCount,
                                 "bitrate" to fmt.bitrate,
+                                "supported" to group.isTrackSupported(i),
                                 "selected" to group.isTrackSelected(i)
                             )
                         )

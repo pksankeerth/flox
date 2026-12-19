@@ -484,6 +484,7 @@ class FloxPlayerService {
     String? subtitleMimeType,
     String? subtitleLabel,
     bool autoPlay = true,
+    double initialVolume = 1.0,
     String imdbId = '',
     String tmdbId = '',
     bool isSeriesContent = false,
@@ -610,6 +611,9 @@ class FloxPlayerService {
           'headers': resolvedHeaders,
           'isLive': effectiveLive,
           'autoPlay': autoPlay,
+          'volume': initialVolume.clamp(0.0, 1.0),
+          'audioCompatMode':
+              FloxExtendedSettingsStore.nativeAudioCompatibilityMode,
           'positionMs':
               (!effectiveLive && startPosition != null) ? startPosition.inMilliseconds : 0,
           if (subtitleUrl != null && subtitleUrl.trim().isNotEmpty)
@@ -900,6 +904,15 @@ class FloxPlayerService {
           _webHandle?.setPlaybackSpeed(s);
         } else {
           await _desktopController?.setPlaybackSpeed(s);
+        }
+      });
+
+  Future<void> setAudioCompatibilityMode(String nativeMode) =>
+      _serialize(() async {
+        if (isAndroidNative) {
+          await _methodChannel.invokeMethod('setAudioCompatibilityMode', {
+            'mode': nativeMode,
+          });
         }
       });
 

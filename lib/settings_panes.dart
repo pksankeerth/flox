@@ -3251,6 +3251,31 @@ class _FloxPlaybackPaneState extends State<FloxPlaybackPane> {
                 _saveExtended();
               },
             ),
+            const SizedBox(height: 6),
+            _PaneActionRow(
+              icon: Icons.tune_rounded,
+              title: 'Audio Compatibility Mode',
+              subtitle:
+                  'Force stereo PCM downmix or software decode for silent live channels',
+              trailingValue: FloxExtendedSettingsStore.audioCompatibilityMode,
+              onTap: () => _pickString(
+                title: 'Audio Compatibility Mode',
+                current: FloxExtendedSettingsStore.audioCompatibilityMode,
+                options: const [
+                  'Auto',
+                  'Stereo PCM Compatibility',
+                  'Software Decode',
+                ],
+                onSelected: (v) {
+                  FloxExtendedSettingsStore.audioCompatibilityMode = v;
+                  unawaited(
+                    FloxPlayerService.instance.setAudioCompatibilityMode(
+                      FloxExtendedSettingsStore.nativeAudioCompatibilityMode,
+                    ),
+                  );
+                },
+              ),
+            ),
           ],
         ),
         _groupedCard(

@@ -170,6 +170,7 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
   IptvChannelEntry? _previewChannel;
   bool _isFullscreenPushed = false;
   bool _previewClosing = false;
+  bool _previewMuted = false;
   bool _isExiting = false;
   bool _appInBackground = false;
   bool _initialFocusRequested = false;
@@ -195,6 +196,8 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
       FocusNode(debugLabel: 'flox_live_multiview');
   final FocusNode _sportsChipFocus =
       FocusNode(debugLabel: 'flox_live_sports_chip');
+  final FocusNode _previewMuteFocus =
+      FocusNode(debugLabel: 'flox_preview_mute');
   final FocusNode _previewCcFocus = FocusNode(debugLabel: 'flox_preview_cc');
   final FocusNode _previewFavFocus = FocusNode(debugLabel: 'flox_preview_fav');
   final FocusNode _previewFullscreenFocus =
@@ -308,6 +311,7 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
     _syncFocusNode.dispose();
     _multiviewFocusNode.dispose();
     _sportsChipFocus.dispose();
+    _previewMuteFocus.dispose();
     _previewCcFocus.dispose();
     _previewFavFocus.dispose();
     _previewFullscreenFocus.dispose();
@@ -542,6 +546,7 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
       headers: headers,
       customHeader: ch.customHeader,
       autoPlay: true,
+      initialVolume: _previewMuted ? 0.0 : 1.0,
     );
   }
 
@@ -1433,7 +1438,7 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
               onToggleFavorite: () => _toggleChannelFavorite(ch),
               onPlayArrowTap: () => _playChannelInPreview(ch),
               onFullscreenTap: () => _expandToFullscreen(ch),
-              onRightArrowToPreview: () => _focusNodeSafe(_previewCcFocus),
+              onRightArrowToPreview: () => _focusNodeSafe(_previewMuteFocus),
               onActivate: () => _onChannelActivated(ch),
                     onLongPress: () => _showChannelContextMenu(ch),
                   );
@@ -1620,6 +1625,58 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
                       Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
+                          Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: _RowActionIconButton(
+                              focusNode: _previewMuteFocus,
+                              icon: _previewMuted
+                                  ? Icons.volume_off_rounded
+                                  : Icons.volume_up_rounded,
+                              iconColor:
+                                  _previewMuted ? _accentPink : Colors.white,
+                              active: !_previewMuted,
+                              accentColor: _accentCyan,
+                              size: 32,
+                              tooltip: _previewMuted
+                                  ? 'Unmute preview audio'
+                                  : 'Mute preview audio',
+                              onKeyEvent: (_, event) {
+                                if (event is! KeyDownEvent) {
+                                  return KeyEventResult.ignored;
+                                }
+                                if (event.logicalKey ==
+                                    LogicalKeyboardKey.arrowLeft) {
+                                  _focusNodeSafe(_firstChannelFocus);
+                                  return KeyEventResult.handled;
+                                }
+                                if (event.logicalKey ==
+                                    LogicalKeyboardKey.arrowRight) {
+                                  _focusNodeSafe(_previewCcFocus);
+                                  return KeyEventResult.handled;
+                                }
+                                if (event.logicalKey ==
+                                    LogicalKeyboardKey.arrowUp) {
+                                  if (!_focusNodeSafe(_searchFocusNode)) {
+                                    _focusNodeSafe(_sportsChipFocus);
+                                  }
+                                  return KeyEventResult.handled;
+                                }
+                                if (event.logicalKey ==
+                                    LogicalKeyboardKey.arrowDown) {
+                                  _focusNodeSafe(_firstChannelFocus);
+                                  return KeyEventResult.handled;
+                                }
+                                return KeyEventResult.ignored;
+                              },
+                              onTap: () {
+                                final nextMuted = !_previewMuted;
+                                setState(() => _previewMuted = nextMuted);
+                                unawaited(
+                                  _player.setVolume(nextMuted ? 0.0 : 1.0),
+                                );
+                              },
+                            ),
+                          ),
                           ValueListenableBuilder<List<FloxSubtitleTrack>>(
                             valueListenable: _player.subtitleTracks,
                             builder: (context, tracks, _) {
@@ -1652,7 +1709,7 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
                                     }
                                     if (event.logicalKey ==
                                         LogicalKeyboardKey.arrowLeft) {
-                                      _focusNodeSafe(_firstChannelFocus);
+                                      _focusNodeSafe(_previewMuteFocus);
                                       return KeyEventResult.handled;
                                     }
                                     if (event.logicalKey ==

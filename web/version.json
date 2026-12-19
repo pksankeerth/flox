@@ -1,11 +1,11 @@
 {
   "app_name": "OmiaTV",
-  "version": "1.6.3",
-  "build_number": "110",
-  "buildNumber": 110,
+  "version": "1.6.4",
+  "build_number": "111",
+  "buildNumber": 111,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.3+110/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.6.3+110/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.3+110/app-release.apk",
-  "notes": "v1.6.3+110: Replaced Android native splash launch_logo.png with the OmiaTV icon."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.4+111/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.6.4+111/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.4+111/app-release.apk",
+  "notes": "v1.6.4+111: Wave 30 IPTV Audio, Preview Sound & Live Buffering Fix: Restored player volume after stop/switch, added D-pad preview Mute toggle, auto-selected first playable audio track with codec logging, tuned live sports buffering, and added Audio Compatibility Mode."
 }

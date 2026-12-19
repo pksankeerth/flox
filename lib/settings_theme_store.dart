@@ -405,7 +405,19 @@ class FloxExtendedSettingsStore {
   static String defaultAspectRatio = 'Fit';
   static String preferredAudioLang = 'English';
   static bool audioPassthrough = true;
+  static String audioCompatibilityMode = 'Auto'; // 'Auto' | 'Stereo PCM Compatibility' | 'Software Decode'
   static int nightModeDrcLevel = 0; // 0 = Off, 1..7 levels
+
+  static String get nativeAudioCompatibilityMode {
+    switch (audioCompatibilityMode) {
+      case 'Stereo PCM Compatibility':
+        return 'stereo_pcm';
+      case 'Software Decode':
+        return 'software';
+      default:
+        return 'auto';
+    }
+  }
 
   // Nested Subtitles inside Playback
   static String preferredSubLang = 'English';
@@ -857,6 +869,7 @@ class FloxExtendedSettingsStore {
         'defaultAspectRatio': defaultAspectRatio,
         'preferredAudioLang': preferredAudioLang,
         'audioPassthrough': audioPassthrough,
+        'audioCompatibilityMode': audioCompatibilityMode,
         'nightModeDrcLevel': nightModeDrcLevel,
         'preferredSubLang': preferredSubLang,
         'secondarySubLang': secondarySubLang,
@@ -1094,6 +1107,8 @@ class FloxExtendedSettingsStore {
     defaultAspectRatio = (m['defaultAspectRatio'] ?? 'Fit').toString();
     preferredAudioLang = (m['preferredAudioLang'] ?? 'English').toString();
     audioPassthrough = m['audioPassthrough'] != false;
+    audioCompatibilityMode =
+        (m['audioCompatibilityMode'] ?? 'Auto').toString();
     nightModeDrcLevel = (m['nightModeDrcLevel'] as int?) ?? 0;
 
     preferredSubLang = (m['preferredSubLang'] ?? 'English').toString();

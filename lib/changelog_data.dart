@@ -13,6 +13,15 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.6.4',
+      title: 'Wave 30 IPTV Audio, Preview Sound & Live Buffering Fix',
+      changes: [
+        'Restored Media3 ExoPlayer volume on stream open after safeStopAndRelease() muted the singleton, and added a D-pad-accessible Mute/Unmute button in the IPTV preview bar',
+        'Added audio track codec/MIME logging and automatic fallback selection of the first supported playable audio track when track 0 is silent or unsupported',
+        'Tuned live HLS/MPEG-TS buffering (12s-28s, 32 MB cap) for smooth live sports audio on Fire TV, bypassed 1.0x audio resampling, and added Audio Compatibility Mode (Auto / Stereo PCM Compatibility / Software Decode) in Playback > Audio',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.6.3',
       title: 'Android Native Splash OmiaTV Logo',
       changes: [
