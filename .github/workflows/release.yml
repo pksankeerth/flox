@@ -196,13 +196,18 @@ jobs:
           name: flox-release-apk
           path: .
 
+      - name: Generate APK SHA-256 checksum
+        run: sha256sum app-release.apk > app-release.apk.sha256
+
       - name: Publish GitHub Release with APK (current repository)
         if: ${{ vars.PUBLIC_RELEASES_REPO == '' || secrets.PUBLIC_RELEASES_TOKEN == '' }}
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
           name: FLOX ${{ steps.meta.outputs.tag }}
-          files: app-release.apk
+          files: |
+            app-release.apk
+            app-release.apk.sha256
           fail_on_unmatched_files: true
           overwrite_files: true
           generate_release_notes: true
@@ -214,7 +219,9 @@ jobs:
           repository: ${{ vars.PUBLIC_RELEASES_REPO }}
           tag_name: ${{ steps.meta.outputs.tag }}
           name: FLOX ${{ steps.meta.outputs.tag }}
-          files: app-release.apk
+          files: |
+            app-release.apk
+            app-release.apk.sha256
           fail_on_unmatched_files: true
           overwrite_files: true
           generate_release_notes: true

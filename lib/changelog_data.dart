@@ -13,6 +13,14 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.4.2',
+      title: 'Wave 29.1 Entry Anti-Resale Notice & APK SHA-256 Checksum',
+      changes: [
+        'Added non-intrusive private-testing not-for-sale notice to the profile entry screen footer',
+        'Added automatic app-release.apk.sha256 checksum generation and attachment in the GitHub Release workflow',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.4.1',
       title: 'Private-Testing Build & Anti-Scam Notice',
       changes: [
@@ -22,12 +30,9 @@ class FloxChangelogData {
     ),
     FloxChangelogRelease(
       version: 'v1.4.0',
-      title: 'Wave 29 Server-Verified Entitlements, TV QR Paywall & Billing Scaffold',
+      title: 'Wave 29 (Reverted in v1.4.1)',
       changes: [
-        'Added FloxEntitlementService reading server-verified entitlements from users/{uid}/entitlements/current with billingEnforced = false default-off gating',
-        'Added D-pad-first 2-card FloxPaywallScreen with Phone QR checkout and a read-only Subscription Plan link inside Settings > About',
-        'Added locked firestore.rules preserving Cloud Vault ownership while denying client entitlement writes, plus a gateway-agnostic Firebase Cloud Functions v2 (nodejs24) billing scaffold',
-        'Updated About TMDB API attribution notice to match required wording verbatim',
+        'Reverted and removed in v1.4.1; FLOX remains free for private testing only',
       ],
     ),
     FloxChangelogRelease(
