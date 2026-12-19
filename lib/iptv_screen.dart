@@ -616,7 +616,7 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
         builder: (_) => FloxMultiviewScreen(
           initialPrimary: initialCh,
           availableChannels: _channels,
-          sourceLabel: 'FLOX LIVE',
+          sourceLabel: 'OmiaTV LIVE',
         ),
       ),
     );
@@ -988,7 +988,7 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
                 const SizedBox(width: 10),
               ],
               Text(
-                'FLOX LIVE',
+                'OmiaTV LIVE',
                 style: TextStyle(
                   color: _accentCyan,
                   fontSize: 16,
@@ -1954,7 +1954,7 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
               child: Row(
                 children: [
                   Text(
-                    'FLOX',
+                    'OmiaTV',
                     style: TextStyle(
                       color: _accentCyan,
                       fontSize: 18,
@@ -2143,7 +2143,7 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
             .where((s) => s.isEnabled)
             .map((s) => s.name)
             .firstOrNull ??
-        'FLOX Playlist';
+        'OmiaTV Playlist';
 
     return Focus(
       onKeyEvent: (_, event) {
@@ -2172,7 +2172,7 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
                 12,
               ),
               child: Text(
-                'FLOX',
+                'OmiaTV',
                 style: TextStyle(
                   color: _accentPink,
                   fontSize: 20,
@@ -2225,7 +2225,7 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
                       setState(() => _drawerStep = 0);
                       ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(
-                          content: Text('FLOX Multi-view keeps hardware decoding single-surface on Fire TV.'),
+                          content: Text('OmiaTV Multi-view keeps hardware decoding single-surface on Fire TV.'),
                         ),
                       );
                     },

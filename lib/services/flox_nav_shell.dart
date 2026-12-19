@@ -418,7 +418,7 @@ class FloxNavShell extends ChangeNotifier {
                       ),
                       SizedBox(width: 10),
                       Text(
-                        'Exit FLOX?',
+                        'Exit OmiaTV?',
                         style: TextStyle(
                           color: Colors.white,
                           fontSize: FloxTypography.sectionHeaderSize,
@@ -428,7 +428,7 @@ class FloxNavShell extends ChangeNotifier {
                     ],
                   ),
                   content: Text(
-                    'Do you want to close FLOX TV?',
+                    'Do you want to close OmiaTV?',
                     style: TextStyle(
                       color: Colors.white.withValues(alpha: 0.78),
                       fontSize: FloxTypography.bodyTitleSize,

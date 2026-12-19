@@ -1,11 +1,11 @@
 {
-  "app_name": "FLOX",
-  "version": "1.4.2",
-  "build_number": "105",
-  "buildNumber": 105,
+  "app_name": "OmiaTV",
+  "version": "1.6.0",
+  "build_number": "107",
+  "buildNumber": 107,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.4.2+105/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.4.2+105/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.4.2+105/app-release.apk",
-  "notes": "v1.4.2+105: Wave 29.1 Cleanup & Hardening: Added private-testing not-for-sale notice on the profile entry screen and APK SHA-256 checksum generation in the release workflow."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.0+107/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.6.0+107/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.0+107/app-release.apk",
+  "notes": "v1.6.0+107: OmiaTV Brand Identity & Logo Update: Replaced Android launcher/adaptive icons, Fire TV banner, Web icons/favicon, splash screen, profile screen, navigation headers, and About screen with the new OmiaTV logo."
 }

@@ -52,16 +52,16 @@ class FloxAppVersionInfo {
   String get versionTag => 'v$displayVersion';
 
   String get fullLabel => buildNumber.isNotEmpty
-      ? 'FLOX v$version (Build $buildNumber)'
-      : 'FLOX v$version';
+      ? 'OmiaTV v$version (Build $buildNumber)'
+      : 'OmiaTV v$version';
 }
 
 class FloxVersionService {
   FloxVersionService._();
   static final FloxVersionService instance = FloxVersionService._();
 
-  static const String appVersion = '1.4.2';
-  static const String appBuildNumber = '105';
+  static const String appVersion = '1.6.0';
+  static const String appBuildNumber = '107';
   static const String publicReleasesRepo = 'pksankeerth/flox';
   static const String defaultReleaseApkUrl =
       'https://github.com/$publicReleasesRepo/releases/download/v$appVersion+$appBuildNumber/app-release.apk';
@@ -331,7 +331,7 @@ class FloxVersionService {
     void Function(double fraction, String status)? onProgress,
   }) async {
     if (kIsWeb || apkUrl.trim().isEmpty) return false;
-    onProgress?.call(0.0, 'Downloading FLOX v$version update APK...');
+    onProgress?.call(0.0, 'Downloading OmiaTV v$version update APK...');
     String? cacheDir;
     try {
       cacheDir = await _nativeChannel.invokeMethod<String>('getApkCacheDir');
@@ -344,7 +344,7 @@ class FloxVersionService {
       onProgress: (frac) {
         onProgress?.call(
           frac,
-          'Downloading FLOX v$version: ${(frac * 100).round()}%',
+          'Downloading OmiaTV v$version: ${(frac * 100).round()}%',
         );
       },
     );
@@ -356,8 +356,8 @@ class FloxVersionService {
       final openedSettings = await requestInstallPackagesPermission();
       throw Exception(
         openedSettings
-            ? 'Enable "Install unknown apps" for FLOX, then tap Download & Install again.'
-            : 'Enable "Install unknown apps" for FLOX in Device Settings > My Fire TV > Developer Options, then retry.',
+            ? 'Enable "Install unknown apps" for OmiaTV, then tap Download & Install again.'
+            : 'Enable "Install unknown apps" for OmiaTV in Device Settings > My Fire TV > Developer Options, then retry.',
       );
     }
 
@@ -378,7 +378,7 @@ class FloxVersionService {
       await flox_io.clearWebCachesAndReload();
       return (
         launched: true,
-        message: 'Reloading newest FLOX Web build...',
+        message: 'Reloading newest OmiaTV Web build...',
       );
     }
 
@@ -392,7 +392,7 @@ class FloxVersionService {
           return (
             launched: opened,
             message: opened
-                ? 'Opened FLOX v${release.version} release page.'
+                ? 'Opened OmiaTV v${release.version} release page.'
                 : 'No APK download URL attached for v${release.version}.',
           );
         }
@@ -419,7 +419,7 @@ class FloxVersionService {
       final parsed = Uri.tryParse(release.desktopUrl.trim());
       final fileName = (parsed != null && parsed.pathSegments.isNotEmpty)
           ? parsed.pathSegments.last
-          : 'FLOX-${release.version}-setup.exe';
+          : 'OmiaTV-${release.version}-setup.exe';
       onProgress?.call(0.0, 'Downloading $fileName to Downloads...');
       final savedPath = await flox_io.downloadDesktopReleaseToDownloads(
         url: release.desktopUrl,
@@ -427,7 +427,7 @@ class FloxVersionService {
         onProgress: (frac) {
           onProgress?.call(
             frac,
-            'Downloading FLOX v${release.version}: ${(frac * 100).round()}%',
+            'Downloading OmiaTV v${release.version}: ${(frac * 100).round()}%',
           );
         },
       );
@@ -451,7 +451,7 @@ class FloxVersionService {
       return (
         launched: opened,
         message: opened
-            ? 'Opened FLOX v${release.version} download page.'
+            ? 'Opened OmiaTV v${release.version} download page.'
             : 'Could not open release page.',
       );
     }
@@ -478,14 +478,14 @@ class FloxVersionService {
     final targetTag = release.displayVersion;
     final highlights = release.notes.isNotEmpty
         ? release.notes
-        : 'A newer FLOX release (v$targetTag) is available with playback, UI, and stability improvements.';
+        : 'A newer OmiaTV release (v$targetTag) is available with playback, UI, and stability improvements.';
     final actionButtonLabel = kIsWeb ? 'Update Now' : 'Download & Install';
     final initialStatus = kIsWeb
         ? 'Click Update Now to clear cached assets and load v$targetTag.'
         : (defaultTargetPlatform == TargetPlatform.android
             ? (release.apkUrl.isNotEmpty
-                ? 'Press Download & Install to update FLOX automatically.'
-                : 'Open release page to download FLOX v$targetTag.')
+                ? 'Press Download & Install to update OmiaTV automatically.'
+                : 'Open release page to download OmiaTV v$targetTag.')
             : (release.desktopUrl.isNotEmpty
                 ? 'Press Download & Install to save to Downloads and run the installer.'
                 : 'Press Download & Install to open the v$targetTag release download.'));
@@ -664,8 +664,8 @@ class FloxVersionService {
                                         isInstalling = true;
                                         downloadFraction = kIsWeb ? null : 0.0;
                                         statusText = kIsWeb
-                                            ? 'Refreshing FLOX Web to v$targetTag...'
-                                            : 'Starting FLOX v$targetTag update...';
+                                            ? 'Refreshing OmiaTV Web to v$targetTag...'
+                                            : 'Starting OmiaTV v$targetTag update...';
                                       });
                                       try {
                                         final result =

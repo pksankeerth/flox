@@ -807,7 +807,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
   }) {
     return [
       WatchProviderEntry(
-        providerName: 'FLOX Addons',
+        providerName: 'OmiaTV Addons',
         logoUrl: '',
         category: streamCount > 0 ? '$streamCount Streams Ready' : 'Addon Resolver',
       ),
@@ -856,7 +856,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
       ),
       ReviewSnippetEntry(
         sourceLabel: 'Viewer Reception',
-        author: 'FLOX Community',
+        author: 'OmiaTV Community',
         badge: viewerBadge,
         quote: scoreNum != null
             ? 'Viewers rate $currentTitle at $imdbScore/10, frequently pointing to its atmosphere, cast chemistry, and rewatch value.'
@@ -2244,7 +2244,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                     color: Colors.white,
                   ),
                   title: const Text(
-                    'Add to FLOX TV Rotation',
+                    'Add to OmiaTV Rotation',
                     style: TextStyle(
                       color: Colors.white,
                       fontWeight: FontWeight.w700,
@@ -2262,7 +2262,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
                         backgroundColor: const Color(0xFF1E293B),
-                        content: Text('Added "$title" to FLOX TV rotation!'),
+                        content: Text('Added "$title" to OmiaTV rotation!'),
                       ),
                     );
                   },
@@ -6388,7 +6388,7 @@ class _FloxChooseSourceScreenState extends State<FloxChooseSourceScreen> {
                 _PlayerOptionTile(
                   icon: Icons.smart_display_rounded,
                   iconColor: const Color(0xFF00E5FF),
-                  title: 'Play in FLOX Player',
+                  title: 'Play in OmiaTV Player',
                   subtitle: 'Unified Media3 ExoPlayer • Audio & Subtitles',
                   autofocus: true,
                   onTap: () {

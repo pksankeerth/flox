@@ -1004,7 +1004,7 @@ class _FloxMetadataPaneState extends State<FloxMetadataPane> {
               title: 'TMDB API Key',
               subtitle: hasTmdbKey
                   ? 'Configured • Actor portraits, clearlogos, studios, creators & reviews active'
-                  : 'Tap to enter your TMDB v3 API key or sync via FLOX Companion',
+                  : 'Tap to enter your TMDB v3 API key or sync via OmiaTV Companion',
               trailingValue: keyPreview,
               onTap: widget.onEditTmdbKey,
             ),
@@ -1378,7 +1378,7 @@ class _FloxMetadataPaneState extends State<FloxMetadataPane> {
               _PaneActionRow(
                 icon: Icons.restart_alt_rounded,
                 title: 'Restore defaults',
-                subtitle: 'Reset all Metadata providers & options to FLOX defaults',
+                subtitle: 'Reset all Metadata providers & options to OmiaTV defaults',
                 accentOverride: const Color(0xFFF43F5E),
                 onTap: () {
                   setState(() {
@@ -1461,8 +1461,8 @@ class _FloxAppearancePaneState extends State<FloxAppearancePane> {
         FloxTvOption(value: 0xFF000000, label: 'Pure OLED Black (#000000)'),
         FloxTvOption(value: 0xFF111520, label: 'Slate Surface (#111520)'),
         FloxTvOption(value: 0xFF162032, label: 'Deep Ocean Focus (#162032)'),
-        FloxTvOption(value: 0xFF38BDF8, label: 'FLOX Cyan Accent (#38BDF8)'),
-        FloxTvOption(value: 0xFFF43F5E, label: 'FLOX Crimson Accent (#F43F5E)'),
+        FloxTvOption(value: 0xFF38BDF8, label: 'OmiaTV Cyan Accent (#38BDF8)'),
+        FloxTvOption(value: 0xFFF43F5E, label: 'OmiaTV Crimson Accent (#F43F5E)'),
         FloxTvOption(value: 0xFF34D399, label: 'Emerald Accent (#34D399)'),
         FloxTvOption(value: 0xFFFBBF24, label: 'Amber Gold Accent (#FBBF24)'),
         FloxTvOption(value: 0xFFA78BFA, label: 'Ultraviolet Accent (#A78BFA)'),
@@ -2288,7 +2288,7 @@ class _FloxAppearancePaneState extends State<FloxAppearancePane> {
                 FloxExtendedSettingsStore.layoutIptvAppearance = v,
           ),
           (
-            label: 'FLOX TV',
+            label: 'OmiaTV',
             val: FloxExtendedSettingsStore.layoutFloxTv,
             choices: const ['Channel Cards', 'Rotation Rail', 'Guide First'],
             set: (String v) => FloxExtendedSettingsStore.layoutFloxTv = v,
@@ -2382,7 +2382,7 @@ class _FloxAppearancePaneState extends State<FloxAppearancePane> {
         _PaneActionRow(
           icon: Icons.smart_display_outlined,
           title: 'Player Controls',
-          subtitle: 'FLOX Player OSD layout',
+          subtitle: 'OmiaTV Player OSD layout',
           trailingValue: FloxExtendedSettingsStore.playerControlsStyle,
           onTap: () => _pickStringChoice(
             title: 'Player Controls',
@@ -2397,11 +2397,11 @@ class _FloxAppearancePaneState extends State<FloxAppearancePane> {
         const SizedBox(height: 6),
         _PaneActionRow(
           icon: Icons.live_tv_outlined,
-          title: 'FLOX TV Player',
+          title: 'OmiaTV Player',
           subtitle: 'Live channel & EPG overlay behavior',
           trailingValue: FloxExtendedSettingsStore.floxTvPlayerStyle,
           onTap: () => _pickStringChoice(
-            title: 'FLOX TV Player',
+            title: 'OmiaTV Player',
             current: FloxExtendedSettingsStore.floxTvPlayerStyle,
             choices: const ['Channel Overlay', 'Compact EPG Bar', 'Clean Fullscreen'],
             onSelected: (v) => FloxExtendedSettingsStore.floxTvPlayerStyle = v,
@@ -2594,7 +2594,7 @@ class _FloxPlaybackPaneState extends State<FloxPlaybackPane> {
           children: [
             _PaneActionRow(
               icon: Icons.smart_display_rounded,
-              title: 'FLOX Player (Media3 ExoPlayer)',
+              title: 'OmiaTV Player (Media3 ExoPlayer)',
               subtitle:
                   'Single hardware-accelerated engine with live reconnect, HDMI passthrough & seamless surface handoff',
               trailingValue: 'Active',
@@ -2774,11 +2774,11 @@ class _FloxPlaybackPaneState extends State<FloxPlaybackPane> {
             const SizedBox(height: 6),
             _PaneActionRow(
               icon: Icons.live_tv_outlined,
-              title: 'FLOX TV Player',
+              title: 'OmiaTV Player',
               subtitle: 'Live channel overlay & switcher appearance',
               trailingValue: FloxExtendedSettingsStore.floxTvPlayerStyle,
               onTap: () => _pickString(
-                title: 'FLOX TV Player',
+                title: 'OmiaTV Player',
                 current: FloxExtendedSettingsStore.floxTvPlayerStyle,
                 options: const [
                   'Channel Overlay',
@@ -2818,7 +2818,7 @@ class _FloxPlaybackPaneState extends State<FloxPlaybackPane> {
     return ListView(
       padding: const EdgeInsets.only(right: 6, bottom: 28),
       children: [
-        _playbackBackHeader('Live TV & Guide (FLOX TV)', autofocus: true),
+        _playbackBackHeader('Live TV & Guide (OmiaTV)', autofocus: true),
         const SizedBox(height: 8),
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -3690,22 +3690,22 @@ class _FloxPlaybackPaneState extends State<FloxPlaybackPane> {
         const _PaneSectionHeader(
           eyebrow: 'PLAYBACK',
           title: 'Playback without surprises.',
-          subtitle: 'Configure FLOX Player, Live TV layout, Video, Audio, and Subtitles.',
+          subtitle: 'Configure OmiaTV Player, Live TV layout, Video, Audio, and Subtitles.',
         ),
         const SizedBox(height: 16),
         _PaneActionRow(
           focusNode: _hubPlayerFocus,
           icon: Icons.smart_display_rounded,
           title: 'Player',
-          subtitle: 'FLOX Media3 ExoPlayer, watch history, skip segments & buffering',
-          trailingValue: 'FLOX Player',
+          subtitle: 'OmiaTV Media3 ExoPlayer, watch history, skip segments & buffering',
+          trailingValue: 'OmiaTV Player',
           onTap: () => setState(() => _subView = 'player'),
         ),
         const SizedBox(height: 8),
         _PaneActionRow(
           focusNode: _hubTvFocus,
           icon: Icons.live_tv_rounded,
-          title: 'Live TV & Guide (FLOX TV)',
+          title: 'Live TV & Guide (OmiaTV)',
           subtitle:
               'Channel screen layout, Startup options, EPG time offset & Remote control shortcuts',
           trailingValue: FloxExtendedSettingsStore.iptvScreenLayout,
@@ -3943,7 +3943,7 @@ class _FloxHomeAndDisplayPaneState extends State<FloxHomeAndDisplayPane> {
       children: [
         const _PaneSectionHeader(
           eyebrow: 'HOME & DISPLAY',
-          title: 'Home canvas rows, hero spotlight & FLOX Keyboard.',
+          title: 'Home canvas rows, hero spotlight & OmiaTV Keyboard.',
           subtitle: 'Control what appears on Home and how Fire TV text entry behaves.',
         ),
         const SizedBox(height: 14),
@@ -3957,8 +3957,8 @@ class _FloxHomeAndDisplayPaneState extends State<FloxHomeAndDisplayPane> {
         const SizedBox(height: 8),
         _PaneToggleRow(
           icon: Icons.keyboard_alt_outlined,
-          title: 'FLOX Keyboard',
-          subtitle: 'Use FLOX built-in TV keyboard layout for searches, URLs & pairing keys',
+          title: 'OmiaTV Keyboard',
+          subtitle: 'Use OmiaTV built-in TV keyboard layout for searches, URLs & pairing keys',
           value: FloxExtendedSettingsStore.useFloxKeyboard,
           onChanged: (v) {
             setState(() => FloxExtendedSettingsStore.useFloxKeyboard = v);
@@ -4377,8 +4377,8 @@ class _FloxAboutPaneState extends State<FloxAboutPane> {
       _buildNumber.isNotEmpty ? '$_currentVersion+$_buildNumber' : _currentVersion;
 
   String get _versionName => _buildNumber.isNotEmpty
-      ? 'FLOX v$_currentVersion (Build $_buildNumber)'
-      : 'FLOX v$_currentVersion';
+      ? 'OmiaTV v$_currentVersion (Build $_buildNumber)'
+      : 'OmiaTV v$_currentVersion';
 
   @override
   void initState() {
@@ -4949,7 +4949,7 @@ class _FloxAboutPaneState extends State<FloxAboutPane> {
               surface: surface,
               accent: FloxBrandColors.softBlue,
               icon: Icons.tv_rounded,
-              title: 'What is FLOX?',
+              title: 'What is OmiaTV?',
               body:
                   'A unified TV-first media center bringing on-demand movies and series via Real-Debrid & TorBox, Live IPTV with EPG guide & UP NEXT previews, and Sports Hub fixtures together in one fast interface.',
             ),
@@ -4958,9 +4958,9 @@ class _FloxAboutPaneState extends State<FloxAboutPane> {
               surface: surface,
               accent: FloxBrandColors.mint,
               icon: Icons.auto_awesome_rounded,
-              title: 'Why "FLOX"?',
+              title: 'Why "OmiaTV"?',
               body:
-                  'Flow + Experience — with X representing cross-source streaming. Built so movies, series, live TV, and live sports flow seamlessly inside a clean, distraction-free Fire TV experience.',
+                  'Built so movies, series, live TV, and live sports stream seamlessly inside a clean, distraction-free Fire TV experience.',
             ),
             const SizedBox(height: 12),
             Container(
@@ -4993,7 +4993,7 @@ class _FloxAboutPaneState extends State<FloxAboutPane> {
                     icon: Icons.dns_rounded,
                     title: 'Multi-Source Debrid + Unified Media3 ExoPlayer',
                     desc:
-                        'Real-Debrid & TorBox aggregation paired with FLOX singleton Media3 ExoPlayer, SQLite EPG indexing, DoH DNS presets, and custom stream User-Agents.',
+                        'Real-Debrid & TorBox aggregation paired with OmiaTV singleton Media3 ExoPlayer, SQLite EPG indexing, DoH DNS presets, and custom stream User-Agents.',
                   ),
                   const SizedBox(height: 8),
                   const _AboutUspRow(
@@ -5133,7 +5133,7 @@ class _FloxAboutPaneState extends State<FloxAboutPane> {
                     const SizedBox(width: 10),
                     Expanded(
                       child: Text(
-                        'FLOX is currently free for private testing and is not selling Pro plans, paid upgrades, or activation codes. Anyone asking you for payment for FLOX is unauthorized.',
+                        'OmiaTV is currently free for private testing and is not selling Pro plans, paid upgrades, or activation codes. Anyone asking you for payment for OmiaTV is unauthorized.',
                         style: TextStyle(
                           color: Colors.white.withValues(alpha: 0.85),
                           fontSize: FloxTypography.bodyTitleSize,

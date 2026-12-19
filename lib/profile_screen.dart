@@ -100,8 +100,8 @@ class _ProfileSwatchPair {
 }
 
 const List<_ProfileSwatchPair> kFloxProfileSwatches = [
-  _ProfileSwatchPair('FLOX Crimson', 0xFFF43F5E, 0xFFFB7185),
-  _ProfileSwatchPair('FLOX Cyan', 0xFF0284C7, 0xFF38BDF8),
+  _ProfileSwatchPair('OmiaTV Crimson', 0xFFF43F5E, 0xFFFB7185),
+  _ProfileSwatchPair('OmiaTV Cyan', 0xFF0284C7, 0xFF38BDF8),
   _ProfileSwatchPair('Emerald', 0xFF059669, 0xFF34D399),
   _ProfileSwatchPair('Amber Gold', 0xFFD97706, 0xFFFBBF24),
   _ProfileSwatchPair('Ultraviolet', 0xFF7C3AED, 0xFFA78BFA),
@@ -506,7 +506,7 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
           duration: Duration(seconds: 2),
           backgroundColor: Color(0xFF1E293B),
           content: Text(
-            'Press Back again to exit FLOX',
+            'Press Back again to exit OmiaTV',
             style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
           ),
         ),
@@ -1115,7 +1115,7 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'FLOX is free for private testing only — not for sale. Anyone asking for payment or activation fees is unauthorized.',
+                  'OmiaTV is free for private testing only — not for sale. Anyone asking for payment or activation fees is unauthorized.',
                   textAlign: TextAlign.center,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
@@ -2233,7 +2233,7 @@ class _FloxEditProfileScreenState extends State<FloxEditProfileScreen> {
   List<Widget> _buildPagesTab() {
     const pageMeta = [
       ('keywordSearch', 'Keyword Search', 'Universal movie, series & channel search'),
-      ('floxTv', 'FLOX TV', 'Cinemeta & TMDB personalized home & catalogs'),
+      ('floxTv', 'OmiaTV', 'Cinemeta & TMDB personalized home & catalogs'),
       ('liveTv', 'Live TV', 'IPTV channels, Xtream, Stalker & EPG guide'),
       ('youtube', 'YouTube Trailers', 'In-app & external trailer launch integration'),
     ];

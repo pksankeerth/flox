@@ -183,7 +183,7 @@ class _FloxAppState extends State<FloxApp> {
           child: MaterialApp(
             navigatorKey: floxRootNavigatorKey,
             navigatorObservers: [FloxNavRouteObserver(), floxRouteObserver],
-            title: 'FLOX',
+            title: 'OmiaTV',
             debugShowCheckedModeBanner: false,
             shortcuts: <ShortcutActivator, Intent>{
               ...WidgetsApp.defaultShortcuts,
@@ -391,24 +391,33 @@ decoration: BoxDecoration(
 shape: BoxShape.circle,
 boxShadow: [
 BoxShadow(
-color: FloxBrandColors.softBlue
+color: const Color(0xFFFF7A6B)
 .withValues(alpha: glowStrength),
 blurRadius: 36,
 spreadRadius: 4,
 ),
 BoxShadow(
-color: FloxBrandColors.mint
-.withValues(alpha: glowStrength * 0.7),
+color: const Color(0xFF934CFF)
+.withValues(alpha: glowStrength * 0.75),
 blurRadius: 44,
 spreadRadius: 2,
 ),
 ],
 ),
 ),
-CustomPaint(
+ClipRRect(
+borderRadius: BorderRadius.circular(28),
+child: Image.asset(
+'assets/images/omiatv_icon.png',
+width: 112,
+height: 112,
+fit: BoxFit.cover,
+errorBuilder: (_, _, _) => CustomPaint(
 size: const Size(112, 112),
 painter: FloxPlayMonogramPainter(
 shimmer: _pulseController.value,
+),
+),
 ),
 ),
 ],
@@ -424,7 +433,7 @@ letterSpacing: 4.0,
 ),
 const SizedBox(height: 8),
 Text(
-'FLOW + EXPERIENCE',
+'VIEW • PLAY • STREAM',
 style: TextStyle(
 fontSize: FloxTypography.subtitleSize,
 fontWeight: FontWeight.w700,

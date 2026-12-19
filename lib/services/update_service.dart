@@ -53,7 +53,7 @@ class UpdateService extends ChangeNotifier {
   String get changelogSummary {
     final raw = _availableRelease?.notes.trim() ?? '';
     if (raw.isEmpty) {
-      return 'A newer FLOX build ($latestVersionTag) is ready with playback, UI, and stability improvements.';
+      return 'A newer OmiaTV build ($latestVersionTag) is ready with playback, UI, and stability improvements.';
     }
     final cleaned = raw
         .replaceAll(RegExp(r'\r\n?'), '\n')
@@ -87,7 +87,7 @@ class UpdateService extends ChangeNotifier {
 
   Future<FloxOtaReleaseInfo?> _checkInternal() async {
     _isChecking = true;
-    _statusMessage = 'Checking FLOX release channel...';
+    _statusMessage = 'Checking OmiaTV release channel...';
     notifyListeners();
 
     try {
@@ -100,7 +100,7 @@ class UpdateService extends ChangeNotifier {
 
       if (release == null) {
         _statusMessage =
-            'You are on FLOX ${_currentVersion.versionTag} (no newer release found).';
+            'You are on OmiaTV ${_currentVersion.versionTag} (no newer release found).';
       } else if (release.hasNewer) {
         if (_dismissedVersionKey != release.displayVersion) {
           _isDismissed = false;
@@ -108,11 +108,11 @@ class UpdateService extends ChangeNotifier {
         _statusMessage = kIsWeb
             ? 'New Web version v${release.displayVersion} is ready to reload.'
             : (defaultTargetPlatform == TargetPlatform.android
-                ? 'FLOX v${release.displayVersion} is ready to download and install.'
-                : 'FLOX v${release.displayVersion} is available.');
+                ? 'OmiaTV v${release.displayVersion} is ready to download and install.'
+                : 'OmiaTV v${release.displayVersion} is available.');
       } else {
         _statusMessage =
-            'FLOX ${_currentVersion.versionTag} is up to date (latest v${release.displayVersion}).';
+            'OmiaTV ${_currentVersion.versionTag} is up to date (latest v${release.displayVersion}).';
       }
       return release;
     } catch (e) {
@@ -135,7 +135,7 @@ class UpdateService extends ChangeNotifier {
     }
     if (release == null || !release.hasNewer) {
       final msg =
-          'FLOX ${_currentVersion.versionTag} is already on the latest version.';
+          'OmiaTV ${_currentVersion.versionTag} is already on the latest version.';
       _statusMessage = msg;
       notifyListeners();
       return (launched: false, message: msg);
@@ -151,8 +151,8 @@ class UpdateService extends ChangeNotifier {
         final openedSettings =
             await FloxVersionService.requestInstallPackagesPermission();
         final msg = openedSettings
-            ? 'Enable "Install unknown apps" for FLOX, then tap Download & Install again.'
-            : 'Enable "Install unknown apps" for FLOX in Fire TV / Android Settings, then tap Download & Install again.';
+            ? 'Enable "Install unknown apps" for OmiaTV, then tap Download & Install again.'
+            : 'Enable "Install unknown apps" for OmiaTV in Fire TV / Android Settings, then tap Download & Install again.';
         _isDownloading = false;
         _downloadProgress = null;
         _statusMessage = msg;
@@ -163,7 +163,7 @@ class UpdateService extends ChangeNotifier {
 
     _isDownloading = true;
     _downloadProgress = 0.0;
-    _statusMessage = 'Downloading FLOX v${release.displayVersion}...';
+    _statusMessage = 'Downloading OmiaTV v${release.displayVersion}...';
     notifyListeners();
 
     try {
@@ -203,7 +203,7 @@ class UpdateService extends ChangeNotifier {
       await flox_io.clearWebCachesAndReload();
       return (
         launched: true,
-        message: 'Reloading newest FLOX Web build...',
+        message: 'Reloading newest OmiaTV Web build...',
       );
     } catch (e) {
       _isDownloading = false;

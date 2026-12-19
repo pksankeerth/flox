@@ -1389,7 +1389,7 @@ class _FloxIptvSettingsPanelState extends State<FloxIptvSettingsPanel> {
       padding: const EdgeInsets.only(right: 6, bottom: 32),
       children: [
         const Text(
-          'FLOX IPTV & SPORTS HUB',
+          'OMIA TV IPTV & SPORTS HUB',
           style: TextStyle(
             color: _accent,
             fontSize: FloxTypography.badgeSize,
@@ -1724,7 +1724,7 @@ class _FloxIptvSettingsPanelState extends State<FloxIptvSettingsPanel> {
           ),
 
         // CLOUD SYNC (/api/sync)
-        _sectionLabel('Cloud Sync (FLOX Companion /api/sync)'),
+        _sectionLabel('Cloud Sync (OmiaTV Companion /api/sync)'),
         _pickerRow<String>(
           icon: Icons.playlist_play_rounded,
           title: 'Active playlist',
@@ -1753,7 +1753,7 @@ class _FloxIptvSettingsPanelState extends State<FloxIptvSettingsPanel> {
           icon: Icons.cloud_upload_outlined,
           title: 'Share a playlist via Cloud Sync',
           subtitle: _isCloudSyncing
-              ? 'Syncing with FLOX Companion cloud...'
+              ? 'Syncing with OmiaTV Companion cloud...'
               : (_cloudSyncMessage.isNotEmpty
                   ? _cloudSyncMessage
                   : 'Push playlists, favorites, progress & preferences via code ${FloxSettingsStore.profilePairingKey}'),
@@ -1773,7 +1773,7 @@ class _FloxIptvSettingsPanelState extends State<FloxIptvSettingsPanel> {
           icon: Icons.cloud_download_outlined,
           title: 'Import a playlist via Cloud Sync',
           subtitle:
-              'Pull playlists, favorites, history & settings from FLOX Companion (/api/sync)',
+              'Pull playlists, favorites, history & settings from OmiaTV Companion (/api/sync)',
           trailing: 'Pull',
           onTap: () async {
             setState(() => _isCloudSyncing = true);
@@ -1926,7 +1926,7 @@ class _FloxIptvSettingsPanelState extends State<FloxIptvSettingsPanel> {
         ),
 
         // FLOX IPTV DISPLAY: SECTION ORDER, VISIBLE SECTIONS, BANNER, AVAILABILITY
-        _sectionLabel('FLOX IPTV Display • Section & Visible Sections'),
+        _sectionLabel('OmiaTV IPTV Display • Section & Visible Sections'),
         _pickerRow<String>(
           icon: Icons.reorder_rounded,
           title: 'TV tab order',
@@ -2014,7 +2014,7 @@ class _FloxIptvSettingsPanelState extends State<FloxIptvSettingsPanel> {
         _toggleRow(
           icon: Icons.view_carousel_outlined,
           title: 'Show banner',
-          subtitle: 'Display featured FLOX IPTV spotlight banner',
+          subtitle: 'Display featured OmiaTV IPTV spotlight banner',
           value: FloxExtendedSettingsStore.iptvShowBanner,
           onChanged: (v) async {
             FloxExtendedSettingsStore.iptvShowBanner = v;
@@ -2191,7 +2191,7 @@ class _FloxIptvSettingsPanelState extends State<FloxIptvSettingsPanel> {
         _pickerRow<String>(
           icon: Icons.memory_rounded,
           title: 'HLS Buffering (TV)',
-          subtitle: 'FLOX TV Player live stream buffer target',
+          subtitle: 'OmiaTV Player live stream buffer target',
           currentValue: FloxExtendedSettingsStore.iptvHlsBuffering,
           displayValue: FloxExtendedSettingsStore.iptvHlsBuffering,
           options: const [
@@ -2407,7 +2407,7 @@ class _FloxIptvSettingsPanelState extends State<FloxIptvSettingsPanel> {
                       ua: 'VLC/3.0.18 LibVLC/3.0.18',
                     ),
                     (
-                      label: 'FLOX Player (Android TV)',
+                      label: 'OmiaTV Player (Android TV)',
                       ua: 'FLOX/1.1.14 (Linux; Android TV) Media3',
                     ),
                     (
@@ -2550,7 +2550,7 @@ class _FloxIptvSettingsPanelState extends State<FloxIptvSettingsPanel> {
         _actionRow(
           icon: Icons.restore_page_outlined,
           title: 'Restore a backup',
-          subtitle: 'Restore playlists, groups & FLOX IPTV settings snapshot',
+          subtitle: 'Restore playlists, groups & OmiaTV IPTV settings snapshot',
           trailing: 'Restore',
           onTap: _restoreBackup,
         ),

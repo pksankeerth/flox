@@ -13,6 +13,22 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.6.0',
+      title: 'OmiaTV Brand Identity & New Logo',
+      changes: [
+        'Replaced Android launcher/adaptive icons, Fire TV banner, and Web icons/favicon with the new OmiaTV icon',
+        'Updated splash screen, Who\'s watching? profile screen, navigation headers, and About screen with the new OmiaTV logo and coral-purple wordmark',
+      ],
+    ),
+    FloxChangelogRelease(
+      version: 'v1.5.0',
+      title: 'OmiaTV Rebrand',
+      changes: [
+        'Rebranded user-facing display name, splash wordmark, profile header, About page, settings, release notes, and web metadata to OmiaTV',
+        'Updated user-facing web URL references to https://tv.omiahub.com while preserving existing profiles, Cloud Vault sync, and Firebase Auth',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.4.2',
       title: 'Wave 29.1 Entry Anti-Resale Notice & APK SHA-256 Checksum',
       changes: [
@@ -32,7 +48,7 @@ class FloxChangelogData {
       version: 'v1.4.0',
       title: 'Wave 29 (Reverted in v1.4.1)',
       changes: [
-        'Reverted and removed in v1.4.1; FLOX remains free for private testing only',
+        'Reverted and removed in v1.4.1; OmiaTV remains free for private testing only',
       ],
     ),
     FloxChangelogRelease(
@@ -53,9 +69,9 @@ class FloxChangelogData {
     ),
     FloxChangelogRelease(
       version: 'v1.2.71',
-      title: 'Wave 27.8 Shared 2-Screen Multiview (FLOX LIVE & SportsHub)',
+      title: 'Wave 27.8 Shared 2-Screen Multiview (OmiaTV LIVE & SportsHub)',
       changes: [
-        'Added FloxMultiviewScreen side-by-side 16:9 dual-stream player launched from Multiview top-bar buttons in FLOX LIVE and SportsHub',
+        'Added FloxMultiviewScreen side-by-side 16:9 dual-stream player launched from Multiview top-bar buttons in OmiaTV LIVE and SportsHub',
         'Implemented single active audio focus switching (instant mute/unmute without reloading streams), Swap, Fullscreen handoff, and virtualized inline channel picker',
         'Added non-blocking amber warning when both panes share a single-connection (max_connections <= 1) Xtream account, plus HD/FHD variant preference and staggered dual-decoder startup',
         'Added deterministic D-pad navigation with top-left Back pill, PopScope back handling, and bounded dual-decoder teardown on exit or fullscreen transition',
@@ -63,10 +79,10 @@ class FloxChangelogData {
     ),
     FloxChangelogRelease(
       version: 'v1.2.70',
-      title: 'Wave 27.7 FLOX LIVE, Player Back, SportsHub & Exit Cache Polish',
+      title: 'Wave 27.7 OmiaTV LIVE, Player Back, SportsHub & Exit Cache Polish',
       changes: [
         'Fixed IPTV fullscreen single-step Back navigation via PopScope and added a D-pad-reachable top-left Back pill with deterministic focus links to bottom player controls',
-        'Added lightweight focused-row and preview-bar marquee scrolling in FLOX LIVE, unified Country/Region filter state, switched filtered-empty state to Clear Filters, and expanded Cricket channel matching',
+        'Added lightweight focused-row and preview-bar marquee scrolling in OmiaTV LIVE, unified Country/Region filter state, switched filtered-empty state to Clear Filters, and expanded Cricket channel matching',
         'Fixed SportsHub top-bar overlap/clipping on 1280x720 and 1920x1080 Fire TV and Web viewports with explicit clipping, flexible sizing, and D-pad-reachable refresh control',
         'Added confirmed 3x Back temp-cache cleanup on Android (image cache, cacheDir/externalCacheDir contents, and stale APK cache files) without touching user data or settings',
       ],
@@ -167,9 +183,9 @@ class FloxChangelogData {
     ),
     FloxChangelogRelease(
       version: 'v1.2.59',
-      title: 'Wave 22 FLOX LIVE Filter Bar Cleanup, Resolution Badge Nudge & Preview D-Pad Lock',
+      title: 'Wave 22 OmiaTV LIVE Filter Bar Cleanup, Resolution Badge Nudge & Preview D-Pad Lock',
       changes: [
-        'Removed Recents and trailing playlist-group shortcut pills from the FLOX LIVE top filter row while keeping Provider, Country, Group, All, Favorites, Sports, Search, and Sync intact',
+        'Removed Recents and trailing playlist-group shortcut pills from the OmiaTV LIVE top filter row while keeping Provider, Country, Group, All, Favorites, Sports, Search, and Sync intact',
         'Nudged the bottom-left live resolution badge cleanly above active subtitle cues so captions are never covered',
         'Wired FocusNodes and 4-way D-pad traversal between channel rows (FloxChannelActionRow), preview CC / Favorite / Fullscreen buttons, and the top bar with mounted/context FocusNode guards',
         'Kept the preview CC button visible and focusable with an auto-hiding toast when no subtitle tracks are available',
@@ -204,7 +220,7 @@ class FloxChangelogData {
         'Added synchronous opaque black privacy curtains and generation-keyed video surfaces across FloxPlayerScreen, FloxIptvScreen, and SportsMatchDetailScreen so previous Movie/Channel frames never bleed through on Back, Stop, buffering, errors, or backgrounding',
         'Enforced single-decoder Fullscreen handoffs (stopping preview before push, 300ms cooldown on return) and resolved Back/PopScope collisions in SportsMatchDetailScreen',
         'Added lightweight playback exit breadcrumbs and Android API 30+ ActivityManager exit-reason diagnostics in Settings -> About',
-        'Separated the FLOX LIVE preview pane top-center live clock pill and bottom-left live resolution badge into non-overlapping layouts',
+        'Separated the OmiaTV LIVE preview pane top-center live clock pill and bottom-left live resolution badge into non-overlapping layouts',
       ],
     ),
     FloxChangelogRelease(
@@ -222,7 +238,7 @@ class FloxChangelogData {
       changes: [
         'Added shared FloxChannelActionRow compact 3-button translucent capsule (Favorite, Play/Live Waveform, Fullscreen) with crisp D-pad focus rings and crash-safe FocusNode guards',
         'Added lightweight FloxLiveWaveformIndicator that animates only while a channel is actively previewing and pauses when idle to conserve Fire TV resources',
-        'Updated IPTV / FLOX LIVE rows to use the compact action capsule, freeing horizontal space for long channel names',
+        'Updated IPTV / OmiaTV LIVE rows to use the compact action capsule, freeing horizontal space for long channel names',
         'Updated SportsHub Match Detail verified channel rows to use the same 3-button action row and synced Favorite toggles directly with IPTV Favorites',
       ],
     ),
@@ -336,7 +352,7 @@ class FloxChangelogData {
       changes: [
         'Converted the global bottom remote-hint footer bar to an overlay that appears for ~3.8s on screen entry or D-pad/remote key press and smoothly slides/fades out, staying hidden during full-screen video and modal dialogs',
         'Guarded the 3x Back exit trigger with a 400ms post-open debounce timestamp and _isExitDialogOpen singleton flag so trailing KeyUpEvent and PopScope callbacks cannot dismiss the popup',
-        'Rendered Exit FLOX? with barrierDismissible: false and PopScope(canPop: false) with no auto-dismiss timer so the dialog stays visible until user action',
+        'Rendered Exit OmiaTV? with barrierDismissible: false and PopScope(canPop: false) with no auto-dismiss timer so the dialog stays visible until user action',
         'Autofocused Exit (Exit | Stay) to stop FloxPlayerService, call SystemNavigator.pop(), and invoke exit(0) cleanly on Fire TV / Android TV; Stay or Back after 400ms resets the Back counter to 0',
         'Capped Flutter in-memory ImageCache to 50 MB (maximumSizeBytes) and 250 decoded images (maximumSize) before runApp to prevent OOM crashes on 1.5–2 GB RAM Fire TV devices',
       ],
@@ -357,7 +373,7 @@ class FloxChangelogData {
       title: 'Wave 5 Playback Lifecycle, Clean Exit & TV Layout Alignment',
       changes: [
         'Enforced hard stop and blank video canvas in FloxPlayerScreen and FloxIptvScreen on PopScope, RouteAware.didPushNext, dispose, and tab/screen switches so no lingering audio or frozen frames remain',
-        'Fixed 3x Back and Exit FLOX confirmation on Fire TV / Android TV to stop playback, bypass swallowing PopScopes, and invoke SystemNavigator.pop() + exit(0) for clean app termination',
+        'Fixed 3x Back and Exit OmiaTV confirmation on Fire TV / Android TV to stop playback, bypass swallowing PopScopes, and invoke SystemNavigator.pop() + exit(0) for clean app termination',
         'Fixed Home top header vertical overlap by stacking Menu/Settings/Reorder Rows above All/Movies/Series/Soap/Shows in a properly spaced Column with clean D-Pad Up/Down traversal',
         'Moved Back and Menu into a dedicated top header bar on Details so scrolled sections never slide underneath, and added deterministic index-0 focus entry on Cast & Crew and horizontal carousels',
         'Replaced the three full-width source bars on Details with a single compact horizontal row of inline action pills beside Pinned Sources',
@@ -369,7 +385,7 @@ class FloxChangelogData {
       changes: [
         'Standardized global Movies | Series | Soap | Shows taxonomy across Home, Discover, Search, and Watchlist with unbounded classic + recent Soap serials, Reality/Talk Shows (Bigg Boss), and RouteAware auto-reset to All on exit',
         'Upgraded Discover to parallel multi-page queries (100+ titles immediately + infinite scroll + Playable Now auto-deepening), a Continent-grouped Country dropdown, and live cache-busted Refresh Streams',
-        'Fixed Search compound reality queries (bigboss -> Bigg Boss), eliminated blank posters with strict w500 fallback cards, removed non-FLOX tabs, and connected cached IPTV VOD & Live TV directly into Search & Details',
+        'Fixed Search compound reality queries (bigboss -> Bigg Boss), eliminated blank posters with strict w500 fallback cards, removed non-OmiaTV tabs, and connected cached IPTV VOD & Live TV directly into Search & Details',
         'Cleaned up the Add-ons screen header & inline inputs, restored multi-user Firebase Cloud Vault Sign Up (SMTP OTP) + Sign In, and upgraded Parents Guide with detailed scene-by-scene When & Where breakdowns',
       ],
     ),
@@ -396,7 +412,7 @@ class FloxChangelogData {
       version: 'v1.2.36',
       title: 'Wave 1 TV Navigation, Menu Focus Memory & Snappy Trailers',
       changes: [
-        'Added standardized 1x/2x/3x Back state machine (1x Back jumps to First Item or pops sub-screen, 2x Back opens Menu Drawer, 3x Back opens Exit FLOX? confirmation)',
+        'Added standardized 1x/2x/3x Back state machine (1x Back jumps to First Item or pops sub-screen, 2x Back opens Menu Drawer, 3x Back opens Exit OmiaTV? confirmation)',
         'Added anywhere-in-app Left Menu Drawer with focus memory so D-Pad Right or Back returns directly to the exact original screen and poster',
         'Added slim 26px translucent bottom remote-navigation hint footer bar underneath every screen (auto-hidden during full-screen video playback)',
         'Unified Search, Settings, IPTV, and VOD search inputs into standardized on-demand FloxSearchBar (no soft keyboard until OK/Enter or tap)',
@@ -409,7 +425,7 @@ class FloxChangelogData {
       title: 'CI Release Pipeline Fix & Fire TV APK Rollout',
       changes: [
         'Fixed .github/workflows/release.yml parse failure caused by referencing secrets.FIREBASE_SERVICE_ACCOUNT in step-level if conditions (which blocked v1.2.28+57 through v1.2.34+63 CI runs) by checking the env var inside bash',
-        'Published unified v1.2.35+64 release for Fire TV OTA, GitHub Releases, GitHub Pages, and Firebase Hosting (flox-tv.web.app)',
+        'Published unified v1.2.35+64 release for Fire TV OTA, GitHub Releases, GitHub Pages, and Firebase Hosting (OmiaTV-tv.web.app)',
       ],
     ),
     FloxChangelogRelease(
@@ -465,15 +481,15 @@ class FloxChangelogData {
       title: 'Cloud Vault Profile & PIN Lock Sync (Fire TV ↔ Web)',
       changes: [
         'Added pull-before-push protection on Firebase Cloud Vault sign-in using server-first Firestore reads (GetOptions(source: Source.server) with offline cache fallback) so fresh Web sessions never overwrite Fire TV backups',
-        'Serialized the full FLOX profiles list (ID, name, avatar/colors, isKids, and salted/hashed PIN lock fields) plus active parental control settings into apps/flox and merged remote profiles by ID/name during Pull Now',
+        'Serialized the full OmiaTV profiles list (ID, name, avatar/colors, isKids, and salted/hashed PIN lock fields) plus active parental control settings into apps/OmiaTV and merged remote profiles by ID/name during Pull Now',
         'Reloaded SharedPreferences from disk and notified activeProfileNotifier, profilesListNotifier, and ParentalControlService immediately after Pull Now so the Welcome badge and Settings → Profiles update without a browser refresh',
       ],
     ),
     FloxChangelogRelease(
       version: 'v1.2.28',
-      title: 'Firebase Hosting Migration (flox-tv.web.app)',
+      title: 'Firebase Hosting Migration (OmiaTV-tv.web.app)',
       changes: [
-        'Configured Firebase Hosting locked exclusively to site flox-tv (https://flox-tv.web.app) via .firebaserc and firebase.json in project my-streaming-apps-cloud',
+        'Configured Firebase Hosting locked exclusively to site OmiaTV-tv (https://OmiaTV-tv.web.app) via .firebaserc and firebase.json in project my-streaming-apps-cloud',
         'Ported web/_headers cache-control rules to firebase.json (no-cache on index.html, version.json, flutter_service_worker.js, flutter_bootstrap.js, and manifest.json; immutable long-term caching on hashed JS/WASM/font/image assets)',
         'Added optional Firebase Hosting auto-deploy step in .github/workflows/release.yml guarded by secrets.FIREBASE_SERVICE_ACCOUNT',
       ],
@@ -621,7 +637,7 @@ class FloxChangelogData {
       title: 'Wave 11.1: Expanded Global OTT Directory, Persistent Connection Backup & Cloud Vault D-Pad Fix',
       changes: [
         'Expanded Global & Regional OTT directory across US/Global Majors (including MGM+ & Starz), FAST, UK & Europe, Asia-Pacific, North & Latin America, and Niche & Sports while excluding Middle East & Africa platforms',
-        'Added atomic external JSON snapshot backup (Download/Flox/flox_connections_backup.json) with app-external fallback, automatic startup restore when local storage is empty, defensive Android Keystore error handling, and consistent release signing',
+        'Added atomic external JSON snapshot backup (Download/OmiaTV/flox_connections_backup.json) with app-external fallback, automatic startup restore when local storage is empty, defensive Android Keystore error handling, and consistent release signing',
         'Fixed Shared Cloud Vault (Firebase) modal Fire TV D-pad focus trap, 4-way Email <-> Password <-> Action Buttons traversal, and high-contrast focused button styling',
       ],
     ),
@@ -639,7 +655,7 @@ class FloxChangelogData {
       title: 'Wave 3: English Audio & OpenSubtitles Auto-Injection + In-App Trailer Playback',
       changes: [
         'Player now auto-selects the English audio track when a stream has multiple audio tracks, prefers an embedded full-dialogue English subtitle (non-forced/SDH first), and otherwise fetches the top English subtitle from OpenSubtitles (by IMDb ID, season and episode) and attaches it, showing a brief "English subtitles loaded" toast',
-        'Watch Trailer on the Hero Banner and Movie/Series Details now plays inside FLOX: resolves the best official YouTube trailer from TMDB, plays it directly in the Media3 player (Select = Play/Pause, Left/Right = -10s/+10s) and falls back to an embedded youtube-nocookie WebView, with a focused Close Trailer button and Back-button dismissal',
+        'Watch Trailer on the Hero Banner and Movie/Series Details now plays inside OmiaTV: resolves the best official YouTube trailer from TMDB, plays it directly in the Media3 player (Select = Play/Pause, Left/Right = -10s/+10s) and falls back to an embedded youtube-nocookie WebView, with a focused Close Trailer button and Back-button dismissal',
         'Shows "No trailer available" when TMDB has no trailer; external YouTube app redirects removed for trailers',
       ],
     ),
@@ -671,7 +687,7 @@ class FloxChangelogData {
         'Split OTT Services into two dedicated Home rows: Indian OTT (JioHotstar, Disney+ Hotstar, SonyLIV, ZEE5, Sun NXT, Aha, Prime Video India, Netflix India, FanCode, Hoichoi, ETV Win) and Rest of the World OTT (Netflix, Apple TV+, Max, Hulu, Peacock, Paramount+, Disney+, BBC iPlayer, Rakuten Viki, Crunchyroll, Tubi, Pluto TV)',
         'Overhauled Genre tiles with curated TMDB backdrop artwork, multi-stop dark-glass gradients, custom icons, and glowing focus borders, adding Reality (10764), Romance (10749), and History (36)',
         'Added a Live TV Channels 16:9 widescreen row to the Home Screen fed by synced IPTV playlists with channel logos, current EPG titles, glowing LIVE focus badges, and 1-click playback',
-        'Added Home Screen Row Sorting (Reorder Rows modal + section header long-press) and Launcher-style Hold, Select & Move reordering inside both OTT rows and Genres, persisted locally and synced to Firestore (users/{uid}/apps/flox)',
+        'Added Home Screen Row Sorting (Reorder Rows modal + section header long-press) and Launcher-style Hold, Select & Move reordering inside both OTT rows and Genres, persisted locally and synced to Firestore (users/{uid}/apps/OmiaTV)',
       ],
     ),
     FloxChangelogRelease(
@@ -688,7 +704,7 @@ class FloxChangelogData {
       version: 'v1.2.6',
       title: 'Shared Firebase Cloud Vault, My Media 2:3 UI & Cache-First Sync, Modal Focus Trap & Update Banner Fix',
       changes: [
-        'Added Shared Firebase Cloud Auth & Firestore Vault (users/{uid}/shared_connections/default & users/{uid}/apps/flox) for cross-app sync across FLOX, OmniStreamTV, and FluxHub with safe offline fallback, auto-pull on sign-in, debounced background push, and Link to TV QR pre-population',
+        'Added Shared Firebase Cloud Auth & Firestore Vault (users/{uid}/shared_connections/default & users/{uid}/apps/OmiaTV) for cross-app sync across OmiaTV with safe offline fallback, auto-pull on sign-in, debounced background push, and Link to TV QR pre-population',
         'Overhauled My Media with a compact 2-row TV-safe toolbar, standard 2:3 portrait poster cards, in-library keyword search, Media Type / Source / Genre / Year / Sort filters, and strict cache-first filesDir + SQLite sync for Emby, Jellyfin, Sillo & WebDAV',
         'Trapped D-pad focus inside all Settings modals via FocusScope(traversalEdgeBehavior: TraversalEdgeBehavior.closedLoop) with Back-key dismissal and focus restore, and fixed active cyan pill text/icon contrast (#0A111F) in Add IPTV Playlist (All 5 Modes)',
         'Made Startup Update Banner Later button always focusable/dismissible (including Back key) and hardened Fire TV / Android REQUEST_INSTALL_PACKAGES permission check & fallback toast so download never freezes at 100%',
@@ -718,7 +734,7 @@ class FloxChangelogData {
         'Added UpdateService checking GitHub Releases (and cache-busted version.json on Web) on app launch and resume against PackageInfo.fromPlatform()',
         'Added a high-contrast, D-pad/touch/keyboard-focusable Update Available notification banner on the Home screen and an update badge on Settings synced with Settings -> About',
         'Added 1-click Download & Install with live progress, REQUEST_INSTALL_PACKAGES permission check, and FileProvider APK installation on Android / Fire TV, plus Reload New Version & Download Android / Fire TV APK actions on Web',
-        'Added .github/workflows/release.yml to analyze, build APK + GitHub Pages Web (/flox/), publish GitHub Releases with app-release.apk, and deploy to GitHub Pages',
+        'Added .github/workflows/release.yml to analyze, build APK + GitHub Pages Web (/OmiaTV/), publish GitHub Releases with app-release.apk, and deploy to GitHub Pages',
       ],
     ),
     FloxChangelogRelease(
@@ -756,7 +772,7 @@ class FloxChangelogData {
         'Fixed D-pad navigation below full-screen Player Decks by isolating focus from the native video surface and ordering bottom OSD controls',
         'Fixed IPTV drawer D-pad focus across the Live | Movies | Series catalog switcher and replaced washed-out glass controls with crisp high-contrast TV pills',
         'Replaced the 250-item media server fetch with full multi-view StartIndex/Limit=500 pagination for Emby & Jellyfin and recursive BFS indexing for Silo & WebDAV backed by SQLite my_media_items',
-        'Rebuilt FLOX SportsHub as a Live & Upcoming Match Center featuring Live Now / Today / Tomorrow / Upcoming tabs, multi-sport scoreboard score/clock sync, and Watch Live broadcast channel matching',
+        'Rebuilt OmiaTV SportsHub as a Live & Upcoming Match Center featuring Live Now / Today / Tomorrow / Upcoming tabs, multi-sport scoreboard score/clock sync, and Watch Live broadcast channel matching',
       ],
     ),
     FloxChangelogRelease(
@@ -771,13 +787,13 @@ class FloxChangelogData {
     ),
     FloxChangelogRelease(
       version: 'v1.1.14',
-      title: 'Singleton Media3 ExoPlayer, SQLite IPTV/VOD Indexing & FLOX TV UI',
+      title: 'Singleton Media3 ExoPlayer, SQLite IPTV/VOD Indexing & OmiaTV UI',
       changes: [
         'Replaced all external/legacy player layers with a single reusable Media3 ExoPlayer singleton (FloxPlayerService) featuring seamless preview-to-fullscreen texture reparenting, HDMI passthrough/PCM fallback, dual Live/VOD load profiles, >8s stall auto-reconnect, Audio/Subtitle/Aspect D-pad OSD, and 10s SQLite watch_history resume & auto-next episode',
         'Added sqflite indexed storage (flox_iptv.db) with isolate batch parsing for Live TV, Movies, Series, and XMLTV EPG feeds returning paginated queries in <15ms',
-        'Built FLOX TV-first 3-zone Schedule-beside-list Live TV UI (plus Classic & Guide grid layouts), 2-step Left-Arrow slide-out Groups & Main App Rail drawers, and 3-tier cascading Sports filters (Region -> League)',
-        'Added FLOX Provider VOD browser (Movies | Series toggle, left category rail, synopsis banner, 5-column poster grid, vertical # A-Z jump rail) and 2-column Series/Movie Details screen with Season pills and glowing cyan episode rows',
-        'Added FLOX TV Settings covering Channel screen layout, Startup options, EPG time offset, and Remote control shortcuts',
+        'Built OmiaTV-first 3-zone Schedule-beside-list Live TV UI (plus Classic & Guide grid layouts), 2-step Left-Arrow slide-out Groups & Main App Rail drawers, and 3-tier cascading Sports filters (Region -> League)',
+        'Added OmiaTV Provider VOD browser (Movies | Series toggle, left category rail, synopsis banner, 5-column poster grid, vertical # A-Z jump rail) and 2-column Series/Movie Details screen with Season pills and glowing cyan episode rows',
+        'Added OmiaTV Settings covering Channel screen layout, Startup options, EPG time offset, and Remote control shortcuts',
       ],
     ),
     FloxChangelogRelease(
@@ -786,7 +802,7 @@ class FloxChangelogData {
       changes: [
         'Added cascading 3-level Live TV Sports filters (Sports -> Region/Country: US/UK/India/CA/AU/Global -> Sport/League: NFL/NBA/Cricket/Tennis/Football/Motorsport) with smart group + channel name matching and live channel count badge',
         'Added strict single-decoder serialization and pre-dispose surface detachment across FloxPlayerService, FloxIptvScreen, and FloxPlayerScreen to eliminate Fire TV channel-switching crashes',
-        'Wired channel row Play arrow directly to inline FLOX Media3 preview playback inside the preview frame',
+        'Wired channel row Play arrow directly to inline OmiaTV Media3 preview playback inside the preview frame',
         'Upgraded Live TV D-pad cursor highlights (2.5px glowing cyan/pink borders, subtle focus scale, bright fill) and smooth traversal across Category Drawer, filter rows, and channel rows',
       ],
     ),
@@ -794,8 +810,8 @@ class FloxChangelogData {
       version: 'v1.1.11',
       title: 'Internal Media3 Playback Fix, Redirect Handling & Clean 404 Handling',
       changes: [
-        'Configured FLOX internal Media3 player to default to VLC/3.0.20 HTTP headers (User-Agent + Accept: */*), bypass the Dart DoH proxy on fast Debrid/CDN hosts, and mount native video surfaces before prepare()/open()',
-        'Unified playback inside FLOX internal engine before reporting any Playback Error',
+        'Configured OmiaTV internal Media3 player to default to VLC/3.0.20 HTTP headers (User-Agent + Accept: */*), bypass the Dart DoH proxy on fast Debrid/CDN hosts, and mount native video surfaces before prepare()/open()',
+        'Unified playback inside OmiaTV internal engine before reporting any Playback Error',
         'Treated HTTP 404 addon stream responses as neutral 0 streams (Not found) and collapsed the Diagnostics banner by default behind the Diagnostics button on Choose a source',
       ],
     ),
@@ -842,7 +858,7 @@ class FloxChangelogData {
         'Fixed Android / Fire TV embedded IPTV Live Preview video surface attachment and automatic VLC/3.0.20 User-Agent + HTTP reconnect fallback',
         'Removed the unwanted Play Channel button from the preview box, restored the row Play Arrow (▶), fixed the Playback Error D-pad focus trap, and consolidated duplicate sync overlays into one compact header pill',
         'Upgraded the Home Services rail to clean logo-only dark rounded cards with verified official brand logos for all 23 OTT services (no monograms or region subtitles), automatic US watch_region fallback on 0 results, and full TV Show genre ID mapping (Action 10759, Sci-Fi 10765, War 10768)',
-        'Updated cross-platform OTA updater endpoints to pksankeerth/flox with version.json + GitHub Releases detection, synchronized Android/Web/Windows icons, and verified Web hls.js v1.7.4 playback',
+        'Updated cross-platform OTA updater endpoints to pksankeerth/OmiaTV with version.json + GitHub Releases detection, synchronized Android/Web/Windows icons, and verified Web hls.js v1.7.4 playback',
       ],
     ),
     FloxChangelogRelease(
@@ -921,7 +937,7 @@ class FloxChangelogData {
       version: 'v1.0.7',
       title: 'Real Multi-Source Stream Aggregator & Zero-Dummy Diagnostics',
       changes: [
-        'Removed dummy FLOX Direct CDN fallback stream in favor of live diagnostic stream status banner',
+        'Removed dummy OmiaTV Direct CDN fallback stream in favor of live diagnostic stream status banner',
         'Unified SharedPreferences reload between Addons/Connections and stream resolver without requiring app restart',
         'Wired live RD/TB/AD Debrid scrapers with mandatory TMDB-to-IMDb resolution and skipped non-stream addons to eliminate HTTP 400',
         'Added title search for Emby/Jellyfin and cached IPTV VOD/Series matches under Emby / Media',
@@ -931,7 +947,7 @@ class FloxChangelogData {
       version: 'v1.0.6',
       title: 'Unified Web & Fire TV Version Sync, Changelog & Zero-Cache Delivery',
       changes: [
-        'Dynamic runtime version sync across both Fire TV App and FLOX TV Web via PackageInfo.fromPlatform() and cache-busted /version.json',
+        'Dynamic runtime version sync across both Fire TV App and OmiaTV Web via PackageInfo.fromPlatform() and cache-busted /version.json',
         'Shared cumulative changelog dialog and Settings > About viewer rendered from one single registry',
         'Added Cloudflare Pages web/_headers with no-cache rules for /index.html, /flutter_bootstrap.js, and /version.json',
       ],
@@ -944,7 +960,7 @@ class FloxChangelogData {
         'Automatic TMDB-to-IMDb (tt...) lookup with 8s per-provider timeouts and live progressive stream rendering',
         'Multi-Debrid infoHash & cloud library resolution across Real-Debrid, TorBox, and AllDebrid',
         'Source filter chips (All, RD, TB, AD, Emby / Media, Stremio, CloudStream, Torrent / External) with resolution, HDR/DV/Atmos badges & file sizes',
-        'About section dynamically displaying FLOX v1.0.3 (Build 4) and prominent latest update notes',
+        'About section dynamically displaying OmiaTV v1.0.3 (Build 4) and prominent latest update notes',
       ],
     ),
     FloxChangelogRelease(
@@ -968,10 +984,10 @@ class FloxChangelogData {
     ),
     FloxChangelogRelease(
       version: 'v1.0.0',
-      title: 'FLOX Sports Hub, Serialized Media Engine & OTA Updater',
+      title: 'OmiaTV Sports Hub, Serialized Media Engine & OTA Updater',
       changes: [
-        'FLOX Sports Hub with 2-Column Match Center and live stream verification',
-        'Serialized FLOX playback with instant fullscreen & Up/Down channel zapping',
+        'OmiaTV Sports Hub with 2-Column Match Center and live stream verification',
+        'Serialized OmiaTV playback with instant fullscreen & Up/Down channel zapping',
         'Auto-attached IPTV subtitles, AI Live Captions hook, and in-app OTA updater card',
       ],
     ),
@@ -994,9 +1010,9 @@ class FloxChangelogData {
     ),
     FloxChangelogRelease(
       version: 'v0.1.0',
-      title: 'FLOX TV Foundation',
+      title: 'OmiaTV Foundation',
       changes: [
-        'Initial FLOX TV foundation and dark glassmorphic Fire TV layout',
+        'Initial OmiaTV foundation and dark glassmorphic Fire TV layout',
         'Core IPTV M3U playlist & Xtream Codes login ingestion',
       ],
     ),

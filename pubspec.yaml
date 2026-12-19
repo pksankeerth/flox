@@ -2,7 +2,7 @@ name: flox
 description: "A new Flutter project."
 publish_to: 'none'
 
-version: 1.4.2+105
+version: 1.6.0+107
 
 environment:
   sdk: ^3.14.0
@@ -40,20 +40,21 @@ flutter:
   uses-material-design: true
   assets:
     - assets/icon/
+    - assets/images/
     - assets/images/ott/
 
 flutter_launcher_icons:
   android: true
   ios: false
-  image_path: "assets/icon/flox_icon.png"
+  image_path: "assets/images/omiatv_icon.png"
   min_sdk_android: 21
   adaptive_icon_background: "#0B0E14"
-  adaptive_icon_foreground: "assets/icon/flox_foreground.png"
+  adaptive_icon_foreground: "assets/images/omiatv_icon.png"
   web:
     generate: true
-    image_path: "assets/icon/flox_icon.png"
+    image_path: "assets/images/omiatv_icon.png"
     background_color: "#0B0E14"
     theme_color: "#0B0E14"
   windows:
     generate: true
-    image_path: "assets/icon/flox_icon.png"
+    image_path: "assets/images/omiatv_icon.png"

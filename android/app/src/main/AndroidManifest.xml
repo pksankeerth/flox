@@ -10,7 +10,7 @@
         android:name="android.software.leanback"
         android:required="false" />
 <application
-        android:label="FLOX"
+        android:label="OmiaTV"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
         android:banner="@drawable/banner"

@@ -35,7 +35,7 @@ class FloxMultiviewScreen extends StatefulWidget {
     this.initialSecondary,
     this.availableChannels = const [],
     this.maxConnections = const {},
-    this.sourceLabel = 'FLOX LIVE',
+    this.sourceLabel = 'OmiaTV LIVE',
   });
 
   /// Returns `true` if a channel name/group suggests 4K/UHD/2160p.
@@ -151,7 +151,7 @@ class _FloxMultiviewScreenState extends State<FloxMultiviewScreen> {
       // (or focus Pane A if both are pre-loaded).
       if (widget.initialPrimary != null &&
           widget.initialSecondary == null &&
-          widget.sourceLabel == 'FLOX LIVE') {
+          widget.sourceLabel == 'OmiaTV LIVE') {
         _openChannelPicker(1);
       } else if (widget.initialPrimary == null &&
           widget.initialSecondary == null) {

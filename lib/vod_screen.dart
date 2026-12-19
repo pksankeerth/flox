@@ -858,7 +858,7 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
             child: Row(
               children: [
                 Text(
-                  'FLOX',
+                  'OmiaTV',
                   style: TextStyle(
                     color: _accentCyan,
                     fontSize: FloxTypography.sectionHeaderSize,
@@ -2005,7 +2005,7 @@ class _FloxVodDetailsScreenState extends State<FloxVodDetailsScreen> {
                     ),
                     const SizedBox(height: 14),
                     Text(
-                      plot.isNotEmpty ? plot : 'Available on FLOX.',
+                      plot.isNotEmpty ? plot : 'Available on OmiaTV.',
                       maxLines: 4,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(

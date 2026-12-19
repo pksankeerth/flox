@@ -574,7 +574,7 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
     _SettingsNavEntry(
       icon: Icons.palette_outlined,
       title: 'Appearance',
-      subtitle: 'FLOX looks, tokens & TV layout',
+      subtitle: 'OmiaTV looks, tokens & TV layout',
     ),
     _SettingsNavEntry(
       icon: Icons.play_circle_outline_rounded,
@@ -584,7 +584,7 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
     _SettingsNavEntry(
       icon: Icons.home_outlined,
       title: 'Home & Display',
-      subtitle: 'Home screen & FLOX Keyboard',
+      subtitle: 'Home screen & OmiaTV Keyboard',
     ),
     _SettingsNavEntry(
       icon: Icons.collections_bookmark_outlined,
@@ -609,7 +609,7 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
     _SettingsNavEntry(
       icon: Icons.info_outline_rounded,
       title: 'About',
-      subtitle: 'FLOX v$_installedVersionLabel, story & core USPs',
+      subtitle: 'OmiaTV v$_installedVersionLabel, story & core USPs',
     ),
   ];
 
@@ -4058,7 +4058,7 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'FLOX LINK CODE',
+                                'OMIA TV LINK CODE',
                                 style: TextStyle(
                                   color: Colors.white.withValues(alpha: 0.5),
                                   fontSize: FloxTypography.subtitleSize,
@@ -4750,7 +4750,7 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
                           : Icons.cloud_sync_rounded,
                       title: 'Shared Cloud Account (Firebase)',
                       subtitle: vault.isSignedIn
-                          ? 'Signed in as ${vault.signedInEmail} • Synced across FLOX, OmniStreamTV & FluxHub'
+                          ? 'Signed in as ${vault.signedInEmail} • Cloud Vault Synced'
                           : 'Sign in with Email & Password to auto-sync connections & profile',
                       onTap: _openFirebaseVaultDialog,
                     );
@@ -5494,7 +5494,7 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
                       ),
                     ),
                     Text(
-                      'Unified FLOX Media3 ExoPlayer (single-decoder live & VOD engine)',
+                      'Unified OmiaTV Media3 ExoPlayer (single-decoder live & VOD engine)',
                       style: TextStyle(color: Colors.white54, fontSize: FloxTypography.subtitleSize),
                     ),
                   ],
@@ -5516,7 +5516,7 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
                     ),
                   ),
                   child: const Text(
-                    'FLOX Player',
+                    'OmiaTV Player',
                     style: TextStyle(color: Colors.white, fontSize: FloxTypography.bodyTitleSize),
                   ),
                 ),
@@ -5591,7 +5591,7 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
         _ConfigQuickActionCard(
           icon: Icons.qr_code_scanner_rounded,
           title: 'QR Companion & Raw JSON Sync',
-          subtitle: 'Push sources cleanly from the FLOX mobile web configurator',
+          subtitle: 'Push sources cleanly from the OmiaTV mobile web configurator',
           onTap: () => FloxQrImportService.showImportDialog(
             context,
             initialTarget: FloxQrTarget.all,
@@ -5642,7 +5642,7 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
             border: Border.all(color: Colors.white12),
           ),
           child: Text(
-            '${entry.title} settings are active for your FLOX profile.',
+            '${entry.title} settings are active for your OmiaTV profile.',
             style: const TextStyle(color: Colors.white70, fontSize: FloxTypography.bodyTitleSize),
           ),
         ),
@@ -5849,7 +5849,7 @@ class _FloxIptvPlaylistsScreenState extends State<FloxIptvPlaylistsScreen> {
       case IptvSourceLoginType.fromFile:
         return 'D:\\playlists\\channels.m3u or #EXTM3U...';
       case IptvSourceLoginType.xtreamLogin:
-        return 'https://live.flox.tv';
+        return 'https://tv.omiahub.com';
       case IptvSourceLoginType.stalkerLogin:
         return 'http://stalker.example.com/stalker_portal/c/';
       case IptvSourceLoginType.m3u8Login:
@@ -7108,7 +7108,7 @@ class _FloxFirebaseVaultDialogState extends State<FloxFirebaseVaultDialog> {
     setState(() {
       _isBusy = true;
       _statusIsError = false;
-      _statusText = 'Connecting to FLOX Shared Cloud Vault...';
+      _statusText = 'Connecting to OmiaTV Shared Cloud Vault...';
     });
     final res = await fn();
     widget.onStateChanged?.call();
@@ -7251,7 +7251,7 @@ class _FloxFirebaseVaultDialogState extends State<FloxFirebaseVaultDialog> {
                               ),
                             ),
                             Text(
-                              'Cross-app vault for FLOX, OmniStreamTV & FluxHub (Fire OS native)',
+                              'Cloud Vault sync for OmiaTV (Fire OS native)',
                               style: TextStyle(
                                 color: Colors.white60,
                                 fontSize: FloxTypography.subtitleSize,

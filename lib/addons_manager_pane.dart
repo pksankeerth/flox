@@ -798,7 +798,7 @@ class _FloxAddonsManagerPaneState extends State<FloxAddonsManagerPane> {
                 fontFamily: 'monospace',
               ),
               decoration: InputDecoration(
-                hintText: 'Paste exported FLOX Addons JSON backup here...',
+                hintText: 'Paste exported OmiaTV Addons JSON backup here...',
                 hintStyle: const TextStyle(color: Colors.white38),
                 filled: true,
                 fillColor: _cardSurface,

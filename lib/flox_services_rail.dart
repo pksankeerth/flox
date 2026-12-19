@@ -3672,7 +3672,7 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
             ].join(' • '),
             synopsis: synopsis.isNotEmpty
                 ? synopsis
-                : 'Stream on $_headerTitle via FLOX.',
+                : 'Stream on $_headerTitle via OmiaTV.',
             posterUrl: posterUrl,
             backdropUrl: backdropUrl,
             categoryBadge: badge,

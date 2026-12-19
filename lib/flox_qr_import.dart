@@ -674,7 +674,7 @@ class FloxQrImportService {
       return 'Synced profile "${syncedProfile.name}"!';
     }
     if (parts.isEmpty && linkedEmail.isNotEmpty) {
-      return 'Linked FLOX account ($linkedEmail)!';
+      return 'Linked OmiaTV account ($linkedEmail)!';
     }
     if (parts.isEmpty) {
       return 'No valid playlists, connections, trackers, addons, or CloudStream repos found.';

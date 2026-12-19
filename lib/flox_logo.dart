@@ -36,13 +36,12 @@ class FloxBrandLogo extends StatelessWidget {
           width: iconSize,
           height: iconSize,
           clipBehavior: Clip.antiAlias,
-          padding: EdgeInsets.all(iconSize * 0.14),
           decoration: BoxDecoration(
             color: FloxBrandColors.matteBlack,
             borderRadius: BorderRadius.circular(radius),
             border: Border.all(
               color: isFocused
-                  ? FloxBrandColors.softBlue
+                  ? const Color(0xFFFF7A6B)
                   : Colors.white.withValues(alpha: 0.14),
               width: isFocused ? 2.0 : 1.1,
             ),
@@ -54,8 +53,18 @@ class FloxBrandLogo extends StatelessWidget {
               ),
             ],
           ),
-          child: const CustomPaint(
-            painter: FloxPlayMonogramPainter(),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular((radius - 1.0).clamp(2.0, radius)),
+            child: Image.asset(
+              'assets/images/omiatv_icon.png',
+              width: iconSize,
+              height: iconSize,
+              fit: BoxFit.cover,
+              errorBuilder: (_, _, _) => const Padding(
+                padding: EdgeInsets.all(4),
+                child: CustomPaint(painter: FloxPlayMonogramPainter()),
+              ),
+            ),
           ),
         ),
         if (showWordmark) ...[
@@ -82,7 +91,7 @@ class FloxWordmark extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final gap = (letterSpacing * 0.6).clamp(1.5, 6.0);
+    final gap = (letterSpacing * 0.18).clamp(0.5, 2.0);
     return Row(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.baseline,
@@ -101,7 +110,7 @@ class FloxWordmark extends StatelessWidget {
             ],
           ).createShader(bounds),
           child: Text(
-            'F',
+            'O',
             style: TextStyle(
               fontSize: fontSize,
               fontWeight: FontWeight.w900,
@@ -110,9 +119,8 @@ class FloxWordmark extends StatelessWidget {
             ),
           ),
         ),
-        SizedBox(width: gap),
         Text(
-          'LO',
+          'mia',
           style: TextStyle(
             fontSize: fontSize,
             fontWeight: FontWeight.w900,
@@ -121,26 +129,23 @@ class FloxWordmark extends StatelessWidget {
             color: Colors.white,
           ),
         ),
-        SizedBox(width: gap * 0.4),
+        SizedBox(width: gap * 0.6),
         ShaderMask(
           shaderCallback: (bounds) => const LinearGradient(
-            begin: Alignment.topRight,
+            begin: Alignment.topLeft,
             end: Alignment.bottomRight,
-            stops: [0.0, 0.38, 0.39, 0.68, 0.69, 1.0],
             colors: [
-              FloxBrandColors.softBlue,
-              FloxBrandColors.softBlue,
-              Colors.white,
-              Colors.white,
-              FloxBrandColors.mint,
-              FloxBrandColors.mint,
+              Color(0xFFFF8E6E),
+              Color(0xFFEA4C89),
+              Color(0xFF934CFF),
             ],
           ).createShader(bounds),
           child: Text(
-            'X',
+            'TV',
             style: TextStyle(
               fontSize: fontSize,
               fontWeight: FontWeight.w900,
+              letterSpacing: gap,
               height: 1.0,
               color: Colors.white,
             ),
