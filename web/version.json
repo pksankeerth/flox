@@ -1,11 +1,11 @@
 {
   "app_name": "FLOX",
-  "version": "1.2.68",
-  "build_number": "97",
-  "buildNumber": 97,
+  "version": "1.2.69",
+  "build_number": "98",
+  "buildNumber": 98,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.68+97/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.68+97/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.68+97/app-release.apk",
-  "notes": "v1.2.68+97: Wave 27.5 Discover Header, TMDB Default Sentinel, Catalog-Matched Genres & Artwork Fallbacks: Fixed Discover Row 1 overlap with Welcome greeting and off-screen pill clipping, fixed TMDB (Default) sentinel switching, added Type: All merge/dedupe and catalog-matched Genres, enforced adult-gate filtering, and added api.tmdb.org mirror + Metahub artwork fallbacks."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.69+98/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.69+98/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.69+98/app-release.apk",
+  "notes": "v1.2.69+98: Wave 27.6 Home Hero Backdrops, Trailer Overlay, api.tmdb.org Failover & Watchlist Fixes: Routed Home Hero backdrops through FloxPosterArtwork with IMDb Metahub background fallback and clean cinematic title fallback, prevented stalled/errored trailer overlays from hiding backdrops, enabled api.tmdb.org mirror failover for Home TMDB fetches, and fixed Watchlist poster fallbacks, badge overlaps, and single-click D-pad activation."
 }

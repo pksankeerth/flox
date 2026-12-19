@@ -13,6 +13,16 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.2.69',
+      title: 'Wave 27.6 Home Hero Backdrops, Trailer Overlay, api.tmdb.org Failover & Watchlist Fixes',
+      changes: [
+        'Routed Home Hero backdrops through FloxPosterArtwork backdrop mode with IMDb Metahub background fallback and clean cinematic gradient + title fallback when artwork fails',
+        'Kept card and hero backdrops visible under trailer previews by mounting/fading the muted trailer layer only after first-frame readiness and hiding it on error or timeout',
+        'Enabled session-sticky api.tmdb.org mirror failover for Home TMDB hero and rail requests',
+        'Routed Watchlist posters through FloxPosterArtwork with IMDb Metahub fallbacks, separated rating/year/type/title into non-overlapping slots, and consolidated each card to single-click D-pad OK activation',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.2.68',
       title: 'Wave 27.5 Discover Header, TMDB Default Sentinel, Catalog-Matched Genres & Artwork Fallbacks',
       changes: [

@@ -111,6 +111,7 @@ class FloxPosterArtwork extends StatelessWidget {
   final Alignment alignment;
   final int? cacheWidth;
   final bool showTitleInFallback;
+  final bool isBackdrop;
 
   const FloxPosterArtwork({
     super.key,
@@ -126,6 +127,7 @@ class FloxPosterArtwork extends StatelessWidget {
     this.alignment = Alignment.center,
     this.cacheWidth,
     this.showTitleInFallback = true,
+    this.isBackdrop = false,
   });
 
   static final RegExp _imdbRx = RegExp(r'^tt\d+$', caseSensitive: false);
@@ -190,13 +192,20 @@ class FloxPosterArtwork extends StatelessWidget {
   List<String> get _candidates {
     final seen = <String>{};
     final out = <String>[];
-    final entries = [
-      (raw: primaryUrl, isBackdrop: false),
-      (raw: secondaryUrl, isBackdrop: false),
-      (raw: metahubPosterUrl(imdbId), isBackdrop: false),
-      (raw: metahubPosterSmallUrl(imdbId), isBackdrop: false),
-      (raw: fallbackBackdropUrl, isBackdrop: true),
-    ];
+    final entries = isBackdrop
+        ? [
+            (raw: primaryUrl, isBackdrop: true),
+            (raw: secondaryUrl, isBackdrop: true),
+            (raw: metahubBackdropUrl(imdbId), isBackdrop: true),
+            (raw: fallbackBackdropUrl, isBackdrop: false),
+          ]
+        : [
+            (raw: primaryUrl, isBackdrop: false),
+            (raw: secondaryUrl, isBackdrop: false),
+            (raw: metahubPosterUrl(imdbId), isBackdrop: false),
+            (raw: metahubPosterSmallUrl(imdbId), isBackdrop: false),
+            (raw: fallbackBackdropUrl, isBackdrop: true),
+          ];
     for (final e in entries) {
       final url = normalizeImageUrl(e.raw, isBackdrop: e.isBackdrop);
       if (url.isNotEmpty && seen.add(url)) {
@@ -216,6 +225,7 @@ class FloxPosterArtwork extends StatelessWidget {
         year: year,
         accentColor: accentColor,
         showTitleInFallback: showTitleInFallback,
+        isBackdrop: isBackdrop,
       );
     }
     return _ChainedNetworkArtwork(
@@ -230,6 +240,7 @@ class FloxPosterArtwork extends StatelessWidget {
         year: year,
         accentColor: accentColor,
         showTitleInFallback: showTitleInFallback,
+        isBackdrop: isBackdrop,
       ),
     );
   }
@@ -484,6 +495,7 @@ class _StyledPosterFallbackCard extends StatelessWidget {
   final String year;
   final Color accentColor;
   final bool showTitleInFallback;
+  final bool isBackdrop;
 
   const _StyledPosterFallbackCard({
     required this.title,
@@ -491,12 +503,62 @@ class _StyledPosterFallbackCard extends StatelessWidget {
     required this.year,
     required this.accentColor,
     this.showTitleInFallback = true,
+    this.isBackdrop = false,
   });
 
   @override
   Widget build(BuildContext context) {
     final cleanTitle = title.trim().isEmpty ? 'Untitled' : title.trim();
     final palette = _paletteForTitle(cleanTitle, accentColor);
+    if (isBackdrop) {
+      return Container(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topRight,
+            end: Alignment.bottomLeft,
+            colors: palette,
+          ),
+        ),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            Positioned(
+              top: -60,
+              right: -40,
+              child: Container(
+                width: 260,
+                height: 260,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: accentColor.withValues(alpha: 0.12),
+                ),
+              ),
+            ),
+            if (showTitleInFallback)
+              Center(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 48),
+                  child: Opacity(
+                    opacity: 0.22,
+                    child: Text(
+                      cleanTitle,
+                      maxLines: 2,
+                      textAlign: TextAlign.center,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 36,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 0.6,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      );
+    }
     return Container(
       decoration: BoxDecoration(
         gradient: LinearGradient(

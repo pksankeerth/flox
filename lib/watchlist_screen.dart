@@ -119,7 +119,7 @@ class _FloxWatchlistScreenState extends State<FloxWatchlistScreen> {
   }
 
   void _focusNode(FocusNode node) {
-    if (node.context != null && node.canRequestFocus) {
+    if (mounted && node.context != null && node.canRequestFocus) {
       node.requestFocus();
     }
   }
@@ -209,8 +209,9 @@ class _FloxWatchlistScreenState extends State<FloxWatchlistScreen> {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         if (remaining.isEmpty) {
-          if (_backToHomeNode.canRequestFocus) {
-            _backToHomeNode.requestFocus();
+          if (_backToHomeNode.context != null &&
+              _backToHomeNode.canRequestFocus) {
+            _focusNode(_backToHomeNode);
           } else {
             _focusNode(_activeFilterNode);
           }
@@ -633,6 +634,7 @@ class _FloxWatchlistScreenState extends State<FloxWatchlistScreen> {
           key: ValueKey<String>(item.uniqueKey),
           item: item,
           focusNode: _nodeForItem(item),
+          onOpenDetails: () => _openDetails(item),
           onOpenActions: () => _openPosterActions(item, index, visibleItems),
           onRemove: () => _removeWithUndo(item, index, visibleItems),
           onMoveUp: row == 0
@@ -853,6 +855,7 @@ class _WatchlistHeaderPillState extends State<_WatchlistHeaderPill> {
 class _WatchlistPosterCard extends StatefulWidget {
   final FloxWatchlistItem item;
   final FocusNode focusNode;
+  final VoidCallback onOpenDetails;
   final VoidCallback onOpenActions;
   final VoidCallback onRemove;
   final VoidCallback? onMoveUp;
@@ -864,6 +867,7 @@ class _WatchlistPosterCard extends StatefulWidget {
     super.key,
     required this.item,
     required this.focusNode,
+    required this.onOpenDetails,
     required this.onOpenActions,
     required this.onRemove,
     this.onMoveUp,
@@ -905,7 +909,7 @@ class _WatchlistPosterCardState extends State<_WatchlistPosterCard> {
     _longPressTimer?.cancel();
     _longPressTimer = null;
     if (triggerTapIfShort && !_longPressTriggered) {
-      widget.onOpenActions();
+      widget.onOpenDetails();
     }
     _longPressTriggered = false;
   }
@@ -914,6 +918,9 @@ class _WatchlistPosterCardState extends State<_WatchlistPosterCard> {
   Widget build(BuildContext context) {
     final active = _focused || _hovered;
     final posterUrl = widget.item.resolvedPosterUrl;
+    final rawId = widget.item.tmdbId.trim();
+    final imdbId =
+        RegExp(r'^tt\d+$', caseSensitive: false).hasMatch(rawId) ? rawId : '';
     final typeBadge = widget.item.isSeries ? 'SERIES' : 'MOVIE';
 
     return Focus(
@@ -985,7 +992,7 @@ class _WatchlistPosterCardState extends State<_WatchlistPosterCard> {
           setState(() => _hovered = false);
         },
         child: GestureDetector(
-          onTap: widget.onOpenActions,
+          onTap: widget.onOpenDetails,
           onLongPress: widget.onOpenActions,
           onSecondaryTapDown: (_) => widget.onOpenActions(),
           child: Column(
@@ -1039,10 +1046,13 @@ class _WatchlistPosterCardState extends State<_WatchlistPosterCard> {
                                 RegExp(r'/t/p/w\d+/'),
                                 '/t/p/original/',
                               ),
+                              imdbId: imdbId,
                               title: widget.item.title,
                               badge: widget.item.mediaCategory.cardBadge,
                               year: widget.item.releaseYear,
                               alignment: Alignment.topCenter,
+                              cacheWidth: 360,
+                              showTitleInFallback: false,
                             ),
                             Container(
                               decoration: BoxDecoration(
@@ -1117,35 +1127,6 @@ class _WatchlistPosterCardState extends State<_WatchlistPosterCard> {
                                   ),
                                 ),
                               ),
-                            Positioned(
-                              left: 7,
-                              bottom: 7,
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 6,
-                                  vertical: 2.5,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: Colors.black.withValues(alpha: 0.72),
-                                  borderRadius: BorderRadius.circular(5),
-                                  border: Border.all(
-                                    color: widget.item.isSeries
-                                        ? _mint.withValues(alpha: 0.55)
-                                        : _accent.withValues(alpha: 0.55),
-                                  ),
-                                ),
-                                child: Text(
-                                  typeBadge,
-                                  style: TextStyle(
-                                    color:
-                                        widget.item.isSeries ? _mint : _accent,
-                                    fontSize: 9.5,
-                                    fontWeight: FontWeight.w800,
-                                    letterSpacing: 0.4,
-                                  ),
-                                ),
-                              ),
-                            ),
                           ],
                         ),
                       ),
@@ -1164,31 +1145,63 @@ class _WatchlistPosterCardState extends State<_WatchlistPosterCard> {
                   fontWeight: active ? FontWeight.w800 : FontWeight.w600,
                 ),
               ),
-              if (widget.item.genres.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(top: 2),
-                  child: Text(
-                    widget.item.genres.take(2).join(' • '),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: _accent.withValues(alpha: 0.90),
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w700,
+              const SizedBox(height: 4),
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 5.5,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: (widget.item.isSeries ? _mint : _accent)
+                          .withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(4),
+                      border: Border.all(
+                        color: (widget.item.isSeries ? _mint : _accent)
+                            .withValues(alpha: 0.50),
+                      ),
+                    ),
+                    child: Text(
+                      typeBadge,
+                      style: TextStyle(
+                        color: widget.item.isSeries ? _mint : _accent,
+                        fontSize: 9,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.4,
+                      ),
                     ),
                   ),
-                ),
-              if (widget.item.releaseYear.isNotEmpty)
-                Text(
-                  widget.item.releaseYear,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: Colors.white54,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
+                  if (widget.item.releaseYear.isNotEmpty) ...[
+                    const SizedBox(width: 6),
+                    Text(
+                      widget.item.releaseYear,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white60,
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                  if (widget.item.genres.isNotEmpty) ...[
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        widget.item.genres.take(2).join(' • '),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: _accent.withValues(alpha: 0.88),
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
             ],
           ),
         ),

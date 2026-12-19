@@ -698,17 +698,15 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
     if (tmdbKey.isNotEmpty) {
       Future<void> fetchTmdbHero(String path, String mediaType, String prefix) async {
         try {
-          final req = FloxIptvIngestionService.buildTmdbRequest(
+          final res = await FloxIptvIngestionService.getTmdb(
             path,
             queryParameters: const {
               'language': 'en-US',
               'page': '1',
             },
             apiKeyOrToken: tmdbKey,
+            timeout: const Duration(seconds: 6),
           );
-          final res = await http
-              .get(req.uri, headers: req.headers)
-              .timeout(const Duration(seconds: 6));
           if (res.statusCode != 200) return;
           final dec = jsonDecode(res.body);
           final results = (dec is Map && dec['results'] is List)
@@ -727,7 +725,9 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
             final title = (raw['title'] ?? raw['name'] ?? '').toString().trim();
             final backdropPath = (raw['backdrop_path'] ?? '').toString().trim();
             final posterPath = (raw['poster_path'] ?? '').toString().trim();
-            if (title.isEmpty || backdropPath.isEmpty) continue;
+            if (title.isEmpty || (backdropPath.isEmpty && posterPath.isEmpty)) {
+              continue;
+            }
             final dateStr = (raw['release_date'] ?? raw['first_air_date'] ?? '')
                 .toString()
                 .trim();
@@ -756,7 +756,11 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
                 posterUrl: posterPath.isNotEmpty
                     ? 'https://image.tmdb.org/t/p/w500$posterPath'
                     : '',
-                backdropUrl: 'https://image.tmdb.org/t/p/w1280$backdropPath',
+                backdropUrl: backdropPath.isNotEmpty
+                    ? 'https://image.tmdb.org/t/p/w1280$backdropPath'
+                    : (posterPath.isNotEmpty
+                        ? 'https://image.tmdb.org/t/p/w780$posterPath'
+                        : ''),
                 mediaType: mediaType,
                 heroBadge: fmtDate.isNotEmpty ? '$prefix $fmtDate' : prefix,
                 genres: mappedGenres.take(2).toList(),
@@ -1248,7 +1252,7 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
       required String label,
     }) async {
       try {
-        final req = FloxIptvIngestionService.buildTmdbRequest(
+        final res = await FloxIptvIngestionService.getTmdb(
           '/3/discover/tv',
           queryParameters: {
             'language': 'en-US',
@@ -1259,10 +1263,8 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
                 ParentalControlService.instance.isAdultUnlocked ? 'true' : 'false',
           },
           apiKeyOrToken: tmdbKey,
+          timeout: const Duration(seconds: 7),
         );
-        final res = await http
-            .get(req.uri, headers: req.headers)
-            .timeout(const Duration(seconds: 7));
         if (res.statusCode != 200) return const [];
         final dec = jsonDecode(res.body);
         final results =
@@ -1992,22 +1994,25 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
                     ),
                   ),
                 ),
-                if (currentHero != null &&
-                    (currentHero.backdropUrl.isNotEmpty ||
-                        currentHero.posterUrl.isNotEmpty))
+                if (currentHero != null)
                   AnimatedSwitcher(
                     duration: const Duration(milliseconds: 550),
-                    child: FloxBannerArtwork(
+                    child: FloxPosterArtwork(
                       key: ValueKey<String>(
                         '${currentHero.id}_${currentHero.backdropUrl}',
                       ),
                       primaryUrl: currentHero.backdropUrl,
-                      posterFallbackUrl: currentHero.posterUrl,
-                      imdbId: currentHero.id.startsWith('tt')
-                          ? currentHero.id
+                      fallbackBackdropUrl: currentHero.posterUrl,
+                      imdbId: RegExp(r'^tt\d+$', caseSensitive: false)
+                              .hasMatch(currentHero.id.trim())
+                          ? currentHero.id.trim()
                           : '',
+                      title: currentHero.title,
+                      badge: currentHero.heroBadge,
+                      year: currentHero.year,
+                      isBackdrop: true,
                       fit: BoxFit.cover,
-                      filterQuality: FilterQuality.high,
+                      alignment: Alignment.center,
                     ),
                   ),
                 Container(
@@ -3844,6 +3849,10 @@ class _HomePosterCardState extends State<_HomePosterCard> {
                         FloxPosterArtwork(
                           primaryUrl: primaryImageUrl,
                           fallbackBackdropUrl: widget.item.backdropUrl,
+                          imdbId: RegExp(r'^tt\d+$', caseSensitive: false)
+                                  .hasMatch(widget.item.id.trim())
+                              ? widget.item.id.trim()
+                              : '',
                           title: widget.item.title,
                           badge: widget.item.mediaType == 'series'
                               ? 'Series'
@@ -3851,22 +3860,36 @@ class _HomePosterCardState extends State<_HomePosterCard> {
                           year: widget.item.year,
                           alignment: Alignment.topCenter,
                         ),
-                      if (_trailerExpanded &&
-                          _videoController != null &&
-                          _videoController!.value.isInitialized)
+                      if (_trailerExpanded && _videoController != null)
                         Positioned.fill(
-                          child: FittedBox(
-                            fit: BoxFit.cover,
-                            clipBehavior: Clip.hardEdge,
-                            child: SizedBox(
-                              width: _videoController!.value.size.width > 0
-                                  ? _videoController!.value.size.width
-                                  : 396,
-                              height: _videoController!.value.size.height > 0
-                                  ? _videoController!.value.size.height
-                                  : 224,
-                              child: VideoPlayer(_videoController!),
-                            ),
+                          child: ValueListenableBuilder<VideoPlayerValue>(
+                            valueListenable: _videoController!,
+                            builder: (_, value, _) {
+                              final ready = value.isInitialized &&
+                                  !value.hasError &&
+                                  value.size.width > 0 &&
+                                  value.size.height > 0 &&
+                                  (value.isPlaying ||
+                                      value.position > Duration.zero);
+                              if (value.hasError) {
+                                return const SizedBox.shrink();
+                              }
+                              return AnimatedOpacity(
+                                opacity: ready ? 1.0 : 0.0,
+                                duration: const Duration(milliseconds: 220),
+                                child: ready
+                                    ? FittedBox(
+                                        fit: BoxFit.cover,
+                                        clipBehavior: Clip.hardEdge,
+                                        child: SizedBox(
+                                          width: value.size.width,
+                                          height: value.size.height,
+                                          child: VideoPlayer(_videoController!),
+                                        ),
+                                      )
+                                    : const SizedBox.shrink(),
+                              );
+                            },
                           ),
                         ),
                       Container(
