@@ -88,16 +88,33 @@ jobs:
             echo "KEYSTORE_BASE64 secret not set; falling back to debug signing."
           fi
 
+      - name: Read version for symbols artifact
+        id: meta
+        run: |
+          FULL_VER=$(grep -E '^version:' pubspec.yaml | head -n1 | awk '{print $2}' | tr -d '\r')
+          echo "full_version=${FULL_VER}" >> "$GITHUB_OUTPUT"
+
       - name: Build Android Release APK
         env:
           GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g
-        run: flutter build apk --release --no-pub
+        run: flutter build apk --release --no-pub --obfuscate --split-debug-info=build/app/outputs/symbols
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: flox-release-apk
           path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+
+      # Crash symbolication command for obfuscated release APKs:
+      #   flutter symbolize -i <stacktrace.txt> -d <symbols-file>
+      # Download the matching `flox-symbols-v<version>` artifact from this workflow run.
+      - name: Upload Dart debug symbols artifact (private)
+        uses: actions/upload-artifact@v4
+        with:
+          name: flox-symbols-v${{ steps.meta.outputs.full_version }}
+          path: build/app/outputs/symbols
+          retention-days: 90
           if-no-files-found: error
 
   build-web:
@@ -179,7 +196,8 @@ jobs:
           name: flox-release-apk
           path: .
 
-      - name: Publish GitHub Release with APK
+      - name: Publish GitHub Release with APK (current repository)
+        if: ${{ vars.PUBLIC_RELEASES_REPO == '' || secrets.PUBLIC_RELEASES_TOKEN == '' }}
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
@@ -188,7 +206,19 @@ jobs:
           fail_on_unmatched_files: true
           overwrite_files: true
           generate_release_notes: true
-          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish GitHub Release with APK (public releases repository)
+        if: ${{ vars.PUBLIC_RELEASES_REPO != '' && secrets.PUBLIC_RELEASES_TOKEN != '' }}
+        uses: softprops/action-gh-release@v3
+        with:
+          repository: ${{ vars.PUBLIC_RELEASES_REPO }}
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: FLOX ${{ steps.meta.outputs.tag }}
+          files: app-release.apk
+          fail_on_unmatched_files: true
+          overwrite_files: true
+          generate_release_notes: true
+          token: ${{ secrets.PUBLIC_RELEASES_TOKEN }}
 
       - name: Deploy to GitHub Pages
         id: deployment

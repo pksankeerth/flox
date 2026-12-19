@@ -60,10 +60,11 @@ class FloxVersionService {
   FloxVersionService._();
   static final FloxVersionService instance = FloxVersionService._();
 
-  static const String appVersion = '1.2.72';
-  static const String appBuildNumber = '101';
+  static const String appVersion = '1.3.0';
+  static const String appBuildNumber = '102';
+  static const String publicReleasesRepo = 'pksankeerth/flox';
   static const String defaultReleaseApkUrl =
-      'https://github.com/pksankeerth/flox/releases/download/v1.2.72+101/app-release.apk';
+      'https://github.com/$publicReleasesRepo/releases/download/v$appVersion+$appBuildNumber/app-release.apk';
 
   static String get _fallbackSemver {
     final latest = FloxChangelogData.releases.isNotEmpty
@@ -158,11 +159,11 @@ class FloxVersionService {
         Uri.base.resolve('version.json').replace(
           queryParameters: {'t': '$ts'},
         ).toString(),
-        'https://api.github.com/repos/pksankeerth/flox/releases/latest',
-        'https://raw.githubusercontent.com/pksankeerth/flox/main/version.json?t=$ts',
+        'https://api.github.com/repos/$publicReleasesRepo/releases/latest',
+        'https://raw.githubusercontent.com/$publicReleasesRepo/main/version.json?t=$ts',
       ] else ...[
-        'https://api.github.com/repos/pksankeerth/flox/releases/latest',
-        'https://raw.githubusercontent.com/pksankeerth/flox/main/version.json?t=$ts',
+        'https://api.github.com/repos/$publicReleasesRepo/releases/latest',
+        'https://raw.githubusercontent.com/$publicReleasesRepo/main/version.json?t=$ts',
         if (cleanBase.isNotEmpty) '$cleanBase/version.json?t=$ts',
         if (cleanBase.isNotEmpty) '$cleanBase/api/release?t=$ts',
       ],
@@ -175,7 +176,7 @@ class FloxVersionService {
     String foundDesktopUrl = '';
     String foundReleasePageUrl = cleanBase.isNotEmpty
         ? cleanBase
-        : 'https://github.com/pksankeerth/flox/releases/latest';
+        : 'https://github.com/$publicReleasesRepo/releases/latest';
 
     final client = http.Client();
     try {

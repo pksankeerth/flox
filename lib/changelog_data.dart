@@ -13,6 +13,15 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.3.0',
+      title: 'Wave 28 Release Hardening, Cross-Repo Publishing & TMDB Attribution',
+      changes: [
+        'Enabled Dart code obfuscation and split debug symbol archiving in the Android release workflow for crash symbolication without exposing symbols publicly',
+        'Prepared GitHub Actions release publishing on softprops/action-gh-release@v3 with optional cross-repo public release target support',
+        'Added compliant TMDB attribution and link to https://www.themoviedb.org inside Settings > About',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.2.72',
       title: 'Wave 27.9 Unified Browser Footer Cleanup',
       changes: [

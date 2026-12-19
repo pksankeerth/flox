@@ -1,11 +1,11 @@
 {
   "app_name": "FLOX",
-  "version": "1.2.72",
-  "build_number": "101",
-  "buildNumber": 101,
+  "version": "1.3.0",
+  "build_number": "102",
+  "buildNumber": 102,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.72+101/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.72+101/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.72+101/app-release.apk",
-  "notes": "v1.2.72+101: Wave 27.9 Cleanup: Removed the temporary D-pad focus debug readout pill and unused debug-only key label state from the unified 3-tab Live TV / Movies / Series browser footer after soak testing."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.3.0+102/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.3.0+102/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.3.0+102/app-release.apk",
+  "notes": "v1.3.0+102: Wave 28 Security & Attribution: Enabled Dart obfuscation and private symbol archiving for release APKs, upgraded release workflow for cross-repo public publishing on softprops/action-gh-release@v3, and added compliant TMDB attribution in About."
 }

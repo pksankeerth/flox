@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+import 'package:url_launcher/url_launcher.dart';
 import 'addons_screen.dart';
 import 'changelog_data.dart';
 import 'flox_logo.dart';
@@ -5002,16 +5003,109 @@ class _FloxAboutPaneState extends State<FloxAboutPane> {
                         'Spoiler-safe 5-category content advisories with scene context and timestamps.',
                   ),
                   const SizedBox(height: 8),
-                  _AboutUspRow(
+                  const _AboutUspRow(
                     icon: Icons.gamepad_rounded,
                     title: 'Couch-First D-Pad Architecture',
                     desc:
                         'Crisp TV focus rings, hierarchical Back navigation, Seekr scrubbing, and profile-scoped playback controls.',
-                    onFocusChange: (focused) {
-                      if (focused) _scrollToEdge(toBottom: true);
-                    },
                   ),
                 ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            // Official unmodified TMDB logo asset slot:
+            // Download unmodified SVG/PNG from https://www.themoviedb.org/about/logos-attribution
+            // before replacing the neutral text badge below. Do not recolor, distort, flip, or rotate.
+            FloxTvFocusable(
+              borderRadius: BorderRadius.circular(14),
+              onFocusChange: (focused) {
+                if (focused) _scrollToEdge(toBottom: true);
+              },
+              onTap: () async {
+                final uri = Uri.parse('https://www.themoviedb.org');
+                if (await canLaunchUrl(uri)) {
+                  await launchUrl(uri, mode: LaunchMode.externalApplication);
+                }
+              },
+              builder: (_, focused) => Container(
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  color: focused ? kFloxTvFocusFill : surface,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: focused ? kFloxTvAccent : Colors.white12,
+                    width: focused ? 1.8 : 1.0,
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.08),
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(color: Colors.white24),
+                          ),
+                          child: const Text(
+                            'TMDB',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: FloxTypography.bodyTitleSize,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 1.0,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'Credits & Attribution — The Movie Database (TMDB)',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: FloxTypography.sectionHeaderSize,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                'https://www.themoviedb.org',
+                                style: TextStyle(
+                                  color: FloxBrandColors.softBlue
+                                      .withValues(alpha: 0.95),
+                                  fontSize: FloxTypography.badgeSize,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Icon(
+                          Icons.open_in_new_rounded,
+                          size: 16,
+                          color: Colors.white.withValues(alpha: 0.65),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      'This application uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.',
+                      style: TextStyle(
+                        color: Colors.white.withValues(alpha: 0.8),
+                        fontSize: FloxTypography.bodyTitleSize,
+                        height: 1.45,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ],
@@ -5077,20 +5171,17 @@ class _AboutUspRow extends StatelessWidget {
   final IconData icon;
   final String title;
   final String desc;
-  final ValueChanged<bool>? onFocusChange;
 
   const _AboutUspRow({
     required this.icon,
     required this.title,
     required this.desc,
-    this.onFocusChange,
   });
 
   @override
   Widget build(BuildContext context) {
     return FloxTvFocusable(
       borderRadius: BorderRadius.circular(10),
-      onFocusChange: onFocusChange,
       onTap: () {},
       builder: (_, focused) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
