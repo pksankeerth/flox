@@ -1,11 +1,11 @@
 {
   "app_name": "FLOX",
-  "version": "1.2.65",
-  "build_number": "94",
-  "buildNumber": 94,
+  "version": "1.2.66",
+  "build_number": "95",
+  "buildNumber": 95,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.65+94/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.65+94/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.65+94/app-release.apk",
-  "notes": "v1.2.65+94: Wave 27.2 IPTV Sync, Stop Update & Connection Diagnostics: Fixed stuck IPTV sync state and unresponsive Update button, wired real HTTP AbortableRequest cancellation for Stop update, moved TEST CONNECTION directly below Update with lightweight per-playlist diagnostics, added per-provider TTL/locks and streaming XMLTV EPG parsing, and replaced blocking full-screen sync spinners with non-blocking inline progress."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.66+95/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.66+95/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.66+95/app-release.apk",
+  "notes": "v1.2.66+95: Wave 27.3 Unified 3-Tab Browser D-Pad State Machine: Replaced geometric focus traversal in FloxVodScreen with a single persistent root Focus Zone+Index state machine (tabs/sidebar/grid), ExcludeFocus isolation on all child widgets, deterministic Back unwind via PopScope, analytical scroll offset calculation for 254k+ items, and high-contrast cyan cursor vs muted teal active states."
 }

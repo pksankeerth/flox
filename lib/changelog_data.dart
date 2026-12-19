@@ -13,6 +13,15 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.2.66',
+      title: 'Wave 27.3 Unified 3-Tab Browser D-Pad State Machine',
+      changes: [
+        'Replaced geometric focus traversal in FloxVodScreen with a single persistent root Focus Zone + Index state machine (tabs, sidebar, grid) so focus never drops across Live TV / Movies / Series tab switches',
+        'Isolated all tabs, sidebar rows, grid cards, and A–Z rail buttons with ExcludeFocus so only the root FocusNode (and Search input when editing) participates in keyboard routing',
+        'Added deterministic Back unwind via PopScope, analytical ScrollController offset math for 254,965+ titles, 200ms debounced async tab switching, and high-contrast cyan cursor vs muted teal active styling',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.2.65',
       title: 'Wave 27.2 IPTV Sync, Stop Update & Connection Diagnostics',
       changes: [
