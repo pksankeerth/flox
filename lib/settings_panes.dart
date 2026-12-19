@@ -7,9 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
 import 'addons_screen.dart';
 import 'changelog_data.dart';
-import 'flox_entitlement_service.dart';
 import 'flox_logo.dart';
-import 'flox_paywall_screen.dart';
 import 'flox_platform_io.dart' as flox_io;
 import 'flox_typography.dart';
 import 'flox_version_service.dart';
@@ -4947,72 +4945,6 @@ class _FloxAboutPaneState extends State<FloxAboutPane> {
               ),
             ),
             const SizedBox(height: 12),
-            ListenableBuilder(
-              listenable: FloxEntitlementService.instance,
-              builder: (context, _) {
-                final ent = FloxEntitlementService.instance;
-                return FloxTvFocusable(
-                  borderRadius: BorderRadius.circular(14),
-                  onTap: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => const FloxPaywallScreen(),
-                      ),
-                    );
-                  },
-                  builder: (_, focused) => Container(
-                    padding: const EdgeInsets.all(18),
-                    decoration: BoxDecoration(
-                      color: focused ? kFloxTvFocusFill : surface,
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(
-                        color: focused ? kFloxTvAccent : Colors.white12,
-                        width: focused ? 1.8 : 1.0,
-                      ),
-                    ),
-                    child: Row(
-                      children: [
-                        const Icon(
-                          Icons.workspace_premium_rounded,
-                          size: 20,
-                          color: FloxBrandColors.mint,
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Subscription Plan: ${ent.displayPlanLabel}',
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: FloxTypography.sectionHeaderSize,
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                              const SizedBox(height: 3),
-                              Text(
-                                ent.displayStatusSubtitle,
-                                style: TextStyle(
-                                  color: Colors.white.withValues(alpha: 0.72),
-                                  fontSize: FloxTypography.subtitleSize,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Icon(
-                          Icons.chevron_right_rounded,
-                          color: Colors.white.withValues(alpha: 0.7),
-                        ),
-                      ],
-                    ),
-                  ),
-                );
-              },
-            ),
-            const SizedBox(height: 12),
             _aboutCard(
               surface: surface,
               accent: FloxBrandColors.softBlue,
@@ -5086,9 +5018,6 @@ class _FloxAboutPaneState extends State<FloxAboutPane> {
             // before replacing the neutral text badge below. Do not recolor, distort, flip, or rotate.
             FloxTvFocusable(
               borderRadius: BorderRadius.circular(14),
-              onFocusChange: (focused) {
-                if (focused) _scrollToEdge(toBottom: true);
-              },
               onTap: () async {
                 final uri = Uri.parse('https://www.themoviedb.org');
                 if (await canLaunchUrl(uri)) {
@@ -5170,6 +5099,46 @@ class _FloxAboutPaneState extends State<FloxAboutPane> {
                         color: Colors.white.withValues(alpha: 0.8),
                         fontSize: FloxTypography.bodyTitleSize,
                         height: 1.45,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            FloxTvFocusable(
+              borderRadius: BorderRadius.circular(14),
+              onFocusChange: (focused) {
+                if (focused) _scrollToEdge(toBottom: true);
+              },
+              onTap: () {},
+              builder: (_, focused) => Container(
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  color: focused ? kFloxTvFocusFill : surface,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: focused ? kFloxTvAccent : Colors.white12,
+                    width: focused ? 1.8 : 1.0,
+                  ),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(
+                      Icons.verified_user_outlined,
+                      size: 19,
+                      color: FloxBrandColors.mint,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'FLOX is currently free for private testing and is not selling Pro plans, paid upgrades, or activation codes. Anyone asking you for payment for FLOX is unauthorized.',
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.85),
+                          fontSize: FloxTypography.bodyTitleSize,
+                          height: 1.45,
+                        ),
                       ),
                     ),
                   ],

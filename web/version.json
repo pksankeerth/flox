@@ -1,11 +1,11 @@
 {
   "app_name": "FLOX",
-  "version": "1.4.0",
-  "build_number": "103",
-  "buildNumber": 103,
+  "version": "1.4.1",
+  "build_number": "104",
+  "buildNumber": 104,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.4.0+103/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.4.0+103/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.4.0+103/app-release.apk",
-  "notes": "v1.4.0+103: Wave 29 Entitlements & Paywall Foundation: Added server-verified FloxEntitlementService (billingEnforced = false), D-pad-first 2-card QR FloxPaywallScreen, Settings plan status link, verbatim TMDB API notice, locked firestore.rules, and Firebase Cloud Functions v2 (nodejs24) billing scaffold."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.4.1+104/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.4.1+104/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.4.1+104/app-release.apk",
+  "notes": "v1.4.1+104: Removed Wave 29 payment/paywall code and added private-testing not-for-sale notice in Settings > About."
 }

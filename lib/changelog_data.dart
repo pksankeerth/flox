@@ -13,6 +13,14 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.4.1',
+      title: 'Private-Testing Build & Anti-Scam Notice',
+      changes: [
+        'Removed payment/paywall scaffolding and subscription plan UI entries',
+        'Added private-testing not-for-sale notice inside Settings > About alongside TMDB API attribution',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.4.0',
       title: 'Wave 29 Server-Verified Entitlements, TV QR Paywall & Billing Scaffold',
       changes: [
