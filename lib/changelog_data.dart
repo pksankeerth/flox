@@ -13,6 +13,16 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.2.70',
+      title: 'Wave 27.7 FLOX LIVE, Player Back, SportsHub & Exit Cache Polish',
+      changes: [
+        'Fixed IPTV fullscreen single-step Back navigation via PopScope and added a D-pad-reachable top-left Back pill with deterministic focus links to bottom player controls',
+        'Added lightweight focused-row and preview-bar marquee scrolling in FLOX LIVE, unified Country/Region filter state, switched filtered-empty state to Clear Filters, and expanded Cricket channel matching',
+        'Fixed SportsHub top-bar overlap/clipping on 1280x720 and 1920x1080 Fire TV and Web viewports with explicit clipping, flexible sizing, and D-pad-reachable refresh control',
+        'Added confirmed 3x Back temp-cache cleanup on Android (image cache, cacheDir/externalCacheDir contents, and stale APK cache files) without touching user data or settings',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.2.69',
       title: 'Wave 27.6 Home Hero Backdrops, Trailer Overlay, api.tmdb.org Failover & Watchlist Fixes',
       changes: [

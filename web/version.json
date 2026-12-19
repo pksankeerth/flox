@@ -1,11 +1,11 @@
 {
   "app_name": "FLOX",
-  "version": "1.2.69",
-  "build_number": "98",
-  "buildNumber": 98,
+  "version": "1.2.70",
+  "build_number": "99",
+  "buildNumber": 99,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.69+98/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.69+98/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.69+98/app-release.apk",
-  "notes": "v1.2.69+98: Wave 27.6 Home Hero Backdrops, Trailer Overlay, api.tmdb.org Failover & Watchlist Fixes: Routed Home Hero backdrops through FloxPosterArtwork with IMDb Metahub background fallback and clean cinematic title fallback, prevented stalled/errored trailer overlays from hiding backdrops, enabled api.tmdb.org mirror failover for Home TMDB fetches, and fixed Watchlist poster fallbacks, badge overlaps, and single-click D-pad activation."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.70+99/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.70+99/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.70+99/app-release.apk",
+  "notes": "v1.2.70+99: Wave 27.7 FLOX LIVE, Player Back, SportsHub & Exit Cache Polish: Fixed IPTV fullscreen single-step Back navigation via PopScope and added a D-pad-reachable top-left Back pill, added focused-row marquee scrolling in FLOX LIVE, unified Country/Region filters with Clear Filters empty-state CTA and expanded Cricket matching, fixed SportsHub top-bar overlap, and added confirmed 3x Back exit temp-cache cleanup on Android."
 }

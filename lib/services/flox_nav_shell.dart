@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -284,20 +285,46 @@ class FloxNavShell extends ChangeNotifier {
 
     final now = DateTime.now();
     if (_lastBackAt == null ||
-        now.difference(_lastBackAt!) > const Duration(milliseconds: 1600)) {
+        now.difference(_lastBackAt!) > const Duration(seconds: 2)) {
       _backStreak = 0;
     }
     _lastBackAt = now;
     _backStreak++;
 
+    void showBackToast(String message) {
+      final navCtx = navigatorKey?.currentContext ?? context;
+      final messenger = ScaffoldMessenger.maybeOf(navCtx);
+      if (messenger == null) return;
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            duration: const Duration(milliseconds: 1800),
+            behavior: SnackBarBehavior.floating,
+            backgroundColor: const Color(0xFF0E131F),
+            content: Text(
+              message,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        );
+    }
+
     if (_isMenuOpen) {
       if (_backStreak >= 3) {
         _backStreak = 0;
+        ScaffoldMessenger.maybeOf(navigatorKey?.currentContext ?? context)
+            ?.hideCurrentSnackBar();
         unawaited(showExitConfirmation(context));
         return;
       }
       if (_backStreak == 2 && _openedMenuViaBack) {
         // User pressed Back twice rapidly to reach menu; wait for 3rd press to exit.
+        showBackToast('Press Back once more to exit');
         return;
       }
       // 1x Back inside menu returns directly to the saved poster/screen.
@@ -308,14 +335,19 @@ class FloxNavShell extends ChangeNotifier {
     // Top-level screen (menu closed):
     if (_backStreak >= 3) {
       _backStreak = 0;
+      ScaffoldMessenger.maybeOf(navigatorKey?.currentContext ?? context)
+          ?.hideCurrentSnackBar();
       unawaited(showExitConfirmation(context));
       return;
     }
 
     if (_backStreak == 2) {
+      showBackToast('Press Back once more to exit');
       openMenuDrawer(context, fromBackKey: true);
       return;
     }
+
+    showBackToast('Press Back 2 more times to exit');
 
     // 1x Back: jump to 1st item on screen, or open Left Menu Drawer if already on 1st item.
     final atFirst = _activeIsAtFirstItem?.call() ?? false;
@@ -480,6 +512,18 @@ class FloxNavShell extends ChangeNotifier {
       FloxPlayerService.instance.cancelPendingOpens();
       await FloxPlayerService.instance.stop();
     } catch (_) {}
+    try {
+      PaintingBinding.instance.imageCache.clear();
+      PaintingBinding.instance.imageCache.clearLiveImages();
+    } catch (_) {}
+    if (!kIsWeb) {
+      try {
+        const systemChannel = MethodChannel('com.flox.app.flox/system');
+        await systemChannel
+            .invokeMethod<bool>('clearTempCache')
+            .timeout(const Duration(milliseconds: 1400));
+      } catch (_) {}
+    }
     await SystemNavigator.pop();
     exitFloxApp();
   }

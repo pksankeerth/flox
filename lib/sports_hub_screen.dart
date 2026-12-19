@@ -61,6 +61,8 @@ class _FloxSportsHubScreenState extends State<FloxSportsHubScreen>
       FocusNode(debugLabel: 'sports_region_picker');
   final FocusNode _leaguePickerFocus =
       FocusNode(debugLabel: 'sports_league_picker');
+  final FocusNode _refreshFocus =
+      FocusNode(debugLabel: 'sports_refresh');
   final ScrollController _railScrollController = ScrollController();
   final ScrollController _gridScrollController = ScrollController();
   final ScrollController _timeTabsScrollController = ScrollController();
@@ -99,6 +101,7 @@ class _FloxSportsHubScreenState extends State<FloxSportsHubScreen>
     }
     _regionPickerFocus.dispose();
     _leaguePickerFocus.dispose();
+    _refreshFocus.dispose();
     _railScrollController.dispose();
     _gridScrollController.dispose();
     _timeTabsScrollController.dispose();
@@ -676,11 +679,12 @@ class _FloxSportsHubScreenState extends State<FloxSportsHubScreen>
 
           // Unified scrollable filter bar: Today | Tomorrow | This Week | Live Now | Region | League
           Expanded(
-            child: SingleChildScrollView(
-              controller: _timeTabsScrollController,
-              scrollDirection: Axis.horizontal,
-              clipBehavior: Clip.none,
-              padding: const EdgeInsets.symmetric(vertical: 2),
+            child: ClipRect(
+              child: SingleChildScrollView(
+                controller: _timeTabsScrollController,
+                scrollDirection: Axis.horizontal,
+                clipBehavior: Clip.hardEdge,
+                padding: const EdgeInsets.symmetric(vertical: 2),
               child: Row(
                 children: [
                   for (int i = 0; i < _timeWindows.length; i++) ...[
@@ -795,12 +799,17 @@ class _FloxSportsHubScreenState extends State<FloxSportsHubScreen>
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Text(
-                          'Region: $_selectedCountry',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w800,
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 160),
+                          child: Text(
+                            'Region: $_selectedCountry',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w800,
+                            ),
                           ),
                         ),
                         const SizedBox(width: 4),
@@ -823,6 +832,10 @@ class _FloxSportsHubScreenState extends State<FloxSportsHubScreen>
                         _focusSafe(_regionPickerFocus);
                         return KeyEventResult.handled;
                       }
+                      if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
+                        _focusSafe(_refreshFocus);
+                        return KeyEventResult.handled;
+                      }
                       return KeyEventResult.ignored;
                     },
                     onTap: _openLeagueModalPicker,
@@ -839,16 +852,21 @@ class _FloxSportsHubScreenState extends State<FloxSportsHubScreen>
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Text(
-                          _selectedLeagueKey == 'all'
-                              ? 'League: All'
-                              : 'League: ${SportsCatalog.byKey(_selectedLeagueKey)?.label ?? _selectedLeagueKey}',
-                          style: TextStyle(
-                            color: _selectedLeagueKey != 'all'
-                                ? _accentCyan
-                                : Colors.white,
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w800,
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 200),
+                          child: Text(
+                            _selectedLeagueKey == 'all'
+                                ? 'League: All'
+                                : 'League: ${SportsCatalog.byKey(_selectedLeagueKey)?.label ?? _selectedLeagueKey}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: _selectedLeagueKey != 'all'
+                                  ? _accentCyan
+                                  : Colors.white,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w800,
+                            ),
                           ),
                         ),
                         const SizedBox(width: 4),
@@ -865,13 +883,24 @@ class _FloxSportsHubScreenState extends State<FloxSportsHubScreen>
                 ],
               ),
             ),
+            ),
           ),
           const SizedBox(width: 10),
           FloxTvFocusable(
+            focusNode: _refreshFocus,
+            onKeyEvent: (_, event) {
+              if (event is! KeyDownEvent) return KeyEventResult.ignored;
+              if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
+                _focusSafe(_leaguePickerFocus);
+                return KeyEventResult.handled;
+              }
+              return KeyEventResult.ignored;
+            },
             onTap: _isRefreshing ? null : () => _refreshScoreboards(),
             borderRadius: BorderRadius.circular(10),
             padding: const EdgeInsets.all(9),
             idleFillColor: Colors.white.withValues(alpha: 0.06),
+            focusBorderColor: _accentCyan,
             child: _isRefreshing
                 ? const SizedBox(
                     width: 18,

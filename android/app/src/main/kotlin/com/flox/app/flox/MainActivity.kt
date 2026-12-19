@@ -98,6 +98,12 @@ class MainActivity : FlutterActivity() {
                     "getLastExitReason" -> {
                         result.success(readLastProcessExitReason())
                     }
+                    "clearTempCache" -> {
+                        Thread {
+                            clearTempCacheContents()
+                            runOnUiThread { result.success(true) }
+                        }.start()
+                    }
                     else -> result.notImplemented()
                 }
             }
@@ -111,6 +117,39 @@ class MainActivity : FlutterActivity() {
     override fun onDestroy() {
         FloxExoPlayerBridge.detach()
         super.onDestroy()
+    }
+
+    private fun clearTempCacheContents() {
+        val dirs = linkedSetOf<File?>().apply {
+            add(cacheDir)
+            add(externalCacheDir)
+            externalCacheDirs?.forEach { add(it) }
+        }
+        for (dir in dirs) {
+            if (dir == null || !dir.exists() || !dir.isDirectory) continue
+            try {
+                dir.listFiles()?.forEach { child ->
+                    try {
+                        child.deleteRecursively()
+                    } catch (_: Exception) {
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
+        // Remove any stale downloaded APK files left in app-private downloads cache.
+        try {
+            getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
+                ?.listFiles()
+                ?.filter { it.isFile && it.name.endsWith(".apk", ignoreCase = true) }
+                ?.forEach { apk ->
+                    try {
+                        apk.delete()
+                    } catch (_: Exception) {
+                    }
+                }
+        } catch (_: Exception) {
+        }
     }
 
     private fun readLastProcessExitReason(): String {

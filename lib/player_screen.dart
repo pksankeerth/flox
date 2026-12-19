@@ -218,7 +218,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
   final FocusNode _osdSubFocusNode = FocusNode(debugLabel: 'OsdSubButton');
   final FocusNode _osdAspectFocusNode = FocusNode(debugLabel: 'OsdAspectButton');
   final FocusNode _osdVlcFocusNode = FocusNode(debugLabel: 'OsdVlcButton');
-  final FocusNode _osdBackFocusNode = FocusNode(debugLabel: 'OsdBackButton');
+  final FocusNode _topLeftBackFocus = FocusNode(debugLabel: 'TopLeftBackButton');
   final FocusScopeNode _resumeFocusScopeNode =
       FocusScopeNode(debugLabel: 'ResumePromptScope');
   final FocusNode _resumeBtnFocusNode = FocusNode(debugLabel: 'ResumeButton');
@@ -449,7 +449,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
     _osdSubFocusNode.dispose();
     _osdAspectFocusNode.dispose();
     _osdVlcFocusNode.dispose();
-    _osdBackFocusNode.dispose();
+    _topLeftBackFocus.dispose();
     _resumeFocusScopeNode.dispose();
     _resumeBtnFocusNode.dispose();
     _dismissBtnFocusNode.dispose();
@@ -476,7 +476,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
     if (_osdSourcesFocusNode.canRequestFocus) {
       return _osdSourcesFocusNode;
     }
-    return _osdBackFocusNode;
+    return _topLeftBackFocus;
   }
 
   void _showActionBadge(String text, IconData icon) {
@@ -2271,14 +2271,19 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) {
-          _exitPlayer();
-        } else {
-          _player.cancelPendingOpens();
-          _activeUrl = '';
-          _activeChannelEntry = null;
-          unawaited(_player.stop());
+        if (didPop) return;
+        if (_resumePromptMs != null) {
+          _dismissResumePrompt();
+          return;
         }
+        if (_showOsd && _player.errorMessage.value == null) {
+          setState(() => _showOsd = false);
+          if (_rootFocus.canRequestFocus) {
+            _rootFocus.requestFocus();
+          }
+          return;
+        }
+        _exitPlayer();
       },
       child: Scaffold(
         backgroundColor: Colors.black,
@@ -2297,8 +2302,13 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
               focusNode: _rootFocus,
               autofocus: true,
               onKeyEvent: (node, event) {
-                if (event is! KeyDownEvent) return KeyEventResult.ignored;
                 final key = event.logicalKey;
+                if (event is! KeyDownEvent) {
+                  if (isTvBackKey(key)) {
+                    return KeyEventResult.handled;
+                  }
+                  return KeyEventResult.ignored;
+                }
                 if (key == LogicalKeyboardKey.audioVolumeUp ||
                     key == LogicalKeyboardKey.audioVolumeDown) {
                   return KeyEventResult.ignored;
@@ -2850,6 +2860,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
                                       top: 20,
                                       left: 26,
                                       child: _OsdChipButton(
+                                        focusNode: _topLeftBackFocus,
                                         icon: Icons.arrow_back_rounded,
                                         label: 'Back',
                                         highlight: true,
@@ -2945,7 +2956,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
                   FocusTraversalOrder(
                     order: const NumericFocusOrder(0),
                     child: _OsdChipButton(
-                      focusNode: _osdBackFocusNode,
+                      focusNode: _topLeftBackFocus,
                       icon: Icons.arrow_back_rounded,
                       label: 'Back',
                       highlight: true,
@@ -2953,8 +2964,10 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
                         if (event is! KeyDownEvent) return KeyEventResult.ignored;
                         _scheduleOsdHide();
                         if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
-                          final target = _firstUtilityFocusNode;
-                          if (target != _osdBackFocusNode &&
+                          final target = _osdPlayFocusNode.canRequestFocus
+                              ? _osdPlayFocusNode
+                              : _firstUtilityFocusNode;
+                          if (target != _topLeftBackFocus &&
                               target.canRequestFocus) {
                             target.requestFocus();
                           }
@@ -3100,7 +3113,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
                         subFocusNode: _osdSubFocusNode,
                         aspectFocusNode: _osdAspectFocusNode,
                         vlcFocusNode: _osdVlcFocusNode,
-                        backFocusNode: _osdBackFocusNode,
+                        backFocusNode: _topLeftBackFocus,
                         onInteraction: _scheduleOsdHide,
                         onPlayPause: () {
                           if (playing) {
@@ -3294,6 +3307,8 @@ class FloxPlayerBottomControlBar extends StatelessWidget {
       if (key == LogicalKeyboardKey.arrowLeft) {
         if (idx - 1 >= 0 && deckOrder[idx - 1].canRequestFocus) {
           deckOrder[idx - 1].requestFocus();
+        } else if (idx == 0 && backFocusNode.canRequestFocus) {
+          backFocusNode.requestFocus();
         }
         return KeyEventResult.handled;
       }

@@ -40,9 +40,31 @@ class FloxIptvSportsFilter {
     'Motorsport',
   ];
 
+  static const List<String> cricketTokens = [
+    'cricket',
+    'willow',
+    'fox cricket',
+    'sky cricket',
+    'star sports',
+    'sony sports',
+    'tnt',
+    'espn+',
+    'fancode',
+    'ipl',
+    'icc',
+  ];
+
+  static bool matchesCricketChannel(IptvChannelEntry ch) {
+    final combined = '${ch.name} ${ch.group}'.toLowerCase();
+    for (final token in cricketTokens) {
+      if (combined.contains(token)) return true;
+    }
+    return false;
+  }
+
   static bool matchesSportsChannel(IptvChannelEntry ch) {
     final cls = computeSportsClassification(ch.name, ch.group);
-    return cls.sportsTags.contains('SPORTS');
+    return cls.sportsTags.contains('SPORTS') || matchesCricketChannel(ch);
   }
 
   static List<IptvChannelEntry> filterSportsChannels(
@@ -51,7 +73,7 @@ class FloxIptvSportsFilter {
     String sport = 'All Sports',
   }) {
     final regionCode = switch (region) {
-      'All Regions' => '',
+      'All Regions' || 'All Countries' => '',
       'India' => 'IN',
       'Global' => 'GLOBAL',
       _ => region.toUpperCase(),
@@ -70,10 +92,16 @@ class FloxIptvSportsFilter {
 
     return input.where((ch) {
       final cls = computeSportsClassification(ch.name, ch.group);
-      if (!cls.sportsTags.contains('SPORTS')) return false;
+      final isCricket = matchesCricketChannel(ch);
+      if (!cls.sportsTags.contains('SPORTS') && !isCricket) return false;
       if (regionCode.isNotEmpty && cls.regionTag != regionCode) return false;
-      if (leagueToken.isNotEmpty && !cls.sportsTags.contains(leagueToken)) {
-        return false;
+      if (leagueToken.isNotEmpty) {
+        if (leagueToken == 'CRICKET') {
+          return isCricket || cls.sportsTags.contains('CRICKET');
+        }
+        if (!cls.sportsTags.contains(leagueToken)) {
+          return false;
+        }
       }
       return true;
     }).toList();
@@ -123,9 +151,9 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
   String _selectedGroup = 'All';
   bool _favoritesOnly = false;
   bool _sportsOnly = false;
-  String _sportsRegion = 'All Regions';
   String _sportsLeague = 'All Sports';
   String _searchQuery = '';
+  DateTime? _lastFullscreenReturnedAt;
 
   // Paginated SQLite data
   List<({String providerName, int count})> _providers = const [];
@@ -239,8 +267,14 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
 
   Future<void> _handleBackExit() async {
     if (_isExiting) return;
+    if (_lastFullscreenReturnedAt != null &&
+        DateTime.now().difference(_lastFullscreenReturnedAt!) <
+            const Duration(milliseconds: 450)) {
+      return;
+    }
     _isExiting = true;
     unawaited(FloxPlayerService.recordExitBreadcrumb('iptv_back'));
+    _lastFullscreenReturnedAt = DateTime.now();
     await _stopAndBlankPlayback();
     unawaited(FloxPlayerService.recordExitBreadcrumb('iptv_back_done'));
     if (!mounted) return;
@@ -365,6 +399,9 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
   }
 
   Future<void> _reloadGroupsAndChannels({bool resetScroll = true}) async {
+    final isCricketQuery = _sportsOnly && _sportsLeague == 'Cricket';
+    final effectiveRegion =
+        _selectedCountry == 'All Countries' ? 'All Regions' : _selectedCountry;
     final results = await Future.wait([
       _db.queryLiveGroups(providerName: _selectedProvider),
       _db.getFavoriteIds('live'),
@@ -374,10 +411,10 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
         country: _selectedCountry,
         favoritesOnly: _favoritesOnly,
         sportsOnly: _sportsOnly,
-        sportsRegion: _sportsRegion,
-        sportsLeague: _sportsLeague,
+        sportsRegion: effectiveRegion,
+        sportsLeague: isCricketQuery ? 'All Sports' : _sportsLeague,
         search: _searchQuery,
-        limit: 120,
+        limit: isCricketQuery ? 500 : 120,
         offset: 0,
       ),
       _db.queryLiveProviders(),
@@ -387,6 +424,12 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
     final favs = results[1] as Set<String>;
     final page = results[2] as ({List<IptvChannelEntry> channels, int total});
     final provs = results[3] as List<({String providerName, int count})>;
+    final filteredChannels = isCricketQuery
+        ? page.channels
+            .where((ch) => FloxIptvSportsFilter.matchesCricketChannel(ch))
+            .toList()
+        : page.channels;
+    final filteredTotal = isCricketQuery ? filteredChannels.length : page.total;
 
     setState(() {
       _providers = provs;
@@ -396,8 +439,8 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
       }
       _groups = grp;
       _favoriteIds = favs;
-      _channels = page.channels;
-      _totalChannels = page.total;
+      _channels = filteredChannels;
+      _totalChannels = filteredTotal;
       _suppressedLogoUrls = _IptvChannelLogoHelper.computeSuppressedLogoUrls(_channels);
       _loadingChannels = false;
       _loadingMore = false;
@@ -426,22 +469,30 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
   Future<void> _loadMoreChannels() async {
     if (_loadingMore || _channels.length >= _totalChannels) return;
     setState(() => _loadingMore = true);
+    final isCricketQuery = _sportsOnly && _sportsLeague == 'Cricket';
+    final effectiveRegion =
+        _selectedCountry == 'All Countries' ? 'All Regions' : _selectedCountry;
     final page = await _db.queryLiveChannels(
       group: _selectedGroup,
       providerName: _selectedProvider,
       country: _selectedCountry,
       favoritesOnly: _favoritesOnly,
       sportsOnly: _sportsOnly,
-      sportsRegion: _sportsRegion,
-      sportsLeague: _sportsLeague,
+      sportsRegion: effectiveRegion,
+      sportsLeague: isCricketQuery ? 'All Sports' : _sportsLeague,
       search: _searchQuery,
-      limit: 120,
+      limit: isCricketQuery ? 500 : 120,
       offset: _channels.length,
     );
     if (!mounted) return;
+    final nextChannels = isCricketQuery
+        ? page.channels
+            .where((ch) => FloxIptvSportsFilter.matchesCricketChannel(ch))
+            .toList()
+        : page.channels;
     setState(() {
-      _channels = [..._channels, ...page.channels];
-      _totalChannels = page.total;
+      _channels = [..._channels, ...nextChannels];
+      _totalChannels = isCricketQuery ? _channels.length : page.total;
       _suppressedLogoUrls = _IptvChannelLogoHelper.computeSuppressedLogoUrls(_channels);
       _loadingMore = false;
     });
@@ -542,6 +593,7 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
         ),
       ),
     );
+    _lastFullscreenReturnedAt = DateTime.now();
     await _stopAndBlankPlayback();
     await Future<void>.delayed(const Duration(milliseconds: 300));
   }
@@ -668,7 +720,7 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
     if (_favoritesOnly) return 'Favorites';
     if (_sportsOnly) {
       final parts = ['Sports'];
-      if (_sportsRegion != 'All Regions') parts.add(_sportsRegion);
+      if (_selectedCountry != 'All Countries') parts.add(_selectedCountry);
       if (_sportsLeague != 'All Sports') parts.add(_sportsLeague);
       return parts.join(' • ');
     }
@@ -1056,13 +1108,19 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
               child: Row(
                 children: [
                   for (final reg in FloxIptvSportsFilter.regionOptions) ...[
-                    _LiveChipPill(
-                      label: reg,
-                      compact: true,
-                      selected: _sportsRegion == reg,
-                      onPressed: () {
-                        setState(() => _sportsRegion = reg);
-                        unawaited(_reloadGroupsAndChannels(resetScroll: true));
+                    Builder(
+                      builder: (_) {
+                        final isAllChip = reg == 'All Regions';
+                        final mappedCountry = isAllChip ? 'All Countries' : reg;
+                        return _LiveChipPill(
+                          label: isAllChip ? 'All' : reg,
+                          compact: true,
+                          selected: _selectedCountry == mappedCountry,
+                          onPressed: () {
+                            setState(() => _selectedCountry = mappedCountry);
+                            unawaited(_reloadGroupsAndChannels(resetScroll: true));
+                          },
+                        );
                       },
                     ),
                     const SizedBox(width: 6),
@@ -1217,6 +1275,8 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
             }
 
             if (_channels.isEmpty) {
+              final totalLoadedChannels =
+                  _providers.fold<int>(0, (sum, p) => sum + p.count);
               return Column(
                 children: [
                   banner,
@@ -1243,14 +1303,39 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
                             ),
                             if (!syncing) ...[
                               const SizedBox(height: 12),
-                              _LiveChipPill(
-                                icon: Icons.refresh,
-                                label: 'Sync IPTV Playlist',
-                                selected: true,
-                                onPressed: () => _db.syncActivePlaylistToSqlite(
-                                  force: true,
+                              if (totalLoadedChannels > 0)
+                                _LiveChipPill(
+                                  icon: Icons.filter_alt_off_rounded,
+                                  label: 'Clear Filters',
+                                  selected: true,
+                                  onPressed: () {
+                                    _searchCtrl.clear();
+                                    setState(() {
+                                      _selectedProvider = 'All';
+                                      _selectedCountry = 'All Countries';
+                                      _selectedGroup = 'All';
+                                      _favoritesOnly = false;
+                                      _sportsOnly = false;
+                                      _sportsLeague = 'All Sports';
+                                      _searchQuery = '';
+                                    });
+                                    unawaited(
+                                      _reloadGroupsAndChannels(
+                                        resetScroll: true,
+                                      ),
+                                    );
+                                  },
+                                )
+                              else
+                                _LiveChipPill(
+                                  icon: Icons.refresh,
+                                  label: 'Sync IPTV Playlist',
+                                  selected: true,
+                                  onPressed: () =>
+                                      _db.syncActivePlaylistToSqlite(
+                                    force: true,
+                                  ),
                                 ),
-                              ),
                             ],
                           ],
                         ),
@@ -1469,12 +1554,11 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
                               color: Colors.black.withValues(alpha: 0.55),
                               borderRadius: BorderRadius.circular(6),
                             ),
-                            child: Text(
-                              _previewChannel!.sourceName.trim().isNotEmpty
+                            child: _FloxMarqueeText(
+                              text: _previewChannel!.sourceName.trim().isNotEmpty
                                   ? '${_previewChannel!.number}  ${_previewChannel!.name}  •  ${_previewChannel!.sourceName}'
                                   : '${_previewChannel!.number}  ${_previewChannel!.name}',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
+                              active: true,
                               style: const TextStyle(
                                 color: Colors.white,
                                 fontSize: 12,
@@ -2358,10 +2442,9 @@ class _LiveChannelRowState extends State<_LiveChannelRow> {
                       ),
                       const SizedBox(width: 8),
                       Expanded(
-                        child: Text(
-                          ch.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                        child: _FloxMarqueeText(
+                          text: ch.name,
+                          active: _focused,
                           style: TextStyle(
                             color: Colors.white,
                             fontSize: 13.5,
@@ -2904,6 +2987,132 @@ class _DrawerRowItemState extends State<_DrawerRowItem> {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Lightweight, zero-dependency horizontal marquee for single-line channel titles.
+/// Renders static ellipsis text when [active] is false so unfocused rows incur
+/// zero scroll controllers or animation overhead.
+class _FloxMarqueeText extends StatefulWidget {
+  final String text;
+  final TextStyle style;
+  final bool active;
+
+  const _FloxMarqueeText({
+    required this.text,
+    required this.style,
+    required this.active,
+  });
+
+  @override
+  State<_FloxMarqueeText> createState() => _FloxMarqueeTextState();
+}
+
+class _FloxMarqueeTextState extends State<_FloxMarqueeText> {
+  ScrollController? _scrollCtrl;
+  int _runGeneration = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.active) {
+      _scrollCtrl = ScrollController();
+      _scheduleLoop();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _FloxMarqueeText oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.active != oldWidget.active || widget.text != oldWidget.text) {
+      _runGeneration++;
+      if (widget.active) {
+        _scrollCtrl ??= ScrollController();
+        if (_scrollCtrl!.hasClients) {
+          _scrollCtrl!.jumpTo(0);
+        }
+        _scheduleLoop();
+      } else {
+        _scrollCtrl?.dispose();
+        _scrollCtrl = null;
+      }
+    }
+  }
+
+  void _scheduleLoop() {
+    final gen = ++_runGeneration;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(_runMarqueeLoop(gen));
+    });
+  }
+
+  Future<void> _runMarqueeLoop(int gen) async {
+    while (mounted && widget.active && gen == _runGeneration) {
+      final ctrl = _scrollCtrl;
+      if (ctrl == null || !ctrl.hasClients) return;
+      final maxExtent = ctrl.position.maxScrollExtent;
+      if (maxExtent <= 4.0) return;
+
+      await Future<void>.delayed(const Duration(milliseconds: 900));
+      if (!mounted || !widget.active || gen != _runGeneration) return;
+      if (!ctrl.hasClients) return;
+
+      final ms = (maxExtent * 24).clamp(1200, 6500).toInt();
+      try {
+        await ctrl.animateTo(
+          maxExtent,
+          duration: Duration(milliseconds: ms),
+          curve: Curves.linear,
+        );
+      } catch (_) {
+        return;
+      }
+
+      await Future<void>.delayed(const Duration(milliseconds: 900));
+      if (!mounted || !widget.active || gen != _runGeneration) return;
+      if (!ctrl.hasClients) return;
+
+      try {
+        await ctrl.animateTo(
+          0.0,
+          duration: const Duration(milliseconds: 450),
+          curve: Curves.easeOut,
+        );
+      } catch (_) {
+        return;
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _runGeneration++;
+    _scrollCtrl?.dispose();
+    _scrollCtrl = null;
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!widget.active || _scrollCtrl == null) {
+      return Text(
+        widget.text,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: widget.style,
+      );
+    }
+    return SingleChildScrollView(
+      controller: _scrollCtrl,
+      scrollDirection: Axis.horizontal,
+      physics: const NeverScrollableScrollPhysics(),
+      child: Text(
+        widget.text,
+        maxLines: 1,
+        softWrap: false,
+        style: widget.style,
       ),
     );
   }
