@@ -30,3 +30,6 @@
    - Wrap shell commands with `cmd /c` on Windows, run `cmd /c flutter analyze --no-pub --no-fatal-infos > analyze.log 2>&1` to verify zero errors/warnings (and delete `analyze.log`), skip `flutter test` locally, and push to `origin/main` so GitHub Actions runs tests and builds.
    - If a release fails verification, restore cleanly with `git revert --no-commit <last_good_tag>..HEAD` and bump the version forward so GitHub Releases stays monotonic.
 
+5. **Official Brand Identity Rule:**
+   - Official public app name is **OmiaTV** (domain: omiahub.com / https://tv.omiahub.com). Do NOT revert user-facing UI text, anti-scam notices, Android/Web titles, or GitHub Release names back to FLOX or FloxTV.
+

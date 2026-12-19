@@ -60,8 +60,8 @@ class FloxVersionService {
   FloxVersionService._();
   static final FloxVersionService instance = FloxVersionService._();
 
-  static const String appVersion = '1.6.0';
-  static const String appBuildNumber = '107';
+  static const String appVersion = '1.6.1';
+  static const String appBuildNumber = '108';
   static const String publicReleasesRepo = 'pksankeerth/flox';
   static const String defaultReleaseApkUrl =
       'https://github.com/$publicReleasesRepo/releases/download/v$appVersion+$appBuildNumber/app-release.apk';

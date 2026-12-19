@@ -13,6 +13,14 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.6.1',
+      title: 'OmiaTV Release & Web Hosting Alignment',
+      changes: [
+        'Moved raw brand sheet out of app assets while retaining assets/images/omiatv_icon.png',
+        'Updated GitHub Release titles to OmiaTV and added Cloudflare Worker assets configuration',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.6.0',
       title: 'OmiaTV Brand Identity & New Logo',
       changes: [

@@ -1,11 +1,11 @@
 {
   "app_name": "OmiaTV",
-  "version": "1.6.0",
-  "build_number": "107",
-  "buildNumber": 107,
+  "version": "1.6.1",
+  "build_number": "108",
+  "buildNumber": 108,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.0+107/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.6.0+107/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.0+107/app-release.apk",
-  "notes": "v1.6.0+107: OmiaTV Brand Identity & Logo Update: Replaced Android launcher/adaptive icons, Fire TV banner, Web icons/favicon, splash screen, profile screen, navigation headers, and About screen with the new OmiaTV logo."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.1+108/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.6.1+108/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.1+108/app-release.apk",
+  "notes": "v1.6.1+108: Finalize OmiaTV release titles, Cloudflare Worker config, brand rule, and exclude raw brand sheet from app assets."
 }

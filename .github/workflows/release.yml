@@ -204,7 +204,7 @@ jobs:
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
-          name: FLOX ${{ steps.meta.outputs.tag }}
+          name: OmiaTV ${{ steps.meta.outputs.tag }}
           files: |
             app-release.apk
             app-release.apk.sha256
@@ -218,7 +218,7 @@ jobs:
         with:
           repository: ${{ vars.PUBLIC_RELEASES_REPO }}
           tag_name: ${{ steps.meta.outputs.tag }}
-          name: FLOX ${{ steps.meta.outputs.tag }}
+          name: OmiaTV ${{ steps.meta.outputs.tag }}
           files: |
             app-release.apk
             app-release.apk.sha256
