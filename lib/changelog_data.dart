@@ -13,6 +13,16 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.2.71',
+      title: 'Wave 27.8 Shared 2-Screen Multiview (FLOX LIVE & SportsHub)',
+      changes: [
+        'Added FloxMultiviewScreen side-by-side 16:9 dual-stream player launched from Multiview top-bar buttons in FLOX LIVE and SportsHub',
+        'Implemented single active audio focus switching (instant mute/unmute without reloading streams), Swap, Fullscreen handoff, and virtualized inline channel picker',
+        'Added non-blocking amber warning when both panes share a single-connection (max_connections <= 1) Xtream account, plus HD/FHD variant preference and staggered dual-decoder startup',
+        'Added deterministic D-pad navigation with top-left Back pill, PopScope back handling, and bounded dual-decoder teardown on exit or fullscreen transition',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.2.70',
       title: 'Wave 27.7 FLOX LIVE, Player Back, SportsHub & Exit Cache Polish',
       changes: [

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'flox_media_engine.dart';
+import 'flox_multiview_screen.dart';
 import 'iptv_ingestion.dart';
 import 'iptv_service.dart';
 import 'player_screen.dart';
@@ -190,6 +191,8 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
   final FocusNode _firstAppRailFocus =
       FocusNode(debugLabel: 'flox_drawer_app_first');
   final FocusNode _syncFocusNode = FocusNode(debugLabel: 'flox_live_sync');
+  final FocusNode _multiviewFocusNode =
+      FocusNode(debugLabel: 'flox_live_multiview');
   final FocusNode _sportsChipFocus =
       FocusNode(debugLabel: 'flox_live_sports_chip');
   final FocusNode _previewCcFocus = FocusNode(debugLabel: 'flox_preview_cc');
@@ -303,6 +306,7 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
     _drawerModeSeriesFocus.dispose();
     _firstAppRailFocus.dispose();
     _syncFocusNode.dispose();
+    _multiviewFocusNode.dispose();
     _sportsChipFocus.dispose();
     _previewCcFocus.dispose();
     _previewFavFocus.dispose();
@@ -596,6 +600,34 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
     _lastFullscreenReturnedAt = DateTime.now();
     await _stopAndBlankPlayback();
     await Future<void>.delayed(const Duration(milliseconds: 300));
+  }
+
+  Future<void> _openMultiview() async {
+    if (_isExiting) return;
+    final initialCh =
+        _previewChannel ?? _focusedChannel ?? _channels.firstOrNull;
+    setState(() => _previewClosing = true);
+    await _player.safeStopAndRelease();
+    if (!mounted) return;
+
+    _isFullscreenPushed = true;
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => FloxMultiviewScreen(
+          initialPrimary: initialCh,
+          availableChannels: _channels,
+          sourceLabel: 'FLOX LIVE',
+        ),
+      ),
+    );
+    _isFullscreenPushed = false;
+    _lastFullscreenReturnedAt = DateTime.now();
+    await _stopAndBlankPlayback();
+    if (mounted &&
+        _multiviewFocusNode.context != null &&
+        _multiviewFocusNode.canRequestFocus) {
+      _multiviewFocusNode.requestFocus();
+    }
   }
 
   Future<void> _showChannelContextMenu(IptvChannelEntry ch) async {
@@ -996,6 +1028,15 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
                   _searchQuery = '';
                   unawaited(_reloadGroupsAndChannels(resetScroll: true));
                 },
+              ),
+              const SizedBox(width: 8),
+              _LiveChipPill(
+                focusNode: _multiviewFocusNode,
+                icon: Icons.view_column_rounded,
+                label: 'Multiview',
+                selected: false,
+                accentColor: _accentCyan,
+                onPressed: _openMultiview,
               ),
               const SizedBox(width: 8),
               ValueListenableBuilder<bool>(

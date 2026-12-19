@@ -1,6 +1,9 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'flox_media_engine.dart';
+import 'flox_multiview_screen.dart';
+import 'iptv_ingestion.dart';
 import 'services/sports_service.dart';
 import 'sports_match_detail_screen.dart';
 import 'tv_focus.dart';
@@ -61,6 +64,8 @@ class _FloxSportsHubScreenState extends State<FloxSportsHubScreen>
       FocusNode(debugLabel: 'sports_region_picker');
   final FocusNode _leaguePickerFocus =
       FocusNode(debugLabel: 'sports_league_picker');
+  final FocusNode _multiviewFocus =
+      FocusNode(debugLabel: 'sports_multiview');
   final FocusNode _refreshFocus =
       FocusNode(debugLabel: 'sports_refresh');
   final ScrollController _railScrollController = ScrollController();
@@ -101,6 +106,7 @@ class _FloxSportsHubScreenState extends State<FloxSportsHubScreen>
     }
     _regionPickerFocus.dispose();
     _leaguePickerFocus.dispose();
+    _multiviewFocus.dispose();
     _refreshFocus.dispose();
     _railScrollController.dispose();
     _gridScrollController.dispose();
@@ -307,6 +313,56 @@ class _FloxSportsHubScreenState extends State<FloxSportsHubScreen>
         builder: (_) => SportsMatchDetailScreen(fixture: fixture),
       ),
     );
+  }
+
+  Future<void> _openSportsMultiview() async {
+    if (!mounted) return;
+    final liveList = <SportsFixture>[
+      ..._visibleFixtures.where((f) => f.isLive),
+      ..._allFixtures.where(
+        (f) => f.isLive && !_visibleFixtures.any((v) => v.id == f.id),
+      ),
+    ];
+
+    IptvChannelEntry? primary;
+    IptvChannelEntry? secondary;
+    final seenIds = <String>{};
+
+    for (final fixture in liveList.take(6)) {
+      try {
+        final verified = await FloxSportsService.instance
+            .verifyLiveChannelsForFixture(fixture)
+            .timeout(const Duration(seconds: 4));
+        final candidates = verified
+            .map((v) => v.channel)
+            .where((c) => !seenIds.contains(c.id))
+            .toList(growable: false);
+        final picked = FloxMultiviewScreen.pickPreferredHdChannel(candidates);
+        if (picked != null) {
+          seenIds.add(picked.id);
+          if (primary == null) {
+            primary = picked;
+          } else {
+            secondary = picked;
+            break;
+          }
+        }
+      } catch (_) {}
+    }
+
+    await FloxPlayerService.instance.safeStopAndRelease();
+    if (!mounted) return;
+
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => FloxMultiviewScreen(
+          initialPrimary: primary,
+          initialSecondary: secondary,
+          sourceLabel: 'SportsHub',
+        ),
+      ),
+    );
+    _focusSafe(_multiviewFocus);
   }
 
   @override
@@ -833,7 +889,7 @@ class _FloxSportsHubScreenState extends State<FloxSportsHubScreen>
                         return KeyEventResult.handled;
                       }
                       if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
-                        _focusSafe(_refreshFocus);
+                        _focusSafe(_multiviewFocus);
                         return KeyEventResult.handled;
                       }
                       return KeyEventResult.ignored;
@@ -887,11 +943,48 @@ class _FloxSportsHubScreenState extends State<FloxSportsHubScreen>
           ),
           const SizedBox(width: 10),
           FloxTvFocusable(
-            focusNode: _refreshFocus,
+            focusNode: _multiviewFocus,
             onKeyEvent: (_, event) {
               if (event is! KeyDownEvent) return KeyEventResult.ignored;
               if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
                 _focusSafe(_leaguePickerFocus);
+                return KeyEventResult.handled;
+              }
+              if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
+                _focusSafe(_refreshFocus);
+                return KeyEventResult.handled;
+              }
+              return KeyEventResult.ignored;
+            },
+            onTap: () => unawaited(_openSportsMultiview()),
+            borderRadius: BorderRadius.circular(10),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            idleFillColor: _accentCyan.withValues(alpha: 0.14),
+            idleBorderColor: _accentCyan.withValues(alpha: 0.45),
+            focusBorderColor: _accentCyan,
+            child: const Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.view_column_rounded, color: _accentCyan, size: 17),
+                SizedBox(width: 6),
+                Text(
+                  'Multiview',
+                  style: TextStyle(
+                    color: _accentCyan,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          FloxTvFocusable(
+            focusNode: _refreshFocus,
+            onKeyEvent: (_, event) {
+              if (event is! KeyDownEvent) return KeyEventResult.ignored;
+              if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
+                _focusSafe(_multiviewFocus);
                 return KeyEventResult.handled;
               }
               return KeyEventResult.ignored;
