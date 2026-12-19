@@ -210,6 +210,7 @@ class _DiscoverSortOption {
 
 class _DiscoverTitleItem {
   final String tmdbId;
+  final String imdbId;
   final String mediaType; // 'movie' or 'series'
   final String canonicalTitle;
   final String originalTitle;
@@ -225,6 +226,7 @@ class _DiscoverTitleItem {
 
   const _DiscoverTitleItem({
     required this.tmdbId,
+    this.imdbId = '',
     required this.mediaType,
     required this.canonicalTitle,
     required this.originalTitle,
@@ -450,6 +452,11 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
 
   // Session cache for TV content ratings (tmdbId -> normalized tier)
   static final Map<String, _MaturityTier> _tvCertCache = {};
+
+  static const String _tmdbDefaultSourceKey = '__tmdb_default__';
+  static const String _allProvidersKey = '__all_providers__';
+  static const String _allMaturityKey = '__all_maturity__';
+  static bool _useTmdbMirror = false;
 
   // Dynamic Source Selector (null = TMDB, non-null = Installed Stremio Addon)
   List<StremioAddonCatalogSource> _stremioSources = const [];
@@ -683,10 +690,25 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
         _selectedMaturity = null;
         changed = true;
       }
+      if (_selectedStremioSource != null &&
+          ParentalControlService.instance.isAdultLabel(
+            '${_selectedStremioSource!.addonName} ${_selectedStremioSource!.addonId}',
+          )) {
+        _selectedStremioSource = null;
+        _selectedStremioCatalog = null;
+        _selectedStremioGenre = 'All';
+        changed = true;
+      }
+      if (_selectedStremioGenre != 'All' &&
+          ParentalControlService.instance.isAdultLabel(_selectedStremioGenre)) {
+        _selectedStremioGenre = 'All';
+        changed = true;
+      }
       if (_results.any((r) => r.adult)) {
         _results = _results.where((r) => !r.adult).toList();
       }
     }
+    unawaited(_loadStremioSources(forceRefresh: true));
     setState(() {});
     if (changed) {
       _scheduleQuery(immediate: true);
@@ -728,6 +750,97 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
     } catch (_) {}
   }
 
+  List<StremioAddonCatalogSource> get _visibleStremioSources {
+    final allowAdult = ParentalControlService.instance.isAdultUnlocked;
+    if (allowAdult) return _stremioSources;
+    return _stremioSources
+        .where((s) => !ParentalControlService.instance
+            .isAdultLabel('${s.addonName} ${s.addonId}'))
+        .toList();
+  }
+
+  List<String> _stremioTypeOptions(StremioAddonCatalogSource source) {
+    final allowAdult = ParentalControlService.instance.isAdultUnlocked;
+    final types = source.supportedTypes
+        .where((t) => allowAdult || !ParentalControlService.instance.isAdultLabel(t))
+        .toList();
+    if (types.isEmpty) return const ['movie'];
+    if (types.length == 1) return types;
+    return ['all', ...types];
+  }
+
+  List<StremioAddonCatalogSpec> _stremioCatalogOptions(
+    StremioAddonCatalogSource source,
+    String type,
+  ) {
+    final allowAdult = ParentalControlService.instance.isAdultUnlocked;
+    final allowed = source.catalogs.where((c) {
+      if (!allowAdult &&
+          (ParentalControlService.instance.isAdultLabel(c.name) ||
+              ParentalControlService.instance.isAdultLabel(c.id) ||
+              ParentalControlService.instance.isAdultLabel(c.type))) {
+        return false;
+      }
+      return type == 'all' || c.type == type;
+    });
+    if (type != 'all') {
+      return allowed.toList();
+    }
+    final deduped = <StremioAddonCatalogSpec>[];
+    final seenIds = <String>{};
+    for (final c in allowed) {
+      if (seenIds.add(c.id)) {
+        deduped.add(c);
+      }
+    }
+    return deduped;
+  }
+
+  List<String> _stremioGenreOptions(
+    StremioAddonCatalogSource source,
+    StremioAddonCatalogSpec? catalog,
+    String type,
+  ) {
+    if (catalog == null) return const [];
+    final allowAdult = ParentalControlService.instance.isAdultUnlocked;
+    final matching = source.catalogs.where((c) {
+      if (c.id != catalog.id) return false;
+      if (type != 'all' && c.type != type) return false;
+      if (!allowAdult &&
+          (ParentalControlService.instance.isAdultLabel(c.name) ||
+              ParentalControlService.instance.isAdultLabel(c.id) ||
+              ParentalControlService.instance.isAdultLabel(c.type))) {
+        return false;
+      }
+      return true;
+    });
+    final genres = <String>[];
+    for (final c in matching) {
+      for (final g in c.genres) {
+        if (!allowAdult && ParentalControlService.instance.isAdultLabel(g)) {
+          continue;
+        }
+        if (!genres.contains(g)) {
+          genres.add(g);
+        }
+      }
+    }
+    return genres;
+  }
+
+  void _selectSourceByKey(String key) {
+    if (key == _tmdbDefaultSourceKey) {
+      _selectSource(null);
+      return;
+    }
+    final match = _visibleStremioSources
+        .where((s) => s.manifestUrl == key)
+        .firstOrNull;
+    if (match != null) {
+      _selectSource(match);
+    }
+  }
+
   void _selectSource(StremioAddonCatalogSource? source) {
     if (_selectedStremioSource?.manifestUrl == source?.manifestUrl) return;
     setState(() {
@@ -737,13 +850,16 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
       if (source != null) {
         final types = source.supportedTypes;
         _selectedStremioType = types.isNotEmpty ? types.first : 'movie';
-        final matchingCatalogs = source.catalogs
-            .where((c) => c.type == _selectedStremioType)
-            .toList();
-        _selectedStremioCatalog =
-            matchingCatalogs.isNotEmpty ? matchingCatalogs.first : source.catalogs.first;
+        final matchingCatalogs =
+            _stremioCatalogOptions(source, _selectedStremioType);
+        _selectedStremioCatalog = matchingCatalogs.isNotEmpty
+            ? matchingCatalogs.first
+            : source.catalogs.firstOrNull;
         _selectedStremioGenre = 'All';
         _selectedStremioSort = 'default';
+      } else {
+        _selectedStremioCatalog = null;
+        _selectedStremioGenre = 'All';
       }
     });
     _scheduleQuery(immediate: true);
@@ -752,23 +868,39 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
   void _selectStremioType(String type) {
     final source = _selectedStremioSource;
     if (source == null || _selectedStremioType == type) return;
-    final matching = source.catalogs.where((c) => c.type == type).toList();
+    final matching = _stremioCatalogOptions(source, type);
+    final prevId = _selectedStremioCatalog?.id;
+    final nextCatalog = (prevId != null
+            ? matching.where((c) => c.id == prevId).firstOrNull
+            : null) ??
+        matching.firstOrNull;
+    final nextGenres = _stremioGenreOptions(source, nextCatalog, type);
     setState(() {
       _selectedStremioType = type;
-      _selectedStremioCatalog = matching.isNotEmpty ? matching.first : null;
-      _selectedStremioGenre = 'All';
+      _selectedStremioCatalog = nextCatalog;
+      if (_selectedStremioGenre != 'All' &&
+          !nextGenres.contains(_selectedStremioGenre)) {
+        _selectedStremioGenre = 'All';
+      }
     });
     _scheduleQuery(immediate: true);
   }
 
   void _selectStremioCatalog(StremioAddonCatalogSpec catalog) {
+    final source = _selectedStremioSource;
+    if (source == null) return;
     if (_selectedStremioCatalog?.id == catalog.id &&
         _selectedStremioCatalog?.type == catalog.type) {
       return;
     }
+    final nextGenres =
+        _stremioGenreOptions(source, catalog, _selectedStremioType);
     setState(() {
       _selectedStremioCatalog = catalog;
-      _selectedStremioGenre = 'All';
+      if (_selectedStremioGenre != 'All' &&
+          !nextGenres.contains(_selectedStremioGenre)) {
+        _selectedStremioGenre = 'All';
+      }
     });
     _scheduleQuery(immediate: true);
   }
@@ -944,6 +1076,42 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
         .timeout(const Duration(seconds: 10));
   }
 
+  Future<http.Response> _fetchTmdbWithFallback(
+    http.Client client,
+    String path, {
+    Map<String, String> queryParameters = const {},
+    required String apiKey,
+  }) async {
+    final primaryReq = FloxIptvIngestionService.buildTmdbRequest(
+      path,
+      queryParameters: queryParameters,
+      apiKeyOrToken: apiKey,
+      hostOverride: _useTmdbMirror ? 'api.tmdb.org' : null,
+    );
+    try {
+      final res =
+          await _cancelableGet(client, primaryReq.uri, primaryReq.headers);
+      if (res.statusCode < 500 || _useTmdbMirror) {
+        return res;
+      }
+    } catch (_) {
+      if (_useTmdbMirror) rethrow;
+    }
+
+    final fallbackReq = FloxIptvIngestionService.buildTmdbRequest(
+      path,
+      queryParameters: queryParameters,
+      apiKeyOrToken: apiKey,
+      hostOverride: 'api.tmdb.org',
+    );
+    final res =
+        await _cancelableGet(client, fallbackReq.uri, fallbackReq.headers);
+    if (res.statusCode < 500) {
+      _useTmdbMirror = true;
+    }
+    return res;
+  }
+
   Future<({List<_DiscoverTitleItem> items, int totalPages, int totalResults})>
       _fetchSingleTargetBatch({
     required http.Client client,
@@ -1107,12 +1275,12 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
         final rQp = Map<String, String>.from(qp)
           ..['certification_country'] = entry.$1
           ..['certification'] = entry.$2;
-        final req = FloxIptvIngestionService.buildTmdbRequest(
+        final res = await _fetchTmdbWithFallback(
+          client,
           path,
           queryParameters: rQp,
-          apiKeyOrToken: apiKey,
+          apiKey: apiKey,
         );
-        final res = await _cancelableGet(client, req.uri, req.headers);
         if (res.statusCode != 200) return (const <dynamic>[], 1, 0);
         final decoded =
             await compute(_decodeTmdbPayloadInIsolate, res.bodyBytes);
@@ -1135,12 +1303,12 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
     } else if (!canUseTrendingEndpoint && _selectedMaturity != null && isTv) {
       final targetTier = _selectedMaturity!.tier;
       final tQp = Map<String, String>.from(qp)..['page'] = '$targetPage';
-      final req = FloxIptvIngestionService.buildTmdbRequest(
+      final res = await _fetchTmdbWithFallback(
+        client,
         path,
         queryParameters: tQp,
-        apiKeyOrToken: apiKey,
+        apiKey: apiKey,
       );
-      final res = await _cancelableGet(client, req.uri, req.headers);
       if (!mounted || seq != _activeQueryToken) {
         return (items: const <_DiscoverTitleItem>[], totalPages: 1, totalResults: 0);
       }
@@ -1177,12 +1345,12 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
         seq: seq,
       );
     } else {
-      final req = FloxIptvIngestionService.buildTmdbRequest(
+      var res = await _fetchTmdbWithFallback(
+        client,
         path,
         queryParameters: qp,
-        apiKeyOrToken: apiKey,
+        apiKey: apiKey,
       );
-      var res = await _cancelableGet(client, req.uri, req.headers);
       if (!mounted || seq != _activeQueryToken) {
         return (items: const <_DiscoverTitleItem>[], totalPages: 1, totalResults: 0);
       }
@@ -1221,12 +1389,12 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
           shouldRetry = true;
         }
         if (shouldRetry) {
-          final fbReq = FloxIptvIngestionService.buildTmdbRequest(
+          res = await _fetchTmdbWithFallback(
+            client,
             path,
             queryParameters: fallbackQp,
-            apiKeyOrToken: apiKey,
+            apiKey: apiKey,
           );
-          res = await _cancelableGet(client, fbReq.uri, fbReq.headers);
           if (!mounted || seq != _activeQueryToken) {
             return (
               items: const <_DiscoverTitleItem>[],
@@ -1266,10 +1434,10 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
 
     if (_selectedStremioSource != null) {
       final source = _selectedStremioSource!;
+      final allowAdult = ParentalControlService.instance.isAdultUnlocked;
+      final catalogOptions = _stremioCatalogOptions(source, _selectedStremioType);
       final catalog = _selectedStremioCatalog ??
-          source.catalogs
-              .where((c) => c.type == _selectedStremioType)
-              .firstOrNull ??
+          catalogOptions.firstOrNull ??
           source.catalogs.first;
       setState(() {
         if (append) {
@@ -1281,24 +1449,63 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
         }
       });
       try {
-        final skip = append ? _results.length : 0;
         final genreParam = _selectedStremioGenre == 'All'
-            ? (catalog.genreRequired && catalog.genres.isNotEmpty
-                ? catalog.genres.first
-                : null)
+            ? null
             : _selectedStremioGenre;
-        final metas = await StremioAddonsCatalogService.fetchCatalogItems(
-          source: source,
-          catalog: catalog,
-          genre: genreParam,
-          skip: skip,
-          client: client,
+        final targetCatalogs = _selectedStremioType == 'all'
+            ? source.catalogs.where((c) {
+                if (c.id != catalog.id) return false;
+                if (!allowAdult &&
+                    (ParentalControlService.instance.isAdultLabel(c.name) ||
+                        ParentalControlService.instance.isAdultLabel(c.id) ||
+                        ParentalControlService.instance.isAdultLabel(c.type))) {
+                  return false;
+                }
+                return true;
+              }).toList()
+            : <StremioAddonCatalogSpec>[catalog];
+        final effectiveCatalogs = targetCatalogs.isNotEmpty
+            ? targetCatalogs
+            : <StremioAddonCatalogSpec>[catalog];
+        final skip = append
+            ? (_results.length ~/ math.max(1, effectiveCatalogs.length))
+            : 0;
+        final batches = await Future.wait(
+          effectiveCatalogs.map(
+            (cat) => StremioAddonsCatalogService.fetchCatalogItems(
+              source: source,
+              catalog: cat,
+              genre: genreParam,
+              skip: skip,
+              client: client,
+            ),
+          ),
         );
         if (!mounted || seq != _activeQueryToken) return;
 
-        var parsed = metas.map((m) {
+        // Interleave results cleanly across types when Type == 'all'
+        final metas = <StremioCatalogMetaItem>[];
+        var maxLen = 0;
+        for (final b in batches) {
+          if (b.length > maxLen) maxLen = b.length;
+        }
+        for (var i = 0; i < maxLen; i++) {
+          for (final b in batches) {
+            if (i < b.length) metas.add(b[i]);
+          }
+        }
+
+        var parsed = metas
+            .where((m) =>
+                allowAdult ||
+                (!m.adult &&
+                    !ParentalControlService.instance.isAdultLabel(m.name) &&
+                    !m.genres.any(
+                        ParentalControlService.instance.isAdultLabel)))
+            .map((m) {
           return _DiscoverTitleItem(
             tmdbId: m.tmdbId,
+            imdbId: m.imdbId,
             mediaType: m.mediaType,
             canonicalTitle: m.name,
             originalTitle: m.name,
@@ -1325,14 +1532,28 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
 
         final combined = append ? [..._results, ...parsed] : parsed;
         final deduped = <_DiscoverTitleItem>[];
-        final seenIds = <String>{};
+        final seenKeys = <String>{};
+        final imdbRx = RegExp(r'^tt\d+$', caseSensitive: false);
         for (final item in combined) {
-          if (seenIds.add('${item.mediaType}:${item.tmdbId}')) {
-            deduped.add(item);
+          final imdbKey = imdbRx.hasMatch(item.imdbId.trim())
+              ? 'imdb:${item.imdbId.trim().toLowerCase()}'
+              : (imdbRx.hasMatch(item.tmdbId.trim())
+                  ? 'imdb:${item.tmdbId.trim().toLowerCase()}'
+                  : '');
+          final titleYearKey =
+              'ty:${item.canonicalTitle.toLowerCase().trim()}|${item.releaseYear}';
+          final idKey = '${item.mediaType}:${item.tmdbId}';
+          if (imdbKey.isNotEmpty) {
+            if (!seenKeys.add(imdbKey)) continue;
+            seenKeys.add(titleYearKey);
+          } else {
+            if (!seenKeys.add(titleYearKey) || !seenKeys.add(idKey)) continue;
           }
+          deduped.add(item);
         }
 
-        final canPaginate = catalog.supportsSkip && metas.isNotEmpty;
+        final canPaginate =
+            effectiveCatalogs.any((c) => c.supportsSkip) && metas.isNotEmpty;
         setState(() {
           _results = deduped;
           _currentPage = page;
@@ -1664,12 +1885,12 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
       final batch = toResolve.skip(i).take(6);
       await Future.wait(batch.map((item) async {
         try {
-          final req = FloxIptvIngestionService.buildTmdbRequest(
+          final res = await _fetchTmdbWithFallback(
+            client,
             '/3/tv/${item.tmdbId}/content_ratings',
             queryParameters: const {},
-            apiKeyOrToken: apiKey,
+            apiKey: apiKey,
           );
-          final res = await _cancelableGet(client, req.uri, req.headers);
           if (res.statusCode != 200) {
             _tvCertCache[item.tmdbId] = _MaturityTier.unrated;
             return;
@@ -1929,432 +2150,446 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        // Row 1: Menu clearance + Discover title + single-line boxed filter dropdowns
+                        // Row 1: Menu + Welcome clearance header, followed by wrapping filter pills
                         RepaintBoundary(
-                          child: FocusTraversalGroup(
-                            policy: OrderedTraversalPolicy(),
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.center,
-                              children: [
-                                const SizedBox(width: 118),
-                                const Text(
-                                  'Discover',
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontSize: FloxTypography.screenTitleSize,
-                                    fontWeight: FontWeight.w900,
-                                  ),
-                                ),
-                                if (_isLoading) ...[
-                                  const SizedBox(width: 10),
-                                  const SizedBox(
-                                    width: 15,
-                                    height: 15,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      color: _accentCyan,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.center,
+                                children: [
+                                  const SizedBox(width: 118),
+                                  const Text(
+                                    'Discover',
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontSize: FloxTypography.screenTitleSize,
+                                      fontWeight: FontWeight.w900,
                                     ),
                                   ),
+                                  if (_isLoading) ...[
+                                    const SizedBox(width: 10),
+                                    const SizedBox(
+                                      width: 15,
+                                      height: 15,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: _accentCyan,
+                                      ),
+                                    ),
+                                  ],
+                                  const Spacer(),
+                                  // Reserve top-right clearance for HomeScreen's Welcome greeting overlay
+                                  const SizedBox(width: 220),
                                 ],
-                                const SizedBox(width: 14),
-                                Expanded(
-                                  child: SingleChildScrollView(
-                                    scrollDirection: Axis.horizontal,
-                                    clipBehavior: Clip.none,
-                                    padding:
-                                        const EdgeInsets.symmetric(vertical: 2),
-                                    child: Row(
-                                      children: [
-                                        _DiscoverDropdownPill<
-                                            StremioAddonCatalogSource?>(
-                                          focusNode: _firstFilterNode,
-                                          autofocus: true,
-                                          onFocusGained: _scrollToTopIfNeeded,
-                                          icon: _isStremioMode
-                                              ? Icons.extension_rounded
-                                              : Icons.movie_filter_rounded,
-                                          label: 'Source',
-                                          valueLabel:
-                                              _selectedStremioSource?.addonName ??
-                                                  'TMDB',
-                                          active: _isStremioMode,
-                                          options: [
-                                            const _DiscoverDropdownOption<
-                                                StremioAddonCatalogSource?>(
-                                              value: null,
-                                              label: 'TMDB (Default)',
-                                            ),
-                                            for (final src in _stremioSources)
-                                              _DiscoverDropdownOption<
-                                                  StremioAddonCatalogSource?>(
-                                                value: src,
-                                                label: src.addonName,
-                                              ),
-                                          ],
-                                          currentValue: _selectedStremioSource,
-                                          equals: (a, b) =>
-                                              a?.manifestUrl == b?.manifestUrl,
-                                          onSelected: _selectSource,
+                              ),
+                              const SizedBox(height: 10),
+                              FocusTraversalGroup(
+                                policy: OrderedTraversalPolicy(),
+                                child: Wrap(
+                                  spacing: 8,
+                                  runSpacing: 8,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    _DiscoverDropdownPill<String>(
+                                      focusNode: _firstFilterNode,
+                                      autofocus: true,
+                                      onFocusGained: _scrollToTopIfNeeded,
+                                      icon: _isStremioMode
+                                          ? Icons.extension_rounded
+                                          : Icons.movie_filter_rounded,
+                                      label: 'Source',
+                                      valueLabel:
+                                          _selectedStremioSource?.addonName ??
+                                              'TMDB (Default)',
+                                      active: _isStremioMode,
+                                      options: [
+                                        const _DiscoverDropdownOption<String>(
+                                          value: _tmdbDefaultSourceKey,
+                                          label: 'TMDB (Default)',
                                         ),
-                                        const SizedBox(width: 8),
-                                        if (_isStremioMode) ...[
-                                          _DiscoverDropdownPill<String>(
-                                            onFocusGained: _scrollToTopIfNeeded,
-                                            icon: Icons.category_rounded,
-                                            label: 'Type',
-                                            valueLabel: _selectedStremioType
-                                                    .isNotEmpty
-                                                ? '${_selectedStremioType[0].toUpperCase()}${_selectedStremioType.substring(1)}'
-                                                : 'All',
-                                            active: true,
-                                            options: [
-                                              for (final t
-                                                  in _selectedStremioSource!
-                                                      .supportedTypes)
-                                                _DiscoverDropdownOption<String>(
-                                                  value: t,
-                                                  label:
-                                                      '${t[0].toUpperCase()}${t.substring(1)}',
-                                                ),
-                                            ],
-                                            currentValue: _selectedStremioType,
-                                            equals: (a, b) => a == b,
-                                            onSelected: _selectStremioType,
+                                        for (final src in _visibleStremioSources)
+                                          _DiscoverDropdownOption<String>(
+                                            value: src.manifestUrl,
+                                            label: src.addonName,
                                           ),
-                                          const SizedBox(width: 8),
-                                          _DiscoverDropdownPill<
+                                      ],
+                                      currentValue:
+                                          _selectedStremioSource?.manifestUrl ??
+                                              _tmdbDefaultSourceKey,
+                                      equals: (a, b) => a == b,
+                                      onSelected: _selectSourceByKey,
+                                    ),
+                                    if (_isStremioMode) ...[
+                                      _DiscoverDropdownPill<String>(
+                                        onFocusGained: _scrollToTopIfNeeded,
+                                        icon: Icons.category_rounded,
+                                        label: 'Type',
+                                        valueLabel: _selectedStremioType == 'all'
+                                            ? 'All'
+                                            : (_selectedStremioType.isNotEmpty
+                                                ? '${_selectedStremioType[0].toUpperCase()}${_selectedStremioType.substring(1)}'
+                                                : 'All'),
+                                        active: _selectedStremioType != 'all',
+                                        options: [
+                                          for (final t in _stremioTypeOptions(
+                                              _selectedStremioSource!))
+                                            _DiscoverDropdownOption<String>(
+                                              value: t,
+                                              label: t == 'all'
+                                                  ? 'All'
+                                                  : '${t[0].toUpperCase()}${t.substring(1)}',
+                                            ),
+                                        ],
+                                        currentValue: _selectedStremioType,
+                                        equals: (a, b) => a == b,
+                                        onSelected: _selectStremioType,
+                                      ),
+                                      Builder(
+                                        builder: (context) {
+                                          final catalogOpts =
+                                              _stremioCatalogOptions(
+                                            _selectedStremioSource!,
+                                            _selectedStremioType,
+                                          );
+                                          if (catalogOpts.isEmpty) {
+                                            return const SizedBox.shrink();
+                                          }
+                                          final activeCatalog =
+                                              (_selectedStremioCatalog != null &&
+                                                      catalogOpts.any((c) =>
+                                                          c.id ==
+                                                          _selectedStremioCatalog!
+                                                              .id))
+                                                  ? _selectedStremioCatalog!
+                                                  : catalogOpts.first;
+                                          return _DiscoverDropdownPill<
                                               StremioAddonCatalogSpec>(
                                             onFocusGained: _scrollToTopIfNeeded,
                                             icon: Icons.view_list_rounded,
                                             label: 'Catalog',
-                                            valueLabel:
-                                                _selectedStremioCatalog?.name ??
-                                                    'Catalog',
+                                            valueLabel: activeCatalog.name,
                                             active: true,
                                             options: [
-                                              for (final c
-                                                  in _selectedStremioSource!
-                                                      .catalogs
-                                                      .where((c) =>
-                                                          c.type ==
-                                                          _selectedStremioType))
+                                              for (final c in catalogOpts)
                                                 _DiscoverDropdownOption<
                                                     StremioAddonCatalogSpec>(
                                                   value: c,
                                                   label: c.name,
                                                 ),
                                             ],
-                                            currentValue:
-                                                _selectedStremioCatalog ??
-                                                    _selectedStremioSource!
-                                                        .catalogs.first,
+                                            currentValue: activeCatalog,
                                             equals: (a, b) =>
                                                 a.id == b.id && a.type == b.type,
                                             onSelected: _selectStremioCatalog,
-                                          ),
-                                          if ((_selectedStremioCatalog
-                                                      ?.genres.isNotEmpty ??
-                                                  false)) ...[
-                                            const SizedBox(width: 8),
-                                            _DiscoverDropdownPill<String>(
-                                              onFocusGained:
-                                                  _scrollToTopIfNeeded,
-                                              label: 'Genre',
-                                              valueLabel: _selectedStremioGenre,
-                                              active:
-                                                  _selectedStremioGenre != 'All',
-                                              options: [
-                                                if (!(_selectedStremioCatalog
-                                                        ?.genreRequired ??
-                                                    false))
-                                                  const _DiscoverDropdownOption<
-                                                      String>(
-                                                    value: 'All',
-                                                    label: 'All',
-                                                  ),
-                                                for (final g
-                                                    in _selectedStremioCatalog!
-                                                        .genres)
-                                                  _DiscoverDropdownOption<
-                                                      String>(
-                                                    value: g,
-                                                    label: g,
-                                                  ),
-                                              ],
-                                              currentValue:
-                                                  _selectedStremioGenre,
-                                              equals: (a, b) => a == b,
-                                              onSelected: (g) {
-                                                setState(() =>
-                                                    _selectedStremioGenre = g);
-                                                _scheduleQuery(immediate: true);
-                                              },
-                                            ),
-                                          ],
-                                          const SizedBox(width: 8),
-                                          _DiscoverDropdownPill<String>(
+                                          );
+                                        },
+                                      ),
+                                      Builder(
+                                        builder: (context) {
+                                          final genreOpts =
+                                              _stremioGenreOptions(
+                                            _selectedStremioSource!,
+                                            _selectedStremioCatalog,
+                                            _selectedStremioType,
+                                          );
+                                          if (genreOpts.isEmpty) {
+                                            return const SizedBox.shrink();
+                                          }
+                                          return _DiscoverDropdownPill<String>(
                                             onFocusGained: _scrollToTopIfNeeded,
-                                            label: 'Sort',
-                                            valueLabel: switch (
-                                                _selectedStremioSort) {
-                                              'rating_desc' => 'Rating High→Low',
-                                              'rating_asc' => 'Rating Low→High',
-                                              _ => 'Default',
-                                            },
+                                            label: 'Genre',
+                                            valueLabel: _selectedStremioGenre,
                                             active:
-                                                _selectedStremioSort != 'default',
-                                            options: const [
-                                              _DiscoverDropdownOption(
-                                                  value: 'default',
-                                                  label: 'Default'),
-                                              _DiscoverDropdownOption(
-                                                  value: 'rating_desc',
-                                                  label: 'Rating High → Low'),
-                                              _DiscoverDropdownOption(
-                                                  value: 'rating_asc',
-                                                  label: 'Rating Low → High'),
+                                                _selectedStremioGenre != 'All',
+                                            options: [
+                                              const _DiscoverDropdownOption<
+                                                  String>(
+                                                value: 'All',
+                                                label: 'All',
+                                              ),
+                                              for (final g in genreOpts)
+                                                _DiscoverDropdownOption<String>(
+                                                  value: g,
+                                                  label: g,
+                                                ),
                                             ],
-                                            currentValue: _selectedStremioSort,
+                                            currentValue: _selectedStremioGenre,
                                             equals: (a, b) => a == b,
-                                            onSelected: (s) {
+                                            onSelected: (g) {
                                               setState(() =>
-                                                  _selectedStremioSort = s);
+                                                  _selectedStremioGenre = g);
                                               _scheduleQuery(immediate: true);
                                             },
-                                          ),
-                                        ] else ...[
-                                        _DiscoverDropdownPill<
-                                            FloxMediaCategory>(
-                                          onFocusGained: _scrollToTopIfNeeded,
-                                          icon: switch (_selectedCategory) {
-                                            FloxMediaCategory.all =>
-                                              Icons.apps_rounded,
-                                            FloxMediaCategory.movies =>
-                                              Icons.movie_rounded,
-                                            FloxMediaCategory.series =>
-                                              Icons.tv_rounded,
-                                            FloxMediaCategory.soap =>
-                                              Icons.auto_stories_rounded,
-                                            FloxMediaCategory.shows =>
-                                              Icons.live_tv_rounded,
-                                          },
-                                          label: 'Type',
-                                          valueLabel: _selectedCategory.label,
-                                          active: _selectedCategory !=
-                                              FloxMediaCategory.all,
-                                          options: const [
-                                            _DiscoverDropdownOption(
-                                              value: FloxMediaCategory.all,
-                                              label: 'All',
-                                            ),
-                                            _DiscoverDropdownOption(
-                                              value: FloxMediaCategory.movies,
-                                              label: 'Movies',
-                                            ),
-                                            _DiscoverDropdownOption(
-                                              value: FloxMediaCategory.series,
-                                              label: 'Series',
-                                            ),
-                                            _DiscoverDropdownOption(
-                                              value: FloxMediaCategory.soap,
-                                              label: 'Soap',
-                                            ),
-                                            _DiscoverDropdownOption(
-                                              value: FloxMediaCategory.shows,
-                                              label: 'Shows',
-                                            ),
-                                          ],
-                                          currentValue: _selectedCategory,
-                                          equals: (a, b) => a == b,
-                                          onSelected: _selectCategory,
-                                        ),
-                                        const SizedBox(width: 8),
-                                        _DiscoverDropdownPill<FloxGenreOption>(
-                                          onFocusGained: _scrollToTopIfNeeded,
-                                          label: 'Genre',
-                                          valueLabel: _selectedGenre.label,
-                                          active: _selectedGenre.id != 'all',
-                                          options: [
-                                            for (final g
-                                                in _genreOptions.where((g) =>
-                                                    ParentalControlService
-                                                        .instance
-                                                        .isAdultUnlocked ||
-                                                    (!g.includeAdult &&
-                                                        !ParentalControlService
-                                                            .instance
-                                                            .isAdultLabel(
-                                                                g.label))))
-                                              _DiscoverDropdownOption(
-                                                value: g,
-                                                label: g.label,
-                                              ),
-                                          ],
-                                          currentValue: _selectedGenre,
-                                          equals: (a, b) => a.id == b.id,
-                                          onSelected: _selectGenre,
-                                        ),
-                                        const SizedBox(width: 8),
-                                        _DiscoverDropdownPill<
-                                            FloxStreamingServiceSpec?>(
-                                          onFocusGained: _scrollToTopIfNeeded,
-                                          label: 'OTT',
-                                          valueLabel:
-                                              _selectedProvider?.name ??
-                                                  'All Providers',
-                                          active: _selectedProvider != null,
-                                          options: [
-                                            const _DiscoverDropdownOption(
-                                              value: null,
-                                              label: 'All Providers',
-                                            ),
-                                            for (final svc in _ottProviders)
-                                              _DiscoverDropdownOption(
-                                                value: svc,
-                                                label: svc.name,
-                                              ),
-                                          ],
-                                          currentValue: _selectedProvider,
-                                          equals: (a, b) => a?.id == b?.id,
-                                          onSelected: _selectProvider,
-                                        ),
-                                        const SizedBox(width: 8),
-                                        _DiscoverDropdownPill<
-                                            _DiscoverLanguageOption>(
-                                          onFocusGained: _scrollToTopIfNeeded,
-                                          label: 'Lang',
-                                          valueLabel: _selectedLanguage.label,
-                                          active:
-                                              _selectedLanguage.code != 'all',
-                                          options: [
-                                            for (final lang in _languageOptions)
-                                              _DiscoverDropdownOption(
-                                                value: lang,
-                                                label: lang.label,
-                                              ),
-                                          ],
-                                          currentValue: _selectedLanguage,
-                                          equals: (a, b) => a.code == b.code,
-                                          onSelected: _selectLanguage,
-                                        ),
-                                        const SizedBox(width: 8),
-                                        _DiscoverDropdownPill<
-                                            _DiscoverYearOption>(
-                                          onFocusGained: _scrollToTopIfNeeded,
-                                          label: 'Year',
-                                          valueLabel: _selectedYear.label,
-                                          active: _selectedYear.id != 'all',
-                                          options: [
-                                            for (final yr in _yearOptions)
-                                              _DiscoverDropdownOption(
-                                                value: yr,
-                                                label: yr.label,
-                                              ),
-                                          ],
-                                          currentValue: _selectedYear,
-                                          equals: (a, b) => a.id == b.id,
-                                          onSelected: _selectYear,
-                                        ),
-                                        const SizedBox(width: 8),
-                                        _DiscoverDropdownPill<
-                                            _DiscoverScoreOption>(
-                                          onFocusGained: _scrollToTopIfNeeded,
-                                          label: 'Score',
-                                          valueLabel: _selectedScore.label,
-                                          active: _selectedScore.id != 'all',
-                                          options: [
-                                            for (final s in _scoreOptions)
-                                              _DiscoverDropdownOption(
-                                                value: s,
-                                                label: s.label,
-                                              ),
-                                          ],
-                                          currentValue: _selectedScore,
-                                          equals: (a, b) => a.id == b.id,
-                                          onSelected: (s) {
-                                            if (s.id == 'all') {
-                                              setState(() => _selectedScore =
-                                                  _scoreOptions.first);
-                                              _scheduleQuery();
-                                            } else {
-                                              _selectScore(s);
-                                            }
-                                          },
-                                        ),
-                                        const SizedBox(width: 8),
-                                        _DiscoverDropdownPill<
-                                            _DiscoverMaturityOption?>(
-                                          onFocusGained: _scrollToTopIfNeeded,
-                                          label: 'Maturity',
-                                          valueLabel:
-                                              _selectedMaturity?.label ?? 'All',
-                                          active: _selectedMaturity != null,
-                                          options: [
-                                            const _DiscoverDropdownOption(
-                                              value: null,
-                                              label: 'All',
-                                            ),
-                                            for (final m in _maturityOptions
-                                                .where((m) =>
-                                                    ParentalControlService
-                                                        .instance
-                                                        .isAdultUnlocked ||
-                                                    (!m.includeAdult &&
-                                                        !ParentalControlService
-                                                            .instance
-                                                            .isAdultLabel(
-                                                                m.label))))
-                                              _DiscoverDropdownOption(
-                                                value: m,
-                                                label: m.label,
-                                              ),
-                                          ],
-                                          currentValue: _selectedMaturity,
-                                          equals: (a, b) => a?.id == b?.id,
-                                          onSelected: (m) {
-                                            setState(
-                                                () => _selectedMaturity = m);
-                                            _scheduleQuery();
-                                          },
-                                        ),
-                                        const SizedBox(width: 8),
-                                        _DiscoverFilterPill(
-                                          onFocusGained: _scrollToTopIfNeeded,
-                                          icon: Icons.public_rounded,
-                                          label: _selectedCountry.code == 'ALL'
-                                              ? 'Country: All'
-                                              : 'Country: ${_selectedCountry.name}',
-                                          selected:
-                                              _selectedCountry.code != 'ALL',
-                                          compact: true,
-                                          onTap: _openCountryPickerDialog,
-                                        ),
-                                        const SizedBox(width: 8),
-                                        _DiscoverDropdownPill<
-                                            _DiscoverSortOption>(
-                                          onFocusGained: _scrollToTopIfNeeded,
-                                          label: 'Sort',
-                                          valueLabel: _selectedSort.label,
-                                          active:
-                                              _selectedSort.id != 'popularity',
-                                          options: [
-                                            for (final sort in _sortOptions)
-                                              _DiscoverDropdownOption(
-                                                value: sort,
-                                                label: sort.label,
-                                              ),
-                                          ],
-                                          currentValue: _selectedSort,
-                                          equals: (a, b) => a.id == b.id,
-                                          onSelected: _selectSort,
-                                        ),
+                                          );
+                                        },
+                                      ),
+                                      _DiscoverDropdownPill<String>(
+                                        onFocusGained: _scrollToTopIfNeeded,
+                                        label: 'Sort',
+                                        valueLabel:
+                                            switch (_selectedStremioSort) {
+                                          'rating_desc' => 'Rating High→Low',
+                                          'rating_asc' => 'Rating Low→High',
+                                          _ => 'Default',
+                                        },
+                                        active:
+                                            _selectedStremioSort != 'default',
+                                        options: const [
+                                          _DiscoverDropdownOption(
+                                              value: 'default',
+                                              label: 'Default'),
+                                          _DiscoverDropdownOption(
+                                              value: 'rating_desc',
+                                              label: 'Rating High → Low'),
+                                          _DiscoverDropdownOption(
+                                              value: 'rating_asc',
+                                              label: 'Rating Low → High'),
                                         ],
-                                      ],
-                                    ),
-                                  ),
+                                        currentValue: _selectedStremioSort,
+                                        equals: (a, b) => a == b,
+                                        onSelected: (s) {
+                                          setState(
+                                              () => _selectedStremioSort = s);
+                                          _scheduleQuery(immediate: true);
+                                        },
+                                      ),
+                                    ] else ...[
+                                      _DiscoverDropdownPill<FloxMediaCategory>(
+                                        onFocusGained: _scrollToTopIfNeeded,
+                                        icon: switch (_selectedCategory) {
+                                          FloxMediaCategory.all =>
+                                            Icons.apps_rounded,
+                                          FloxMediaCategory.movies =>
+                                            Icons.movie_rounded,
+                                          FloxMediaCategory.series =>
+                                            Icons.tv_rounded,
+                                          FloxMediaCategory.soap =>
+                                            Icons.auto_stories_rounded,
+                                          FloxMediaCategory.shows =>
+                                            Icons.live_tv_rounded,
+                                        },
+                                        label: 'Type',
+                                        valueLabel: _selectedCategory.label,
+                                        active: _selectedCategory !=
+                                            FloxMediaCategory.all,
+                                        options: const [
+                                          _DiscoverDropdownOption(
+                                            value: FloxMediaCategory.all,
+                                            label: 'All',
+                                          ),
+                                          _DiscoverDropdownOption(
+                                            value: FloxMediaCategory.movies,
+                                            label: 'Movies',
+                                          ),
+                                          _DiscoverDropdownOption(
+                                            value: FloxMediaCategory.series,
+                                            label: 'Series',
+                                          ),
+                                          _DiscoverDropdownOption(
+                                            value: FloxMediaCategory.soap,
+                                            label: 'Soap',
+                                          ),
+                                          _DiscoverDropdownOption(
+                                            value: FloxMediaCategory.shows,
+                                            label: 'Shows',
+                                          ),
+                                        ],
+                                        currentValue: _selectedCategory,
+                                        equals: (a, b) => a == b,
+                                        onSelected: _selectCategory,
+                                      ),
+                                      _DiscoverDropdownPill<FloxGenreOption>(
+                                        onFocusGained: _scrollToTopIfNeeded,
+                                        label: 'Genre',
+                                        valueLabel: _selectedGenre.label,
+                                        active: _selectedGenre.id != 'all',
+                                        options: [
+                                          for (final g in _genreOptions.where(
+                                              (g) =>
+                                                  ParentalControlService
+                                                      .instance
+                                                      .isAdultUnlocked ||
+                                                  (!g.includeAdult &&
+                                                      !ParentalControlService
+                                                          .instance
+                                                          .isAdultLabel(
+                                                              g.label))))
+                                            _DiscoverDropdownOption(
+                                              value: g,
+                                              label: g.label,
+                                            ),
+                                        ],
+                                        currentValue: _selectedGenre,
+                                        equals: (a, b) => a.id == b.id,
+                                        onSelected: _selectGenre,
+                                      ),
+                                      _DiscoverDropdownPill<String>(
+                                        onFocusGained: _scrollToTopIfNeeded,
+                                        label: 'OTT',
+                                        valueLabel: _selectedProvider?.name ??
+                                            'All Providers',
+                                        active: _selectedProvider != null,
+                                        options: [
+                                          const _DiscoverDropdownOption<String>(
+                                            value: _allProvidersKey,
+                                            label: 'All Providers',
+                                          ),
+                                          for (final svc in _ottProviders)
+                                            _DiscoverDropdownOption<String>(
+                                              value: svc.id,
+                                              label: svc.name,
+                                            ),
+                                        ],
+                                        currentValue: _selectedProvider?.id ??
+                                            _allProvidersKey,
+                                        equals: (a, b) => a == b,
+                                        onSelected: (id) {
+                                          if (id == _allProvidersKey) {
+                                            _selectProvider(null);
+                                          } else {
+                                            final svc = _ottProviders
+                                                .where((s) => s.id == id)
+                                                .firstOrNull;
+                                            if (svc != null) {
+                                              _selectProvider(svc);
+                                            }
+                                          }
+                                        },
+                                      ),
+                                      _DiscoverDropdownPill<
+                                          _DiscoverLanguageOption>(
+                                        onFocusGained: _scrollToTopIfNeeded,
+                                        label: 'Lang',
+                                        valueLabel: _selectedLanguage.label,
+                                        active: _selectedLanguage.code != 'all',
+                                        options: [
+                                          for (final lang in _languageOptions)
+                                            _DiscoverDropdownOption(
+                                              value: lang,
+                                              label: lang.label,
+                                            ),
+                                        ],
+                                        currentValue: _selectedLanguage,
+                                        equals: (a, b) => a.code == b.code,
+                                        onSelected: _selectLanguage,
+                                      ),
+                                      _DiscoverDropdownPill<
+                                          _DiscoverYearOption>(
+                                        onFocusGained: _scrollToTopIfNeeded,
+                                        label: 'Year',
+                                        valueLabel: _selectedYear.label,
+                                        active: _selectedYear.id != 'all',
+                                        options: [
+                                          for (final yr in _yearOptions)
+                                            _DiscoverDropdownOption(
+                                              value: yr,
+                                              label: yr.label,
+                                            ),
+                                        ],
+                                        currentValue: _selectedYear,
+                                        equals: (a, b) => a.id == b.id,
+                                        onSelected: _selectYear,
+                                      ),
+                                      _DiscoverDropdownPill<
+                                          _DiscoverScoreOption>(
+                                        onFocusGained: _scrollToTopIfNeeded,
+                                        label: 'Score',
+                                        valueLabel: _selectedScore.label,
+                                        active: _selectedScore.id != 'all',
+                                        options: [
+                                          for (final s in _scoreOptions)
+                                            _DiscoverDropdownOption(
+                                              value: s,
+                                              label: s.label,
+                                            ),
+                                        ],
+                                        currentValue: _selectedScore,
+                                        equals: (a, b) => a.id == b.id,
+                                        onSelected: (s) {
+                                          if (s.id == 'all') {
+                                            setState(() => _selectedScore =
+                                                _scoreOptions.first);
+                                            _scheduleQuery();
+                                          } else {
+                                            _selectScore(s);
+                                          }
+                                        },
+                                      ),
+                                      _DiscoverDropdownPill<String>(
+                                        onFocusGained: _scrollToTopIfNeeded,
+                                        label: 'Maturity',
+                                        valueLabel: _selectedMaturity?.label ??
+                                            'All',
+                                        active: _selectedMaturity != null,
+                                        options: [
+                                          const _DiscoverDropdownOption<String>(
+                                            value: _allMaturityKey,
+                                            label: 'All',
+                                          ),
+                                          for (final m in _maturityOptions
+                                              .where((m) =>
+                                                  ParentalControlService
+                                                      .instance
+                                                      .isAdultUnlocked ||
+                                                  (!m.includeAdult &&
+                                                      !ParentalControlService
+                                                          .instance
+                                                          .isAdultLabel(
+                                                              m.label))))
+                                            _DiscoverDropdownOption<String>(
+                                              value: m.id,
+                                              label: m.label,
+                                            ),
+                                        ],
+                                        currentValue: _selectedMaturity?.id ??
+                                            _allMaturityKey,
+                                        equals: (a, b) => a == b,
+                                        onSelected: (id) {
+                                          final picked = id == _allMaturityKey
+                                              ? null
+                                              : _maturityOptions
+                                                  .where((m) => m.id == id)
+                                                  .firstOrNull;
+                                          setState(
+                                              () => _selectedMaturity = picked);
+                                          _scheduleQuery();
+                                        },
+                                      ),
+                                      _DiscoverFilterPill(
+                                        onFocusGained: _scrollToTopIfNeeded,
+                                        icon: Icons.public_rounded,
+                                        label: _selectedCountry.code == 'ALL'
+                                            ? 'Country: All'
+                                            : 'Country: ${_selectedCountry.name}',
+                                        selected:
+                                            _selectedCountry.code != 'ALL',
+                                        compact: true,
+                                        onTap: _openCountryPickerDialog,
+                                      ),
+                                      _DiscoverDropdownPill<
+                                          _DiscoverSortOption>(
+                                        onFocusGained: _scrollToTopIfNeeded,
+                                        label: 'Sort',
+                                        valueLabel: _selectedSort.label,
+                                        active:
+                                            _selectedSort.id != 'popularity',
+                                        options: [
+                                          for (final sort in _sortOptions)
+                                            _DiscoverDropdownOption(
+                                              value: sort,
+                                              label: sort.label,
+                                            ),
+                                        ],
+                                        currentValue: _selectedSort,
+                                        equals: (a, b) => a.id == b.id,
+                                        onSelected: _selectSort,
+                                      ),
+                                    ],
+                                  ],
                                 ),
-                              ],
-                            ),
+                              ),
+                            ],
                           ),
                         ),
                         const SizedBox(height: 8),
@@ -2946,6 +3181,7 @@ class _DiscoverPosterCardState extends State<_DiscoverPosterCard> {
                         FloxPosterArtwork(
                           primaryUrl: img,
                           fallbackBackdropUrl: item.backdropUrl,
+                          imdbId: item.imdbId,
                           title: item.canonicalTitle,
                           cacheWidth: widget.posterCacheWidth,
                         ),
@@ -3223,6 +3459,7 @@ class _DiscoverUnifiedDetailModalState
                         child: FloxPosterArtwork(
                           primaryUrl: item.posterUrl,
                           fallbackBackdropUrl: item.backdropUrl,
+                          imdbId: item.imdbId,
                           title: item.canonicalTitle,
                           cacheWidth: 240,
                           showTitleInFallback: false,

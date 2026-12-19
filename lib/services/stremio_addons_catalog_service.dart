@@ -855,7 +855,9 @@ class StremioAddonsCatalogService {
       final name = (raw['name'] ?? id).toString().trim();
       if (id.isEmpty || type.isEmpty) continue;
       if (!allowAdult &&
-          (ParentalControlService.instance.isAdultLabel(name) ||
+          (raw['adult'] == true ||
+              raw['nsfw'] == true ||
+              ParentalControlService.instance.isAdultLabel(name) ||
               ParentalControlService.instance.isAdultLabel(id) ||
               ParentalControlService.instance.isAdultLabel(type))) {
         continue;
@@ -924,10 +926,17 @@ class StremioAddonsCatalogService {
     if (forceRefresh) {
       _manifestSourceCache.clear();
     }
+    final allowAdult = ParentalControlService.instance.isAdultUnlocked;
     final candidates = <FloxExtensionItem>[
       ...AddonsRegistry.sharedStremioAddons,
       ...AddonsRegistry.sharedTorrentEngines,
-    ].where((a) => a.isInstalled && a.isEnabled && a.url.trim().isNotEmpty);
+    ].where((a) =>
+        a.isInstalled &&
+        a.isEnabled &&
+        a.url.trim().isNotEmpty &&
+        (allowAdult ||
+            (!ParentalControlService.instance.isAdultLabel(a.name) &&
+                !ParentalControlService.instance.isAdultLabel(a.id))));
 
     final seenUrls = <String>{};
     final uniqueAddons = <FloxExtensionItem>[];
@@ -940,8 +949,9 @@ class StremioAddonsCatalogService {
 
     final results = await Future.wait(uniqueAddons.map((addon) async {
       final manifestUrl = normalizeStremioManifestUrl(addon.url);
-      if (!forceRefresh && _manifestSourceCache.containsKey(manifestUrl)) {
-        return _manifestSourceCache[manifestUrl];
+      final cacheKey = '${allowAdult ? '1' : '0'}|$manifestUrl';
+      if (!forceRefresh && _manifestSourceCache.containsKey(cacheKey)) {
+        return _manifestSourceCache[cacheKey];
       }
       try {
         final res = await _fetchStremioJson(
@@ -949,27 +959,38 @@ class StremioAddonsCatalogService {
           timeout: const Duration(seconds: 6),
         );
         if (res.statusCode != 200) {
-          _manifestSourceCache[manifestUrl] = null;
+          _manifestSourceCache[cacheKey] = null;
           return null;
         }
         final decoded = jsonDecode(
           utf8.decode(res.bodyBytes, allowMalformed: true),
         );
         if (decoded is! Map<String, dynamic>) {
-          _manifestSourceCache[manifestUrl] = null;
+          _manifestSourceCache[cacheKey] = null;
+          return null;
+        }
+        if (!allowAdult &&
+            (decoded['adult'] == true || decoded['nsfw'] == true)) {
+          _manifestSourceCache[cacheKey] = null;
           return null;
         }
         if (!_manifestSupportsCatalog(decoded)) {
-          _manifestSourceCache[manifestUrl] = null;
+          _manifestSourceCache[cacheKey] = null;
           return null;
         }
         final catalogs = _parseManifestCatalogs(decoded);
         if (catalogs.isEmpty) {
-          _manifestSourceCache[manifestUrl] = null;
+          _manifestSourceCache[cacheKey] = null;
           return null;
         }
         final mName = (decoded['name'] ?? addon.name).toString().trim();
         final mId = (decoded['id'] ?? addon.id).toString().trim();
+        if (!allowAdult &&
+            (ParentalControlService.instance.isAdultLabel(mName) ||
+                ParentalControlService.instance.isAdultLabel(mId))) {
+          _manifestSourceCache[cacheKey] = null;
+          return null;
+        }
         final src = StremioAddonCatalogSource(
           addonId: mId.isNotEmpty ? mId : addon.id,
           addonName: mName.isNotEmpty ? mName : addon.name,
@@ -977,7 +998,7 @@ class StremioAddonsCatalogService {
           baseUrl: addonBaseUrlFromManifestUrl(manifestUrl),
           catalogs: catalogs,
         );
-        _manifestSourceCache[manifestUrl] = src;
+        _manifestSourceCache[cacheKey] = src;
         return src;
       } catch (_) {
         return null;
@@ -1038,8 +1059,14 @@ class StremioAddonsCatalogService {
           (typeRaw == 'series' || typeRaw == 'tv' || typeRaw == 'show')
               ? 'series'
               : 'movie';
+      final genres = ((raw['genres'] as List?) ?? const [])
+          .map((g) => g.toString().trim())
+          .where((g) => g.isNotEmpty)
+          .toList();
       final isAdult = raw['adult'] == true ||
-          ParentalControlService.instance.isAdultLabel(name);
+          raw['nsfw'] == true ||
+          ParentalControlService.instance.isAdultLabel(name) ||
+          genres.any((g) => ParentalControlService.instance.isAdultLabel(g));
       if (!allowAdult && isAdult) continue;
 
       final releaseInfo =
@@ -1051,10 +1078,6 @@ class StremioAddonsCatalogService {
       final poster = (raw['poster'] ?? '').toString().trim();
       final background = (raw['background'] ?? poster).toString().trim();
       final desc = (raw['description'] ?? '').toString().trim();
-      final genres = ((raw['genres'] as List?) ?? const [])
-          .map((g) => g.toString().trim())
-          .where((g) => g.isNotEmpty)
-          .toList();
 
       String resolvedId = imdbId.isNotEmpty ? imdbId : id;
       if (resolvedId.startsWith('tmdb:')) {

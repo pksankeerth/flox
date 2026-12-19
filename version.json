@@ -1,11 +1,11 @@
 {
   "app_name": "FLOX",
-  "version": "1.2.67",
-  "build_number": "96",
-  "buildNumber": 96,
+  "version": "1.2.68",
+  "build_number": "97",
+  "buildNumber": 97,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.67+96/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.67+96/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.67+96/app-release.apk",
-  "notes": "v1.2.67+96: Wave 27.4 Cloud Vault Pull Safety, Profile Delete Tombstones & Real-Debrid Key Fix: Non-destructive Cloud Vault pull/push merge (preserving playlists, Stremio addons, API keys, and TMDB key), TV-safe Delete Profile with PIN verification and Firestore tombstone sync, and masked Real-Debrid API key modal with live verification and inline errors."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.68+97/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.2.68+97/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.2.68+97/app-release.apk",
+  "notes": "v1.2.68+97: Wave 27.5 Discover Header, TMDB Default Sentinel, Catalog-Matched Genres & Artwork Fallbacks: Fixed Discover Row 1 overlap with Welcome greeting and off-screen pill clipping, fixed TMDB (Default) sentinel switching, added Type: All merge/dedupe and catalog-matched Genres, enforced adult-gate filtering, and added api.tmdb.org mirror + Metahub artwork fallbacks."
 }

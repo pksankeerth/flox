@@ -13,6 +13,16 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.2.68',
+      title: 'Wave 27.5 Discover Header, TMDB Default Sentinel, Catalog-Matched Genres & Artwork Fallbacks',
+      changes: [
+        'Fixed Discover Row 1 layout so the Welcome greeting overlay never overlaps Score or clips right-side filter pills on 1280x720 / 1920x1080 Fire TV and Web viewports',
+        'Replaced null dropdown sentinel in Source (plus OTT and Maturity) with explicit non-null sentinel keys so switching back to TMDB (Default) works reliably without dropdown errors',
+        'Matched Cinemeta Genre options strictly per (type, catalog.id), kept All as the first Genre option (sending no genre= parameter), added synthetic Type: All merge/dedupe, and enforced strict adult-gate filtering across sources, catalogs, genres, and results',
+        'Added automatic api.tmdb.org mirror fallback for Discover requests, removed aspect-distorting cacheHeight in FloxPosterArtwork, and wired IMDb Metahub poster/small/backdrop fallbacks',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.2.67',
       title: 'Wave 27.4 Cloud Vault Safety, Profile Delete Tombstones & Debrid Key Fix',
       changes: [

@@ -136,6 +136,12 @@ class FloxPosterArtwork extends StatelessWidget {
     return 'https://images.metahub.space/poster/medium/$id/img';
   }
 
+  static String metahubPosterSmallUrl(String rawImdbId) {
+    final id = rawImdbId.trim();
+    if (!_imdbRx.hasMatch(id)) return '';
+    return 'https://images.metahub.space/poster/small/$id/img';
+  }
+
   static String metahubBackdropUrl(String rawImdbId) {
     final id = rawImdbId.trim();
     if (!_imdbRx.hasMatch(id)) return '';
@@ -188,6 +194,7 @@ class FloxPosterArtwork extends StatelessWidget {
       (raw: primaryUrl, isBackdrop: false),
       (raw: secondaryUrl, isBackdrop: false),
       (raw: metahubPosterUrl(imdbId), isBackdrop: false),
+      (raw: metahubPosterSmallUrl(imdbId), isBackdrop: false),
       (raw: fallbackBackdropUrl, isBackdrop: true),
     ];
     for (final e in entries) {
@@ -423,15 +430,12 @@ class _ChainedNetworkArtworkState extends State<_ChainedNetworkArtwork> {
     if (widget.index >= widget.urls.length) return widget.fallbackBuilder();
     final currentUrl = widget.urls[widget.index];
     final effectiveCacheWidth = !kIsWeb ? widget.cacheWidth : null;
-    final effectiveCacheHeight = effectiveCacheWidth != null
-        ? (effectiveCacheWidth * 1.5).round()
-        : null;
     final img = Image.network(
       currentUrl,
+      key: ValueKey('$currentUrl#${widget.index}'),
       fit: widget.fit,
       alignment: widget.alignment,
       cacheWidth: effectiveCacheWidth,
-      cacheHeight: effectiveCacheHeight,
       filterQuality: widget.filterQuality,
       webHtmlElementStrategy:
           kIsWeb ? WebHtmlElementStrategy.prefer : WebHtmlElementStrategy.never,
