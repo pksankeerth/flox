@@ -5013,6 +5013,8 @@ class _FloxAboutPaneState extends State<FloxAboutPane> {
               ),
             ),
             const SizedBox(height: 12),
+            _buildDownloadAppCard(surface),
+            const SizedBox(height: 12),
             // Official unmodified TMDB logo asset slot:
             // Download unmodified SVG/PNG from https://www.themoviedb.org/about/logos-attribution
             // before replacing the neutral text badge below. Do not recolor, distort, flip, or rotate.
@@ -5147,6 +5149,149 @@ class _FloxAboutPaneState extends State<FloxAboutPane> {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Future<void> _copyDownloadValue(String label, String value) async {
+    await Clipboard.setData(ClipboardData(text: value));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('$label copied: $value'),
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
+
+  Widget _buildDownloadAppCard(Color surface) {
+    final rows = [
+      (
+        label: 'Short Code',
+        value: FloxVersionService.downloadShortCode,
+      ),
+      (
+        label: 'Short URL',
+        value: FloxVersionService.downloadShortUrl,
+      ),
+      (
+        label: 'Direct APK',
+        value: FloxVersionService.directLatestApkUrl,
+      ),
+    ];
+
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: Colors.white12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Row(
+            children: [
+              Icon(
+                Icons.download_for_offline_rounded,
+                size: 19,
+                color: FloxBrandColors.mint,
+              ),
+              SizedBox(width: 9),
+              Text(
+                'Download / Update App',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: FloxTypography.sectionHeaderSize,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          for (var i = 0; i < rows.length; i++) ...[
+            if (i > 0) const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.04),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: Colors.white12),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          rows[i].label,
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.62),
+                            fontSize: FloxTypography.badgeSize,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        SelectableText(
+                          rows[i].value,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: FloxTypography.bodyTitleSize,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  FloxTvFocusable(
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: () =>
+                        _copyDownloadValue(rows[i].label, rows[i].value),
+                    builder: (_, focused) => Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: focused
+                            ? kFloxTvAccent
+                            : FloxBrandColors.softBlue.withValues(alpha: 0.18),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color: focused
+                              ? Colors.white
+                              : FloxBrandColors.softBlue.withValues(alpha: 0.55),
+                          width: focused ? 1.8 : 1.0,
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.copy_rounded,
+                            size: 14,
+                            color: focused ? Colors.black : Colors.white,
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            'Copy',
+                            style: TextStyle(
+                              color: focused ? Colors.black : Colors.white,
+                              fontSize: FloxTypography.badgeSize,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }

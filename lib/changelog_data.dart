@@ -13,6 +13,13 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.6.2',
+      title: 'About Download Code & Direct APK Link',
+      changes: [
+        'Added D-pad friendly Download / Update App block in Settings > About with short code, short URL, direct APK link, and Copy buttons',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.6.1',
       title: 'OmiaTV Release & Web Hosting Alignment',
       changes: [
