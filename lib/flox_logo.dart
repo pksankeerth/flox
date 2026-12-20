@@ -27,6 +27,11 @@ class FloxBrandLogo extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final radius = iconSize * 0.24;
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    final cacheDim = (iconSize * dpr).round().clamp(32, 256);
+    final assetPath = iconSize <= 48
+        ? 'assets/images/omiatv_icon_128.png'
+        : 'assets/images/omiatv_icon_256.png';
 
     return Row(
       mainAxisSize: MainAxisSize.min,
@@ -37,14 +42,16 @@ class FloxBrandLogo extends StatelessWidget {
           height: iconSize,
           clipBehavior: Clip.antiAlias,
           decoration: BoxDecoration(
-            color: FloxBrandColors.matteBlack,
+            color: const Color(0xFF03060D),
             borderRadius: BorderRadius.circular(radius),
-            border: Border.all(
-              color: isFocused
-                  ? const Color(0xFFFF7A6B)
-                  : Colors.white.withValues(alpha: 0.14),
-              width: isFocused ? 2.0 : 1.1,
-            ),
+            border: isFocused
+                ? Border.all(color: const Color(0xFFFF7A6B), width: 2.0)
+                : (iconSize > 44
+                    ? Border.all(
+                        color: Colors.white.withValues(alpha: 0.14),
+                        width: 1.0,
+                      )
+                    : null),
             boxShadow: [
               BoxShadow(
                 color: Colors.black.withValues(alpha: 0.65),
@@ -54,12 +61,21 @@ class FloxBrandLogo extends StatelessWidget {
             ],
           ),
           child: ClipRRect(
-            borderRadius: BorderRadius.circular((radius - 1.0).clamp(2.0, radius)),
+            clipBehavior: Clip.antiAlias,
+            borderRadius: BorderRadius.circular(
+              isFocused || iconSize > 44
+                  ? (radius - 1.0).clamp(2.0, radius)
+                  : radius,
+            ),
             child: Image.asset(
-              'assets/images/omiatv_icon.png',
+              assetPath,
               width: iconSize,
               height: iconSize,
+              cacheWidth: cacheDim,
+              cacheHeight: cacheDim,
               fit: BoxFit.cover,
+              filterQuality: FilterQuality.medium,
+              isAntiAlias: true,
               errorBuilder: (_, _, _) => const Padding(
                 padding: EdgeInsets.all(4),
                 child: CustomPaint(painter: FloxPlayMonogramPainter()),

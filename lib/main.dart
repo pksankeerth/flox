@@ -405,21 +405,39 @@ spreadRadius: 2,
 ],
 ),
 ),
-ClipRRect(
-borderRadius: BorderRadius.circular(28),
-child: Image.asset(
-'assets/images/omiatv_icon.png',
-width: 112,
-height: 112,
-fit: BoxFit.cover,
-errorBuilder: (_, _, _) => CustomPaint(
-size: const Size(112, 112),
-painter: FloxPlayMonogramPainter(
-shimmer: _pulseController.value,
-),
-),
-),
-),
+                                            ClipRRect(
+                                              clipBehavior: Clip.antiAlias,
+                                              borderRadius: BorderRadius.circular(28),
+                                              child: Image.asset(
+                                                'assets/images/omiatv_icon_256.png',
+                                                width: 112,
+                                                height: 112,
+                                                cacheWidth: (112 *
+                                                        MediaQuery.devicePixelRatioOf(
+                                                          context,
+                                                        ))
+                                                    .round()
+                                                    .clamp(112, 256),
+                                                cacheHeight: (112 *
+                                                        MediaQuery.devicePixelRatioOf(
+                                                          context,
+                                                        ))
+                                                    .round()
+                                                    .clamp(112, 256),
+                                                fit: BoxFit.cover,
+                                                filterQuality: FilterQuality.medium,
+                                                isAntiAlias: true,
+                                                errorBuilder: (_, _, _) =>
+                                                    CustomPaint(
+                                                  size: const Size(112, 112),
+                                                  painter:
+                                                      FloxPlayMonogramPainter(
+                                                    shimmer:
+                                                        _pulseController.value,
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
 ],
 ),
 ),

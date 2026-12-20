@@ -13,6 +13,14 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.6.6',
+      title: 'OmiaTV Fire TV Banner & Crisp Logo Rendering',
+      changes: [
+        'Replaced legacy FLOX Fire TV banner & launcher icons across all Android densities with crisp OmiaTV artwork',
+        'Added Lanczos-resampled 128x128 and 256x256 in-app logo assets with density-matched cacheWidth/cacheHeight, FilterQuality.medium, and smooth anti-aliased clipping for splash and headers',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.6.5',
       title: 'Wave 31 Home Banners, Posters, OTT Platforms & D-Pad Performance',
       changes: [
