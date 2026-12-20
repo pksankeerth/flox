@@ -1,4 +1,4 @@
-import 'dart:async';
+﻿import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -14,6 +14,8 @@ import 'settings_theme_store.dart';
 import 'tv_focus.dart';
 import 'vod_screen.dart';
 import 'widgets/flox_channel_action_row.dart';
+import 'widgets/flox_filter_box_dialog.dart';
+import 'widgets/flox_iptv_app_rail.dart';
 import 'widgets/flox_search_bar.dart';
 import 'widgets/live_clock_widget.dart';
 
@@ -144,7 +146,8 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
   ModalRoute<void>? _subscribedRoute;
 
   late int _activeTab; // 0 = Live TV, 1 = Sports Hub
-  int _drawerStep = 0; // 0 = Closed, 1 = Groups Drawer, 2 = Main App Rail
+  bool _appRailOpen = false;
+  DateTime? _lastRailToggleAt;
 
   // Filter state
   String _selectedProvider = 'All';
@@ -181,16 +184,14 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
   final FocusNode _menuButtonFocus = FocusNode(debugLabel: 'flox_live_menu_btn');
   final FocusNode _searchFocusNode = FocusNode(debugLabel: 'flox_live_search');
   final FocusNode _firstChannelFocus = FocusNode(debugLabel: 'flox_live_first_ch');
-  final FocusNode _firstGroupDrawerFocus =
-      FocusNode(debugLabel: 'flox_drawer_groups_first');
-  final FocusNode _drawerModeLiveFocus =
-      FocusNode(debugLabel: 'flox_drawer_mode_live');
-  final FocusNode _drawerModeMoviesFocus =
-      FocusNode(debugLabel: 'flox_drawer_mode_movies');
-  final FocusNode _drawerModeSeriesFocus =
-      FocusNode(debugLabel: 'flox_drawer_mode_series');
-  final FocusNode _firstAppRailFocus =
-      FocusNode(debugLabel: 'flox_drawer_app_first');
+  final FocusNode _providersChipFocus =
+      FocusNode(debugLabel: 'flox_live_providers_chip');
+  final FocusNode _allChannelsChipFocus =
+      FocusNode(debugLabel: 'flox_live_all_channels_chip');
+  final FocusNode _favoritesChipFocus =
+      FocusNode(debugLabel: 'flox_live_favorites_chip');
+  final FocusNode _categoryChipFocus =
+      FocusNode(debugLabel: 'flox_live_category_chip');
   final FocusNode _syncFocusNode = FocusNode(debugLabel: 'flox_live_sync');
   final FocusNode _multiviewFocusNode =
       FocusNode(debugLabel: 'flox_live_multiview');
@@ -303,11 +304,10 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
     _menuButtonFocus.dispose();
     _searchFocusNode.dispose();
     _firstChannelFocus.dispose();
-    _firstGroupDrawerFocus.dispose();
-    _drawerModeLiveFocus.dispose();
-    _drawerModeMoviesFocus.dispose();
-    _drawerModeSeriesFocus.dispose();
-    _firstAppRailFocus.dispose();
+    _providersChipFocus.dispose();
+    _allChannelsChipFocus.dispose();
+    _favoritesChipFocus.dispose();
+    _categoryChipFocus.dispose();
     _syncFocusNode.dispose();
     _multiviewFocusNode.dispose();
     _sportsChipFocus.dispose();
@@ -461,11 +461,11 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
     if (resetScroll && _channelScroll.hasClients) {
       _channelScroll.jumpTo(0);
     }
-    if (!_initialFocusRequested && _channels.isNotEmpty && _drawerStep == 0) {
+    if (!_initialFocusRequested && _channels.isNotEmpty && !_appRailOpen) {
       _initialFocusRequested = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted &&
-            _drawerStep == 0 &&
+            !_appRailOpen &&
             _firstChannelFocus.context != null &&
             _firstChannelFocus.canRequestFocus) {
           _firstChannelFocus.requestFocus();
@@ -715,42 +715,56 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
     });
   }
 
-  void _stepDrawerOut() {
-    setState(() {
-      _drawerStep = (_drawerStep + 1).clamp(0, 2);
-    });
-    if (_drawerStep == 1) {
-      _deferFocus(_firstGroupDrawerFocus);
-    } else if (_drawerStep == 2) {
-      _deferFocus(_firstAppRailFocus);
+  void _openAppRail() {
+    if (_appRailOpen) return;
+    _lastRailToggleAt = DateTime.now();
+    setState(() => _appRailOpen = true);
+  }
+
+  void _closeAppRail({bool restoreFocus = true}) {
+    if (!_appRailOpen) return;
+    _lastRailToggleAt = DateTime.now();
+    setState(() => _appRailOpen = false);
+    if (restoreFocus) {
+      _deferFocus(
+        _channels.isNotEmpty ? _firstChannelFocus : _allChannelsChipFocus,
+      );
     }
   }
 
-  void _stepDrawerIn() {
-    if (_drawerStep <= 0) return;
-    setState(() {
-      _drawerStep = (_drawerStep - 1).clamp(0, 2);
-    });
-    if (_drawerStep == 1) {
-      _deferFocus(_firstGroupDrawerFocus);
-    } else if (_drawerStep == 0) {
-      _deferFocus(_firstChannelFocus);
+  void _handleBackKey() {
+    final now = DateTime.now();
+    if (_lastRailToggleAt != null &&
+        now.difference(_lastRailToggleAt!) <
+            const Duration(milliseconds: 220)) {
+      return;
+    }
+    if (!_appRailOpen) {
+      _openAppRail();
+    } else {
+      unawaited(_handleBackExit());
     }
   }
 
-  void _closeDrawerToChannels() {
-    if (_drawerStep == 0) return;
-    setState(() => _drawerStep = 0);
+  Future<void> _openVodScreen(String kind) async {
+    setState(() => _appRailOpen = false);
+    final result = await Navigator.of(context).push<String>(
+      MaterialPageRoute(builder: (_) => FloxVodScreen(initialKind: kind)),
+    );
+    if (!mounted) return;
+    if (result == 'home') {
+      unawaited(_handleBackExit());
+      return;
+    }
+    if (result == 'live_all') {
+      setState(() {
+        _favoritesOnly = false;
+        _sportsOnly = false;
+        _selectedGroup = 'All';
+      });
+      await _reloadGroupsAndChannels(resetScroll: true);
+    }
     _deferFocus(_firstChannelFocus);
-  }
-
-  void _openVodScreen(String kind) {
-    setState(() => _drawerStep = 0);
-    Navigator.of(context)
-        .push(
-          MaterialPageRoute(builder: (_) => FloxVodScreen(initialKind: kind)),
-        )
-        .then((_) => _deferFocus(_firstChannelFocus));
   }
 
   String get _activeCategoryHeading {
@@ -759,11 +773,11 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
       final parts = ['Sports'];
       if (_selectedCountry != 'All Countries') parts.add(_selectedCountry);
       if (_sportsLeague != 'All Sports') parts.add(_sportsLeague);
-      return parts.join(' • ');
+      return parts.join(' â€¢ ');
     }
     final grp = _selectedGroup == 'All' ? 'All channels' : _selectedGroup;
     if (_selectedCountry != 'All Countries') {
-      return '$grp • $_selectedCountry';
+      return '$grp â€¢ $_selectedCountry';
     }
     return grp;
   }
@@ -777,37 +791,21 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
           unawaited(_stopAndBlankPlayback());
           return;
         }
-        if (_drawerStep > 0) {
-          _closeDrawerToChannels();
-          return;
-        }
-        unawaited(_handleBackExit());
+        _handleBackKey();
       },
       child: Scaffold(
       backgroundColor: _bgDark,
       body: CallbackShortcuts(
         bindings: {
-          const SingleActivator(LogicalKeyboardKey.escape): () {
-            if (_drawerStep > 0) {
-              _closeDrawerToChannels();
-            } else {
-              unawaited(_handleBackExit());
-            }
-          },
-          const SingleActivator(LogicalKeyboardKey.goBack): () {
-            if (_drawerStep > 0) {
-              _closeDrawerToChannels();
-            } else {
-              unawaited(_handleBackExit());
-            }
-          },
+          const SingleActivator(LogicalKeyboardKey.escape): _handleBackKey,
+          const SingleActivator(LogicalKeyboardKey.goBack): _handleBackKey,
         },
         child: SafeArea(
           child: Stack(
             children: [
-              // Main Live TV Canvas (excluded from focus traversal while drawer is open)
+              // Main Live TV Canvas (excluded from focus traversal while rail is open)
               ExcludeFocus(
-                excluding: _drawerStep > 0,
+                excluding: _appRailOpen,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -819,33 +817,79 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
                 ),
               ),
 
-              // Two-step Left-Arrow Slide-Out Drawers
-              if (_drawerStep >= 1)
+              // Main OmiaTV App Rail (opens directly on single Back or Left-Arrow)
+              if (_appRailOpen)
                 Positioned.fill(
                   child: GestureDetector(
-                    onTap: () => setState(() => _drawerStep = 0),
+                    onTap: () => _closeAppRail(restoreFocus: true),
                     child: Container(
                       color: Colors.black.withValues(alpha: 0.55),
                     ),
                   ),
                 ),
 
-              if (_drawerStep >= 1)
-                Positioned(
-                  top: 0,
-                  bottom: 0,
-                  left: _drawerStep == 2 ? 236 : 0,
-                  width: 286,
-                  child: _buildGroupsDrawer(),
-                ),
-
-              if (_drawerStep == 2)
+              if (_appRailOpen)
                 Positioned(
                   top: 0,
                   bottom: 0,
                   left: 0,
                   width: 236,
-                  child: _buildMainAppRailDrawer(),
+                  child: FloxIptvAppRailDrawer(
+                    activeSection: 'live',
+                    insetForFloatingHomePill: widget.onBackToChannels != null,
+                    onClose: () => _closeAppRail(restoreFocus: true),
+                    onHome: () {
+                      setState(() => _appRailOpen = false);
+                      unawaited(_handleBackExit());
+                    },
+                    onSearch: () {
+                      _closeAppRail(restoreFocus: false);
+                      WidgetsBinding.instance.addPostFrameCallback((_) {
+                        if (mounted && _searchFocusNode.canRequestFocus) {
+                          _searchFocusNode.requestFocus();
+                        }
+                      });
+                    },
+                    onMovies: () => unawaited(_openVodScreen('movie')),
+                    onSeries: () => unawaited(_openVodScreen('series')),
+                    onTvCatalogue: () {
+                      setState(() {
+                        _favoritesOnly = false;
+                        _sportsOnly = false;
+                        _selectedGroup = 'All';
+                        _appRailOpen = false;
+                      });
+                      _deferFocus(_firstChannelFocus);
+                      unawaited(_reloadGroupsAndChannels(resetScroll: true));
+                    },
+                    onMultiView: () {
+                      _closeAppRail(restoreFocus: false);
+                      _openMultiview();
+                    },
+                    onPlaylists: () {
+                      _closeAppRail(restoreFocus: false);
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => const FloxIptvPlaylistsScreen(),
+                        ),
+                      );
+                    },
+                    onCatchUp: () => _closeAppRail(restoreFocus: true),
+                    onRecordings: () => _closeAppRail(restoreFocus: true),
+                    onSettings: () {
+                      _closeAppRail(restoreFocus: false);
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) =>
+                              const FloxSettingsScreen(initialCategoryIndex: 5),
+                        ),
+                      );
+                    },
+                    onReloadPlaylist: () {
+                      _closeAppRail(restoreFocus: true);
+                      unawaited(_db.syncConfiguredSources());
+                    },
+                  ),
                 ),
             ],
           ),
@@ -919,24 +963,50 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
   }
 
   Future<void> _openGroupPicker() async {
-    final options = <FloxTvOption<String>>[
-      FloxTvOption<String>(
-        value: 'All',
-        label: 'All Categories / Groups',
-        subtitle: 'Show all live channels in the selected provider & country',
-      ),
-      for (final g in _groups)
-        FloxTvOption<String>(
-          value: g.name,
-          label: '${g.name} (${g.count})',
-          subtitle: 'Filter Live TV to ${g.name}',
-        ),
-    ];
-    final chosen = await showFloxTvPickerModal<String>(
+    var currentGroups = List<FloxGroupCount>.from(_groups);
+    final chosen = await showFloxDialogWithFocusRestore<String>(
       context: context,
-      title: 'Select Category / Group',
-      currentValue: _selectedGroup,
-      options: options,
+      barrierDismissible: true,
+      returnFocusNode: _categoryChipFocus,
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (ctx, setModalState) {
+          final options = <FloxFilterBoxOption<String>>[
+            const FloxFilterBoxOption<String>(
+              value: 'All',
+              label: 'All Categories / Groups',
+              subtitle: 'Show all live channels in the selected provider & country',
+            ),
+            for (final g in currentGroups)
+              FloxFilterBoxOption<String>(
+                value: g.name,
+                label: '${g.name} (${g.count})',
+                subtitle: g.isPinned
+                    ? 'Pinned group â€¢ Hold OK to unpin'
+                    : 'Hold OK to pin to top',
+                trailingIcon: g.isPinned ? Icons.push_pin : null,
+                trailingColor: g.isPinned ? _accentPink : null,
+                onLongPress: () async {
+                  await _db.togglePinnedGroup(g.name, 'live');
+                  final refreshed = await _db.queryLiveGroups(
+                    providerName: _selectedProvider,
+                  );
+                  if (!ctx.mounted) return;
+                  setModalState(() => currentGroups = refreshed);
+                  if (mounted) {
+                    setState(() => _groups = refreshed);
+                  }
+                },
+              ),
+          ];
+          return FloxFilterBoxDialog<String>(
+            title: 'Select Category / Group',
+            headerHint: 'OK SELECT â€¢ HOLD OK PIN',
+            currentValue: _selectedGroup,
+            options: options,
+            onSelected: (value) => Navigator.of(dialogCtx).pop(value),
+          );
+        },
+      ),
     );
     if (chosen != null && mounted) {
       setState(() {
@@ -987,8 +1057,8 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
                   focusNode: _menuButtonFocus,
                   icon: Icons.menu,
                   label: 'Menu',
-                  selected: _drawerStep > 0,
-                  onPressed: _stepDrawerOut,
+                  selected: _appRailOpen,
+                  onPressed: _openAppRail,
                 ),
                 const SizedBox(width: 10),
               ],
@@ -1004,7 +1074,7 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
               const SizedBox(width: 12),
               Expanded(
                 child: Text(
-                  '$_activeCategoryHeading  •  $_totalChannels',
+                  '$_activeCategoryHeading  â€¢  $_totalChannels',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
@@ -1060,12 +1130,13 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
           ),
           const SizedBox(height: 8),
 
-          // Live Filter Bar: Provider, Country, Category/Group, All, Favorites, Sports
+          // Live Filter Bar: Providers, All channels, Favourites, Category/Group, Country, Sports
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(
               children: [
                 _LiveChipPill(
+                  focusNode: _providersChipFocus,
                   icon: Icons.dns_outlined,
                   label: providerPillLabel,
                   selected: _selectedProvider != 'All',
@@ -1073,25 +1144,9 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
                 ),
                 const SizedBox(width: 8),
                 _LiveChipPill(
-                  icon: Icons.public,
-                  label: _selectedCountry == 'All Countries'
-                      ? 'Country: All'
-                      : 'Country: $_selectedCountry',
-                  selected: _selectedCountry != 'All Countries',
-                  onPressed: _openCountryPicker,
-                ),
-                const SizedBox(width: 8),
-                _LiveChipPill(
-                  icon: Icons.category_outlined,
-                  label: groupPillLabel,
-                  selected: !_favoritesOnly &&
-                      !_sportsOnly &&
-                      _selectedGroup != 'All',
-                  onPressed: _openGroupPicker,
-                ),
-                const SizedBox(width: 8),
-                _LiveChipPill(
-                  label: 'All',
+                  focusNode: _allChannelsChipFocus,
+                  icon: Icons.live_tv_outlined,
+                  label: 'All channels',
                   selected: !_favoritesOnly &&
                       !_sportsOnly &&
                       _selectedGroup == 'All',
@@ -1106,8 +1161,11 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
                 ),
                 const SizedBox(width: 8),
                 _LiveChipPill(
+                  focusNode: _favoritesChipFocus,
                   icon: Icons.star,
-                  label: 'Favorites',
+                  label: _favoriteIds.isNotEmpty
+                      ? 'Favourites (${_favoriteIds.length})'
+                      : 'Favourites',
                   selected: _favoritesOnly,
                   onPressed: () {
                     setState(() {
@@ -1121,6 +1179,25 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
                     });
                     unawaited(_reloadGroupsAndChannels(resetScroll: true));
                   },
+                ),
+                const SizedBox(width: 8),
+                _LiveChipPill(
+                  focusNode: _categoryChipFocus,
+                  icon: Icons.category_outlined,
+                  label: groupPillLabel,
+                  selected: !_favoritesOnly &&
+                      !_sportsOnly &&
+                      _selectedGroup != 'All',
+                  onPressed: _openGroupPicker,
+                ),
+                const SizedBox(width: 8),
+                _LiveChipPill(
+                  icon: Icons.public,
+                  label: _selectedCountry == 'All Countries'
+                      ? 'Country: All'
+                      : 'Country: $_selectedCountry',
+                  selected: _selectedCountry != 'All Countries',
+                  onPressed: _openCountryPicker,
                 ),
                 const SizedBox(width: 8),
                 _LiveChipPill(
@@ -1227,7 +1304,7 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
     final stage = progress.phaseLabel.isNotEmpty && progress.phaseLabel != 'Idle'
         ? progress.phaseLabel
         : (_db.syncStatus.value.isNotEmpty ? _db.syncStatus.value : 'Syncing...');
-    final meta = progress.etaLabel.isNotEmpty ? ' • ${progress.etaLabel}' : '';
+    final meta = progress.etaLabel.isNotEmpty ? ' â€¢ ${progress.etaLabel}' : '';
     return Container(
       margin: const EdgeInsets.fromLTRB(10, 8, 10, 4),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -1429,7 +1506,7 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
                       (_previewChannel!.streamUrl.isNotEmpty &&
                           _previewChannel!.streamUrl == ch.streamUrl)),
               isFavorite: _favoriteIds.contains(ch.id),
-              onLeftArrow: _stepDrawerOut,
+              onLeftArrow: _openAppRail,
               onFocusGained: () {
                 if (_focusedChannel?.id != ch.id) {
                   setState(() => _focusedChannel = ch);
@@ -1532,7 +1609,7 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
                       const SizedBox(height: 10),
                       Text(
                         active != null
-                            ? 'Press OK or ▶ on ${active.name} to preview'
+                            ? 'Press OK or â–¶ on ${active.name} to preview'
                             : 'Select a channel to preview',
                         style: TextStyle(
                           color: Colors.white.withValues(alpha: 0.65),
@@ -1602,7 +1679,7 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
                             ),
                             child: _FloxMarqueeText(
                               text: _previewChannel!.sourceName.trim().isNotEmpty
-                                  ? '${_previewChannel!.number}  ${_previewChannel!.name}  •  ${_previewChannel!.sourceName}'
+                                  ? '${_previewChannel!.number}  ${_previewChannel!.name}  â€¢  ${_previewChannel!.sourceName}'
                                   : '${_previewChannel!.number}  ${_previewChannel!.name}',
                               active: true,
                               style: const TextStyle(
@@ -1953,437 +2030,6 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
     );
   }
 
-  /// Step 1 Drawer: Groups / Categories Drawer (`FLOX` header, `Live TV | Movies | Series`
-  /// pills, `All channels`, `Favourites`, pinned & provider groups).
-  Widget _buildGroupsDrawer() {
-    // Clear the floating Home pill button in FloxHomeScreen when Step 1 drawer is at left: 0.
-    final topHeaderInset = widget.onBackToChannels != null ? 68.0 : 16.0;
-    KeyEventResult handleModeTabKey(
-      KeyEvent event, {
-      VoidCallback? onLeft,
-      VoidCallback? onRight,
-    }) {
-      if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
-        return KeyEventResult.ignored;
-      }
-      if (event.logicalKey == LogicalKeyboardKey.arrowLeft && onLeft != null) {
-        onLeft();
-        return KeyEventResult.handled;
-      }
-      if (event.logicalKey == LogicalKeyboardKey.arrowRight && onRight != null) {
-        onRight();
-        return KeyEventResult.handled;
-      }
-      if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
-        _deferFocus(_firstGroupDrawerFocus);
-        return KeyEventResult.handled;
-      }
-      if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
-        if (widget.onBackToChannels == null && _menuButtonFocus.canRequestFocus) {
-          setState(() => _drawerStep = 0);
-          _deferFocus(_menuButtonFocus);
-        }
-        return KeyEventResult.handled;
-      }
-      return KeyEventResult.ignored;
-    }
-
-    return FocusScope(
-      autofocus: true,
-      child: Container(
-        decoration: BoxDecoration(
-          color: const Color(0xFF0E1525),
-          border: Border(
-            right: BorderSide(color: _accentCyan.withValues(alpha: 0.25)),
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.65),
-              blurRadius: 24,
-            ),
-          ],
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: EdgeInsets.fromLTRB(16, topHeaderInset, 16, 10),
-              child: Row(
-                children: [
-                  Text(
-                    'OmiaTV',
-                    style: TextStyle(
-                      color: _accentCyan,
-                      fontSize: 18,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: 1.5,
-                    ),
-                  ),
-                  const Spacer(),
-                  Text(
-                    '◀ App Rail',
-                    style: TextStyle(
-                      color: Colors.white.withValues(alpha: 0.65),
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: FocusTraversalGroup(
-                policy: OrderedTraversalPolicy(),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: FocusTraversalOrder(
-                        order: const NumericFocusOrder(0),
-                        child: _LiveChipPill(
-                          focusNode: _drawerModeLiveFocus,
-                          label: 'Live TV',
-                          compact: true,
-                          selected: true,
-                          onKeyEvent: (_, event) => handleModeTabKey(
-                            event,
-                            onLeft: _stepDrawerOut,
-                            onRight: () => _deferFocus(_drawerModeMoviesFocus),
-                          ),
-                          onPressed: _closeDrawerToChannels,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: FocusTraversalOrder(
-                        order: const NumericFocusOrder(1),
-                        child: _LiveChipPill(
-                          focusNode: _drawerModeMoviesFocus,
-                          label: 'Movies',
-                          compact: true,
-                          selected: false,
-                          onKeyEvent: (_, event) => handleModeTabKey(
-                            event,
-                            onLeft: () => _deferFocus(_drawerModeLiveFocus),
-                            onRight: () => _deferFocus(_drawerModeSeriesFocus),
-                          ),
-                          onPressed: () => _openVodScreen('movie'),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: FocusTraversalOrder(
-                        order: const NumericFocusOrder(2),
-                        child: _LiveChipPill(
-                          focusNode: _drawerModeSeriesFocus,
-                          label: 'Series',
-                          compact: true,
-                          selected: false,
-                          onKeyEvent: (_, event) => handleModeTabKey(
-                            event,
-                            onLeft: () => _deferFocus(_drawerModeMoviesFocus),
-                            onRight: _closeDrawerToChannels,
-                          ),
-                          onPressed: () => _openVodScreen('series'),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 10),
-            // Keep All channels & Favourites pinned above the scrollable group list
-            // so _firstGroupDrawerFocus is never unmounted when scrolling groups.
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _DrawerRowItem(
-                    focusNode: _firstGroupDrawerFocus,
-                    icon: Icons.live_tv,
-                    label: 'All channels',
-                    selected: !_favoritesOnly &&
-                        !_sportsOnly &&
-                        _selectedGroup == 'All',
-                    onArrowUp: () => _deferFocus(_drawerModeLiveFocus),
-                    onArrowLeft: _stepDrawerOut,
-                    onArrowRight: _closeDrawerToChannels,
-                    onTap: () {
-                      setState(() {
-                        _favoritesOnly = false;
-                        _sportsOnly = false;
-                        _selectedGroup = 'All';
-                        _drawerStep = 0;
-                      });
-                      _deferFocus(_firstChannelFocus);
-                      unawaited(_reloadGroupsAndChannels(resetScroll: true));
-                    },
-                  ),
-                  _DrawerRowItem(
-                    icon: Icons.star_outline,
-                    label: 'Favourites',
-                    countText: '${_favoriteIds.length}',
-                    selected: _favoritesOnly,
-                    onArrowLeft: _stepDrawerOut,
-                    onArrowRight: _closeDrawerToChannels,
-                    onTap: () {
-                      setState(() {
-                        _favoritesOnly = true;
-                        _sportsOnly = false;
-                        _drawerStep = 0;
-                      });
-                      _deferFocus(_firstChannelFocus);
-                      unawaited(_reloadGroupsAndChannels(resetScroll: true));
-                    },
-                  ),
-                  const Padding(
-                    padding: EdgeInsets.fromLTRB(8, 10, 8, 6),
-                    child: Text(
-                      'GROUPS (Hold OK to Pin)',
-                      style: TextStyle(
-                        color: Colors.white38,
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 1.0,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Expanded(
-              child: ListView.builder(
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                itemCount: _groups.length,
-                itemBuilder: (context, index) {
-                  final g = _groups[index];
-                  return _DrawerRowItem(
-                    icon: g.isPinned ? Icons.push_pin : Icons.folder_outlined,
-                    iconColor: g.isPinned ? _accentPink : null,
-                    label: g.name,
-                    countText: '${g.count}',
-                    selected: !_favoritesOnly &&
-                        !_sportsOnly &&
-                        _selectedGroup == g.name,
-                    onArrowLeft: _stepDrawerOut,
-                    onArrowRight: _closeDrawerToChannels,
-                    onTap: () {
-                      setState(() {
-                        _favoritesOnly = false;
-                        _sportsOnly = false;
-                        _selectedGroup = g.name;
-                        _drawerStep = 0;
-                      });
-                      _deferFocus(_firstChannelFocus);
-                      unawaited(_reloadGroupsAndChannels(resetScroll: true));
-                    },
-                    onLongPress: () => _db.togglePinnedGroup(g.name, 'live'),
-                  );
-                },
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  /// Step 2 Drawer: Main FLOX App Rail (`Home`, `Search`, `Movies`, `Series`,
-  /// `Multi-view`, `TV Catalogue`, `Playlists`, `Catch-up`, `Recordings`,
-  /// `Settings`, `Reload playlist`, + active playlist footer).
-  Widget _buildMainAppRailDrawer() {
-    final activePlaylistName = FloxSettingsStore.iptvSources
-            .where((s) => s.isEnabled)
-            .map((s) => s.name)
-            .firstOrNull ??
-        'OmiaTV Playlist';
-
-    return Focus(
-      onKeyEvent: (_, event) {
-        if (event is KeyDownEvent &&
-            event.logicalKey == LogicalKeyboardKey.arrowRight) {
-          _stepDrawerIn();
-          return KeyEventResult.handled;
-        }
-        return KeyEventResult.ignored;
-      },
-      child: Container(
-        decoration: BoxDecoration(
-          color: const Color(0xFF090E1A),
-          border: Border(
-            right: BorderSide(color: _accentPink.withValues(alpha: 0.35)),
-          ),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: EdgeInsets.fromLTRB(
-                16,
-                widget.onBackToChannels != null ? 68 : 16,
-                16,
-                12,
-              ),
-              child: Text(
-                'OmiaTV',
-                style: TextStyle(
-                  color: _accentPink,
-                  fontSize: 20,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: 1.6,
-                ),
-              ),
-            ),
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                children: [
-                  _DrawerRowItem(
-                    focusNode: _firstAppRailFocus,
-                    icon: Icons.home_outlined,
-                    label: 'Home',
-                    onTap: () {
-                      setState(() => _drawerStep = 0);
-                      if (widget.onBackToChannels != null) {
-                        widget.onBackToChannels!();
-                      }
-                    },
-                  ),
-                  _DrawerRowItem(
-                    icon: Icons.search,
-                    label: 'Search',
-                    onTap: () {
-                      setState(() => _drawerStep = 0);
-                      WidgetsBinding.instance.addPostFrameCallback((_) {
-                        if (mounted && _searchFocusNode.canRequestFocus) {
-                          _searchFocusNode.requestFocus();
-                        }
-                      });
-                    },
-                  ),
-                  _DrawerRowItem(
-                    icon: Icons.movie_outlined,
-                    label: 'Movies',
-                    onTap: () => _openVodScreen('movie'),
-                  ),
-                  _DrawerRowItem(
-                    icon: Icons.tv,
-                    label: 'Series',
-                    onTap: () => _openVodScreen('series'),
-                  ),
-                  _DrawerRowItem(
-                    icon: Icons.grid_view_rounded,
-                    label: 'Multi-view',
-                    onTap: () {
-                      setState(() => _drawerStep = 0);
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('OmiaTV Multi-view keeps hardware decoding single-surface on Fire TV.'),
-                        ),
-                      );
-                    },
-                  ),
-                  _DrawerRowItem(
-                    icon: Icons.menu_book_outlined,
-                    label: 'TV Catalogue',
-                    onTap: () {
-                      setState(() {
-                        _favoritesOnly = false;
-                        _sportsOnly = false;
-                        _selectedGroup = 'All';
-                        _drawerStep = 0;
-                      });
-                      unawaited(_reloadGroupsAndChannels(resetScroll: true));
-                    },
-                  ),
-                  _DrawerRowItem(
-                    icon: Icons.playlist_play,
-                    label: 'Playlists',
-                    onTap: () {
-                      setState(() => _drawerStep = 0);
-                      Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => const FloxIptvPlaylistsScreen(),
-                        ),
-                      );
-                    },
-                  ),
-                  _DrawerRowItem(
-                    icon: Icons.replay_circle_filled_outlined,
-                    label: 'Catch-up',
-                    onTap: () => setState(() => _drawerStep = 0),
-                  ),
-                  _DrawerRowItem(
-                    icon: Icons.fiber_manual_record_outlined,
-                    label: 'Recordings',
-                    onTap: () => setState(() => _drawerStep = 0),
-                  ),
-                  _DrawerRowItem(
-                    icon: Icons.settings_outlined,
-                    label: 'Settings',
-                    onTap: () {
-                      setState(() => _drawerStep = 0);
-                      Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) =>
-                              const FloxSettingsScreen(initialCategoryIndex: 5),
-                        ),
-                      );
-                    },
-                  ),
-                  _DrawerRowItem(
-                    icon: Icons.refresh,
-                    label: 'Reload playlist',
-                    onTap: () {
-                      setState(() => _drawerStep = 0);
-                      unawaited(_db.syncConfiguredSources());
-                    },
-                  ),
-                ],
-              ),
-            ),
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: Colors.black.withValues(alpha: 0.45),
-                border: Border(
-                  top: BorderSide(color: Colors.white.withValues(alpha: 0.08)),
-                ),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    activePlaylistName,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    '$_totalChannels channels',
-                    style: TextStyle(
-                      color: _accentCyan.withValues(alpha: 0.85),
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
 }
 
 class _LiveChannelRow extends StatefulWidget {
@@ -2847,7 +2493,7 @@ class _IptvChannelLogoHelper {
                           : (h >= 480)
                               ? '480p'
                               : 'SD';
-      return '$tag • $w×$h';
+      return '$tag â€¢ $wÃ—$h';
     }
     if (_res4kRx.hasMatch(channelName)) return '4K';
     if (_res1080Rx.hasMatch(channelName)) return '1080p';
@@ -2864,7 +2510,6 @@ class _LiveChipPill extends StatefulWidget {
   final bool selected;
   final bool compact;
   final Color accentColor;
-  final KeyEventResult Function(FocusNode, KeyEvent)? onKeyEvent;
   final VoidCallback onPressed;
 
   const _LiveChipPill({
@@ -2874,7 +2519,6 @@ class _LiveChipPill extends StatefulWidget {
     required this.selected,
     this.compact = false,
     this.accentColor = const Color(0xFF00E5FF),
-    this.onKeyEvent,
     required this.onPressed,
   });
 
@@ -2890,7 +2534,6 @@ class _LiveChipPillState extends State<_LiveChipPill> {
     return FloxTvFocusable(
       focusNode: widget.focusNode,
       onFocusChange: (f) => setState(() => _focused = f),
-      onKeyEvent: widget.onKeyEvent,
       onTap: widget.onPressed,
       child: AnimatedScale(
         duration: const Duration(milliseconds: 110),
@@ -2949,140 +2592,6 @@ class _LiveChipPillState extends State<_LiveChipPill> {
                 ),
               ),
             ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _DrawerRowItem extends StatefulWidget {
-  final FocusNode? focusNode;
-  final IconData icon;
-  final Color? iconColor;
-  final String label;
-  final String? countText;
-  final bool selected;
-  final VoidCallback? onArrowUp;
-  final VoidCallback? onArrowLeft;
-  final VoidCallback? onArrowRight;
-  final VoidCallback onTap;
-  final VoidCallback? onLongPress;
-
-  const _DrawerRowItem({
-    this.focusNode,
-    required this.icon,
-    this.iconColor,
-    required this.label,
-    this.countText,
-    this.selected = false,
-    this.onArrowUp,
-    this.onArrowLeft,
-    this.onArrowRight,
-    required this.onTap,
-    this.onLongPress,
-  });
-
-  @override
-  State<_DrawerRowItem> createState() => _DrawerRowItemState();
-}
-
-class _DrawerRowItemState extends State<_DrawerRowItem> {
-  bool _focused = false;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 5),
-      child: FloxTvFocusable(
-        focusNode: widget.focusNode,
-        onFocusChange: (f) => setState(() => _focused = f),
-        onKeyEvent: (_, event) {
-          if (event is! KeyDownEvent) return KeyEventResult.ignored;
-          if (event.logicalKey == LogicalKeyboardKey.arrowUp &&
-              widget.onArrowUp != null) {
-            widget.onArrowUp!();
-            return KeyEventResult.handled;
-          }
-          if (event.logicalKey == LogicalKeyboardKey.arrowLeft &&
-              widget.onArrowLeft != null) {
-            widget.onArrowLeft!();
-            return KeyEventResult.handled;
-          }
-          if (event.logicalKey == LogicalKeyboardKey.arrowRight &&
-              widget.onArrowRight != null) {
-            widget.onArrowRight!();
-            return KeyEventResult.handled;
-          }
-          return KeyEventResult.ignored;
-        },
-        onTap: widget.onTap,
-        onLongPress: widget.onLongPress,
-        child: AnimatedScale(
-          duration: const Duration(milliseconds: 100),
-          scale: _focused ? 1.03 : 1.0,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 100),
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-            decoration: BoxDecoration(
-              color: _focused
-                  ? const Color(0xFF1A2639)
-                  : widget.selected
-                      ? const Color(0xFF192434)
-                      : const Color(0xEB141923),
-              borderRadius: BorderRadius.circular(9),
-              border: Border.all(
-                color: _focused
-                    ? const Color(0xFF00E5FF)
-                    : widget.selected
-                        ? const Color(0xFF00E5FF).withValues(alpha: 0.5)
-                        : Colors.white24,
-                width: _focused ? 2.5 : 1.5,
-              ),
-              boxShadow: _focused
-                  ? [
-                      BoxShadow(
-                        color: const Color(0xFF00E5FF).withValues(alpha: 0.4),
-                        blurRadius: 12,
-                      ),
-                    ]
-                  : null,
-            ),
-            child: Row(
-              children: [
-                Icon(
-                  widget.icon,
-                  size: 16,
-                  color: widget.iconColor ??
-                      (_focused || widget.selected
-                          ? const Color(0xFF00E5FF)
-                          : Colors.white),
-                ),
-                const SizedBox(width: 9),
-                Expanded(
-                  child: Text(
-                    widget.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 13,
-                      fontWeight:
-                          widget.selected ? FontWeight.w800 : FontWeight.w600,
-                    ),
-                  ),
-                ),
-                if (widget.countText != null)
-                  Text(
-                    widget.countText!,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-              ],
-            ),
           ),
         ),
       ),

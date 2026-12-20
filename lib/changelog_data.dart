@@ -13,6 +13,16 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.6.7',
+      title: 'Wave 32: IPTV Navigation Cleanup, Single App Rail, VOD Filters & Metadata Sync',
+      changes: [
+        'Removed the redundant middle Live TV overlay drawer and broken Live TV | Movies | Series 3-tab switcher; pressing Back once from Live TV or Movies/Series top level now opens the main OmiaTV navigation rail directly',
+        'Moved All channels next to Providers on the Live TV top bar alongside Favourites and Category: (with Hold OK to Pin preserved in the Category picker)',
+        'Removed the right-edge A–Z jump rail on IPTV Movies & Series and added a Discovery-style top filter bar (Sort, Genre, Year, Rating, Language, Reset, Search) defaulting to Recently added / New',
+        'Labeled the focused title explicitly on the VOD top synopsis strip with active item ID binding so single-show genres and synopses are never mistaken for category-wide tags',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.6.6',
       title: 'OmiaTV Fire TV Banner & Crisp Logo Rendering',
       changes: [

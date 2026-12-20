@@ -2915,22 +2915,132 @@ class FloxIptvDatabase {
     return groups;
   }
 
+  /// Queries distinct VOD genres from `vod_movies` or `vod_series`.
+  Future<List<String>> queryVodGenres(String kind) async {
+    final table = kind == 'series' ? 'vod_series' : 'vod_movies';
+    final db = await _getDb();
+    final counts = <String, int>{};
+
+    void collect(String raw) {
+      if (raw.trim().isEmpty) return;
+      for (final part in raw.split(RegExp(r'[,/|•]+'))) {
+        final g = part.trim();
+        if (g.length < 2 || g.length > 36) continue;
+        if (!ParentalControlService.instance.isAdultUnlocked &&
+            ParentalControlService.instance.isAdultIptvText(g)) {
+          continue;
+        }
+        counts[g] = (counts[g] ?? 0) + 1;
+      }
+    }
+
+    if (db == null) {
+      final list = kind == 'series' ? _memSeries : _memMovies;
+      for (final r in list) {
+        collect((r['genre'] ?? '').toString());
+      }
+    } else {
+      final rows = await db.rawQuery(
+        "SELECT genre, COUNT(*) as cnt FROM $table WHERE is_hidden = 0 AND genre != '' GROUP BY genre ORDER BY cnt DESC LIMIT 120",
+      );
+      for (final r in rows) {
+        final raw = (r['genre'] ?? '').toString();
+        final cnt = (r['cnt'] as num?)?.toInt() ?? 1;
+        for (final part in raw.split(RegExp(r'[,/|•]+'))) {
+          final g = part.trim();
+          if (g.length < 2 || g.length > 36) continue;
+          if (!ParentalControlService.instance.isAdultUnlocked &&
+              ParentalControlService.instance.isAdultIptvText(g)) {
+            continue;
+          }
+          counts[g] = (counts[g] ?? 0) + cnt;
+        }
+      }
+    }
+
+    final sorted = counts.entries.toList()
+      ..sort((a, b) {
+        final byCnt = b.value.compareTo(a.value);
+        return byCnt != 0 ? byCnt : a.key.compareTo(b.key);
+      });
+    return sorted.take(40).map((e) => e.key).toList();
+  }
+
+  static List<String> _languageMatchTokens(String language) {
+    switch (language.toLowerCase()) {
+      case 'english':
+        return const ['english', '| en', 'en |', '(en)', '[en]', 'usa', 'uk'];
+      case 'spanish':
+        return const ['spanish', 'español', 'espanol', 'latino', 'castellano', '| es', 'es |', '(es)'];
+      case 'hindi':
+        return const ['hindi', 'bollywood', '| hi', 'hi |', '(hi)'];
+      case 'telugu':
+        return const ['telugu', 'tollywood', '| te', 'te |', '(te)'];
+      case 'tamil':
+        return const ['tamil', 'kollywood', '| ta', 'ta |', '(ta)'];
+      case 'korean':
+        return const ['korean', 'kdrama', 'k-drama', '| ko', 'ko |', '(ko)'];
+      case 'japanese':
+        return const ['japanese', 'anime', '| ja', 'ja |', '(ja)', '(jp)'];
+      case 'french':
+        return const ['french', 'français', 'francais', '| fr', 'fr |', '(fr)'];
+      case 'arabic':
+        return const ['arabic', '| ar', 'ar |', '(ar)'];
+      default:
+        return [language.toLowerCase()];
+    }
+  }
+
+  static bool _matchesYearFilter(String releaseDate, String yearFilter) {
+    if (yearFilter == 'All' || yearFilter.isEmpty) return true;
+    final m = RegExp(r'\b(19|20)\d{2}\b').firstMatch(releaseDate);
+    if (m == null) return false;
+    final y = int.tryParse(m.group(0)!) ?? 0;
+    if (y == 0) return false;
+    switch (yearFilter) {
+      case '2010s':
+        return y >= 2010 && y <= 2019;
+      case '2000s':
+        return y >= 2000 && y <= 2009;
+      case 'Classic':
+        return y < 2000;
+      default:
+        final exact = int.tryParse(yearFilter);
+        return exact != null && y == exact;
+    }
+  }
+
   /// Fast indexed SQLite query for Provider Movies or Series with:
   /// - `filterMode`: `'all'` | `'recent'` | `'hidden'` | `'favorites'`
-  /// - `startsWithLetter`: `'#'` or `'A'`..`'Z'` quick-jump (`WHERE name_lower LIKE 'a%'`)
+  /// - `sortBy`: `'recent'` (default) | `'title_asc'` | `'title_desc'` | `'rating_desc'` | `'year_desc'`
+  /// - `genre`, `year`, `minRating`, `language` Discovery-style filters
   Future<({List<FloxVodItem> items, int total})> queryVodItems({
     required String kind,
     String group = 'All',
     String filterMode = 'all',
+    String sortBy = 'recent',
+    String genre = 'All',
+    String year = 'All',
+    double minRating = 0,
+    String language = 'All',
     String search = '',
     String startsWithLetter = '',
     int limit = 60,
     int offset = 0,
   }) async {
     final table = kind == 'series' ? 'vod_series' : 'vod_movies';
+    final idCol = kind == 'series' ? 'xtream_series_id' : 'xtream_stream_id';
+    final effectiveSort = filterMode == 'recent' ? 'recent' : sortBy;
     final db = await _getDb();
     final normSearch = search.trim().toLowerCase();
     final letter = startsWithLetter.trim().toLowerCase();
+    final normGenre = genre.trim().toLowerCase();
+    final langTokens = (language.isNotEmpty && language != 'All')
+        ? _languageMatchTokens(language)
+        : const <String>[];
+
+    int extractIdNum(Map<String, Object?> r) =>
+        int.tryParse((r[idCol] ?? '').toString()) ?? 0;
 
     if (db == null) {
       var list = List<Map<String, Object?>>.from(
@@ -2958,6 +3068,31 @@ class FloxIptvDatabase {
         final gl = group.toLowerCase();
         list = list.where((r) => (r['group_lower'] ?? '') == gl).toList();
       }
+      if (normGenre.isNotEmpty && normGenre != 'all') {
+        list = list
+            .where((r) =>
+                (r['genre'] ?? '').toString().toLowerCase().contains(normGenre) ||
+                (r['group_lower'] ?? '').toString().contains(normGenre))
+            .toList();
+      }
+      if (year.isNotEmpty && year != 'All') {
+        list = list
+            .where((r) => _matchesYearFilter((r['release_date'] ?? '').toString(), year))
+            .toList();
+      }
+      if (minRating > 0) {
+        list = list
+            .where((r) =>
+                (double.tryParse((r['rating'] ?? '').toString()) ?? 0.0) >= minRating)
+            .toList();
+      }
+      if (langTokens.isNotEmpty) {
+        list = list.where((r) {
+          final hay =
+              '${r['group_lower'] ?? ''} ${r['name_lower'] ?? ''} ${(r['genre'] ?? '').toString().toLowerCase()}';
+          return langTokens.any(hay.contains);
+        }).toList();
+      }
       if (normSearch.isNotEmpty) {
         list = list
             .where((r) => (r['name_lower'] ?? '').toString().contains(normSearch))
@@ -2974,12 +3109,36 @@ class FloxIptvDatabase {
               .toList();
         }
       }
-      if (filterMode == 'recent') {
-        list.sort((a, b) =>
-            ((b['added_ts'] as num?)?.toInt() ?? 0).compareTo((a['added_ts'] as num?)?.toInt() ?? 0));
-      } else {
-        list.sort((a, b) =>
-            (a['name_lower'] ?? '').toString().compareTo((b['name_lower'] ?? '').toString()));
+      switch (effectiveSort) {
+        case 'title_asc':
+          list.sort((a, b) =>
+              (a['name_lower'] ?? '').toString().compareTo((b['name_lower'] ?? '').toString()));
+          break;
+        case 'title_desc':
+          list.sort((a, b) =>
+              (b['name_lower'] ?? '').toString().compareTo((a['name_lower'] ?? '').toString()));
+          break;
+        case 'rating_desc':
+          list.sort((a, b) =>
+              (double.tryParse((b['rating'] ?? '').toString()) ?? 0.0)
+                  .compareTo(double.tryParse((a['rating'] ?? '').toString()) ?? 0.0));
+          break;
+        case 'year_desc':
+          list.sort((a, b) =>
+              (b['release_date'] ?? '').toString().compareTo((a['release_date'] ?? '').toString()));
+          break;
+        case 'recent':
+        default:
+          list.sort((a, b) {
+            final tsCmp = ((b['added_ts'] as num?)?.toInt() ?? 0)
+                .compareTo((a['added_ts'] as num?)?.toInt() ?? 0);
+            if (tsCmp != 0) return tsCmp;
+            final idCmp = extractIdNum(b).compareTo(extractIdNum(a));
+            if (idCmp != 0) return idCmp;
+            return ((a['sort_index'] as num?)?.toInt() ?? 0)
+                .compareTo((b['sort_index'] as num?)?.toInt() ?? 0);
+          });
+          break;
       }
       final total = list.length;
       return (
@@ -3007,6 +3166,48 @@ class FloxIptvDatabase {
       args.add(group.toLowerCase());
     }
 
+    if (normGenre.isNotEmpty && normGenre != 'all') {
+      whereParts.add('(LOWER(genre) LIKE ? OR group_lower LIKE ?)');
+      args.add('%$normGenre%');
+      args.add('%$normGenre%');
+    }
+
+    if (year.isNotEmpty && year != 'All') {
+      switch (year) {
+        case '2010s':
+          whereParts.add(
+              "(release_date LIKE '%2010%' OR release_date LIKE '%2011%' OR release_date LIKE '%2012%' OR release_date LIKE '%2013%' OR release_date LIKE '%2014%' OR release_date LIKE '%2015%' OR release_date LIKE '%2016%' OR release_date LIKE '%2017%' OR release_date LIKE '%2018%' OR release_date LIKE '%2019%')");
+          break;
+        case '2000s':
+          whereParts.add(
+              "(release_date LIKE '%2000%' OR release_date LIKE '%2001%' OR release_date LIKE '%2002%' OR release_date LIKE '%2003%' OR release_date LIKE '%2004%' OR release_date LIKE '%2005%' OR release_date LIKE '%2006%' OR release_date LIKE '%2007%' OR release_date LIKE '%2008%' OR release_date LIKE '%2009%')");
+          break;
+        case 'Classic':
+          whereParts.add("release_date LIKE '%19%'");
+          break;
+        default:
+          whereParts.add('release_date LIKE ?');
+          args.add('%$year%');
+          break;
+      }
+    }
+
+    if (minRating > 0) {
+      whereParts.add("CAST(NULLIF(rating, '') AS REAL) >= ?");
+      args.add(minRating);
+    }
+
+    if (langTokens.isNotEmpty) {
+      final tokenClauses = <String>[];
+      for (final tok in langTokens) {
+        tokenClauses.add('(group_lower LIKE ? OR name_lower LIKE ? OR LOWER(genre) LIKE ?)');
+        args.add('%$tok%');
+        args.add('%$tok%');
+        args.add('%$tok%');
+      }
+      whereParts.add('(${tokenClauses.join(' OR ')})');
+    }
+
     if (normSearch.isNotEmpty) {
       whereParts.add('(name_lower LIKE ? OR genre LIKE ?)');
       args.add('%$normSearch%');
@@ -3023,9 +3224,25 @@ class FloxIptvDatabase {
     }
 
     final whereSql = whereParts.isEmpty ? '' : 'WHERE ${whereParts.join(' AND ')}';
-    final orderSql = filterMode == 'recent'
-        ? 'ORDER BY added_ts DESC, sort_index ASC'
-        : 'ORDER BY name_lower ASC';
+    final String orderSql;
+    switch (effectiveSort) {
+      case 'title_asc':
+        orderSql = 'ORDER BY name_lower ASC';
+        break;
+      case 'title_desc':
+        orderSql = 'ORDER BY name_lower DESC';
+        break;
+      case 'rating_desc':
+        orderSql = "ORDER BY CAST(NULLIF(rating, '') AS REAL) DESC, added_ts DESC";
+        break;
+      case 'year_desc':
+        orderSql = 'ORDER BY release_date DESC, added_ts DESC';
+        break;
+      case 'recent':
+      default:
+        orderSql = 'ORDER BY added_ts DESC, CAST($idCol AS INTEGER) DESC, sort_index ASC';
+        break;
+    }
 
     final total = Sqflite.firstIntValue(
           await db.rawQuery('SELECT COUNT(*) FROM $table $whereSql', args),

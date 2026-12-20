@@ -10,12 +10,18 @@ class FloxFilterBoxOption<T> {
   final String label;
   final String? subtitle;
   final Color? labelColor;
+  final IconData? trailingIcon;
+  final Color? trailingColor;
+  final VoidCallback? onLongPress;
 
   const FloxFilterBoxOption({
     required this.value,
     required this.label,
     this.subtitle,
     this.labelColor,
+    this.trailingIcon,
+    this.trailingColor,
+    this.onLongPress,
   });
 }
 
@@ -34,6 +40,7 @@ class FloxFilterBoxDialog<T> extends StatelessWidget {
   final bool Function(T a, T b)? equals;
   final ValueChanged<T> onSelected;
   final int columns;
+  final String headerHint;
 
   const FloxFilterBoxDialog({
     super.key,
@@ -43,6 +50,7 @@ class FloxFilterBoxDialog<T> extends StatelessWidget {
     this.equals,
     required this.onSelected,
     this.columns = 1,
+    this.headerHint = 'UP/DOWN • SELECT',
   });
 
   bool _isSame(T a, T b) {
@@ -122,7 +130,7 @@ class FloxFilterBoxDialog<T> extends StatelessWidget {
                         Flexible(
                           flex: 0,
                           child: Text(
-                            'UP/DOWN • SELECT',
+                            headerHint,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
@@ -213,6 +221,7 @@ class FloxFilterBoxDialog<T> extends StatelessWidget {
           }
         },
         onTap: () => onSelected(opt.value),
+        onLongPress: opt.onLongPress,
         builder: (context, focused) => Container(
           padding: const EdgeInsets.symmetric(
             horizontal: 14,
@@ -271,6 +280,14 @@ class FloxFilterBoxDialog<T> extends StatelessWidget {
                   ],
                 ),
               ),
+              if (opt.trailingIcon != null) ...[
+                const SizedBox(width: 8),
+                Icon(
+                  opt.trailingIcon,
+                  color: opt.trailingColor ?? Colors.white54,
+                  size: 16,
+                ),
+              ],
               if (isSelected) ...[
                 const SizedBox(width: 8),
                 const Icon(

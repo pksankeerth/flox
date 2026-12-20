@@ -1,11 +1,11 @@
 {
   "app_name": "OmiaTV",
-  "version": "1.6.6",
-  "build_number": "113",
-  "buildNumber": 113,
+  "version": "1.6.7",
+  "build_number": "114",
+  "buildNumber": 114,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.6+113/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.6.6+113/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.6+113/app-release.apk",
-  "notes": "v1.6.6+113: OmiaTV Fire TV Banner & Crisp Logo Rendering: Replaced legacy FLOX Fire TV banner & launcher icons across all densities, and added Lanczos-resampled in-app logo variants with anti-aliased clipping."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.7+114/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.6.7+114/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.7+114/app-release.apk",
+  "notes": "v1.6.7+114: Wave 32: Removed middle Live TV drawer and 3-tab switcher (single-Back main OmiaTV rail), moved All channels next to Providers with Category Hold-OK-to-Pin, removed VOD A–Z rail, added Discovery-style VOD filter bar defaulting to Recently added, and fixed focused-title metadata strip labeling."
 }
