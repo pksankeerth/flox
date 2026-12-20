@@ -33,6 +33,7 @@ class FloxFilterBoxDialog<T> extends StatelessWidget {
   final T currentValue;
   final bool Function(T a, T b)? equals;
   final ValueChanged<T> onSelected;
+  final int columns;
 
   const FloxFilterBoxDialog({
     super.key,
@@ -41,6 +42,7 @@ class FloxFilterBoxDialog<T> extends StatelessWidget {
     required this.currentValue,
     this.equals,
     required this.onSelected,
+    this.columns = 1,
   });
 
   bool _isSame(T a, T b) {
@@ -54,7 +56,11 @@ class FloxFilterBoxDialog<T> extends StatelessWidget {
     final focusIdx = selectedIdx >= 0 ? selectedIdx : 0;
 
     final screenSize = MediaQuery.sizeOf(context);
-    final modalMaxWidth = math.min(560.0, screenSize.width * 0.68);
+    final effectiveCols = columns.clamp(1, 3);
+    final modalMaxWidth = math.min(
+      effectiveCols > 1 ? 760.0 : 560.0,
+      math.max(320.0, screenSize.width - 96.0),
+    );
     final modalMaxHeight = screenSize.height * 0.78;
 
     return PopScope(
@@ -71,7 +77,7 @@ class FloxFilterBoxDialog<T> extends StatelessWidget {
         child: Dialog(
           backgroundColor: const Color(0xFF0E131F),
           insetPadding:
-              const EdgeInsets.symmetric(horizontal: 32, vertical: 24),
+              const EdgeInsets.symmetric(horizontal: 48, vertical: 28),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(18),
             side: BorderSide(
@@ -136,120 +142,144 @@ class FloxFilterBoxDialog<T> extends StatelessWidget {
                     ),
                     const SizedBox(height: 10),
                     Flexible(
-                      child: ListView.builder(
-                        shrinkWrap: true,
-                        itemCount: options.length,
-                        itemBuilder: (itemContext, index) {
-                          final opt = options[index];
-                          final isSelected = _isSame(opt.value, currentValue);
-                          return Padding(
-                            padding: EdgeInsets.only(
-                              bottom: index < options.length - 1 ? 8 : 0,
-                            ),
-                            child: Builder(
-                              builder: (tileCtx) => FloxTvFocusable(
-                                autofocus: index == focusIdx,
-                                borderRadius: BorderRadius.circular(11),
-                                onFocusChange: (focused) {
-                                  if (focused) {
-                                    Scrollable.ensureVisible(
-                                      tileCtx,
-                                      alignment: 0.4,
-                                      duration:
-                                          const Duration(milliseconds: 90),
-                                    );
-                                  }
-                                },
-                                onTap: () => onSelected(opt.value),
-                                builder: (context, focused) => Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 14,
-                                    vertical: 12,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: focused
-                                        ? kFloxTvFocusFill
-                                        : (isSelected
-                                            ? kFloxTvAccent.withValues(
-                                                alpha: 0.14)
-                                            : const Color(0xFF131824)),
-                                    borderRadius: BorderRadius.circular(11),
-                                    border: Border.all(
-                                      color: focused
-                                          ? kFloxTvAccent
-                                          : (isSelected
-                                              ? kFloxTvAccent.withValues(
-                                                  alpha: 0.45)
-                                              : Colors.white12),
-                                      width: focused ? 2.0 : 1.0,
-                                    ),
-                                  ),
-                                  child: Row(
-                                    children: [
-                                      Expanded(
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              opt.label,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: TextStyle(
-                                                color: opt.labelColor ??
-                                                    (focused || isSelected
-                                                        ? Colors.white
-                                                        : Colors.white
-                                                            .withValues(
-                                                            alpha: 0.86,
-                                                          )),
-                                                fontSize: FloxTypography
-                                                    .bodyTitleSize,
-                                                fontWeight:
-                                                    focused || isSelected
-                                                        ? FontWeight.w800
-                                                        : FontWeight.w600,
-                                              ),
-                                            ),
-                                            if (opt.subtitle != null &&
-                                                opt.subtitle!.isNotEmpty) ...[
-                                              const SizedBox(height: 2),
-                                              Text(
-                                                opt.subtitle!,
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: TextStyle(
-                                                  color: Colors.white
-                                                      .withValues(alpha: 0.55),
-                                                  fontSize: FloxTypography
-                                                      .subtitleSize,
-                                                ),
-                                              ),
-                                            ],
-                                          ],
-                                        ),
-                                      ),
-                                      if (isSelected) ...[
-                                        const SizedBox(width: 8),
-                                        const Icon(
-                                          Icons.check_circle_rounded,
-                                          color: kFloxTvAccent,
-                                          size: 18,
-                                        ),
-                                      ],
-                                    ],
-                                  ),
-                                ),
+                      child: effectiveCols > 1
+                          ? GridView.builder(
+                              shrinkWrap: true,
+                              itemCount: options.length,
+                              gridDelegate:
+                                  SliverGridDelegateWithFixedCrossAxisCount(
+                                crossAxisCount: effectiveCols,
+                                mainAxisSpacing: 8,
+                                crossAxisSpacing: 8,
+                                childAspectRatio: effectiveCols == 3 ? 3.2 : 3.8,
                               ),
+                              itemBuilder: (itemContext, index) {
+                                final opt = options[index];
+                                final isSelected =
+                                    _isSame(opt.value, currentValue);
+                                return _buildOptionTile(
+                                  opt: opt,
+                                  isSelected: isSelected,
+                                  autofocus: index == focusIdx,
+                                );
+                              },
+                            )
+                          : ListView.builder(
+                              shrinkWrap: true,
+                              itemCount: options.length,
+                              itemBuilder: (itemContext, index) {
+                                final opt = options[index];
+                                final isSelected =
+                                    _isSame(opt.value, currentValue);
+                                return Padding(
+                                  padding: EdgeInsets.only(
+                                    bottom: index < options.length - 1 ? 8 : 0,
+                                  ),
+                                  child: _buildOptionTile(
+                                    opt: opt,
+                                    isSelected: isSelected,
+                                    autofocus: index == focusIdx,
+                                  ),
+                                );
+                              },
                             ),
-                          );
-                        },
-                      ),
                     ),
                   ],
                 ),
               ),
             ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildOptionTile({
+    required FloxFilterBoxOption<T> opt,
+    required bool isSelected,
+    required bool autofocus,
+  }) {
+    return Builder(
+      builder: (tileCtx) => FloxTvFocusable(
+        autofocus: autofocus,
+        borderRadius: BorderRadius.circular(11),
+        onFocusChange: (focused) {
+          if (focused) {
+            Scrollable.ensureVisible(
+              tileCtx,
+              alignment: 0.4,
+              duration: const Duration(milliseconds: 90),
+            );
+          }
+        },
+        onTap: () => onSelected(opt.value),
+        builder: (context, focused) => Container(
+          padding: const EdgeInsets.symmetric(
+            horizontal: 14,
+            vertical: 10,
+          ),
+          decoration: BoxDecoration(
+            color: focused
+                ? kFloxTvFocusFill
+                : (isSelected
+                    ? kFloxTvAccent.withValues(alpha: 0.14)
+                    : const Color(0xFF131824)),
+            borderRadius: BorderRadius.circular(11),
+            border: Border.all(
+              color: focused
+                  ? kFloxTvAccent
+                  : (isSelected
+                      ? kFloxTvAccent.withValues(alpha: 0.45)
+                      : Colors.white12),
+              width: focused ? 2.0 : 1.0,
+            ),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      opt.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: opt.labelColor ??
+                            (focused || isSelected
+                                ? Colors.white
+                                : Colors.white.withValues(alpha: 0.86)),
+                        fontSize: FloxTypography.bodyTitleSize,
+                        fontWeight: focused || isSelected
+                            ? FontWeight.w800
+                            : FontWeight.w600,
+                      ),
+                    ),
+                    if (opt.subtitle != null && opt.subtitle!.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        opt.subtitle!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.55),
+                          fontSize: FloxTypography.subtitleSize,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              if (isSelected) ...[
+                const SizedBox(width: 8),
+                const Icon(
+                  Icons.check_circle_rounded,
+                  color: kFloxTvAccent,
+                  size: 18,
+                ),
+              ],
+            ],
           ),
         ),
       ),
@@ -271,6 +301,7 @@ Future<T?> showFloxFilterBoxDialog<T>({
   required T currentValue,
   bool Function(T a, T b)? equals,
   FocusNode? returnFocusNode,
+  int columns = 1,
 }) async {
   final result = await showFloxDialogWithFocusRestore<_FloxFilterBoxSelection<T>>(
     context: context,
@@ -281,6 +312,7 @@ Future<T?> showFloxFilterBoxDialog<T>({
       options: options,
       currentValue: currentValue,
       equals: equals,
+      columns: columns,
       onSelected: (value) =>
           Navigator.of(ctx).pop(_FloxFilterBoxSelection<T>(value)),
     ),

@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:video_player/video_player.dart';
 import 'addons_manager_pane.dart';
 import 'details_screen.dart';
@@ -75,6 +76,47 @@ class _CinemetaItem {
   });
 
   String get displayGenres => genres.take(2).join(' • ');
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'rating': rating,
+        'maturity': maturity,
+        'year': year,
+        'meta': meta,
+        'synopsis': synopsis,
+        'posterUrl': posterUrl,
+        'backdropUrl': backdropUrl,
+        'mediaType': mediaType,
+        'trailerYoutubeId': trailerYoutubeId,
+        'isRestricted': isRestricted,
+        'heroBadge': heroBadge,
+        'genres': genres,
+        'releaseDate': releaseDate,
+        'isComingSoon': isComingSoon,
+      };
+
+  factory _CinemetaItem.fromJson(Map<String, dynamic> json) => _CinemetaItem(
+        id: (json['id'] ?? '').toString(),
+        title: (json['title'] ?? '').toString(),
+        rating: (json['rating'] ?? '').toString(),
+        maturity: (json['maturity'] ?? 'NR').toString(),
+        year: (json['year'] ?? '').toString(),
+        meta: (json['meta'] ?? '').toString(),
+        synopsis: (json['synopsis'] ?? '').toString(),
+        posterUrl: (json['posterUrl'] ?? '').toString(),
+        backdropUrl: (json['backdropUrl'] ?? '').toString(),
+        mediaType: (json['mediaType'] ?? 'movie').toString(),
+        trailerYoutubeId: json['trailerYoutubeId']?.toString(),
+        isRestricted: json['isRestricted'] == true,
+        heroBadge: (json['heroBadge'] ?? '').toString(),
+        genres: (json['genres'] as List?)
+                ?.map((e) => e.toString())
+                .toList() ??
+            const [],
+        releaseDate: (json['releaseDate'] ?? '').toString(),
+        isComingSoon: json['isComingSoon'] == true,
+      );
 }
 
 const Map<int, String> _kHomeTmdbGenreNames = {
@@ -184,7 +226,9 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
   final Map<String, int> _lastColByRow = {};
   int _activeHomeRowIndex = 0;
   int _activeHomeItemIndex = 0;
-  bool _heroHasFocus = false;
+  static const String _heroCachePrefsKey = 'flox_cached_hero_slides_v1';
+  bool _appInBackground = false;
+  DateTime? _heroUserPausedUntil;
   Timer? _heroAutoAdvanceTimer;
   List<_HomeLiveChannelItem> _homeLiveChannels = [];
   List<_CinemetaItem> _dynamicHeroSlides = [];
@@ -250,11 +294,14 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
       if (mounted && isMenuOpen) setState(() {});
     });
     _heroAutoAdvanceTimer =
-        Timer.periodic(const Duration(milliseconds: 2500), (_) {
+        Timer.periodic(const Duration(seconds: 8), (_) {
+      final pausedByUser = _heroUserPausedUntil != null &&
+          DateTime.now().isBefore(_heroUserPausedUntil!);
       if (!mounted ||
           selectedMenuIndex != 1 ||
           isMenuOpen ||
-          _heroHasFocus ||
+          _appInBackground ||
+          pausedByUser ||
           heroItems.length <= 1) {
         return;
       }
@@ -278,9 +325,14 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    _appInBackground = state != AppLifecycleState.resumed;
     if (state == AppLifecycleState.resumed && mounted) {
       unawaited(UpdateService.instance.checkForUpdate());
     }
+  }
+
+  void _pauseHeroAutoRotateBriefly() {
+    _heroUserPausedUntil = DateTime.now().add(const Duration(seconds: 10));
   }
 
   void _onActiveProfileChanged() {
@@ -482,7 +534,47 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
     });
   }
 
+  Future<void> _loadCachedHeroSlides() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_heroCachePrefsKey);
+      if (raw == null || raw.isEmpty) return;
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return;
+      final cached = <_CinemetaItem>[];
+      for (final entry in decoded) {
+        if (entry is Map) {
+          final item = _CinemetaItem.fromJson(Map<String, dynamic>.from(entry));
+          if (item.title.isNotEmpty &&
+              (item.backdropUrl.isNotEmpty || item.posterUrl.isNotEmpty)) {
+            cached.add(item);
+          }
+        }
+      }
+      final filtered = _filterForProfile(cached);
+      if (mounted && filtered.isNotEmpty && heroItems.isEmpty) {
+        setState(() {
+          _dynamicHeroSlides = filtered;
+          heroItems = filtered;
+          if (heroIndex >= heroItems.length) heroIndex = 0;
+        });
+      }
+    } catch (e) {
+      debugPrint('[HomeHero] cache read warning: $e');
+    }
+  }
+
+  Future<void> _saveCachedHeroSlides(List<_CinemetaItem> slides) async {
+    if (slides.isEmpty) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final encoded = jsonEncode(slides.take(10).map((e) => e.toJson()).toList());
+      await prefs.setString(_heroCachePrefsKey, encoded);
+    } catch (_) {}
+  }
+
   Future<void> _initProfileAndCatalogs() async {
+    unawaited(_loadCachedHeroSlides());
     final profile = await FloxProfileStorage.getActiveProfile();
     if (mounted) {
       setState(() => _activeProfile = profile);
@@ -490,6 +582,9 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
     if (profile != null) {
       unawaited(_triggerLoginIptvAutoSync(profile.id));
     }
+    // Kick off hero slides in parallel with Cinemeta catalogs so a slow
+    // Cinemeta response never delays the Hero banner.
+    unawaited(_loadDynamicHeroSlides());
     await loadCinemetaCatalogs();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || isMenuOpen || selectedMenuIndex != 1) return;
@@ -693,10 +788,25 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
 
   Future<void> _loadDynamicHeroSlides() async {
     final slides = <_CinemetaItem>[];
+    final seenIds = <String>{};
     final tmdbKey = FloxSettingsStore.tmdbApiKey.trim();
 
+    void publishReadySlides() {
+      if (!mounted || slides.isEmpty) return;
+      final copy = List<_CinemetaItem>.from(slides);
+      setState(() {
+        _dynamicHeroSlides = copy;
+        _applyFilteredCatalogsToState();
+      });
+      unawaited(_saveCachedHeroSlides(copy));
+    }
+
     if (tmdbKey.isNotEmpty) {
-      Future<void> fetchTmdbHero(String path, String mediaType, String prefix) async {
+      Future<void> fetchTmdbHero(
+        String path,
+        String mediaType,
+        String prefix,
+      ) async {
         try {
           final res = await FloxIptvIngestionService.getTmdb(
             path,
@@ -707,21 +817,27 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
             apiKeyOrToken: tmdbKey,
             timeout: const Duration(seconds: 6),
           );
-          if (res.statusCode != 200) return;
+          if (res.statusCode != 200) {
+            debugPrint(
+              '[HomeHero] TMDB $path returned HTTP ${res.statusCode}',
+            );
+            return;
+          }
           final dec = jsonDecode(res.body);
           final results = (dec is Map && dec['results'] is List)
               ? (dec['results'] as List)
               : const [];
-          for (final raw in results.take(4)) {
+          var added = 0;
+          for (final raw in results.take(6)) {
             if (raw is! Map) continue;
             final rawMap = Map<String, dynamic>.from(raw);
             if (!ParentalControlService.instance.isAdultUnlocked &&
                 ParentalControlService.instance.isAdultTmdbItem(rawMap)) {
               continue;
             }
-            if (slides.where((s) => s.mediaType == mediaType).length >= 2) {
-              break;
-            }
+            if (added >= 2) break;
+            final id = 'tmdb:${raw['id']}';
+            if (!seenIds.add(id)) continue;
             final title = (raw['title'] ?? raw['name'] ?? '').toString().trim();
             final backdropPath = (raw['backdrop_path'] ?? '').toString().trim();
             final posterPath = (raw['poster_path'] ?? '').toString().trim();
@@ -746,83 +862,96 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
             }
             slides.add(
               _CinemetaItem(
-                id: 'tmdb:${raw['id']}',
+                id: id,
                 title: title,
                 rating: rating,
                 maturity: mediaType == 'series' ? 'TV-14' : 'PG-13',
                 year: dateStr.length >= 4 ? dateStr.substring(0, 4) : '',
-                meta: '${mediaType == 'series' ? 'Series' : 'Movie'}${dateStr.isNotEmpty ? ' • $dateStr' : ''}',
-                synopsis: (raw['overview'] ?? 'Featured upcoming release.').toString(),
+                meta:
+                    '${mediaType == 'series' ? 'Series' : 'Movie'}${dateStr.isNotEmpty ? ' • $dateStr' : ''}',
+                synopsis:
+                    (raw['overview'] ?? 'Featured upcoming release.').toString(),
                 posterUrl: posterPath.isNotEmpty
-                    ? 'https://image.tmdb.org/t/p/w500$posterPath'
+                    ? 'https://image.tmdb.org/t/p/w342$posterPath'
                     : '',
                 backdropUrl: backdropPath.isNotEmpty
                     ? 'https://image.tmdb.org/t/p/w1280$backdropPath'
                     : (posterPath.isNotEmpty
-                        ? 'https://image.tmdb.org/t/p/w780$posterPath'
+                        ? 'https://image.tmdb.org/t/p/w500$posterPath'
                         : ''),
                 mediaType: mediaType,
                 heroBadge: fmtDate.isNotEmpty ? '$prefix $fmtDate' : prefix,
                 genres: mappedGenres.take(2).toList(),
               ),
             );
+            added++;
           }
-        } catch (_) {}
+          if (added > 0) publishReadySlides();
+        } on TimeoutException {
+          debugPrint('[HomeHero] TMDB $path timed out after 6s');
+        } catch (e) {
+          debugPrint('[HomeHero] TMDB $path error: $e');
+        }
+      }
+
+      Future<void> fetchSportsHero() async {
+        try {
+          var fixtures = await FloxSportsService.instance
+              .queryCachedFixtures(dateBucket: 'live', sport: 'All Sports')
+              .timeout(const Duration(seconds: 4));
+          if (fixtures.isEmpty) {
+            fixtures = await FloxSportsService.instance
+                .queryCachedFixtures(dateBucket: 'today', sport: 'All Sports')
+                .timeout(const Duration(seconds: 4));
+          }
+          var added = 0;
+          for (final f in fixtures.take(2)) {
+            final id = 'sports_${f.id}';
+            if (!seenIds.add(id)) continue;
+            final kickoffDt = f.kickoffMs > 0
+                ? DateTime.fromMillisecondsSinceEpoch(f.kickoffMs, isUtc: true)
+                    .toLocal()
+                : DateTime.now();
+            final badge = f.isLive
+                ? 'SPORTS • LIVE NOW'
+                : 'SPORTS • ${_formatDateBadge(kickoffDt.toIso8601String())}';
+            final scoreText =
+                (f.homeScore.isNotEmpty || f.awayScore.isNotEmpty)
+                    ? '${f.homeScore} - ${f.awayScore}'
+                    : f.periodClock;
+            slides.add(
+              _CinemetaItem(
+                id: id,
+                title: '${f.homeTeam} vs ${f.awayTeam}',
+                rating: f.isLive ? 'LIVE' : '',
+                maturity: f.sport.toUpperCase(),
+                year: f.league,
+                meta:
+                    '${f.league}${f.periodClock.isNotEmpty ? ' • ${f.periodClock}' : ''}',
+                synopsis: f.broadcastHint.isNotEmpty
+                    ? 'Broadcast: ${f.broadcastHint}${scoreText.isNotEmpty ? ' • $scoreText' : ''}'
+                    : '${f.league}${scoreText.isNotEmpty ? ' • $scoreText' : ''}',
+                backdropUrl:
+                    'https://image.tmdb.org/t/p/w1280/2u7zbn8EudG6kLlBzUYqP8RyFU4.jpg',
+                mediaType: 'sports',
+                heroBadge: badge,
+              ),
+            );
+            added++;
+          }
+          if (added > 0) publishReadySlides();
+        } catch (e) {
+          debugPrint('[HomeHero] Sports hero warning: $e');
+        }
       }
 
       await Future.wait([
         fetchTmdbHero('/3/movie/upcoming', 'movie', 'MOVIE • RELEASING'),
         fetchTmdbHero('/3/tv/on_the_air', 'series', 'SERIES • NEW EPISODE'),
+        fetchSportsHero(),
       ]);
-    }
-
-    // Live & Upcoming Sports slide from FLOX Sports Hub
-    try {
-      var fixtures = await FloxSportsService.instance
-          .queryCachedFixtures(dateBucket: 'live', sport: 'All Sports')
-          .timeout(const Duration(seconds: 4));
-      if (fixtures.isEmpty) {
-        fixtures = await FloxSportsService.instance
-            .queryCachedFixtures(dateBucket: 'today', sport: 'All Sports')
-            .timeout(const Duration(seconds: 4));
-      }
-      final featured = fixtures.take(2).toList();
-      for (final f in featured) {
-        final kickoffDt = f.kickoffMs > 0
-            ? DateTime.fromMillisecondsSinceEpoch(f.kickoffMs, isUtc: true)
-                .toLocal()
-            : DateTime.now();
-        final badge = f.isLive
-            ? 'SPORTS • LIVE NOW'
-            : 'SPORTS • ${_formatDateBadge(kickoffDt.toIso8601String())}';
-        final scoreText = (f.homeScore.isNotEmpty || f.awayScore.isNotEmpty)
-            ? '${f.homeScore} - ${f.awayScore}'
-            : f.periodClock;
-        slides.add(
-          _CinemetaItem(
-            id: 'sports_${f.id}',
-            title: '${f.homeTeam} vs ${f.awayTeam}',
-            rating: f.isLive ? 'LIVE' : '',
-            maturity: f.sport.toUpperCase(),
-            year: f.league,
-            meta: '${f.league}${f.periodClock.isNotEmpty ? ' • ${f.periodClock}' : ''}',
-            synopsis: f.broadcastHint.isNotEmpty
-                ? 'Broadcast: ${f.broadcastHint}${scoreText.isNotEmpty ? ' • $scoreText' : ''}'
-                : '${f.league}${scoreText.isNotEmpty ? ' • $scoreText' : ''}',
-            backdropUrl:
-                'https://image.tmdb.org/t/p/w1280/2u7zbn8EudG6kLlBzUYqP8RyFU4.jpg',
-            mediaType: 'sports',
-            heroBadge: badge,
-          ),
-        );
-      }
-    } catch (_) {}
-
-    if (mounted && slides.isNotEmpty) {
-      setState(() {
-        _dynamicHeroSlides = slides;
-        _applyFilteredCatalogsToState();
-      });
+    } else {
+      debugPrint('[HomeHero] TMDB key empty; using Cinemeta/Sports hero only');
     }
   }
 
@@ -1145,12 +1274,12 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
           _applyFilteredCatalogsToState();
           isLoadingCatalog = false;
         });
-        unawaited(_loadDynamicHeroSlides());
         unawaited(_loadTmdbSoapAndShowsRails());
         unawaited(_loadTmdbFreshAndComingSoonRails());
         unawaited(_loadHomeGenreBackdrops());
       }
     } catch (err) {
+      debugPrint('[HomeCatalog] Cinemeta load error: $err');
       if (mounted) {
         setState(() {
           isLoadingCatalog = false;
@@ -1415,13 +1544,13 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
       final poster = (m['poster'] ??
               Uri.https(
                 'images.metahub.space',
-                '/poster/large/$id/img',
+                '/poster/medium/$id/img',
               ).toString())
           .toString();
       final backdrop = (m['background'] ??
               Uri.https(
                 'images.metahub.space',
-                '/background/large/$id/img',
+                '/background/medium/$id/img',
               ).toString())
           .toString();
 
@@ -1591,11 +1720,20 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
               order: const NumericFocusOrder(1),
               child: FocusTraversalGroup(
                 policy: ReadingOrderTraversalPolicy(),
-                child: selectedMenuIndex == 0
-                ? const FloxSearchScreen()
-                : selectedMenuIndex == 1
-                    ? buildHomeCanvas()
-                    : selectedMenuIndex == 2
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Offstage(
+                      offstage: selectedMenuIndex != 1,
+                      child: TickerMode(
+                        enabled: selectedMenuIndex == 1,
+                        child: buildHomeCanvas(),
+                      ),
+                    ),
+                    if (selectedMenuIndex != 1)
+                      selectedMenuIndex == 0
+                          ? const FloxSearchScreen()
+                          : selectedMenuIndex == 2
                         ? FloxDiscoverScreen(
                             key: ValueKey(
                               'discover_${_discoverInitialGenreId ?? 'default'}',
@@ -1659,6 +1797,8 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
                                               selectedMenuIndex = 4;
                                             }),
                                           ),
+                  ],
+                ),
               ),
             ),
             if (!isMenuOpen)
@@ -1973,13 +2113,12 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
     final profileDisplayName =
         _activeProfile?.name ?? FloxProfileStorage.activeProfileId;
 
-    return SingleChildScrollView(
+    return CustomScrollView(
       controller: _homeScrollController,
-      padding: const EdgeInsets.only(bottom: 48),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
+      cacheExtent: 600,
+      slivers: [
+        SliverToBoxAdapter(
+          child: SizedBox(
             height: screenHeight,
             width: double.infinity,
             child: Stack(
@@ -1995,24 +2134,29 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
                   ),
                 ),
                 if (currentHero != null)
-                  AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 550),
-                    child: FloxPosterArtwork(
-                      key: ValueKey<String>(
-                        '${currentHero.id}_${currentHero.backdropUrl}',
+                  RepaintBoundary(
+                    child: AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 600),
+                      switchInCurve: Curves.easeOut,
+                      switchOutCurve: Curves.easeIn,
+                      child: FloxPosterArtwork(
+                        key: ValueKey<String>(
+                          '${currentHero.id}_${currentHero.backdropUrl}',
+                        ),
+                        primaryUrl: currentHero.backdropUrl,
+                        fallbackBackdropUrl: currentHero.posterUrl,
+                        imdbId: RegExp(r'^tt\d+$', caseSensitive: false)
+                                .hasMatch(currentHero.id.trim())
+                            ? currentHero.id.trim()
+                            : '',
+                        title: currentHero.title,
+                        badge: currentHero.heroBadge,
+                        year: currentHero.year,
+                        isBackdrop: true,
+                        cacheWidth: 1280,
+                        fit: BoxFit.cover,
+                        alignment: Alignment.center,
                       ),
-                      primaryUrl: currentHero.backdropUrl,
-                      fallbackBackdropUrl: currentHero.posterUrl,
-                      imdbId: RegExp(r'^tt\d+$', caseSensitive: false)
-                              .hasMatch(currentHero.id.trim())
-                          ? currentHero.id.trim()
-                          : '',
-                      title: currentHero.title,
-                      badge: currentHero.heroBadge,
-                      year: currentHero.year,
-                      isBackdrop: true,
-                      fit: BoxFit.cover,
-                      alignment: Alignment.center,
                     ),
                   ),
                 Container(
@@ -2055,7 +2199,12 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
                 ),
                 Focus(
                   canRequestFocus: false,
-                  onFocusChange: (hasFocus) => _heroHasFocus = hasFocus,
+                  onKeyEvent: (_, event) {
+                    if (event is KeyDownEvent || event is KeyRepeatEvent) {
+                      _pauseHeroAutoRotateBriefly();
+                    }
+                    return KeyEventResult.ignored;
+                  },
                   child: Padding(
                     padding: EdgeInsets.fromLTRB(
                       44,
@@ -2342,31 +2491,34 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
               ],
             ),
           ),
-          ListenableBuilder(
-            listenable: FloxHomeLayoutStore.instance,
-            builder: (context, _) {
-              final visibleRows = _visibleHomeRowIds();
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  for (int i = 0; i < visibleRows.length; i++)
-                    KeyedSubtree(
-                      key: _rowKeyFor(visibleRows[i]),
-                      child: _buildOrderedHomeRow(
-                        rowId: visibleRows[i],
-                        visualIndex: i,
-                        prevRowId: i > 0 ? visibleRows[i - 1] : null,
-                        nextRowId: i + 1 < visibleRows.length
-                            ? visibleRows[i + 1]
-                            : null,
-                      ),
+        ),
+        ListenableBuilder(
+          listenable: FloxHomeLayoutStore.instance,
+          builder: (context, _) {
+            final visibleRows = _visibleHomeRowIds();
+            return SliverPadding(
+              padding: const EdgeInsets.only(bottom: 48),
+              sliver: SliverList.builder(
+                itemCount: visibleRows.length,
+                itemBuilder: (context, i) {
+                  final rowId = visibleRows[i];
+                  return KeyedSubtree(
+                    key: _rowKeyFor(rowId),
+                    child: _buildOrderedHomeRow(
+                      rowId: rowId,
+                      visualIndex: i,
+                      prevRowId: i > 0 ? visibleRows[i - 1] : null,
+                      nextRowId: i + 1 < visibleRows.length
+                          ? visibleRows[i + 1]
+                          : null,
                     ),
-                ],
-              );
-            },
-          ),
-        ],
-      ),
+                  );
+                },
+              ),
+            );
+          },
+        ),
+      ],
     );
   }
 
@@ -3680,23 +3832,14 @@ class _HomePosterCardState extends State<_HomePosterCard> {
         Scrollable.ensureVisible(
           context,
           alignment: 0.45,
-          duration: const Duration(milliseconds: 70),
+          duration: const Duration(milliseconds: 60),
           curve: Curves.easeOut,
         );
       });
-      _hoverTimer = Timer(const Duration(milliseconds: 600), () async {
+      _hoverTimer = Timer(const Duration(milliseconds: 1400), () async {
         if (!mounted || !isFocused) return;
         setState(() {
           _trailerExpanded = true;
-        });
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted || !isFocused) return;
-          Scrollable.ensureVisible(
-            context,
-            alignment: 0.45,
-            duration: const Duration(milliseconds: 180),
-            curve: Curves.easeOut,
-          );
         });
 
         if (kIsWeb) return;
@@ -3858,6 +4001,7 @@ class _HomePosterCardState extends State<_HomePosterCard> {
                               ? 'Series'
                               : 'Movie',
                           year: widget.item.year,
+                          cacheWidth: _trailerExpanded ? 500 : 342,
                           alignment: Alignment.topCenter,
                         ),
                       if (_trailerExpanded && _videoController != null)
@@ -5249,7 +5393,7 @@ class _HomeBrowseByGenreRailState extends State<_HomeBrowseByGenreRail> {
                       return FloxTvFocusable(
                         focusNode: node,
                         borderRadius: BorderRadius.circular(14),
-                        scaleOnFocus: isMovingThis ? 1.09 : 1.07,
+                        scaleOnFocus: isMovingThis ? 1.07 : 1.05,
                         onFocusChange: (f) {
                           if (f) widget.onItemFocused?.call(index);
                         },
@@ -5359,9 +5503,12 @@ class _HomeBrowseByGenreRailState extends State<_HomeBrowseByGenreRail> {
                                     children: [
                                       if (backdropUrl.isNotEmpty)
                                         FloxBannerArtwork(
-                                          primaryUrl: backdropUrl,
+                                          primaryUrl: backdropUrl.replaceFirst(
+                                            '/t/p/w780/',
+                                            '/t/p/w500/',
+                                          ),
                                           fit: BoxFit.cover,
-                                          cacheWidth: 520,
+                                          cacheWidth: 500,
                                           emptyFallback: fallbackTile,
                                         )
                                       else
@@ -5371,11 +5518,11 @@ class _HomeBrowseByGenreRailState extends State<_HomeBrowseByGenreRail> {
                                           gradient: LinearGradient(
                                             begin: Alignment.topCenter,
                                             end: Alignment.bottomCenter,
-                                            stops: [0.0, 0.45, 1.0],
+                                            stops: [0.50, 0.78, 1.0],
                                             colors: [
-                                              Color(0x28090B10),
-                                              Color(0x66090B10),
-                                              Color(0xE8090B10),
+                                              Colors.transparent,
+                                              Color(0x73090B10),
+                                              Color(0xE0090B10),
                                             ],
                                           ),
                                         ),

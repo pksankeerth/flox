@@ -110,8 +110,10 @@ class FloxPosterArtwork extends StatelessWidget {
   final BoxFit fit;
   final Alignment alignment;
   final int? cacheWidth;
+  final int? cacheHeight;
   final bool showTitleInFallback;
   final bool isBackdrop;
+  final bool preferW500;
 
   const FloxPosterArtwork({
     super.key,
@@ -126,8 +128,10 @@ class FloxPosterArtwork extends StatelessWidget {
     this.fit = BoxFit.cover,
     this.alignment = Alignment.center,
     this.cacheWidth,
+    this.cacheHeight,
     this.showTitleInFallback = true,
     this.isBackdrop = false,
+    this.preferW500 = false,
   });
 
   static final RegExp _imdbRx = RegExp(r'^tt\d+$', caseSensitive: false);
@@ -158,6 +162,7 @@ class FloxPosterArtwork extends StatelessWidget {
     String raw, {
     bool isBackdrop = false,
     bool isAvatar = false,
+    bool preferW500 = false,
   }) {
     var url = raw.trim();
     if (url.isEmpty) return '';
@@ -169,17 +174,33 @@ class FloxPosterArtwork extends StatelessWidget {
         lower == 'none') {
       return '';
     }
+    final targetPosterSize = preferW500 ? 'w500' : 'w342';
+    final targetSize =
+        isAvatar ? 'w185' : (isBackdrop ? 'w1280' : targetPosterSize);
     if (url.startsWith('//')) {
       url = 'https:$url';
     } else if (url.startsWith('http://')) {
       url = 'https://${url.substring(7)}';
     } else if (!url.startsWith('https://') && !url.startsWith('http')) {
       final path = url.startsWith('/') ? url : '/$url';
-      final size = isAvatar ? 'w185' : (isBackdrop ? 'w780' : 'w500');
       if (path.startsWith('/t/p/')) {
         url = 'https://image.tmdb.org$path';
       } else {
-        url = 'https://image.tmdb.org/t/p/$size$path';
+        url = 'https://image.tmdb.org/t/p/$targetSize$path';
+      }
+    }
+    // Never use TMDB `original` (multi-megabyte bitmaps); cap backdrops at w1280
+    // and posters at w342 (or w500 when requested).
+    if (url.contains('image.tmdb.org/t/p/')) {
+      url = url.replaceFirst(
+        RegExp(r'https://image\.tmdb\.org/t/p/original/'),
+        'https://image.tmdb.org/t/p/$targetSize/',
+      );
+      if (!isBackdrop && !isAvatar) {
+        url = url.replaceFirst(
+          RegExp(r'https://image\.tmdb\.org/t/p/(w780|w1280)/'),
+          'https://image.tmdb.org/t/p/$targetPosterSize/',
+        );
       }
     }
     url = url.replaceAll(
@@ -207,7 +228,11 @@ class FloxPosterArtwork extends StatelessWidget {
             (raw: fallbackBackdropUrl, isBackdrop: true),
           ];
     for (final e in entries) {
-      final url = normalizeImageUrl(e.raw, isBackdrop: e.isBackdrop);
+      final url = normalizeImageUrl(
+        e.raw,
+        isBackdrop: e.isBackdrop,
+        preferW500: preferW500,
+      );
       if (url.isNotEmpty && seen.add(url)) {
         out.add(url);
       }
@@ -228,12 +253,18 @@ class FloxPosterArtwork extends StatelessWidget {
         isBackdrop: isBackdrop,
       );
     }
+    final effectiveCacheWidth =
+        cacheWidth ?? (isBackdrop ? 1280 : (preferW500 ? 500 : 342));
+    final effectiveCacheHeight =
+        cacheHeight ?? (isBackdrop ? 720 : (preferW500 ? 750 : 513));
     return _ChainedNetworkArtwork(
       urls: urls,
       index: 0,
       fit: fit,
       alignment: alignment,
-      cacheWidth: cacheWidth,
+      cacheWidth: effectiveCacheWidth,
+      cacheHeight: effectiveCacheHeight,
+      filterQuality: isBackdrop ? FilterQuality.medium : FilterQuality.low,
       fallbackBuilder: () => _StyledPosterFallbackCard(
         title: title,
         badge: badge,
@@ -406,6 +437,7 @@ class _ChainedNetworkArtwork extends StatefulWidget {
   final BoxFit fit;
   final Alignment alignment;
   final int? cacheWidth;
+  final int? cacheHeight;
   final FilterQuality filterQuality;
   final Widget Function(Widget child)? imageWrapper;
   final Widget Function() fallbackBuilder;
@@ -416,6 +448,7 @@ class _ChainedNetworkArtwork extends StatefulWidget {
     required this.fit,
     required this.alignment,
     this.cacheWidth,
+    this.cacheHeight,
     this.filterQuality = FilterQuality.medium,
     this.imageWrapper,
     required this.fallbackBuilder,
@@ -427,12 +460,14 @@ class _ChainedNetworkArtwork extends StatefulWidget {
 
 class _ChainedNetworkArtworkState extends State<_ChainedNetworkArtwork> {
   bool _recordedLoaded = false;
+  int _retryGeneration = 0;
 
   @override
   void didUpdateWidget(covariant _ChainedNetworkArtwork oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.urls != widget.urls || oldWidget.index != widget.index) {
       _recordedLoaded = false;
+      _retryGeneration = 0;
     }
   }
 
@@ -441,12 +476,14 @@ class _ChainedNetworkArtworkState extends State<_ChainedNetworkArtwork> {
     if (widget.index >= widget.urls.length) return widget.fallbackBuilder();
     final currentUrl = widget.urls[widget.index];
     final effectiveCacheWidth = !kIsWeb ? widget.cacheWidth : null;
+    final effectiveCacheHeight = !kIsWeb ? widget.cacheHeight : null;
     final img = Image.network(
       currentUrl,
-      key: ValueKey('$currentUrl#${widget.index}'),
+      key: ValueKey('$currentUrl#${widget.index}#$_retryGeneration'),
       fit: widget.fit,
       alignment: widget.alignment,
       cacheWidth: effectiveCacheWidth,
+      cacheHeight: effectiveCacheHeight,
       filterQuality: widget.filterQuality,
       webHtmlElementStrategy:
           kIsWeb ? WebHtmlElementStrategy.prefer : WebHtmlElementStrategy.never,
@@ -473,12 +510,19 @@ class _ChainedNetworkArtworkState extends State<_ChainedNetworkArtwork> {
           '[FloxPosterArtwork] image load failed for $currentUrl: $error',
         );
         FloxArtworkDiagnostics.recordFailure(currentUrl, error);
+        if (_retryGeneration == 0 && widget.index == 0) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted) return;
+            setState(() => _retryGeneration = 1);
+          });
+        }
         return _ChainedNetworkArtwork(
           urls: widget.urls,
           index: widget.index + 1,
           fit: widget.fit,
           alignment: widget.alignment,
           cacheWidth: widget.cacheWidth,
+          cacheHeight: widget.cacheHeight,
           filterQuality: widget.filterQuality,
           imageWrapper: widget.imageWrapper,
           fallbackBuilder: widget.fallbackBuilder,

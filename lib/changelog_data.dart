@@ -13,6 +13,18 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.6.5',
+      title: 'Wave 31 Home Banners, Posters, OTT Platforms & D-Pad Performance',
+      changes: [
+        'Added stale-while-revalidate hero banner cache, parallel TMDB/Sports hero fetching with 6s per-request timeouts, w1280 backdrop sizing, and exact HTTP/network error logging',
+        'Fixed static hero carousel (was paused whenever default Play button had focus) and set smooth 8-second auto-rotation with AnimatedSwitcher transitions',
+        'Optimized Home poster memory & scrolling with CustomScrollView lazy rows, w342/w500 bounded memCacheWidth/memCacheHeight, retry-on-remount, and preserved Home scroll/focus state across Back navigation',
+        'Fixed OTT platform blank screens and missing posters by removing US-only certification traps on TV/regional catalogs, adding multi-tier US/broad/relaxed fallbacks, and restoring cross-visit OTT caching',
+        'Added D-pad Search button on all OTT platform screens (scoped to active platform with one-click widen to global search) and unified 3-column TV-safe Genre/Rating/Year/Language filters with Discovery PIN/admin parity',
+        'Removed full-card darkening overlays from Browse By Genre cards so w500 backdrops stay crisp and vibrant behind a subtle bottom label scrim',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.6.4',
       title: 'Wave 30 IPTV Audio, Preview Sound & Live Buffering Fix',
       changes: [

@@ -549,3 +549,122 @@ class FloxGenres {
     return all;
   }
 }
+
+/// Shared TMDB Language filter option used across Discover and OTT Catalogs.
+class FloxLanguageFilterOption {
+  final String code;
+  final String label;
+
+  const FloxLanguageFilterOption({
+    required this.code,
+    required this.label,
+  });
+
+  bool get isAll => code == 'all';
+}
+
+/// Shared TMDB Year/Decade filter option used across Discover and OTT Catalogs.
+class FloxYearFilterOption {
+  final String id;
+  final String label;
+  final int? exactYear;
+  final String? gteDate;
+  final String? lteDate;
+
+  const FloxYearFilterOption({
+    required this.id,
+    required this.label,
+    this.exactYear,
+    this.gteDate,
+    this.lteDate,
+  });
+
+  bool get isAll => id == 'all';
+}
+
+/// Shared TMDB Score/Rating filter option used across Discover and OTT Catalogs.
+class FloxRatingFilterOption {
+  final String id;
+  final String label;
+  final double? minVoteAverage;
+
+  const FloxRatingFilterOption({
+    required this.id,
+    required this.label,
+    this.minVoteAverage,
+  });
+
+  bool get isAll => id == 'all';
+}
+
+/// Shared TMDB Filter catalog so Discover and OTT Platform screens stay in sync.
+class FloxDiscoverFilters {
+  FloxDiscoverFilters._();
+
+  static const FloxLanguageFilterOption allLanguages =
+      FloxLanguageFilterOption(code: 'all', label: 'All');
+
+  static const List<FloxLanguageFilterOption> languages = [
+    allLanguages,
+    FloxLanguageFilterOption(code: 'te', label: 'Telugu'),
+    FloxLanguageFilterOption(code: 'hi', label: 'Hindi'),
+    FloxLanguageFilterOption(code: 'ta', label: 'Tamil'),
+    FloxLanguageFilterOption(code: 'kn', label: 'Kannada'),
+    FloxLanguageFilterOption(code: 'ml', label: 'Malayalam'),
+    FloxLanguageFilterOption(code: 'en', label: 'English'),
+    FloxLanguageFilterOption(code: 'es', label: 'Spanish'),
+    FloxLanguageFilterOption(code: 'ko', label: 'Korean'),
+    FloxLanguageFilterOption(code: 'ja', label: 'Japanese'),
+  ];
+
+  static const FloxYearFilterOption allYears =
+      FloxYearFilterOption(id: 'all', label: 'All');
+
+  static const List<FloxYearFilterOption> years = [
+    allYears,
+    FloxYearFilterOption(id: '2026', label: '2026', exactYear: 2026),
+    FloxYearFilterOption(id: '2025', label: '2025', exactYear: 2025),
+    FloxYearFilterOption(id: '2024', label: '2024', exactYear: 2024),
+    FloxYearFilterOption(id: '2023', label: '2023', exactYear: 2023),
+    FloxYearFilterOption(id: '2022', label: '2022', exactYear: 2022),
+    FloxYearFilterOption(id: '2021', label: '2021', exactYear: 2021),
+    FloxYearFilterOption(id: '2020', label: '2020', exactYear: 2020),
+    FloxYearFilterOption(
+      id: '2010s',
+      label: '2010s',
+      gteDate: '2010-01-01',
+      lteDate: '2019-12-31',
+    ),
+    FloxYearFilterOption(
+      id: '2000s',
+      label: '2000s',
+      gteDate: '2000-01-01',
+      lteDate: '2009-12-31',
+    ),
+    FloxYearFilterOption(
+      id: '1990s',
+      label: '1990s',
+      gteDate: '1990-01-01',
+      lteDate: '1999-12-31',
+    ),
+    FloxYearFilterOption(
+      id: 'classic',
+      label: 'Classic (<1990)',
+      lteDate: '1989-12-31',
+    ),
+  ];
+
+  static const FloxRatingFilterOption allRatings =
+      FloxRatingFilterOption(id: 'all', label: 'All');
+
+  static const List<FloxRatingFilterOption> ratings = [
+    allRatings,
+    FloxRatingFilterOption(id: '5+', label: '★ 5+', minVoteAverage: 5.0),
+    FloxRatingFilterOption(id: '6+', label: '★ 6+', minVoteAverage: 6.0),
+    FloxRatingFilterOption(id: '7+', label: '★ 7+', minVoteAverage: 7.0),
+    FloxRatingFilterOption(id: '7.5+', label: '★ 7.5+', minVoteAverage: 7.5),
+    FloxRatingFilterOption(id: '8+', label: '★ 8+', minVoteAverage: 8.0),
+    FloxRatingFilterOption(id: '8.5+', label: '★ 8.5+', minVoteAverage: 8.5),
+    FloxRatingFilterOption(id: '9+', label: '★ 9+', minVoteAverage: 9.0),
+  ];
+}

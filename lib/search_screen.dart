@@ -93,7 +93,16 @@ class _StremioSearchCatalog {
 }
 
 class FloxSearchScreen extends StatefulWidget {
-  const FloxSearchScreen({super.key});
+  final String? initialProviderName;
+  final List<int>? initialProviderIds;
+  final String? initialProviderRegion;
+
+  const FloxSearchScreen({
+    super.key,
+    this.initialProviderName,
+    this.initialProviderIds,
+    this.initialProviderRegion,
+  });
 
   @override
   State<FloxSearchScreen> createState() => _FloxSearchScreenState();
@@ -154,6 +163,9 @@ class _FloxSearchScreenState extends State<FloxSearchScreen>
   int _searchSeq = 0;
   Timer? _debounceTimer;
   ModalRoute<void>? _subscribedRoute;
+  String? _scopedProviderName;
+  List<int> _scopedProviderIds = const [];
+  String _scopedProviderRegion = 'US';
 
   List<String> _recentSearches = const [];
   List<_StremioSearchCatalog> _stremioSearchCatalogs = const [];
@@ -185,6 +197,11 @@ class _FloxSearchScreenState extends State<FloxSearchScreen>
   @override
   void initState() {
     super.initState();
+    _scopedProviderName = widget.initialProviderName;
+    _scopedProviderIds = widget.initialProviderIds ?? const [];
+    _scopedProviderRegion = (widget.initialProviderRegion ?? 'US').trim().isEmpty
+        ? 'US'
+        : widget.initialProviderRegion!.trim().toUpperCase();
     FloxTvBackCoordinator.register(_handleSearchBack);
     FloxNavShell.instance.registerTopLevelFocusAnchor(
       isAtFirstItem: () => _searchBarFocus.hasFocus || _keyboardAnchorFocus.hasFocus,
@@ -597,9 +614,12 @@ class _FloxSearchScreenState extends State<FloxSearchScreen>
 
     // 1. Deep Multi-Page TMDB Search (Movies, TV, and Multi across query variants)
     if (apiKey.isNotEmpty) {
-      for (int vIdx = 0; vIdx < variants.length; vIdx++) {
+      final isScoped =
+          _scopedProviderName != null && _scopedProviderIds.isNotEmpty;
+      final maxVariants = isScoped ? 1 : variants.length;
+      for (int vIdx = 0; vIdx < maxVariants; vIdx++) {
         final qVariant = variants[vIdx];
-        final maxPages = vIdx == 0 ? 3 : 1;
+        final maxPages = isScoped ? 2 : (vIdx == 0 ? 3 : 1);
         for (int page = 1; page <= maxPages; page++) {
           tasks.add(_fetchTmdbSearchPage(
             apiKey: apiKey,
@@ -625,34 +645,37 @@ class _FloxSearchScreenState extends State<FloxSearchScreen>
           }));
         }
         // Also query /3/search/multi on page 1 so compound reality/talk hits surface cleanly
-        tasks.add(_fetchTmdbMultiSearchPage(
-          apiKey: apiKey,
-          query: qVariant,
-          page: 1,
-        ).then((items) {
-          for (final item in items) {
-            if (item.mediaType == 'movie') {
-              addDeduped(movieMap, item);
-            } else {
-              routeTvItem(item);
+        if (!isScoped) {
+          tasks.add(_fetchTmdbMultiSearchPage(
+            apiKey: apiKey,
+            query: qVariant,
+            page: 1,
+          ).then((items) {
+            for (final item in items) {
+              if (item.mediaType == 'movie') {
+                addDeduped(movieMap, item);
+              } else {
+                routeTvItem(item);
+              }
             }
-          }
-        }));
+          }));
+        }
       }
-      _movieTmdbPageLoaded = 3;
-      _seriesTmdbPageLoaded = 3;
+      _movieTmdbPageLoaded = isScoped ? 2 : 3;
+      _seriesTmdbPageLoaded = isScoped ? 2 : 3;
     }
 
     // 2. All Installed Stremio Catalog Addons declaring "search"
-    for (final cat in _stremioSearchCatalogs) {
-      for (final qVariant in variants.take(2)) {
-        tasks.add(_fetchStremioSearchCatalog(cat, qVariant).then((items) {
-          for (final item in items) {
-            addDeduped(
-              addonsMap,
-              FloxFederatedSearchItem(
-                id: item.id,
-                imdbId: item.imdbId,
+    if (_scopedProviderName == null || _scopedProviderIds.isEmpty) {
+      for (final cat in _stremioSearchCatalogs) {
+        for (final qVariant in variants.take(2)) {
+          tasks.add(_fetchStremioSearchCatalog(cat, qVariant).then((items) {
+            for (final item in items) {
+              addDeduped(
+                addonsMap,
+                FloxFederatedSearchItem(
+                  id: item.id,
+                  imdbId: item.imdbId,
                 title: item.title,
                 year: item.year,
                 rating: item.rating,
@@ -674,9 +697,72 @@ class _FloxSearchScreenState extends State<FloxSearchScreen>
         }));
       }
     }
+    }
 
     await Future.wait(tasks);
     if (!mounted || seq != _searchSeq) return;
+
+    // If scoped to a specific OTT platform, filter TMDB items by watch/providers
+    if (_scopedProviderName != null &&
+        _scopedProviderIds.isNotEmpty &&
+        apiKey.isNotEmpty) {
+      final providerSet = _scopedProviderIds.toSet();
+      Future<bool> isAvailableOnPlatform(FloxFederatedSearchItem item) async {
+        final rawId = item.id.replaceFirst('tmdb:', '').trim();
+        if (rawId.isEmpty) return false;
+        final kind = item.mediaType == 'series' ? 'tv' : 'movie';
+        try {
+          final res = await FloxIptvIngestionService.getTmdb(
+            '/3/$kind/$rawId/watch/providers',
+            apiKeyOrToken: apiKey,
+            timeout: const Duration(seconds: 4),
+          );
+          if (res.statusCode != 200) return false;
+          final dec = jsonDecode(res.body);
+          final results = dec is Map ? dec['results'] : null;
+          if (results is! Map) return false;
+          final regionsToCheck = <String>{_scopedProviderRegion, 'US', 'IN'};
+          for (final reg in regionsToCheck) {
+            final regData = results[reg];
+            if (regData is! Map) continue;
+            for (final bucket in const ['flatrate', 'free', 'ads', 'rent', 'buy']) {
+              final list = regData[bucket];
+              if (list is List) {
+                for (final p in list) {
+                  if (p is Map && providerSet.contains(p['provider_id'])) {
+                    return true;
+                  }
+                }
+              }
+            }
+          }
+          return false;
+        } catch (_) {
+          return false;
+        }
+      }
+
+      Future<void> filterMap(Map<String, FloxFederatedSearchItem> map) async {
+        final entries = map.entries.take(16).toList();
+        final checks = await Future.wait(
+          entries.map((e) => isAvailableOnPlatform(e.value)),
+        );
+        map.clear();
+        for (int i = 0; i < entries.length; i++) {
+          if (checks[i]) {
+            map[entries[i].key] = entries[i].value;
+          }
+        }
+      }
+
+      await Future.wait([
+        filterMap(movieMap),
+        filterMap(seriesMap),
+        filterMap(soapMap),
+        filterMap(showsMap),
+      ]);
+      if (!mounted || seq != _searchSeq) return;
+    }
 
     var movieList = movieMap.values.toList();
     var seriesList = seriesMap.values.toList();
@@ -1337,6 +1423,79 @@ class _FloxSearchScreenState extends State<FloxSearchScreen>
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       // Source Filter Pills with Live Counts
+                      if (_scopedProviderName != null &&
+                          _scopedProviderIds.isNotEmpty) ...[
+                        Container(
+                          margin: const EdgeInsets.only(bottom: 10),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: _accentCyan.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: _accentCyan.withValues(alpha: 0.45),
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.filter_alt_rounded,
+                                color: _accentCyan,
+                                size: 18,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  'Searching in: $_scopedProviderName',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: FloxTypography.bodyTitleSize,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              FloxTvFocusable(
+                                borderRadius: BorderRadius.circular(8),
+                                onTap: () {
+                                  setState(() {
+                                    _scopedProviderName = null;
+                                    _scopedProviderIds = const [];
+                                  });
+                                  if (_query.trim().isNotEmpty) {
+                                    _triggerFederatedSearch(_query);
+                                  }
+                                },
+                                builder: (_, focused) => Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 6,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: focused
+                                        ? _accentCyan
+                                        : Colors.white.withValues(alpha: 0.1),
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: Text(
+                                    'Widen to All Platforms',
+                                    style: TextStyle(
+                                      color:
+                                          focused ? Colors.black : Colors.white,
+                                      fontSize: FloxTypography.badgeSize,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                       FocusTraversalGroup(
                         policy: OrderedTraversalPolicy(),
                         child: SizedBox(

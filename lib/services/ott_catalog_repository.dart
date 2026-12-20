@@ -38,12 +38,15 @@ class FloxOttCatalogRepository {
     String sortMode = 'newest',
     String genreId = '',
     String originCountry = '',
+    String extraFilterKey = '',
     int page = 1,
   }) {
     final pid = providerId.trim().isEmpty ? 'generic' : providerId.trim();
-    final reg = watchRegion.trim().toUpperCase();
+    final reg = watchRegion.trim().isEmpty
+        ? 'US'
+        : watchRegion.trim().toUpperCase();
     final type = mediaType.trim().toLowerCase();
-    return '$pid|$reg|$type|s:$sortMode|g:$genreId|c:${originCountry.trim().toUpperCase()}|p:$page';
+    return '$pid|$reg|$type|s:$sortMode|g:$genreId|c:${originCountry.trim().toUpperCase()}|x:$extraFilterKey|p:$page';
   }
 
   FloxOttCatalogPage? getCached({
@@ -53,6 +56,7 @@ class FloxOttCatalogRepository {
     String sortMode = 'newest',
     String genreId = '',
     String originCountry = '',
+    String extraFilterKey = '',
     int page = 1,
   }) =>
       _cache[buildCacheKey(
@@ -62,6 +66,7 @@ class FloxOttCatalogRepository {
         sortMode: sortMode,
         genreId: genreId,
         originCountry: originCountry,
+        extraFilterKey: extraFilterKey,
         page: page,
       )];
 
@@ -72,6 +77,7 @@ class FloxOttCatalogRepository {
     String sortMode = 'newest',
     String genreId = '',
     String originCountry = '',
+    String extraFilterKey = '',
     int page = 1,
     required FloxOttCatalogPage pageData,
   }) {
@@ -82,6 +88,7 @@ class FloxOttCatalogRepository {
       sortMode: sortMode,
       genreId: genreId,
       originCountry: originCountry,
+      extraFilterKey: extraFilterKey,
       page: page,
     )] = pageData;
   }
@@ -100,6 +107,7 @@ class FloxOttCatalogRepository {
     Map<String, String> qp, {
     required bool isTv,
     required String sortMode,
+    bool allowZeroVotes = false,
   }) {
     switch (sortMode) {
       case 'popular':
@@ -119,6 +127,9 @@ class FloxOttCatalogRepository {
           qp['sort_by'] = 'primary_release_date.desc';
           qp['primary_release_date.lte'] = today;
         }
+        if (!allowZeroVotes) {
+          qp['vote_count.gte'] = '1';
+        }
         break;
     }
   }
@@ -137,9 +148,17 @@ class FloxOttCatalogRepository {
     String? withoutGenres,
     String? originCountry,
     String? providerOverride,
+    String? withWatchMonetizationTypes,
+    double? minVoteAverage,
+    int? exactYear,
+    String? releaseGte,
+    String? releaseLte,
+    String? originalLanguage,
+    bool allowZeroVotes = false,
   }) {
     final path = isTv ? '/3/discover/tv' : '/3/discover/movie';
-    final normRegion = watchRegion.trim().toUpperCase();
+    final rawRegion = watchRegion.trim().toUpperCase();
+    final normRegion = rawRegion.isEmpty ? 'US' : rawRegion;
     final effectiveAdult =
         includeAdult && ParentalControlService.instance.isAdultUnlocked;
     final qp = <String, String>{
@@ -148,11 +167,12 @@ class FloxOttCatalogRepository {
       'include_adult': effectiveAdult ? 'true' : 'false',
       'page': '$page',
     };
-    applySortParams(qp, isTv: isTv, sortMode: sortMode);
-    if (!ParentalControlService.instance.isAdultUnlocked) {
-      qp['certification_country'] = 'US';
-      qp['certification.lte'] = 'PG-13';
-    }
+    applySortParams(
+      qp,
+      isTv: isTv,
+      sortMode: sortMode,
+      allowZeroVotes: allowZeroVotes,
+    );
     if (service != null) {
       final providers = (providerOverride != null && providerOverride.isNotEmpty)
           ? providerOverride
@@ -160,6 +180,10 @@ class FloxOttCatalogRepository {
       if (providers.isNotEmpty) {
         qp['with_watch_providers'] = providers;
         qp['watch_region'] = normRegion;
+        if (withWatchMonetizationTypes != null &&
+            withWatchMonetizationTypes.isNotEmpty) {
+          qp['with_watch_monetization_types'] = withWatchMonetizationTypes;
+        }
       }
     }
     if (genreId != null && genreId.trim().isNotEmpty) {
@@ -171,6 +195,30 @@ class FloxOttCatalogRepository {
     final normOrigin = (originCountry ?? '').trim().toUpperCase();
     if (normOrigin.isNotEmpty && normOrigin != 'ALL') {
       qp['with_origin_country'] = normOrigin;
+    }
+    final normLang = (originalLanguage ?? '').trim().toLowerCase();
+    if (normLang.isNotEmpty && normLang != 'all') {
+      qp['with_original_language'] = normLang;
+    }
+    if (minVoteAverage != null && minVoteAverage > 0) {
+      qp['vote_average.gte'] = minVoteAverage.toStringAsFixed(1);
+      qp['vote_count.gte'] = '10';
+    }
+    if (exactYear != null) {
+      if (isTv) {
+        qp['first_air_date_year'] = '$exactYear';
+      } else {
+        qp['primary_release_year'] = '$exactYear';
+      }
+    } else {
+      if (releaseGte != null && releaseGte.isNotEmpty) {
+        qp[isTv ? 'first_air_date.gte' : 'primary_release_date.gte'] =
+            releaseGte;
+      }
+      if (releaseLte != null && releaseLte.isNotEmpty) {
+        qp[isTv ? 'first_air_date.lte' : 'primary_release_date.lte'] =
+            releaseLte;
+      }
     }
     return FloxIptvIngestionService.buildTmdbRequest(
       path,
@@ -202,10 +250,6 @@ class FloxOttCatalogRepository {
       'with_networks': networks,
     };
     applySortParams(qp, isTv: true, sortMode: sortMode);
-    if (!ParentalControlService.instance.isAdultUnlocked) {
-      qp['certification_country'] = 'US';
-      qp['certification.lte'] = 'PG-13';
-    }
     if (genreId != null && genreId.trim().isNotEmpty) {
       qp['with_genres'] = genreId.trim();
     }

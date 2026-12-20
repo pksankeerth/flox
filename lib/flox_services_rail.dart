@@ -9,6 +9,7 @@ import 'iptv_ingestion.dart';
 import 'iptv_service.dart';
 import 'player_screen.dart';
 import 'profile_storage.dart';
+import 'search_screen.dart';
 import 'services/content_rating_service.dart';
 import 'services/home_layout_store.dart';
 import 'services/media_taxonomy.dart';
@@ -2754,8 +2755,12 @@ class _FloxGenresRailSectionState extends State<FloxGenresRailSection> {
                                     children: [
                                       if (backdropUrl.isNotEmpty)
                                         Image.network(
-                                          backdropUrl,
+                                          backdropUrl.replaceFirst(
+                                            '/t/p/w780/',
+                                            '/t/p/w500/',
+                                          ),
                                           fit: BoxFit.cover,
+                                          cacheWidth: 500,
                                           webHtmlElementStrategy:
                                               WebHtmlElementStrategy.prefer,
                                           errorBuilder: (_, _, _) => Container(
@@ -2767,17 +2772,15 @@ class _FloxGenresRailSectionState extends State<FloxGenresRailSection> {
                                           color: const Color(0xFF141824),
                                         ),
                                       Container(
-                                        decoration: BoxDecoration(
+                                        decoration: const BoxDecoration(
                                           gradient: LinearGradient(
-                                            begin: Alignment.topRight,
-                                            end: Alignment.bottomLeft,
-                                            stops: const [0.0, 0.45, 1.0],
+                                            begin: Alignment.topCenter,
+                                            end: Alignment.bottomCenter,
+                                            stops: [0.50, 0.78, 1.0],
                                             colors: [
-                                              genre.accentColor.withValues(
-                                                alpha: focused ? 0.38 : 0.22,
-                                              ),
-                                              const Color(0x88090B10),
-                                              const Color(0xE8090B10),
+                                              Colors.transparent,
+                                              Color(0x73090B10),
+                                              Color(0xE0090B10),
                                             ],
                                           ),
                                         ),
@@ -2952,6 +2955,10 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
   String _sortMode = 'newest';
   String _selectedCountry = '';
   FloxGenreOption _selectedGenreOption = FloxGenres.all;
+  FloxRatingFilterOption _selectedRating = FloxDiscoverFilters.allRatings;
+  FloxYearFilterOption _selectedYear = FloxDiscoverFilters.allYears;
+  FloxLanguageFilterOption _selectedLanguage =
+      FloxDiscoverFilters.allLanguages;
   bool _isLoading = true;
   bool _isLoadingMore = false;
   String? _errorText;
@@ -3001,7 +3008,10 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
   bool get _hasActiveDropdownFilters =>
       _sortMode != 'newest' ||
       _selectedCountry.isNotEmpty ||
-      (widget.genre == null && !_selectedGenreOption.isAll);
+      (widget.genre == null && !_selectedGenreOption.isAll) ||
+      !_selectedRating.isAll ||
+      !_selectedYear.isAll ||
+      !_selectedLanguage.isAll;
 
   String get _sortLabel => _sortOptions
       .firstWhere((o) => o.id == _sortMode, orElse: () => _sortOptions.first)
@@ -3041,6 +3051,8 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
       sortMode: _sortMode,
       genreId: _effectiveGenreOption.id,
       originCountry: _selectedCountry,
+      extraFilterKey:
+          'r:${_selectedRating.id}|y:${_selectedYear.id}|l:${_selectedLanguage.code}',
     );
   }
 
@@ -3067,8 +3079,6 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
   @override
   void initState() {
     super.initState();
-    // Bypass stale cross-session cache on OTT provider screen open.
-    FloxOttCatalogRepository.instance.clearCache();
     _selectedCategory =
         widget.initialIsTv ? FloxMediaCategory.series : FloxMediaCategory.all;
     _selectedGenreOption = widget.filterGenre != null
@@ -3234,6 +3244,7 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
       title: 'Filter by Genre',
       currentValue: _selectedGenreOption,
       equals: (a, b) => a.id == b.id,
+      columns: 3,
       options: [
         for (final g in allowedGenres)
           FloxFilterBoxOption(value: g, label: g.label),
@@ -3249,6 +3260,73 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
       }
     });
     unawaited(_loadPage(reset: true));
+  }
+
+  Future<void> _pickRatingFilter() async {
+    final chosen = await showFloxFilterBoxDialog<FloxRatingFilterOption>(
+      context: context,
+      title: 'Filter by Rating',
+      currentValue: _selectedRating,
+      equals: (a, b) => a.id == b.id,
+      columns: 2,
+      options: [
+        for (final r in FloxDiscoverFilters.ratings)
+          FloxFilterBoxOption(value: r, label: r.label),
+      ],
+    );
+    if (!mounted || chosen == null || chosen.id == _selectedRating.id) return;
+    setState(() => _selectedRating = chosen);
+    unawaited(_loadPage(reset: true));
+  }
+
+  Future<void> _pickYearFilter() async {
+    final chosen = await showFloxFilterBoxDialog<FloxYearFilterOption>(
+      context: context,
+      title: 'Filter by Year',
+      currentValue: _selectedYear,
+      equals: (a, b) => a.id == b.id,
+      columns: 2,
+      options: [
+        for (final y in FloxDiscoverFilters.years)
+          FloxFilterBoxOption(value: y, label: y.label),
+      ],
+    );
+    if (!mounted || chosen == null || chosen.id == _selectedYear.id) return;
+    setState(() => _selectedYear = chosen);
+    unawaited(_loadPage(reset: true));
+  }
+
+  Future<void> _pickLanguageFilter() async {
+    final chosen = await showFloxFilterBoxDialog<FloxLanguageFilterOption>(
+      context: context,
+      title: 'Filter by Language',
+      currentValue: _selectedLanguage,
+      equals: (a, b) => a.code == b.code,
+      columns: 2,
+      options: [
+        for (final l in FloxDiscoverFilters.languages)
+          FloxFilterBoxOption(value: l, label: l.label),
+      ],
+    );
+    if (!mounted || chosen == null || chosen.code == _selectedLanguage.code) {
+      return;
+    }
+    setState(() => _selectedLanguage = chosen);
+    unawaited(_loadPage(reset: true));
+  }
+
+  void _openPlatformSearch() {
+    final svc = widget.service;
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => FloxSearchScreen(
+          initialProviderName: svc?.name ?? _headerTitle,
+          initialProviderIds: svc?.providerIdsForRegion(_activeRegion) ??
+              svc?.defaultProviderIds,
+          initialProviderRegion: _activeRegion,
+        ),
+      ),
+    );
   }
 
   Future<void> _pickFanCodeSportFilter() async {
@@ -3279,6 +3357,9 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
     setState(() {
       _sortMode = 'newest';
       _selectedCountry = '';
+      _selectedRating = FloxDiscoverFilters.allRatings;
+      _selectedYear = FloxDiscoverFilters.allYears;
+      _selectedLanguage = FloxDiscoverFilters.allLanguages;
       if (widget.genre == null) {
         _selectedGenreOption = FloxGenres.all;
       }
@@ -3294,6 +3375,37 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
     final targetKey = _cacheKey;
     final nextPage = reset ? 1 : (_page + 1);
     if (!reset && (_isLoadingMore || nextPage > _totalPages)) return;
+
+    // Stale-while-revalidate: render cached OTT results immediately so
+    // revisiting a platform never flashes a blank screen.
+    if (reset) {
+      final cachedPage = FloxOttCatalogRepository.instance.getCached(
+        providerId: widget.service?.id ?? widget.genre?.id ?? 'generic',
+        watchRegion: _activeRegion,
+        mediaType: _selectedCategory.storageKey,
+        sortMode: _sortMode,
+        genreId: _effectiveGenreOption.id,
+        originCountry: _selectedCountry,
+        extraFilterKey:
+            'r:${_selectedRating.id}|y:${_selectedYear.id}|l:${_selectedLanguage.code}',
+        page: 1,
+      );
+      if (cachedPage != null && cachedPage.results.isNotEmpty) {
+        final hydrated = _parseRawTmdbResults(cachedPage.results);
+        if (hydrated.isNotEmpty) {
+          setState(() {
+            _isLoading = false;
+            _errorText = null;
+            _items
+              ..clear()
+              ..addAll(hydrated);
+            _page = 1;
+            _totalPages = cachedPage.totalPages;
+          });
+          return;
+        }
+      }
+    }
 
     if (reset) {
       setState(() {
@@ -3328,6 +3440,8 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
         required bool isTv,
         required String region,
         required String providerQuery,
+        bool allowZeroVotes = false,
+        String? monetizationTypes,
       }) async {
         final rawGenreQuery =
             isTv ? activeGenre.tvGenreQuery : activeGenre.movieGenreQuery;
@@ -3373,6 +3487,14 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
           withoutGenres: withoutGenres,
           originCountry: _selectedCountry,
           providerOverride: providerQuery,
+          withWatchMonetizationTypes: monetizationTypes,
+          minVoteAverage: _selectedRating.minVoteAverage,
+          exactYear: _selectedYear.exactYear,
+          releaseGte: _selectedYear.gteDate,
+          releaseLte: _selectedYear.lteDate,
+          originalLanguage:
+              _selectedLanguage.isAll ? null : _selectedLanguage.code,
+          allowZeroVotes: allowZeroVotes,
         );
         final res = await FloxIptvIngestionService.resilientGet(
           req.uri.toString(),
@@ -3380,6 +3502,9 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
           timeout: const Duration(seconds: 8),
         );
         if (res.statusCode != 200) {
+          debugPrint(
+            '[OTT:${widget.service?.id ?? widget.genre?.id}] HTTP ${res.statusCode} on ${req.uri.path} (region=$region, tv=$isTv)',
+          );
           return (
             statusCode: res.statusCode,
             results: const <Map<String, dynamic>>[],
@@ -3414,25 +3539,36 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
       late ({int statusCode, List<Map<String, dynamic>> results, int totalPages})
           fetchResult;
 
-      if (_selectedCategory == FloxMediaCategory.all && !activeGenre.forceTv) {
-        final pair = await Future.wait([
-          fetchDiscoverForType(
-            isTv: false,
-            region: effectiveRegion,
-            providerQuery: defaultProviderQuery,
-          ),
-          fetchDiscoverForType(
-            isTv: true,
-            region: effectiveRegion,
-            providerQuery: defaultProviderQuery,
-          ),
-        ]);
-        if (!mounted || targetKey != _cacheKey) return;
-        final moviesRes = pair[0];
-        final tvRes = pair[1];
-        if (moviesRes.statusCode != 200 && tvRes.statusCode != 200) {
-          fetchResult = moviesRes;
-        } else {
+      Future<({int statusCode, List<Map<String, dynamic>> results, int totalPages})>
+          runPairOrSingle({
+        required String region,
+        required String providerQuery,
+        bool allowZeroVotes = false,
+        String? monetizationTypes,
+      }) async {
+        if (_selectedCategory == FloxMediaCategory.all &&
+            !activeGenre.forceTv) {
+          final pair = await Future.wait([
+            fetchDiscoverForType(
+              isTv: false,
+              region: region,
+              providerQuery: providerQuery,
+              allowZeroVotes: allowZeroVotes,
+              monetizationTypes: monetizationTypes,
+            ),
+            fetchDiscoverForType(
+              isTv: true,
+              region: region,
+              providerQuery: providerQuery,
+              allowZeroVotes: allowZeroVotes,
+              monetizationTypes: monetizationTypes,
+            ),
+          ]);
+          final moviesRes = pair[0];
+          final tvRes = pair[1];
+          if (moviesRes.statusCode != 200 && tvRes.statusCode != 200) {
+            return moviesRes;
+          }
           final merged = <Map<String, dynamic>>[];
           final maxLen = moviesRes.results.length > tvRes.results.length
               ? moviesRes.results.length
@@ -3441,51 +3577,73 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
             if (i < moviesRes.results.length) merged.add(moviesRes.results[i]);
             if (i < tvRes.results.length) merged.add(tvRes.results[i]);
           }
-          fetchResult = (
+          return (
             statusCode: 200,
             results: merged,
             totalPages: moviesRes.totalPages > tvRes.totalPages
                 ? moviesRes.totalPages
                 : tvRes.totalPages,
           );
-        }
-      } else {
-        final isTv = _selectedCategory.isTv || activeGenre.forceTv;
-        fetchResult = await fetchDiscoverForType(
-          isTv: isTv,
-          region: effectiveRegion,
-          providerQuery: defaultProviderQuery,
-        );
-        if (!mounted || targetKey != _cacheKey) return;
-
-        // Automatic watch_region fallback to US if regional query returns 0 results.
-        if (fetchResult.statusCode == 200 &&
-            fetchResult.results.isEmpty &&
-            reset &&
-            widget.service != null &&
-            effectiveRegion != 'US') {
-          final usQuery = widget.service!.providerQueryForRegion('US');
-          final fallback = await fetchDiscoverForType(
+        } else {
+          final isTv = _selectedCategory.isTv || activeGenre.forceTv;
+          return fetchDiscoverForType(
             isTv: isTv,
+            region: region,
+            providerQuery: providerQuery,
+            allowZeroVotes: allowZeroVotes,
+            monetizationTypes: monetizationTypes,
+          );
+        }
+      }
+
+      fetchResult = await runPairOrSingle(
+        region: effectiveRegion,
+        providerQuery: defaultProviderQuery,
+      );
+      if (!mounted || targetKey != _cacheKey) return;
+
+      // Safe fallback chain: if strict regional query returns empty, try US
+      // region, then broad provider IDs, then relaxed vote/monetization filters.
+      if (fetchResult.statusCode == 200 &&
+          fetchResult.results.isEmpty &&
+          reset &&
+          widget.service != null) {
+        if (effectiveRegion != 'US') {
+          final usQuery = widget.service!.providerQueryForRegion('US');
+          final usRes = await runPairOrSingle(
             region: 'US',
             providerQuery: usQuery,
           );
           if (!mounted || targetKey != _cacheKey) return;
-          if (fallback.statusCode == 200 && fallback.results.isNotEmpty) {
-            fetchResult = fallback;
+          if (usRes.statusCode == 200 && usRes.results.isNotEmpty) {
+            fetchResult = usRes;
             effectiveRegion = 'US';
-          } else if (widget.service!.defaultProviderIds.length > 1) {
-            final allIdsQuery = widget.service!.defaultProviderIds.join('|');
-            final broad = await fetchDiscoverForType(
-              isTv: isTv,
-              region: 'US',
-              providerQuery: allIdsQuery,
-            );
-            if (!mounted || targetKey != _cacheKey) return;
-            if (broad.statusCode == 200 && broad.results.isNotEmpty) {
-              fetchResult = broad;
-              effectiveRegion = 'US';
-            }
+          }
+        }
+        if (fetchResult.results.isEmpty &&
+            widget.service!.defaultProviderIds.length > 1) {
+          final allIdsQuery = widget.service!.defaultProviderIds.join('|');
+          final broadRes = await runPairOrSingle(
+            region: 'US',
+            providerQuery: allIdsQuery,
+            allowZeroVotes: true,
+          );
+          if (!mounted || targetKey != _cacheKey) return;
+          if (broadRes.statusCode == 200 && broadRes.results.isNotEmpty) {
+            fetchResult = broadRes;
+            effectiveRegion = 'US';
+          }
+        }
+        if (fetchResult.results.isEmpty) {
+          final relaxedRes = await runPairOrSingle(
+            region: effectiveRegion,
+            providerQuery: defaultProviderQuery,
+            allowZeroVotes: true,
+            monetizationTypes: 'flatrate|free|ads|rent|buy',
+          );
+          if (!mounted || targetKey != _cacheKey) return;
+          if (relaxedRes.statusCode == 200 && relaxedRes.results.isNotEmpty) {
+            fetchResult = relaxedRes;
           }
         }
       }
@@ -3613,70 +3771,33 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
 
       final results = combinedRaw;
       final totalPages = fetchResult.totalPages;
+      final parsed = _parseRawTmdbResults(results);
 
-      final parsed = <_TmdbDiscoverTitle>[];
-      for (final rawMap in results) {
-        if (!ParentalControlService.instance.isAdultUnlocked &&
-            ParentalControlService.instance.isAdultTmdbItem(rawMap)) {
-          continue;
-        }
-        final id = (rawMap['id'] ?? '').toString().trim();
-        if (id.isEmpty) continue;
-        final itemIsTv = rawMap['_flox_is_tv'] == true;
-        final title = (itemIsTv
-                ? (rawMap['name'] ?? rawMap['original_name'] ?? 'Untitled')
-                : (rawMap['title'] ?? rawMap['original_title'] ?? 'Untitled'))
-            .toString()
-            .trim();
-        final release = (itemIsTv
-                ? (rawMap['first_air_date'] ?? '')
-                : (rawMap['release_date'] ?? ''))
-            .toString()
-            .trim();
-        final year = release.length >= 4 ? release.substring(0, 4) : '';
-        final vote = rawMap['vote_average'] is num
-            ? (rawMap['vote_average'] as num).toStringAsFixed(1)
-            : '';
-        final posterPath = (rawMap['poster_path'] ?? '').toString().trim();
-        final backdropPath = (rawMap['backdrop_path'] ?? '').toString().trim();
-        final posterUrl = posterPath.isNotEmpty
-            ? FloxPosterArtwork.normalizeImageUrl(posterPath)
-            : (backdropPath.isNotEmpty
-                ? FloxPosterArtwork.normalizeImageUrl(backdropPath, isBackdrop: true)
-                : '');
-        final backdropUrl = backdropPath.isNotEmpty
-            ? FloxPosterArtwork.normalizeImageUrl(backdropPath, isBackdrop: true)
-            : posterUrl;
-        final synopsis = (rawMap['overview'] ?? '').toString().trim();
-        final classified = FloxMediaTaxonomy.classify(
-          mediaType: itemIsTv ? 'series' : 'movie',
-          genreIds: (rawMap['genre_ids'] as List?) ?? const [],
-          title: title,
-        );
-        final badge = (_selectedCategory == FloxMediaCategory.soap && itemIsTv)
-            ? 'Soap'
-            : (_selectedCategory == FloxMediaCategory.shows && itemIsTv)
-                ? 'Show'
-                : classified.cardBadge;
+      if (parsed.isEmpty && reset) {
+        setState(() {
+          _isLoading = false;
+          _isLoadingMore = false;
+          _errorText = 'No titles matched the current filters on $_headerTitle.';
+        });
+        return;
+      }
 
-        parsed.add(
-          _TmdbDiscoverTitle(
-            tmdbId: id,
-            mediaType: itemIsTv ? 'series' : 'movie',
-            title: title,
-            rating: vote == '0.0' ? '' : vote,
-            meta: [
-              badge,
-              if (year.isNotEmpty) year,
-              if (widget.service != null) widget.service!.name,
-            ].join(' • '),
-            synopsis: synopsis.isNotEmpty
-                ? synopsis
-                : 'Stream on $_headerTitle via OmiaTV.',
-            posterUrl: posterUrl,
-            backdropUrl: backdropUrl,
-            categoryBadge: badge,
-            year: year,
+      if (reset && results.isNotEmpty) {
+        FloxOttCatalogRepository.instance.putCached(
+          providerId: widget.service?.id ?? widget.genre?.id ?? 'generic',
+          watchRegion: _activeRegion,
+          mediaType: _selectedCategory.storageKey,
+          sortMode: _sortMode,
+          genreId: _effectiveGenreOption.id,
+          originCountry: _selectedCountry,
+          extraFilterKey:
+              'r:${_selectedRating.id}|y:${_selectedYear.id}|l:${_selectedLanguage.code}',
+          page: 1,
+          pageData: FloxOttCatalogPage(
+            statusCode: 200,
+            results: results,
+            totalPages: totalPages,
+            effectiveRegion: effectiveRegion,
           ),
         );
       }
@@ -3699,6 +3820,7 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
         );
       });
     } catch (e) {
+      debugPrint('[OTT:${widget.service?.id ?? widget.genre?.id}] load error: $e');
       if (!mounted || targetKey != _cacheKey) return;
       setState(() {
         _isLoading = false;
@@ -3706,6 +3828,76 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
         _errorText = 'Could not load $_headerTitle catalog: $e';
       });
     }
+  }
+
+  List<_TmdbDiscoverTitle> _parseRawTmdbResults(List<Map<String, dynamic>> results) {
+    final parsed = <_TmdbDiscoverTitle>[];
+    for (final rawMap in results) {
+      if (!ParentalControlService.instance.isAdultUnlocked &&
+          ParentalControlService.instance.isAdultTmdbItem(rawMap)) {
+        continue;
+      }
+      final id = (rawMap['id'] ?? '').toString().trim();
+      if (id.isEmpty) continue;
+      final itemIsTv = rawMap['_flox_is_tv'] == true;
+      final title = (itemIsTv
+              ? (rawMap['name'] ?? rawMap['original_name'] ?? 'Untitled')
+              : (rawMap['title'] ?? rawMap['original_title'] ?? 'Untitled'))
+          .toString()
+          .trim();
+      final release = (itemIsTv
+              ? (rawMap['first_air_date'] ?? '')
+              : (rawMap['release_date'] ?? ''))
+          .toString()
+          .trim();
+      final year = release.length >= 4 ? release.substring(0, 4) : '';
+      final vote = rawMap['vote_average'] is num
+          ? (rawMap['vote_average'] as num).toStringAsFixed(1)
+          : '';
+      final posterPath = (rawMap['poster_path'] ?? '').toString().trim();
+      final backdropPath = (rawMap['backdrop_path'] ?? '').toString().trim();
+      final posterUrl = posterPath.isNotEmpty
+          ? FloxPosterArtwork.normalizeImageUrl(posterPath)
+          : (backdropPath.isNotEmpty
+              ? FloxPosterArtwork.normalizeImageUrl(backdropPath, isBackdrop: true)
+              : '');
+      final backdropUrl = backdropPath.isNotEmpty
+          ? FloxPosterArtwork.normalizeImageUrl(backdropPath, isBackdrop: true)
+          : posterUrl;
+      final synopsis = (rawMap['overview'] ?? '').toString().trim();
+      final classified = FloxMediaTaxonomy.classify(
+        mediaType: itemIsTv ? 'series' : 'movie',
+        genreIds: (rawMap['genre_ids'] as List?) ?? const [],
+        title: title,
+      );
+      final badge = (_selectedCategory == FloxMediaCategory.soap && itemIsTv)
+          ? 'Soap'
+          : (_selectedCategory == FloxMediaCategory.shows && itemIsTv)
+              ? 'Show'
+              : classified.cardBadge;
+
+      parsed.add(
+        _TmdbDiscoverTitle(
+          tmdbId: id,
+          mediaType: itemIsTv ? 'series' : 'movie',
+          title: title,
+          rating: vote == '0.0' ? '' : vote,
+          meta: [
+            badge,
+            if (year.isNotEmpty) year,
+            if (widget.service != null) widget.service!.name,
+          ].join(' • '),
+          synopsis: synopsis.isNotEmpty
+              ? synopsis
+              : 'Stream on $_headerTitle via OmiaTV.',
+          posterUrl: posterUrl,
+          backdropUrl: backdropUrl,
+          categoryBadge: badge,
+          year: year,
+        ),
+      );
+    }
+    return parsed;
   }
 
   Future<void> _loadCinemetaServiceFallback({
@@ -4033,6 +4225,13 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
                     ],
                     const SizedBox(width: 10),
                     _ServiceHeaderTabPill(
+                      label: 'Search',
+                      active: false,
+                      accentColor: const Color(0xFF00E5FF),
+                      onTap: _openPlatformSearch,
+                    ),
+                    const SizedBox(width: 6),
+                    _ServiceHeaderTabPill(
                       label: 'Refresh',
                       active: false,
                       accentColor: _accentColor,
@@ -4086,6 +4285,24 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
                               accentColor: _accentColor,
                               onTap: _pickGenreFilter,
                             ),
+                          _ServiceDropdownPill(
+                            label: 'Rating: ${_selectedRating.label}',
+                            active: !_selectedRating.isAll,
+                            accentColor: _accentColor,
+                            onTap: _pickRatingFilter,
+                          ),
+                          _ServiceDropdownPill(
+                            label: 'Year: ${_selectedYear.label}',
+                            active: !_selectedYear.isAll,
+                            accentColor: _accentColor,
+                            onTap: _pickYearFilter,
+                          ),
+                          _ServiceDropdownPill(
+                            label: 'Language: ${_selectedLanguage.label}',
+                            active: !_selectedLanguage.isAll,
+                            accentColor: _accentColor,
+                            onTap: _pickLanguageFilter,
+                          ),
                           if (_hasActiveDropdownFilters)
                             _ServiceHeaderTabPill(
                               label: 'Reset',
@@ -4788,6 +5005,7 @@ class _ServicePosterCard extends StatelessWidget {
                     ? item.categoryBadge
                     : (item.mediaType == 'series' ? 'Series' : 'Movie'),
                 year: item.year,
+                cacheWidth: 342,
                 showTitleInFallback: false,
               )
             else

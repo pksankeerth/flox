@@ -1,11 +1,11 @@
 {
   "app_name": "OmiaTV",
-  "version": "1.6.4",
-  "build_number": "111",
-  "buildNumber": 111,
+  "version": "1.6.5",
+  "build_number": "112",
+  "buildNumber": 112,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.4+111/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.6.4+111/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.4+111/app-release.apk",
-  "notes": "v1.6.4+111: Wave 30 IPTV Audio, Preview Sound & Live Buffering Fix: Restored player volume after stop/switch, added D-pad preview Mute toggle, auto-selected first playable audio track with codec logging, tuned live sports buffering, and added Audio Compatibility Mode."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.5+112/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.6.5+112/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.5+112/app-release.apk",
+  "notes": "v1.6.5+112: Wave 31 Home Banners, Posters, OTT Platforms & D-Pad Performance: Stale-while-revalidate hero cache & 8s rotation, lazy Home rows with bounded w342/w500 caching, OTT query fallbacks & scoped Search, unified 3-column Genre/Rating/Year/Language filters, and crisp Browse by Genre artwork."
 }
