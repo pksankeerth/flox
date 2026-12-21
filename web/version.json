@@ -1,11 +1,11 @@
 {
   "app_name": "OmiaTV",
-  "version": "1.6.18",
-  "build_number": "125",
-  "buildNumber": 125,
+  "version": "1.6.19",
+  "build_number": "126",
+  "buildNumber": 126,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.18+125/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.6.18+125/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.18+125/app-release.apk",
-  "notes": "v1.6.18+125: Added dedicated OTT Hub below Home, fixed TMDB poster/logo normalization and JioHotstar/Netflix catalogs, switched DAZN/ESPN+/F1 TV/NBA League Pass to Sports-only queries, standardized compact 2-column filter pickers, and enforced profile maxRating/blockedGenres restrictions across Cinemeta, TMDB, Discover, and OTT Hub."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.19+126/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.6.19+126/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.19+126/app-release.apk",
+  "notes": "v1.6.19+126: Shared FloxPosterCard with Metahub timeout fallback & standardized rating badges, compact 2x2 unified filter panel across all Discover sources, Cast/Studios navigation & filtered studio catalog, Watchlist Back/Left nav fix, and Search Clear + Genre/Rating chips."
 }

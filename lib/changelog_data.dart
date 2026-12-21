@@ -13,6 +13,17 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.6.19',
+      title: 'Shared Poster/Rating Card, 2x2 Unified Filters, Cast/Studios & Watchlist Nav',
+      changes: [
+        'Added shared FloxPosterCard loader with 4.5s timeout-based Metahub/Cinemeta poster fallback (images.metahub.space/poster/small/<imdbId>/img), w500 posters, w185 cast avatars, and standardized certification badges across Home, Discover, OTT Hub, and Search',
+        'Upgraded Home Hero Banner to FloxBannerArtwork with faster 140ms transitions and multi-slide preloading (current, +1, +2, -1) for instant D-pad switching',
+        'Added shared compact 2x2 filter panel (Type, Genre, Country/Language, Year, Rating, Sort) across TMDB, Cinemeta, and addon sources in Discover while enforcing active profile PIN restrictions',
+        'Fixed Cast & Crew w185 profile_path loading, wired Studios & Networks cards to open a filtered studio/network catalog screen, and added explicit ArrowDown/ArrowUp focus links through Cast & Crew, Studios & Networks, and Where to Watch',
+        'Fixed Watchlist D-pad Back/Left navigation traps to return smoothly to the navigation rail/Home, and added Recent Searches Clear button plus compact Genre/Rating filter chips on Search without changing the 2-column keypad layout',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.6.18',
       title: 'OTT Hub, TMDB Poster Fixes, Sports-Only Queries & Profile Restrictions',
       changes: [

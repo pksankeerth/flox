@@ -21,6 +21,7 @@ import 'settings_screen.dart';
 import 'tv_focus.dart';
 import 'trailer_player_screen.dart';
 import 'widgets/flox_poster_artwork.dart';
+import 'widgets/flox_studio_catalog_screen.dart';
 
 class FloxProviderSourceStatus {
   final String name;
@@ -320,10 +321,14 @@ class ReviewSnippetEntry {
 }
 
 class StudioEntry {
+  final int? id;
+  final bool isNetwork;
   final String name;
   final String? logoUrl;
 
   const StudioEntry({
+    this.id,
+    this.isNetwork = false,
     required this.name,
     this.logoUrl,
   });
@@ -457,6 +462,11 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
       ValueNotifier<String>('');
   final ValueNotifier<List<FloxProviderSourceStatus>> _providerStatusesNotifier =
       ValueNotifier<List<FloxProviderSourceStatus>>([]);
+  final FocusNode _castFirstNode = FocusNode(debugLabel: 'details_cast_first');
+  final FocusNode _studiosFirstNode =
+      FocusNode(debugLabel: 'details_studios_first');
+  final FocusNode _providersFirstNode =
+      FocusNode(debugLabel: 'details_providers_first');
 
   bool get _canAccessRestricted => _activeProfile?.canAccessAdultGenres ?? false;
 
@@ -686,6 +696,9 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
     _streamStatusNotifier.dispose();
     _diagnosticTraceNotifier.dispose();
     _providerStatusesNotifier.dispose();
+    _castFirstNode.dispose();
+    _studiosFirstNode.dispose();
+    _providersFirstNode.dispose();
     scrollController.dispose();
     super.dispose();
   }
@@ -972,28 +985,34 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
       final companies = (detail['production_companies'] as List?) ?? [];
       final parsedStudios = <StudioEntry>[];
       final seenStudioNames = <String>{};
-      void addStudioMap(dynamic raw) {
+      void addStudioMap(dynamic raw, {required bool isNetwork}) {
         if (raw is! Map) return;
         final cName = (raw['name'] ?? '').toString().trim();
         if (cName.isEmpty) return;
         final key = cName.toLowerCase();
         if (!seenStudioNames.add(key)) return;
         final logoPath = (raw['logo_path'] ?? '').toString().trim();
+        final normLogo = logoPath.isNotEmpty
+            ? FloxPosterArtwork.normalizeImageUrl(logoPath, isAvatar: true)
+            : '';
+        final rawId = raw['id'];
+        final studioId =
+            rawId is int ? rawId : int.tryParse((rawId ?? '').toString());
         parsedStudios.add(
           StudioEntry(
+            id: studioId,
+            isNetwork: isNetwork,
             name: cName,
-            logoUrl: logoPath.isNotEmpty
-                ? 'https://image.tmdb.org/t/p/w300$logoPath'
-                : null,
+            logoUrl: normLogo.isNotEmpty ? normLogo : null,
           ),
         );
       }
 
       for (final n in networks.take(4)) {
-        addStudioMap(n);
+        addStudioMap(n, isNetwork: true);
       }
       for (final c in companies.take(6)) {
-        addStudioMap(c);
+        addStudioMap(c, isNetwork: false);
       }
 
       final credits = (detail['credits'] as Map?) ?? {};
@@ -1007,15 +1026,16 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
         final dName = (dMap['name'] ?? '').toString().trim();
         if (dName.isEmpty) continue;
         final pPath = (dMap['profile_path'] ?? '').toString().trim();
+        final avatarUrl = pPath.isNotEmpty
+            ? FloxPosterArtwork.normalizeImageUrl(pPath, isAvatar: true)
+            : '';
         tmdbCastCards.add(
           CastCreditEntry(
             tmdbPersonId: (dMap['id'] as num?)?.toInt(),
             name: dName,
             roleLabel: 'Director',
             isDirector: true,
-            avatarUrl: pPath.isNotEmpty
-                ? 'https://image.tmdb.org/t/p/w500$pPath'
-                : null,
+            avatarUrl: avatarUrl.isNotEmpty ? avatarUrl : null,
           ),
         );
         if (tmdbCastCards.where((e) => e.isDirector).length >= 2) break;
@@ -1039,6 +1059,9 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
         if (aName.isEmpty) continue;
         final character = (actor['character'] ?? '').toString().trim();
         final pPath = (actor['profile_path'] ?? '').toString().trim();
+        final avatarUrl = pPath.isNotEmpty
+            ? FloxPosterArtwork.normalizeImageUrl(pPath, isAvatar: true)
+            : '';
         tmdbCastCards.add(
           CastCreditEntry(
             tmdbPersonId: (actor['id'] as num?)?.toInt(),
@@ -1047,9 +1070,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                 ? character
                 : (isSeries ? 'Series Cast' : 'Featured Cast'),
             isDirector: false,
-            avatarUrl: pPath.isNotEmpty
-                ? 'https://image.tmdb.org/t/p/w500$pPath'
-                : null,
+            avatarUrl: avatarUrl.isNotEmpty ? avatarUrl : null,
           ),
         );
       }
@@ -2635,6 +2656,14 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
         final voteCount = (raw['vote_count'] as num?)?.toInt() ?? 0;
         final popularity = (raw['popularity'] as num?)?.toDouble() ?? 0.0;
 
+        final normPoster = FloxPosterArtwork.normalizeImageUrl(
+          posterPath,
+          preferW500: true,
+        );
+        final normBackdrop = FloxPosterArtwork.normalizeImageUrl(
+          backdropPath,
+          isBackdrop: true,
+        );
         final item = TmdbPersonCreditItem(
           tmdbId: tmdbId,
           mediaType: rawType == 'tv' ? 'series' : 'movie',
@@ -2643,10 +2672,8 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
           releaseYear: year,
           rating: voteAvg > 0 ? voteAvg.toStringAsFixed(1) : '',
           overview: (raw['overview'] ?? '').toString().trim(),
-          posterUrl: 'https://image.tmdb.org/t/p/w500$posterPath',
-          backdropUrl: backdropPath.isNotEmpty
-              ? 'https://image.tmdb.org/t/p/w780$backdropPath'
-              : 'https://image.tmdb.org/t/p/w500$posterPath',
+          posterUrl: normPoster.isNotEmpty ? normPoster : normBackdrop,
+          backdropUrl: normBackdrop.isNotEmpty ? normBackdrop : normPoster,
           popularity: popularity,
           voteCount: voteCount,
         );
@@ -2673,7 +2700,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
         birthday: birthday.isNotEmpty ? birthday : null,
         placeOfBirth: birthPlace.isNotEmpty ? birthPlace : null,
         profileUrl: pPath.isNotEmpty
-            ? 'https://image.tmdb.org/t/p/w500$pPath'
+            ? FloxPosterArtwork.normalizeImageUrl(pPath, isAvatar: true)
             : person.avatarUrl,
         movies: movies.take(24).toList(),
         series: series.take(24).toList(),
@@ -3426,6 +3453,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
             )
           else
             _TvCarouselFirstItemGuard(
+              externalFirstNode: _castFirstNode,
               builder: (context, firstNode) => SizedBox(
                 height: 206,
                 child: ListView.separated(
@@ -3438,6 +3466,11 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
 
                     return _TvFocusableCard(
                       focusNode: index == 0 ? firstNode : null,
+                      onMoveDown: () {
+                        if (_studiosFirstNode.canRequestFocus) {
+                          _studiosFirstNode.requestFocus();
+                        }
+                      },
                       onTap: () => _showCreditSummaryDialog(person),
                     builder: (context, focused) {
                       return Container(
@@ -3589,6 +3622,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
           ),
           const SizedBox(height: 12),
           _TvCarouselFirstItemGuard(
+            externalFirstNode: _studiosFirstNode,
             builder: (context, firstNode) => SizedBox(
               height: 68,
               child: ListView.separated(
@@ -3643,11 +3677,25 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                     st.logoUrl != null && st.logoUrl!.trim().isNotEmpty;
                 return _TvFocusableCard(
                   focusNode: index == 0 ? firstNode : null,
+                  onMoveUp: () {
+                    if (_castFirstNode.canRequestFocus) {
+                      _castFirstNode.requestFocus();
+                    }
+                  },
+                  onMoveDown: () {
+                    if (_providersFirstNode.canRequestFocus) {
+                      _providersFirstNode.requestFocus();
+                    }
+                  },
                   onTap: () {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        backgroundColor: _tvFocusFill,
-                        content: Text('${st.name} • $title'),
+                    Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => FloxStudioCatalogScreen(
+                          studioName: st.name,
+                          studioId: st.id,
+                          isNetwork: st.isNetwork,
+                          logoUrl: st.logoUrl,
+                        ),
                       ),
                     );
                   },
@@ -3765,6 +3813,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
           ),
           const SizedBox(height: 12),
           _TvCarouselFirstItemGuard(
+            externalFirstNode: _providersFirstNode,
             builder: (context, firstNode) => SizedBox(
               height: 68,
               child: ListView.separated(
@@ -3776,6 +3825,11 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                   final wp = effectiveProviders[index];
                   return _TvFocusableCard(
                     focusNode: index == 0 ? firstNode : null,
+                    onMoveUp: () {
+                      if (_studiosFirstNode.canRequestFocus) {
+                        _studiosFirstNode.requestFocus();
+                      }
+                    },
                     onTap: openChooseSourceScreen,
                   builder: (context, focused) => Container(
                     height: 64,
@@ -5552,7 +5606,11 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
 
 class _TvCarouselFirstItemGuard extends StatefulWidget {
   final Widget Function(BuildContext context, FocusNode firstItemNode) builder;
-  const _TvCarouselFirstItemGuard({required this.builder});
+  final FocusNode? externalFirstNode;
+  const _TvCarouselFirstItemGuard({
+    required this.builder,
+    this.externalFirstNode,
+  });
 
   @override
   State<_TvCarouselFirstItemGuard> createState() =>
@@ -5560,12 +5618,16 @@ class _TvCarouselFirstItemGuard extends StatefulWidget {
 }
 
 class _TvCarouselFirstItemGuardState extends State<_TvCarouselFirstItemGuard> {
-  final FocusNode _firstItemNode = FocusNode(debugLabel: 'carousel_first_item');
+  final FocusNode _internalFirstItemNode =
+      FocusNode(debugLabel: 'carousel_first_item');
   bool _hadFocus = false;
+
+  FocusNode get _effectiveFirstNode =>
+      widget.externalFirstNode ?? _internalFirstItemNode;
 
   @override
   void dispose() {
-    _firstItemNode.dispose();
+    _internalFirstItemNode.dispose();
     super.dispose();
   }
 
@@ -5580,8 +5642,9 @@ class _TvCarouselFirstItemGuardState extends State<_TvCarouselFirstItemGuard> {
               FocusHighlightMode.traditional) {
             WidgetsBinding.instance.addPostFrameCallback((_) {
               if (!mounted) return;
-              if (_firstItemNode.canRequestFocus && !_firstItemNode.hasFocus) {
-                _firstItemNode.requestFocus();
+              if (_effectiveFirstNode.canRequestFocus &&
+                  !_effectiveFirstNode.hasFocus) {
+                _effectiveFirstNode.requestFocus();
               }
             });
           }
@@ -5589,7 +5652,7 @@ class _TvCarouselFirstItemGuardState extends State<_TvCarouselFirstItemGuard> {
           _hadFocus = false;
         }
       },
-      child: widget.builder(context, _firstItemNode),
+      child: widget.builder(context, _effectiveFirstNode),
     );
   }
 }
@@ -5597,12 +5660,16 @@ class _TvCarouselFirstItemGuardState extends State<_TvCarouselFirstItemGuard> {
 class _TvFocusableCard extends StatefulWidget {
   final VoidCallback onTap;
   final FocusNode? focusNode;
+  final VoidCallback? onMoveUp;
+  final VoidCallback? onMoveDown;
   final Widget? child;
   final Widget Function(BuildContext context, bool focused)? builder;
 
   const _TvFocusableCard({
     required this.onTap,
     this.focusNode,
+    this.onMoveUp,
+    this.onMoveDown,
     this.child,
     this.builder,
   });
@@ -5640,9 +5707,21 @@ class _TvFocusableCardState extends State<_TvFocusableCard> {
       focusNode: widget.focusNode,
       onFocusChange: _handleFocusChange,
       onKeyEvent: (node, event) {
-        if (event is KeyDownEvent && isTvSelectKey(event.logicalKey)) {
-          widget.onTap();
-          return KeyEventResult.handled;
+        if (event is KeyDownEvent) {
+          if (event.logicalKey == LogicalKeyboardKey.arrowDown &&
+              widget.onMoveDown != null) {
+            widget.onMoveDown!();
+            return KeyEventResult.handled;
+          }
+          if (event.logicalKey == LogicalKeyboardKey.arrowUp &&
+              widget.onMoveUp != null) {
+            widget.onMoveUp!();
+            return KeyEventResult.handled;
+          }
+          if (isTvSelectKey(event.logicalKey)) {
+            widget.onTap();
+            return KeyEventResult.handled;
+          }
         }
         return KeyEventResult.ignored;
       },

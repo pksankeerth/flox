@@ -5090,11 +5090,16 @@ class _ServicePosterCard extends StatelessWidget {
               FloxPosterArtwork(
                 primaryUrl: item.posterUrl,
                 fallbackBackdropUrl: item.backdropUrl,
+                imdbId: RegExp(r'^tt\d+$', caseSensitive: false)
+                        .hasMatch(item.tmdbId.trim())
+                    ? item.tmdbId.trim()
+                    : '',
                 title: item.title,
                 badge: item.categoryBadge.isNotEmpty
                     ? item.categoryBadge
                     : (item.mediaType == 'series' ? 'Series' : 'Movie'),
                 year: item.year,
+                preferW500: true,
                 cacheWidth: 342,
                 showTitleInFallback: true,
               )
