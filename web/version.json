@@ -1,11 +1,11 @@
 {
   "app_name": "OmiaTV",
-  "version": "1.6.16",
-  "build_number": "123",
-  "buildNumber": 123,
+  "version": "1.6.17",
+  "build_number": "124",
+  "buildNumber": 124,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.16+123/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.6.16+123/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.16+123/app-release.apk",
-  "notes": "v1.6.16+123: Wave 36: Fixed blank posters/backdrops across Home, OTT/JioHotstar, Watchlist & Discover; redesigned Home Hero Banner as a curved rounded card with adjacent-slide preloading; standardized compact 2-column filter pickers."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.17+124/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.6.17+124/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.17+124/app-release.apk",
+  "notes": "v1.6.17+124: Fixed Wave 4 genre.name compile error, added Cloudflare no-cache _headers, improved OTA cache-busting & highest-version selection, and added automated deploy-web GitHub Actions job."
 }

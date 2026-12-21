@@ -60,8 +60,8 @@ class FloxVersionService {
   FloxVersionService._();
   static final FloxVersionService instance = FloxVersionService._();
 
-  static const String appVersion = '1.6.16';
-  static const String appBuildNumber = '123';
+  static const String appVersion = '1.6.17';
+  static const String appBuildNumber = '124';
   static const String publicReleasesRepo = 'pksankeerth/flox';
   static const String downloadShortCode = '1699207';
   static const String downloadShortUrl = 'aftv.news/1699207';
@@ -160,13 +160,13 @@ class FloxVersionService {
     final ts = DateTime.now().millisecondsSinceEpoch;
     final endpoints = <String>[
       if (kIsWeb) ...[
+        'https://api.github.com/repos/$publicReleasesRepo/releases/latest?t=$ts',
+        'https://raw.githubusercontent.com/$publicReleasesRepo/main/version.json?t=$ts',
         Uri.base.resolve('version.json').replace(
           queryParameters: {'t': '$ts'},
         ).toString(),
-        'https://api.github.com/repos/$publicReleasesRepo/releases/latest',
-        'https://raw.githubusercontent.com/$publicReleasesRepo/main/version.json?t=$ts',
       ] else ...[
-        'https://api.github.com/repos/$publicReleasesRepo/releases/latest',
+        'https://api.github.com/repos/$publicReleasesRepo/releases/latest?t=$ts',
         'https://raw.githubusercontent.com/$publicReleasesRepo/main/version.json?t=$ts',
         if (cleanBase.isNotEmpty) '$cleanBase/version.json?t=$ts',
         if (cleanBase.isNotEmpty) '$cleanBase/api/release?t=$ts',
@@ -247,28 +247,34 @@ class FloxVersionService {
             }
           }
 
-          if (foundVersion.isEmpty && splitVer.semver.isNotEmpty) {
+          final isCandidateNewer = splitVer.semver.isNotEmpty &&
+              (foundVersion.isEmpty ||
+                  compareVersionAndBuild(
+                        splitVer.semver,
+                        foundVersion,
+                        remoteBuild: parsedBuild,
+                        localBuild: foundBuild,
+                      ) >
+                      0);
+          if (isCandidateNewer) {
             foundVersion = splitVer.semver;
-            foundBuild ??= parsedBuild;
-          } else if (parsedBuild != null && foundBuild == null) {
             foundBuild = parsedBuild;
-          }
-          if (foundNotes.isEmpty && rawNotes.isNotEmpty) {
-            foundNotes = rawNotes;
-          }
-          if (foundApkUrl.isEmpty && rawApkUrl.isNotEmpty) {
-            foundApkUrl = rawApkUrl;
-          }
-          if (foundDesktopUrl.isEmpty && rawDesktopUrl.isNotEmpty) {
-            foundDesktopUrl = rawDesktopUrl;
-          }
-          final satisfiedForPlatform = kIsWeb
-              ? (foundVersion.isNotEmpty && foundApkUrl.isNotEmpty)
-              : (defaultTargetPlatform == TargetPlatform.android
-                  ? (foundVersion.isNotEmpty && foundApkUrl.isNotEmpty)
-                  : (foundVersion.isNotEmpty && foundDesktopUrl.isNotEmpty));
-          if (satisfiedForPlatform) {
-            break;
+            if (rawNotes.isNotEmpty) foundNotes = rawNotes;
+            if (rawApkUrl.isNotEmpty) foundApkUrl = rawApkUrl;
+            if (rawDesktopUrl.isNotEmpty) foundDesktopUrl = rawDesktopUrl;
+          } else {
+            if (parsedBuild != null && foundBuild == null) {
+              foundBuild = parsedBuild;
+            }
+            if (foundNotes.isEmpty && rawNotes.isNotEmpty) {
+              foundNotes = rawNotes;
+            }
+            if (foundApkUrl.isEmpty && rawApkUrl.isNotEmpty) {
+              foundApkUrl = rawApkUrl;
+            }
+            if (foundDesktopUrl.isEmpty && rawDesktopUrl.isNotEmpty) {
+              foundDesktopUrl = rawDesktopUrl;
+            }
           }
         } catch (_) {}
       }

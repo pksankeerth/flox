@@ -13,6 +13,16 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.6.17',
+      title: 'Web No-Cache Headers, OTA Cache-Busting & Automated Cloudflare Deploy',
+      changes: [
+        'Fixed FloxGenrePreset getter (genre.name) in flox_services_rail.dart that blocked v1.6.16 CI builds',
+        'Added web/_headers setting Cache-Control: no-cache, no-store, must-revalidate for index.html, flutter_bootstrap.js, flutter_service_worker.js, and version.json on Cloudflare Worker assets',
+        'Updated OTA version checks to cache-bust GitHub Releases with ?t=<timestamp>, prioritize GitHub Releases over stale edge-cached version.json, and always select the highest available version across endpoints',
+        'Added deploy-web GitHub Actions job on release tags (v*) and manual dispatch to build web and deploy to Cloudflare Worker (floxtv) using CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID secrets',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.6.16',
       title: 'Wave 36: Fix Blank Posters, Curved Hero Banner & Compact 2-Column Picker',
       changes: [

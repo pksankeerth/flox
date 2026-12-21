@@ -2763,7 +2763,7 @@ class _FloxGenresRailSectionState extends State<FloxGenresRailSection> {
                                           '/t/p/w780/',
                                           '/t/p/w500/',
                                         ),
-                                        title: genre.label,
+                                        title: genre.name,
                                         accentColor: genre.accentColor,
                                         isBackdrop: true,
                                         cacheWidth: 500,
