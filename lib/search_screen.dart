@@ -199,9 +199,8 @@ class _FloxSearchScreenState extends State<FloxSearchScreen>
     super.initState();
     _scopedProviderName = widget.initialProviderName;
     _scopedProviderIds = widget.initialProviderIds ?? const [];
-    _scopedProviderRegion = (widget.initialProviderRegion ?? 'US').trim().isEmpty
-        ? 'US'
-        : widget.initialProviderRegion!.trim().toUpperCase();
+    final rawRegion = (widget.initialProviderRegion ?? '').trim().toUpperCase();
+    _scopedProviderRegion = rawRegion.isEmpty ? 'US' : rawRegion;
     FloxTvBackCoordinator.register(_handleSearchBack);
     FloxNavShell.instance.registerTopLevelFocusAnchor(
       isAtFirstItem: () => _searchBarFocus.hasFocus || _keyboardAnchorFocus.hasFocus,
@@ -1168,8 +1167,8 @@ class _FloxSearchScreenState extends State<FloxSearchScreen>
   void _openItem(FloxFederatedSearchItem item) {
     unawaited(_recordRecentSearch(_query));
 
-    if (item.bucket == FloxSearchBucket.liveTv && item.liveChannel != null) {
-      final ch = item.liveChannel!;
+    final ch = item.liveChannel;
+    if (item.bucket == FloxSearchBucket.liveTv && ch != null) {
       Navigator.of(context).push(
         MaterialPageRoute(
           builder: (_) => FloxPlayerScreen(
@@ -1186,17 +1185,18 @@ class _FloxSearchScreenState extends State<FloxSearchScreen>
       return;
     }
 
-    if (item.bucket == FloxSearchBucket.iptvVod && item.vodItem != null) {
+    final vod = item.vodItem;
+    if (item.bucket == FloxSearchBucket.iptvVod && vod != null) {
       Navigator.of(context).push(
         MaterialPageRoute(
-          builder: (_) => FloxVodDetailsScreen(item: item.vodItem!),
+          builder: (_) => FloxVodDetailsScreen(item: vod),
         ),
       );
       return;
     }
 
-    if (item.mediaServerRecord != null) {
-      final rec = item.mediaServerRecord!;
+    final rec = item.mediaServerRecord;
+    if (rec != null) {
       if (rec.streamUrl.isNotEmpty && !rec.isFolder) {
         final headers = <String, String>{
           if (rec.accessToken.isNotEmpty) 'X-Emby-Token': rec.accessToken,
@@ -1789,10 +1789,11 @@ class _SearchKeyTileState extends State<_SearchKeyTile> {
       autofocus: widget.autofocus,
       onFocusChange: (f) => setState(() => _focused = f),
       onKeyEvent: (_, event) {
+        final onArrowRight = widget.onArrowRight;
         if (event is KeyDownEvent &&
             event.logicalKey == LogicalKeyboardKey.arrowRight &&
-            widget.onArrowRight != null) {
-          widget.onArrowRight!();
+            onArrowRight != null) {
+          onArrowRight();
           return KeyEventResult.handled;
         }
         return KeyEventResult.ignored;
@@ -1872,10 +1873,11 @@ class _SearchPillButtonState extends State<_SearchPillButton> {
       focusNode: widget.focusNode,
       onFocusChange: (f) => setState(() => _focused = f),
       onKeyEvent: (_, event) {
+        final onArrowLeft = widget.onArrowLeft;
         if (event is KeyDownEvent &&
             event.logicalKey == LogicalKeyboardKey.arrowLeft &&
-            widget.onArrowLeft != null) {
-          widget.onArrowLeft!();
+            onArrowLeft != null) {
+          onArrowLeft();
           return KeyEventResult.handled;
         }
         return KeyEventResult.ignored;
@@ -2076,8 +2078,9 @@ class _SearchResultPosterCardState extends State<_SearchResultPosterCard> {
 
     // On Web, prefer resolved TMDB w500 URL immediately instead of metahub.
     final String activeUrl;
-    if (_resolvedTmdbPoster != null && _resolvedTmdbPoster!.isNotEmpty) {
-      activeUrl = _resolvedTmdbPoster!;
+    final resolvedPoster = _resolvedTmdbPoster;
+    if (resolvedPoster != null && resolvedPoster.isNotEmpty) {
+      activeUrl = resolvedPoster;
     } else if (kIsWeb && isMetahub) {
       activeUrl = '';
     } else if (_primaryFailed) {
@@ -2104,9 +2107,10 @@ class _SearchResultPosterCardState extends State<_SearchResultPosterCard> {
           },
           onKeyEvent: (_, event) {
             if (event is KeyDownEvent) {
+              final onArrowLeft = widget.onArrowLeft;
               if (event.logicalKey == LogicalKeyboardKey.arrowLeft &&
-                  widget.onArrowLeft != null) {
-                widget.onArrowLeft!();
+                  onArrowLeft != null) {
+                onArrowLeft();
                 return KeyEventResult.handled;
               }
               if (isPosterContextMenuKey(event)) {
@@ -2356,8 +2360,8 @@ class _TmdbPosterResolver {
         ? '$mediaType:$cleanImdb'
         : '$mediaType:ty:$normTitle:$cleanYear';
 
-    if (_cache.containsKey(key)) {
-      final cached = _cache[key]!;
+    final cached = _cache[key];
+    if (cached != null) {
       return cached.isEmpty ? null : cached;
     }
     final pending = _inFlight[key];
@@ -2503,8 +2507,10 @@ class _PosterShimmerBoxState extends State<_PosterShimmerBox>
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
               colors: [
-                Color.lerp(const Color(0xFF101624), const Color(0xFF1B2438), t)!,
-                Color.lerp(const Color(0xFF172033), const Color(0xFF0E1420), t)!,
+                Color.lerp(const Color(0xFF101624), const Color(0xFF1B2438), t) ??
+                    const Color(0xFF101624),
+                Color.lerp(const Color(0xFF172033), const Color(0xFF0E1420), t) ??
+                    const Color(0xFF172033),
               ],
             ),
           ),

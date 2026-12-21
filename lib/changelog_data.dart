@@ -13,6 +13,14 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.6.13',
+      title: 'Hotfix: Fix Search Screen Null-Check Crash on Open',
+      changes: [
+        'Fixed a null-check operator crash when opening Search without an explicit provider region (widget.initialProviderRegion! inside initState)',
+        'Replaced remaining unsafe null-assertion operators in Search and FloxSearchBar with safe local null guards',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.6.12',
       title: 'Live TV Header: Dual Navigation Rail Arrow & Menu Button',
       changes: [

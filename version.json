@@ -1,11 +1,11 @@
 {
   "app_name": "OmiaTV",
-  "version": "1.6.12",
-  "build_number": "119",
-  "buildNumber": 119,
+  "version": "1.6.13",
+  "build_number": "120",
+  "buildNumber": 120,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.12+119/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.6.12+119/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.12+119/app-release.apk",
-  "notes": "v1.6.12+119: Restored Menu pill alongside the compact top-left arrow on Live TV (arrow opens OmiaTV navigation rail; Menu returns to Home / previous screen)."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.13+120/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.6.13+120/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.13+120/app-release.apk",
+  "notes": "v1.6.13+120: Hotfix: Fixed null-check operator crash when opening Search (initialProviderRegion!) and hardened remaining null checks in Search and FloxSearchBar."
 }

@@ -155,20 +155,24 @@ class _FloxSearchBarState extends State<FloxSearchBar> {
           _enterEditing();
           return KeyEventResult.handled;
         }
-        if (key == LogicalKeyboardKey.arrowDown && widget.onMoveDown != null) {
-          widget.onMoveDown!();
+        final onMoveDown = widget.onMoveDown;
+        if (key == LogicalKeyboardKey.arrowDown && onMoveDown != null) {
+          onMoveDown();
           return KeyEventResult.handled;
         }
-        if (key == LogicalKeyboardKey.arrowUp && widget.onMoveUp != null) {
-          widget.onMoveUp!();
+        final onMoveUp = widget.onMoveUp;
+        if (key == LogicalKeyboardKey.arrowUp && onMoveUp != null) {
+          onMoveUp();
           return KeyEventResult.handled;
         }
-        if (key == LogicalKeyboardKey.arrowLeft && widget.onMoveLeft != null) {
-          widget.onMoveLeft!();
+        final onMoveLeft = widget.onMoveLeft;
+        if (key == LogicalKeyboardKey.arrowLeft && onMoveLeft != null) {
+          onMoveLeft();
           return KeyEventResult.handled;
         }
-        if (key == LogicalKeyboardKey.arrowRight && widget.onMoveRight != null) {
-          widget.onMoveRight!();
+        final onMoveRight = widget.onMoveRight;
+        if (key == LogicalKeyboardKey.arrowRight && onMoveRight != null) {
+          onMoveRight();
           return KeyEventResult.handled;
         }
         return KeyEventResult.ignored;
