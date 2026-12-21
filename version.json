@@ -1,11 +1,11 @@
 {
   "app_name": "OmiaTV",
-  "version": "1.6.11",
-  "build_number": "118",
-  "buildNumber": 118,
+  "version": "1.6.12",
+  "build_number": "119",
+  "buildNumber": 119,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.11+118/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.6.11+118/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.11+118/app-release.apk",
-  "notes": "v1.6.11+118: Wave 34.1: Removed TV Catalogue from navigation rail, added inline Stop Reload toggle with instant cancel, cleaned up Live TV header & initial D-pad focus, and added Country + Sports Hub filters to Catch-up."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.12+119/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.6.12+119/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.12+119/app-release.apk",
+  "notes": "v1.6.12+119: Restored Menu pill alongside the compact top-left arrow on Live TV (arrow opens OmiaTV navigation rail; Menu returns to Home / previous screen)."
 }

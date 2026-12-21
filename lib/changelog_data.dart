@@ -13,6 +13,13 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.6.12',
+      title: 'Live TV Header: Dual Navigation Rail Arrow & Menu Button',
+      changes: [
+        'Restored the Menu pill alongside the compact top-left Back arrow on Live TV so both are visible and D-pad/touch focusable: the arrow opens the main OmiaTV navigation rail and Menu navigates back to Home / previous screen',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.6.11',
       title: 'Wave 34.1: Remove TV Catalogue, Inline Stop Reload, Live TV Focus & Catch-up Filters',
       changes: [

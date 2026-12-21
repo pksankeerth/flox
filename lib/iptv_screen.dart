@@ -183,6 +183,8 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
   final ScrollController _channelScroll = ScrollController();
   final TextEditingController _searchCtrl = TextEditingController();
   final FocusNode _menuButtonFocus = FocusNode(debugLabel: 'flox_live_menu_btn');
+  final FocusNode _homeMenuBackFocus =
+      FocusNode(debugLabel: 'flox_live_home_menu_btn');
   final FocusNode _searchFocusNode = FocusNode(debugLabel: 'flox_live_search');
   final FocusNode _firstChannelFocus = FocusNode(debugLabel: 'flox_live_first_ch');
   final FocusNode _providersChipFocus =
@@ -303,6 +305,7 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
     _channelScroll.dispose();
     _searchCtrl.dispose();
     _menuButtonFocus.dispose();
+    _homeMenuBackFocus.dispose();
     _searchFocusNode.dispose();
     _firstChannelFocus.dispose();
     _providersChipFocus.dispose();
@@ -1046,11 +1049,19 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
           // Header strip: Brand + Active Category Count + FloxSearchBar + Sync + Clock
           Row(
             children: [
-              // Single compact standardized top-left `<-` button opens main OmiaTV rail
+              // Top-left dual controls: `<-` opens main OmiaTV rail, `Menu` returns Home / previous screen
               FloxCompactBackButton(
                 focusNode: _menuButtonFocus,
                 tooltip: 'Open navigation rail',
                 onPressed: _openAppRail,
+              ),
+              const SizedBox(width: 8),
+              _LiveChipPill(
+                focusNode: _homeMenuBackFocus,
+                icon: Icons.menu_rounded,
+                label: 'Menu',
+                selected: false,
+                onPressed: () => unawaited(_handleBackExit()),
               ),
               const SizedBox(width: 10),
               Text(
