@@ -4465,10 +4465,16 @@ class _FloxAboutPaneState extends State<FloxAboutPane> {
     final surface = FloxExtendedSettingsStore.effectiveSurface;
     return FocusTraversalGroup(
       policy: OrderedTraversalPolicy(),
-      child: SingleChildScrollView(
+      child: Scrollbar(
         controller: _scrollController,
-        padding: const EdgeInsets.only(right: 6, bottom: 28),
-        child: Column(
+        thumbVisibility: true,
+        trackVisibility: true,
+        thickness: 8,
+        radius: const Radius.circular(6),
+        child: SingleChildScrollView(
+          controller: _scrollController,
+          padding: const EdgeInsets.only(right: 12, bottom: 28),
+          child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             FloxTvFocusable(
@@ -5174,6 +5180,7 @@ class _FloxAboutPaneState extends State<FloxAboutPane> {
               ),
             ),
           ],
+        ),
         ),
       ),
     );

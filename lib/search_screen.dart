@@ -12,7 +12,6 @@ import 'iptv_service.dart';
 import 'media_server_service.dart';
 import 'playback_provider_service.dart';
 import 'player_screen.dart';
-import 'services/content_rating_service.dart';
 import 'services/flox_nav_shell.dart';
 import 'services/media_taxonomy.dart';
 import 'services/parental_control_service.dart';
@@ -20,9 +19,7 @@ import 'services/watchlist_repository.dart';
 import 'settings_screen.dart';
 import 'tv_focus.dart';
 import 'vod_screen.dart';
-import 'widgets/flox_filter_box_dialog.dart';
 import 'widgets/flox_poster_action_menu.dart';
-import 'widgets/flox_poster_artwork.dart';
 import 'widgets/flox_search_bar.dart';
 
 enum FloxSearchBucket {
@@ -172,8 +169,6 @@ class _FloxSearchScreenState extends State<FloxSearchScreen>
 
   List<String> _recentSearches = const [];
   List<_StremioSearchCatalog> _stremioSearchCatalogs = const [];
-  FloxGenreOption _selectedGenreFilter = FloxGenres.all;
-  double _minRatingFilter = 0.0;
 
   final Map<FloxSearchBucket, List<FloxFederatedSearchItem>> _resultsByBucket = {
     FloxSearchBucket.movies: [],
@@ -310,73 +305,6 @@ class _FloxSearchScreenState extends State<FloxSearchScreen>
       final prefs = await SharedPreferences.getInstance();
       await prefs.setStringList(_recentPrefsKey, next);
     } catch (_) {}
-  }
-
-  Future<void> _clearRecentSearches() async {
-    if (mounted) {
-      setState(() => _recentSearches = const []);
-    }
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.remove(_recentPrefsKey);
-    } catch (_) {}
-  }
-
-  Future<void> _pickSearchGenreFilter() async {
-    final allowed = FloxGenres.allowed(
-      adultUnlocked: ParentalControlService.instance.isAdultUnlocked,
-    ).where((g) => g.isAll || !ParentalControlService.instance.isGenreBlocked(g.label));
-    final chosen = await showFloxFilterBoxDialog<FloxGenreOption>(
-      context: context,
-      title: 'Filter by Genre',
-      currentValue: _selectedGenreFilter,
-      columns: 2,
-      equals: (a, b) => a.id == b.id,
-      options: [
-        for (final g in allowed)
-          FloxFilterBoxOption<FloxGenreOption>(value: g, label: g.label),
-      ],
-    );
-    if (chosen != null && mounted) {
-      setState(() => _selectedGenreFilter = chosen);
-    }
-  }
-
-  Future<void> _pickSearchRatingFilter() async {
-    final chosen = await showFloxFilterBoxDialog<double>(
-      context: context,
-      title: 'Filter by Rating',
-      currentValue: _minRatingFilter,
-      columns: 2,
-      options: const [
-        FloxFilterBoxOption(value: 0.0, label: 'All Ratings'),
-        FloxFilterBoxOption(value: 6.0, label: '6.0+'),
-        FloxFilterBoxOption(value: 7.0, label: '7.0+'),
-        FloxFilterBoxOption(value: 8.0, label: '8.0+'),
-        FloxFilterBoxOption(value: 8.5, label: '8.5+'),
-      ],
-    );
-    if (chosen != null && mounted) {
-      setState(() => _minRatingFilter = chosen);
-    }
-  }
-
-  List<FloxFederatedSearchItem> _applySearchFilters(
-    List<FloxFederatedSearchItem> source,
-  ) {
-    if (_selectedGenreFilter.isAll && _minRatingFilter <= 0) return source;
-    final targetGenre = _selectedGenreFilter.label.toLowerCase();
-    return source.where((item) {
-      if (_minRatingFilter > 0) {
-        final v = double.tryParse(item.rating.trim()) ?? 0.0;
-        if (v < _minRatingFilter) return false;
-      }
-      if (!_selectedGenreFilter.isAll) {
-        final hay = '${item.meta} ${item.synopsis} ${item.title}'.toLowerCase();
-        if (!hay.contains(targetGenre)) return false;
-      }
-      return true;
-    }).toList(growable: false);
   }
 
   Future<void> _discoverSearchableStremioCatalogs() async {
@@ -1602,45 +1530,7 @@ class _FloxSearchScreenState extends State<FloxSearchScreen>
                           ),
                         ),
                       ),
-                      const SizedBox(height: 8),
-                      // Compact Genre / Rating filter chips (leaving 2-column keypad intact)
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 6,
-                        children: [
-                          _SearchPillButton(
-                            icon: Icons.category_rounded,
-                            label: _selectedGenreFilter.isAll
-                                ? 'Genre: All'
-                                : 'Genre: ${_selectedGenreFilter.label}',
-                            compact: true,
-                            selected: !_selectedGenreFilter.isAll,
-                            onTap: _pickSearchGenreFilter,
-                          ),
-                          _SearchPillButton(
-                            icon: Icons.star_rounded,
-                            label: _minRatingFilter <= 0
-                                ? 'Rating: All'
-                                : 'Rating: ${_minRatingFilter.toStringAsFixed(1)}+',
-                            compact: true,
-                            selected: _minRatingFilter > 0,
-                            onTap: _pickSearchRatingFilter,
-                          ),
-                          if (!_selectedGenreFilter.isAll ||
-                              _minRatingFilter > 0)
-                            _SearchPillButton(
-                              icon: Icons.close_rounded,
-                              label: 'Reset',
-                              compact: true,
-                              selected: false,
-                              onTap: () => setState(() {
-                                _selectedGenreFilter = FloxGenres.all;
-                                _minRatingFilter = 0.0;
-                              }),
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
+                      const SizedBox(height: 12),
 
                       // Body: Empty State (Recent + Trending) vs Federated Results
                       Expanded(
@@ -1668,25 +1558,13 @@ class _FloxSearchScreenState extends State<FloxSearchScreen>
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (_recentSearches.isNotEmpty) ...[
-            Row(
-              children: [
-                const Text(
-                  'Recent Searches',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: FloxTypography.sectionHeaderSize,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                _SearchPillButton(
-                  icon: Icons.delete_sweep_rounded,
-                  label: 'Clear',
-                  compact: true,
-                  selected: false,
-                  onTap: _clearRecentSearches,
-                ),
-              ],
+            const Text(
+              'Recent Searches',
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: FloxTypography.sectionHeaderSize,
+                fontWeight: FontWeight.w800,
+              ),
             ),
             const SizedBox(height: 10),
             Wrap(
@@ -1765,10 +1643,7 @@ class _FloxSearchScreenState extends State<FloxSearchScreen>
       itemCount: shelves.length,
       itemBuilder: (context, idx) {
         final tab = shelves[idx];
-        final items = _applySearchFilters(
-          _resultsByBucket[tab.bucket] ?? const [],
-        );
-        if (items.isEmpty) return const SizedBox.shrink();
+        final items = _resultsByBucket[tab.bucket] ?? const [];
         final canMore = _canLoadMore(tab.bucket);
         final loadingMore = (tab.bucket == FloxSearchBucket.movies &&
                 _loadingMoreMovies) ||
@@ -1834,7 +1709,7 @@ class _FloxSearchScreenState extends State<FloxSearchScreen>
   }
 
   Widget _buildSingleSourceGrid(FloxSearchBucket bucket) {
-    final items = _applySearchFilters(_resultsByBucket[bucket] ?? const []);
+    final items = _resultsByBucket[bucket] ?? const [];
     final canMore = _canLoadMore(bucket);
     final loadingMore = (bucket == FloxSearchBucket.movies &&
             _loadingMoreMovies) ||
@@ -2092,6 +1967,8 @@ class _SearchResultPosterCardState extends State<_SearchResultPosterCard> {
   bool _longPressTriggered = false;
   String? _resolvedTmdbPoster;
   bool _resolvingPoster = false;
+  bool _primaryFailed = false;
+  bool _fallbackFailed = false;
 
   @override
   void initState() {
@@ -2106,6 +1983,8 @@ class _SearchResultPosterCardState extends State<_SearchResultPosterCard> {
         oldWidget.item.posterUrl != widget.item.posterUrl) {
       _resolvedTmdbPoster = null;
       _resolvingPoster = false;
+      _primaryFailed = false;
+      _fallbackFailed = false;
       _maybeResolvePoster();
     }
   }
@@ -2204,6 +2083,8 @@ class _SearchResultPosterCardState extends State<_SearchResultPosterCard> {
       activeUrl = resolvedPoster;
     } else if (kIsWeb && isMetahub) {
       activeUrl = '';
+    } else if (_primaryFailed) {
+      activeUrl = '';
     } else {
       activeUrl = rawImg;
     }
@@ -2274,15 +2155,37 @@ class _SearchResultPosterCardState extends State<_SearchResultPosterCard> {
                 fit: StackFit.expand,
                 children: [
                   if (activeUrl.isNotEmpty && !showFallbackCard)
-                    FloxPosterArtwork(
-                      primaryUrl: activeUrl,
-                      fallbackBackdropUrl: item.backdropUrl,
-                      imdbId: item.imdbId,
-                      title: item.title,
-                      badge: item.sourceBadge,
-                      year: item.year,
-                      preferW500: true,
-                      cacheWidth: 342,
+                    Image.network(
+                      activeUrl,
+                      fit: BoxFit.cover,
+                      filterQuality: FilterQuality.medium,
+                      webHtmlElementStrategy: WebHtmlElementStrategy.prefer,
+                      frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
+                        if (wasSynchronouslyLoaded || frame != null) {
+                          return child;
+                        }
+                        return const _PosterShimmerBox();
+                      },
+                      errorBuilder: (_, _, _) {
+                        if (!_primaryFailed &&
+                            activeUrl == rawImg &&
+                            _resolvedTmdbPoster == null) {
+                          WidgetsBinding.instance.addPostFrameCallback((_) {
+                            if (!mounted) return;
+                            setState(() => _primaryFailed = true);
+                            _triggerTmdbResolution();
+                          });
+                          return const _PosterShimmerBox();
+                        }
+                        if (!_fallbackFailed) {
+                          WidgetsBinding.instance.addPostFrameCallback((_) {
+                            if (mounted) {
+                              setState(() => _fallbackFailed = true);
+                            }
+                          });
+                        }
+                        return _StyledPosterFallback(item: item);
+                      },
                     )
                   else if (_resolvingPoster)
                     const _PosterShimmerBox()
@@ -2319,20 +2222,8 @@ class _SearchResultPosterCardState extends State<_SearchResultPosterCard> {
                   Positioned(
                     top: 6,
                     right: 6,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        FloxPosterMaturityOverlay(
-                          mediaId: item.imdbId.isNotEmpty
-                              ? item.imdbId
-                              : item.id,
-                          isTv: item.mediaType == 'series',
-                        ),
-                        const SizedBox(width: 4),
-                        FloxPosterOverflowButton(
-                          onTap: _openPosterActions,
-                        ),
-                      ],
+                    child: FloxPosterOverflowButton(
+                      onTap: _openPosterActions,
                     ),
                   ),
 

@@ -1,8 +1,6 @@
-import 'dart:async';
 import 'dart:ui' show ImageFilter;
 import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
 import 'package:flutter/material.dart';
-import '../services/content_rating_service.dart';
 
 /// Lightweight artwork health ring buffer & cache management helper surfaced in
 /// `Settings -> About`.
@@ -15,6 +13,15 @@ class FloxArtworkDiagnostics {
   static final Map<String, int> _errorCategories = <String, int>{};
   static final List<String> _recentFailures = <String>[];
   static final ValueNotifier<int> revision = ValueNotifier<int>(0);
+
+  static String _formatErrorDetail(Object error) {
+    final typeName = error.runtimeType.toString();
+    final raw = error.toString().replaceAll(RegExp(r'\s+'), ' ').trim();
+    final short = raw.length > 80 ? '${raw.substring(0, 80)}…' : raw;
+    if (short.isEmpty) return typeName;
+    if (short.startsWith(typeName)) return short;
+    return '$typeName: $short';
+  }
 
   static String _categorize(Object error) {
     final msg = error.toString().toLowerCase();
@@ -38,7 +45,7 @@ class FloxArtworkDiagnostics {
         msg.contains('invalid image data')) {
       return 'decode';
     }
-    return 'other';
+    return error.runtimeType.toString();
   }
 
   static void recordLoaded() {
@@ -49,10 +56,12 @@ class FloxArtworkDiagnostics {
     failedCount++;
     final cat = _categorize(error);
     _errorCategories[cat] = (_errorCategories[cat] ?? 0) + 1;
+    final detail = _formatErrorDetail(error);
     final uri = Uri.tryParse(url);
-    final label = uri != null && uri.host.isNotEmpty
-        ? '${uri.host}${uri.path} ($cat)'
-        : '$url ($cat)';
+    final target = uri != null && uri.host.isNotEmpty
+        ? '${uri.host}${uri.path}'
+        : url;
+    final label = '$target [$detail]';
     _recentFailures.add(label);
     if (_recentFailures.length > _maxSamples) {
       _recentFailures.removeAt(0);
@@ -191,19 +200,14 @@ class FloxPosterArtwork extends StatelessWidget {
         url = 'https://image.tmdb.org/t/p/$targetSize$path';
       }
     }
-    // Never use TMDB `original` (multi-megabyte bitmaps); cap backdrops at w1280,
-    // avatars at w185, and posters at w342 (or w500 when requested).
+    // Never use TMDB `original` (multi-megabyte bitmaps); cap backdrops at w1280
+    // and posters at w342 (or w500 when requested).
     if (url.contains('image.tmdb.org/t/p/')) {
       url = url.replaceFirst(
         RegExp(r'https://image\.tmdb\.org/t/p/original/'),
         'https://image.tmdb.org/t/p/$targetSize/',
       );
-      if (isAvatar) {
-        url = url.replaceFirst(
-          RegExp(r'https://image\.tmdb\.org/t/p/(w300|w342|w500|w780|w1280)/'),
-          'https://image.tmdb.org/t/p/w185/',
-        );
-      } else if (!isBackdrop) {
+      if (!isBackdrop && !isAvatar) {
         url = url.replaceFirst(
           RegExp(r'https://image\.tmdb\.org/t/p/(w780|w1280)/'),
           'https://image.tmdb.org/t/p/$targetPosterSize/',
@@ -478,66 +482,20 @@ class _ChainedNetworkArtwork extends StatefulWidget {
 
 class _ChainedNetworkArtworkState extends State<_ChainedNetworkArtwork> {
   bool _recordedLoaded = false;
-  bool _frameArrived = false;
-  bool _timedOut = false;
   int _retryGeneration = 0;
-  Timer? _timeoutTimer;
-
-  @override
-  void initState() {
-    super.initState();
-    _armTimeout();
-  }
-
-  void _armTimeout() {
-    _timeoutTimer?.cancel();
-    _timeoutTimer = null;
-    if (widget.index + 1 >= widget.urls.length) return;
-    _timeoutTimer = Timer(const Duration(milliseconds: 4500), () {
-      if (!mounted || _frameArrived || _timedOut) return;
-      _timedOut = true;
-      FloxArtworkDiagnostics.recordFailure(
-        widget.urls[widget.index],
-        'timeout',
-      );
-      setState(() {});
-    });
-  }
 
   @override
   void didUpdateWidget(covariant _ChainedNetworkArtwork oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.urls != widget.urls || oldWidget.index != widget.index) {
       _recordedLoaded = false;
-      _frameArrived = false;
-      _timedOut = false;
       _retryGeneration = 0;
-      _armTimeout();
     }
-  }
-
-  @override
-  void dispose() {
-    _timeoutTimer?.cancel();
-    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     if (widget.index >= widget.urls.length) return widget.fallbackBuilder();
-    if (_timedOut) {
-      return _ChainedNetworkArtwork(
-        urls: widget.urls,
-        index: widget.index + 1,
-        fit: widget.fit,
-        alignment: widget.alignment,
-        cacheWidth: widget.cacheWidth,
-        cacheHeight: widget.cacheHeight,
-        filterQuality: widget.filterQuality,
-        imageWrapper: widget.imageWrapper,
-        fallbackBuilder: widget.fallbackBuilder,
-      );
-    }
     final currentUrl = widget.urls[widget.index];
     final effectiveCacheWidth = !kIsWeb ? widget.cacheWidth : null;
     final effectiveCacheHeight = !kIsWeb ? widget.cacheHeight : null;
@@ -555,8 +513,6 @@ class _ChainedNetworkArtworkState extends State<_ChainedNetworkArtwork> {
       frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
         if ((wasSynchronouslyLoaded || frame != null) && !_recordedLoaded) {
           _recordedLoaded = true;
-          _frameArrived = true;
-          _timeoutTimer?.cancel();
           FloxArtworkDiagnostics.recordLoaded();
         }
         if (wasSynchronouslyLoaded || frame != null) {
@@ -565,7 +521,6 @@ class _ChainedNetworkArtworkState extends State<_ChainedNetworkArtwork> {
         return widget.fallbackBuilder();
       },
       errorBuilder: (_, error, _) {
-        _timeoutTimer?.cancel();
         debugPrint(
           '[FloxPosterArtwork] image load failed for $currentUrl: $error',
         );
@@ -590,113 +545,6 @@ class _ChainedNetworkArtworkState extends State<_ChainedNetworkArtwork> {
       },
     );
     return widget.imageWrapper != null ? widget.imageWrapper!(img) : img;
-  }
-}
-
-/// Shared poster + standardized certification badge loader used consistently
-/// across Home, Discover, OTT Hub, and Search cards.
-class FloxPosterCard extends StatelessWidget {
-  final String mediaId;
-  final String imdbId;
-  final bool isTv;
-  final String primaryUrl;
-  final String fallbackBackdropUrl;
-  final String title;
-  final String badge;
-  final String year;
-  final String? fallbackRating;
-  final Color accentColor;
-  final int? cacheWidth;
-  final bool preferW500;
-  final bool showRatingBadge;
-  final bool showTitleInFallback;
-  final Widget? topLeftOverlay;
-  final Widget? topRightTrailing;
-  final Widget? bottomOverlay;
-
-  const FloxPosterCard({
-    super.key,
-    required this.mediaId,
-    this.imdbId = '',
-    required this.isTv,
-    required this.primaryUrl,
-    this.fallbackBackdropUrl = '',
-    required this.title,
-    this.badge = '',
-    this.year = '',
-    this.fallbackRating,
-    this.accentColor = const Color(0xFF38BDF8),
-    this.cacheWidth,
-    this.preferW500 = true,
-    this.showRatingBadge = true,
-    this.showTitleInFallback = true,
-    this.topLeftOverlay,
-    this.topRightTrailing,
-    this.bottomOverlay,
-  });
-
-  String get _effectiveImdbId {
-    final clean = imdbId.trim();
-    if (RegExp(r'^tt\d+$', caseSensitive: false).hasMatch(clean)) return clean;
-    final cleanMedia = mediaId.trim();
-    if (RegExp(r'^tt\d+$', caseSensitive: false).hasMatch(cleanMedia)) {
-      return cleanMedia;
-    }
-    return '';
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        FloxPosterArtwork(
-          primaryUrl: primaryUrl,
-          fallbackBackdropUrl: fallbackBackdropUrl,
-          imdbId: _effectiveImdbId,
-          title: title,
-          badge: badge,
-          year: year,
-          accentColor: accentColor,
-          cacheWidth: cacheWidth,
-          preferW500: preferW500,
-          showTitleInFallback: showTitleInFallback,
-        ),
-        if (topLeftOverlay != null || showRatingBadge || topRightTrailing != null)
-          Positioned(
-            top: 6,
-            left: 6,
-            right: 6,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (topLeftOverlay != null)
-                  Flexible(child: topLeftOverlay!)
-                else
-                  const Spacer(),
-                if (topLeftOverlay != null) const Spacer(),
-                if (showRatingBadge)
-                  FloxPosterMaturityOverlay(
-                    mediaId: mediaId,
-                    isTv: isTv,
-                    fallbackRating: fallbackRating,
-                  ),
-                if (topRightTrailing != null) ...[
-                  if (showRatingBadge) const SizedBox(width: 4),
-                  topRightTrailing!,
-                ],
-              ],
-            ),
-          ),
-        if (bottomOverlay != null)
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            child: bottomOverlay!,
-          ),
-      ],
-    );
   }
 }
 

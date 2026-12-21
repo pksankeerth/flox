@@ -12,7 +12,6 @@ import 'iptv_ingestion.dart';
 import 'playback_provider_service.dart';
 import 'player_screen.dart';
 import 'profile_storage.dart';
-import 'services/content_rating_service.dart';
 import 'services/discover_stream_probe_service.dart';
 import 'services/flox_nav_shell.dart';
 import 'services/media_taxonomy.dart';
@@ -25,7 +24,6 @@ import 'tv_focus.dart';
 import 'widgets/flox_filter_box_dialog.dart';
 import 'widgets/flox_poster_action_menu.dart';
 import 'widgets/flox_poster_artwork.dart';
-import 'widgets/flox_unified_filter_panel.dart';
 
 Map<String, dynamic> _decodeTmdbPayloadInIsolate(Uint8List bodyBytes) {
   try {
@@ -2047,44 +2045,11 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
   }
 
   List<_DiscoverTitleItem> get _displayedItems {
-    Iterable<_DiscoverTitleItem> base = _results;
-    if (_isStremioMode) {
-      if (_selectedYear.exactYear != null) {
-        final target = '${_selectedYear.exactYear}';
-        base = base.where((e) => e.releaseYear == target);
-      } else if (_selectedYear.gteDate != null || _selectedYear.lteDate != null) {
-        final gteYear = _selectedYear.gteDate != null
-            ? int.tryParse(_selectedYear.gteDate!.substring(0, 4))
-            : null;
-        final lteYear = _selectedYear.lteDate != null
-            ? int.tryParse(_selectedYear.lteDate!.substring(0, 4))
-            : null;
-        base = base.where((e) {
-          final y = int.tryParse(e.releaseYear);
-          if (y == null) return false;
-          if (gteYear != null && y < gteYear) return false;
-          if (lteYear != null && y > lteYear) return false;
-          return true;
-        });
-      }
-      if (_selectedScore.minVoteAverage != null) {
-        base = base
-            .where((e) => e.voteAverage >= _selectedScore.minVoteAverage!);
-      }
-      if (_selectedLanguage.code != 'all') {
-        final code = _selectedLanguage.code.toLowerCase();
-        base = base.where(
-          (e) => e.originalLanguage.isEmpty ||
-              e.originalLanguage.toLowerCase() == code,
-        );
-      }
-    }
-    final filtered = base.toList(growable: false);
-    if (!_playableNowOnly) return filtered;
+    if (!_playableNowOnly) return _results;
     final probeSvc = DiscoverStreamProbeService.instance;
     final withStreams = <_DiscoverTitleItem>[];
     final checking = <_DiscoverTitleItem>[];
-    for (final item in filtered) {
+    for (final item in _results) {
       final probe = probeSvc.getCached(item.mediaType, item.tmdbId);
       if (probe != null && probe.hasStreams) {
         withStreams.add(item);
@@ -2093,256 +2058,6 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
       }
     }
     return [...withStreams, ...checking];
-  }
-
-  Future<void> _openUnifiedFilterPanel() async {
-    Future<void> pickType() async {
-      if (_isStremioMode) {
-        final types = _stremioTypeOptions(_selectedStremioSource!);
-        final chosen = await showFloxFilterBoxDialog<String>(
-          context: context,
-          title: 'Select Type',
-          currentValue: _selectedStremioType,
-          columns: 2,
-          options: [
-            for (final t in types)
-              FloxFilterBoxOption<String>(
-                value: t,
-                label: t == 'all'
-                    ? 'All'
-                    : '${t[0].toUpperCase()}${t.substring(1)}',
-              ),
-          ],
-        );
-        if (chosen != null && mounted) _selectStremioType(chosen);
-      } else {
-        final chosen = await showFloxFilterBoxDialog<FloxMediaCategory>(
-          context: context,
-          title: 'Select Type',
-          currentValue: _selectedCategory,
-          columns: 2,
-          options: const [
-            FloxFilterBoxOption(value: FloxMediaCategory.all, label: 'All'),
-            FloxFilterBoxOption(value: FloxMediaCategory.movies, label: 'Movies'),
-            FloxFilterBoxOption(value: FloxMediaCategory.series, label: 'Series'),
-            FloxFilterBoxOption(value: FloxMediaCategory.soap, label: 'Soap'),
-            FloxFilterBoxOption(value: FloxMediaCategory.shows, label: 'Shows'),
-          ],
-        );
-        if (chosen != null && mounted) _selectCategory(chosen);
-      }
-    }
-
-    Future<void> pickGenre() async {
-      final allowed = _genreOptions.where(
-        (g) =>
-            (ParentalControlService.instance.isAdultUnlocked ||
-                (!g.includeAdult &&
-                    !ParentalControlService.instance.isAdultLabel(g.label))) &&
-            (g.id == 'all' ||
-                !ParentalControlService.instance.isGenreBlocked(g.label)),
-      );
-      if (_isStremioMode) {
-        final opts = _stremioGenreOptions(
-          _selectedStremioSource!,
-          _selectedStremioCatalog,
-          _selectedStremioType,
-        );
-        final list = <String>['All', ...opts];
-        final chosen = await showFloxFilterBoxDialog<String>(
-          context: context,
-          title: 'Select Genre',
-          currentValue: _selectedStremioGenre,
-          columns: 2,
-          options: [
-            for (final g in list)
-              FloxFilterBoxOption<String>(value: g, label: g),
-          ],
-        );
-        if (chosen != null && mounted) {
-          setState(() => _selectedStremioGenre = chosen);
-          _scheduleQuery(immediate: true);
-        }
-      } else {
-        final chosen = await showFloxFilterBoxDialog<FloxGenreOption>(
-          context: context,
-          title: 'Select Genre',
-          currentValue: _selectedGenre,
-          columns: 2,
-          equals: (a, b) => a.id == b.id,
-          options: [
-            for (final g in allowed)
-              FloxFilterBoxOption<FloxGenreOption>(value: g, label: g.label),
-          ],
-        );
-        if (chosen != null && mounted) _selectGenre(chosen);
-      }
-    }
-
-    Future<void> pickYear() async {
-      final chosen = await showFloxFilterBoxDialog<_DiscoverYearOption>(
-        context: context,
-        title: 'Select Year',
-        currentValue: _selectedYear,
-        columns: 2,
-        equals: (a, b) => a.id == b.id,
-        options: [
-          for (final yr in _yearOptions)
-            FloxFilterBoxOption<_DiscoverYearOption>(
-              value: yr,
-              label: yr.label,
-            ),
-        ],
-      );
-      if (chosen != null && mounted) _selectYear(chosen);
-    }
-
-    Future<void> pickRating() async {
-      final chosen = await showFloxFilterBoxDialog<_DiscoverScoreOption>(
-        context: context,
-        title: 'Select Rating',
-        currentValue: _selectedScore,
-        columns: 2,
-        equals: (a, b) => a.id == b.id,
-        options: [
-          for (final s in _scoreOptions)
-            FloxFilterBoxOption<_DiscoverScoreOption>(
-              value: s,
-              label: s.label,
-            ),
-        ],
-      );
-      if (chosen != null && mounted) {
-        if (chosen.id == 'all') {
-          setState(() => _selectedScore = _scoreOptions.first);
-          _scheduleQuery();
-        } else {
-          _selectScore(chosen);
-        }
-      }
-    }
-
-    Future<void> pickSort() async {
-      if (_isStremioMode) {
-        final chosen = await showFloxFilterBoxDialog<String>(
-          context: context,
-          title: 'Sort Results',
-          currentValue: _selectedStremioSort,
-          columns: 2,
-          options: const [
-            FloxFilterBoxOption(value: 'default', label: 'Default'),
-            FloxFilterBoxOption(value: 'rating_desc', label: 'Rating High → Low'),
-            FloxFilterBoxOption(value: 'rating_asc', label: 'Rating Low → High'),
-          ],
-        );
-        if (chosen != null && mounted) {
-          setState(() => _selectedStremioSort = chosen);
-          _scheduleQuery(immediate: true);
-        }
-      } else {
-        final chosen = await showFloxFilterBoxDialog<_DiscoverSortOption>(
-          context: context,
-          title: 'Sort Results',
-          currentValue: _selectedSort,
-          columns: 2,
-          equals: (a, b) => a.id == b.id,
-          options: [
-            for (final s in _sortOptions)
-              FloxFilterBoxOption<_DiscoverSortOption>(
-                value: s,
-                label: s.label,
-              ),
-          ],
-        );
-        if (chosen != null && mounted) _selectSort(chosen);
-      }
-    }
-
-    await showFloxUnifiedFilterPanel(
-      context: context,
-      title: _isStremioMode
-          ? '${_selectedStremioSource!.addonName} • Filters'
-          : 'Discover Filters',
-      onResetAll: () {
-        setState(() {
-          _selectedGenre = _genreOptions.first;
-          _selectedStremioGenre = 'All';
-          _selectedYear = _yearOptions.first;
-          _selectedScore = _scoreOptions.first;
-          _selectedCountry = FloxCountryCatalog.allCountries;
-          _selectedLanguage = _languageOptions.first;
-          _selectedSort = _sortOptions.first;
-          _selectedStremioSort = 'default';
-          _selectedMaturity = null;
-        });
-        _scheduleQuery(immediate: true);
-      },
-      slots: [
-        FloxUnifiedFilterSlot(
-          icon: Icons.apps_rounded,
-          label: 'Type',
-          valueLabel: _isStremioMode
-              ? (_selectedStremioType == 'all'
-                  ? 'All'
-                  : _selectedStremioType)
-              : _selectedCategory.label,
-          active: _isStremioMode
-              ? _selectedStremioType != 'all'
-              : _selectedCategory != FloxMediaCategory.all,
-          onTap: () => unawaited(pickType()),
-        ),
-        FloxUnifiedFilterSlot(
-          icon: Icons.category_rounded,
-          label: 'Genre',
-          valueLabel: _isStremioMode
-              ? _selectedStremioGenre
-              : _selectedGenre.label,
-          active: _isStremioMode
-              ? _selectedStremioGenre != 'All'
-              : _selectedGenre.id != 'all',
-          onTap: () => unawaited(pickGenre()),
-        ),
-        FloxUnifiedFilterSlot(
-          icon: Icons.public_rounded,
-          label: 'Country / Language',
-          valueLabel: _selectedCountry.code != 'ALL'
-              ? _selectedCountry.name
-              : _selectedLanguage.label,
-          active: _selectedCountry.code != 'ALL' ||
-              _selectedLanguage.code != 'all',
-          onTap: () => unawaited(_openCountryPickerDialog()),
-        ),
-        FloxUnifiedFilterSlot(
-          icon: Icons.calendar_today_rounded,
-          label: 'Year',
-          valueLabel: _selectedYear.label,
-          active: _selectedYear.id != 'all',
-          onTap: () => unawaited(pickYear()),
-        ),
-        FloxUnifiedFilterSlot(
-          icon: Icons.star_rounded,
-          label: 'Rating',
-          valueLabel: _selectedScore.label,
-          active: _selectedScore.id != 'all',
-          onTap: () => unawaited(pickRating()),
-        ),
-        FloxUnifiedFilterSlot(
-          icon: Icons.swap_vert_rounded,
-          label: 'Sort',
-          valueLabel: _isStremioMode
-              ? (_selectedStremioSort == 'rating_desc'
-                  ? 'Rating High→Low'
-                  : (_selectedStremioSort == 'rating_asc'
-                      ? 'Rating Low→High'
-                      : 'Default'))
-              : _selectedSort.label,
-          active: _isStremioMode
-              ? _selectedStremioSort != 'default'
-              : _selectedSort.id != 'popularity',
-          onTap: () => unawaited(pickSort()),
-        ),
-      ],
-    );
   }
 
   Future<void> _openCountryPickerDialog() async {
@@ -2524,20 +2239,6 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
                                               _tmdbDefaultSourceKey,
                                       equals: (a, b) => a == b,
                                       onSelected: _selectSourceByKey,
-                                    ),
-                                    _DiscoverFilterPill(
-                                      onFocusGained: _scrollToTopIfNeeded,
-                                      icon: Icons.tune_rounded,
-                                      label: 'Filters',
-                                      selected: _selectedYear.id != 'all' ||
-                                          _selectedScore.id != 'all' ||
-                                          _selectedCountry.code != 'ALL' ||
-                                          _selectedLanguage.code != 'all' ||
-                                          (_isStremioMode
-                                              ? _selectedStremioGenre != 'All'
-                                              : _selectedGenre.id != 'all'),
-                                      compact: true,
-                                      onTap: _openUnifiedFilterPanel,
                                     ),
                                     if (_isStremioMode) ...[
                                       _DiscoverDropdownPill<String>(
@@ -3522,13 +3223,6 @@ class _DiscoverPosterCardState extends State<_DiscoverPosterCard> {
                                 ),
                               ),
                               const SizedBox(width: 6),
-                              FloxPosterMaturityOverlay(
-                                mediaId: item.imdbId.isNotEmpty
-                                    ? item.imdbId
-                                    : item.tmdbId,
-                                isTv: item.mediaType == 'series',
-                              ),
-                              const SizedBox(width: 4),
                               FloxPosterOverflowButton(
                                 onTap: _openPosterActions,
                               ),

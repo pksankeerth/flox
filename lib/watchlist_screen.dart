@@ -4,7 +4,6 @@ import 'package:flutter/services.dart';
 import 'details_screen.dart';
 import 'flox_typography.dart';
 import 'services/content_rating_service.dart';
-import 'services/flox_nav_shell.dart';
 import 'services/media_taxonomy.dart';
 import 'services/parental_control_service.dart';
 import 'services/watchlist_repository.dart';
@@ -290,28 +289,11 @@ class _FloxWatchlistScreenState extends State<FloxWatchlistScreen> {
     }
   }
 
-  void _returnToRail() {
-    FloxNavShell.instance.openMenuDrawer(context);
-  }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: _bg,
-      body: Focus(
-        canRequestFocus: false,
-        onKeyEvent: (_, event) {
-          if (event is KeyDownEvent && isTvBackKey(event.logicalKey)) {
-            if (widget.onBackToHome != null) {
-              widget.onBackToHome!();
-            } else {
-              _returnToRail();
-            }
-            return KeyEventResult.handled;
-          }
-          return KeyEventResult.ignored;
-        },
-        child: SafeArea(
+      body: SafeArea(
         child: ListenableBuilder(
           listenable: FloxWatchlistRepository.instance,
           builder: (context, _) {
@@ -383,7 +365,6 @@ class _FloxWatchlistScreenState extends State<FloxWatchlistScreen> {
           },
         ),
       ),
-      ),
     );
   }
 
@@ -412,7 +393,6 @@ class _FloxWatchlistScreenState extends State<FloxWatchlistScreen> {
           selected: _activeFilter == WatchlistMediaFilter.all,
           onTap: () => _setFilter(WatchlistMediaFilter.all),
           onMoveUp: widget.onMoveUpToNav,
-          onMoveLeft: _returnToRail,
           onMoveDown: () => _moveDownFromFilterBar(visibleItems),
           onMoveRight: () => _focusNode(_moviesFilterNode),
         ),
@@ -666,7 +646,7 @@ class _FloxWatchlistScreenState extends State<FloxWatchlistScreen> {
               : null,
           onMoveLeft: col > 0
               ? () => _focusNode(_nodeForItem(visibleItems[index - 1]))
-              : _returnToRail,
+              : null,
           onMoveRight: col < crossAxisCount - 1 && index + 1 < visibleItems.length
               ? () => _focusNode(_nodeForItem(visibleItems[index + 1]))
               : null,

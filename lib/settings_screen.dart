@@ -569,6 +569,13 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
       FocusNode(debugLabel: 'settings_search');
   final FocusScopeNode _rightPaneScopeNode =
       FocusScopeNode(debugLabel: 'settings_right_pane');
+  final ScrollController _leftRailScrollController = ScrollController();
+  final ScrollController _configScrollController = ScrollController();
+  final ScrollController _trackersScrollController = ScrollController();
+  final ScrollController _metadataScrollController = ScrollController();
+  final ScrollController _profilesScrollController = ScrollController();
+  final ScrollController _playbackScrollController = ScrollController();
+  final ScrollController _sourcesScrollController = ScrollController();
   late final List<FocusNode> _categoryFocusNodes;
   String _installedVersionLabel =
       FloxVersionService.instance.current.displayVersion;
@@ -764,6 +771,13 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
     _settingsSearchController.dispose();
     _settingsSearchFocusNode.dispose();
     _rightPaneScopeNode.dispose();
+    _leftRailScrollController.dispose();
+    _configScrollController.dispose();
+    _trackersScrollController.dispose();
+    _metadataScrollController.dispose();
+    _profilesScrollController.dispose();
+    _playbackScrollController.dispose();
+    _sourcesScrollController.dispose();
     for (final node in _categoryFocusNodes) {
       node.dispose();
     }
@@ -3286,7 +3300,7 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
                 Expanded(
                   child: Text(
                     'Artwork Health: ${FloxArtworkDiagnostics.summaryLine}',
-                    maxLines: 1,
+                    maxLines: 3,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       color: Colors.white.withValues(alpha: 0.55),
@@ -3541,8 +3555,16 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
                             ),
                             const SizedBox(height: 10),
                             Expanded(
-                              child: SingleChildScrollView(
-                                child: Column(
+                              child: Scrollbar(
+                                controller: _leftRailScrollController,
+                                thumbVisibility: true,
+                                trackVisibility: true,
+                                thickness: 8,
+                                radius: const Radius.circular(6),
+                                child: SingleChildScrollView(
+                                  controller: _leftRailScrollController,
+                                  padding: const EdgeInsets.only(right: 12),
+                                  child: Column(
                                   crossAxisAlignment:
                                       CrossAxisAlignment.stretch,
                                   children: [
@@ -3705,6 +3727,7 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
                                   ],
                                 ),
                               ),
+                              ),
                             ),
                           ],
                         ),
@@ -3861,10 +3884,18 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
     final isLinked = FloxSettingsStore.linkedAccountEmail.trim().isNotEmpty;
     final profileName = _activeProfile?.name ?? 'Admin';
 
-    return ListView(
-      children: [
-        const Text(
-          'CONFIGURATION',
+    return Scrollbar(
+      controller: _configScrollController,
+      thumbVisibility: true,
+      trackVisibility: true,
+      thickness: 8,
+      radius: const Radius.circular(6),
+      child: ListView(
+        controller: _configScrollController,
+        padding: const EdgeInsets.only(right: 12),
+        children: [
+          const Text(
+            'CONFIGURATION',
           style: TextStyle(
             color: _tvAccent,
             fontSize: FloxTypography.badgeSize,
@@ -4319,6 +4350,7 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
           },
         ),
       ],
+      ),
     );
   }
 
@@ -4506,10 +4538,18 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
     final simkl = FloxSettingsStore.connectionById('simkl');
     final mdblist = FloxSettingsStore.connectionById('mdblist');
 
-    return ListView(
-      children: [
-        const Text(
-          'TRACKERS',
+    return Scrollbar(
+      controller: _trackersScrollController,
+      thumbVisibility: true,
+      trackVisibility: true,
+      thickness: 8,
+      radius: const Radius.circular(6),
+      child: ListView(
+        controller: _trackersScrollController,
+        padding: const EdgeInsets.only(right: 12),
+        children: [
+          const Text(
+            'TRACKERS',
           style: TextStyle(
             color: _tvAccent,
             fontSize: FloxTypography.badgeSize,
@@ -4561,15 +4601,24 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
           ],
         ),
       ],
+      ),
     );
   }
 
   Widget buildMetadataPane() {
     final hasTmdbKey = FloxSettingsStore.tmdbApiKey.trim().isNotEmpty;
-    return ListView(
-      children: [
-        const Text(
-          'METADATA',
+    return Scrollbar(
+      controller: _metadataScrollController,
+      thumbVisibility: true,
+      trackVisibility: true,
+      thickness: 8,
+      radius: const Radius.circular(6),
+      child: ListView(
+        controller: _metadataScrollController,
+        padding: const EdgeInsets.only(right: 12),
+        children: [
+          const Text(
+            'METADATA',
           style: TextStyle(
             color: _tvAccent,
             fontSize: FloxTypography.badgeSize,
@@ -4721,6 +4770,7 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
               setState(() => FloxSettingsStore.fetchClearLogos = v),
         ),
       ],
+      ),
     );
   }
 
@@ -4739,10 +4789,18 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
             final countLabel = profileCount > 0
                 ? 'Who can use this device ($profileCount profiles)'
                 : 'Who can use this device';
-            return ListView(
-              children: [
-                const Text(
-                  'PROFILES',
+            return Scrollbar(
+              controller: _profilesScrollController,
+              thumbVisibility: true,
+              trackVisibility: true,
+              thickness: 8,
+              radius: const Radius.circular(6),
+              child: ListView(
+                controller: _profilesScrollController,
+                padding: const EdgeInsets.only(right: 12),
+                children: [
+                  const Text(
+                    'PROFILES',
                   style: TextStyle(
                     color: _tvAccent,
                     fontSize: FloxTypography.badgeSize,
@@ -4798,6 +4856,7 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
                   },
                 ),
               ],
+              ),
             );
           },
         );
@@ -5486,10 +5545,18 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
   }
 
   Widget buildPlaybackPane() {
-    return ListView(
-      children: [
-        const Text(
-          'PLAYBACK',
+    return Scrollbar(
+      controller: _playbackScrollController,
+      thumbVisibility: true,
+      trackVisibility: true,
+      thickness: 8,
+      radius: const Radius.circular(6),
+      child: ListView(
+        controller: _playbackScrollController,
+        padding: const EdgeInsets.only(right: 12),
+        children: [
+          const Text(
+            'PLAYBACK',
           style: TextStyle(
             color: _tvAccent,
             fontSize: FloxTypography.badgeSize,
@@ -5590,15 +5657,23 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
               setState(() => FloxSettingsStore.hardwareDecoding = v),
         ),
       ],
+      ),
     );
   }
 
   Widget buildSourcesAndAddonsPane() {
-    return ListView(
-      padding: const EdgeInsets.only(right: 6, bottom: 28),
-      children: [
-        const Text(
-          'STREAM FILTERS',
+    return Scrollbar(
+      controller: _sourcesScrollController,
+      thumbVisibility: true,
+      trackVisibility: true,
+      thickness: 8,
+      radius: const Radius.circular(6),
+      child: ListView(
+        controller: _sourcesScrollController,
+        padding: const EdgeInsets.only(right: 12, bottom: 28),
+        children: [
+          const Text(
+            'STREAM FILTERS',
           style: TextStyle(
             color: _tvAccent,
             fontSize: FloxTypography.badgeSize,
@@ -5649,6 +5724,7 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
           onTap: _editWebCorsProxyDialog,
         ),
       ],
+      ),
     );
   }
 

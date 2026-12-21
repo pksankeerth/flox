@@ -1858,7 +1858,7 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
                                     alwaysShowLabel: true,
                                     showUpdateBadge:
                                         UpdateService.instance.hasUpdate,
-                                    onTap: () => _selectMenuIndex(7),
+                                    onTap: () => _selectMenuIndex(8),
                                     onMoveLeft: () =>
                                         _focusTopBarNode(_homeMenuPillNode),
                                     onMoveRight: () =>
@@ -2143,9 +2143,7 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
     if (!mounted || heroItems.length <= 1) return;
     final len = heroItems.length;
     final indices = <int>{
-      heroIndex % len,
       (heroIndex + 1) % len,
-      (heroIndex + 2) % len,
       (heroIndex - 1 + len) % len,
     };
     for (final idx in indices) {
@@ -2237,19 +2235,23 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
                           if (currentHero != null)
                             RepaintBoundary(
                               child: AnimatedSwitcher(
-                                duration: const Duration(milliseconds: 140),
+                                duration: const Duration(milliseconds: 300),
                                 switchInCurve: Curves.easeOut,
                                 switchOutCurve: Curves.easeIn,
-                                child: FloxBannerArtwork(
+                                child: FloxPosterArtwork(
                                   key: ValueKey<String>(
                                     '${currentHero.id}_${currentHero.backdropUrl}',
                                   ),
                                   primaryUrl: currentHero.backdropUrl,
-                                  posterFallbackUrl: currentHero.posterUrl,
+                                  fallbackBackdropUrl: currentHero.posterUrl,
                                   imdbId: RegExp(r'^tt\d+$', caseSensitive: false)
                                           .hasMatch(currentHero.id.trim())
                                       ? currentHero.id.trim()
                                       : '',
+                                  title: currentHero.title,
+                                  badge: currentHero.heroBadge,
+                                  year: currentHero.year,
+                                  isBackdrop: true,
                                   cacheWidth: 1280,
                                   fit: BoxFit.cover,
                                   alignment: Alignment.center,
@@ -2467,7 +2469,7 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
                                     onFocused: _scrollHomeToTop,
                                     onTap: () {
                                       if (currentHero.mediaType == 'sports') {
-                                        _selectMenuIndex(4);
+                                        _selectMenuIndex(5);
                                       } else {
                                         openDetails(currentHero);
                                       }

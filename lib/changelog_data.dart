@@ -13,6 +13,16 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.6.20',
+      title: 'Rollback v1.6.19 Regressions, Fix Home Routing, Artwork Error Details & Settings Scrollbar',
+      changes: [
+        'Rolled back v1.6.19+126 regressions in Details, Discover, Search, Watchlist, Services Rail, and Poster Artwork back to v1.6.18+125 baseline',
+        'Fixed Home top-bar Settings button opening Watchlist (_selectMenuIndex(7) -> _selectMenuIndex(8)) and Hero Open Sports Hub button opening IPTV (_selectMenuIndex(4) -> _selectMenuIndex(5))',
+        'Updated FloxArtworkDiagnostics (Artwork Health) to surface actual error.runtimeType and shortened error.toString() (~80 chars) across up to 3 lines in Settings -> About instead of generic "other"',
+        'Added always-visible Scrollbar (thumbVisibility, trackVisibility, thickness 8) with explicit ScrollControllers to the Settings rail, core Settings panes, and About pane for clear D-pad scrolling',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.6.19',
       title: 'Shared Poster/Rating Card, 2x2 Unified Filters, Cast/Studios & Watchlist Nav',
       changes: [
