@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../flox_services_rail.dart';
 import '../flox_typography.dart';
 import '../profile_storage.dart';
@@ -426,8 +427,20 @@ class _OttSectionChip extends StatelessWidget {
       autofocus: autofocus,
       borderRadius: BorderRadius.circular(12),
       onTap: onTap,
-      onMoveUp: onMoveUp,
-      onMoveLeft: onMoveLeft,
+      onKeyEvent: (node, event) {
+        if (event is! KeyDownEvent) return KeyEventResult.ignored;
+        if (event.logicalKey == LogicalKeyboardKey.arrowUp &&
+            onMoveUp != null) {
+          onMoveUp!();
+          return KeyEventResult.handled;
+        }
+        if (event.logicalKey == LogicalKeyboardKey.arrowLeft &&
+            onMoveLeft != null) {
+          onMoveLeft!();
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
       builder: (_, focused) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
         decoration: BoxDecoration(
