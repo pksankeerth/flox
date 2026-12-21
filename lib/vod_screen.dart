@@ -12,7 +12,6 @@ import 'tv_focus.dart';
 import 'widgets/flox_catchup_screen.dart';
 import 'widgets/flox_iptv_app_rail.dart';
 import 'widgets/flox_poster_artwork.dart';
-import 'widgets/flox_seek_bar.dart';
 
 enum _BrowserZone { filters, sidebar, grid }
 
