@@ -13,6 +13,14 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.6.9',
+      title: 'Wave 33.1: Always-Shown Post-Profile Sync Gate (New, Up-to-Date & Stale)',
+      changes: [
+        'Routed every profile selection through the dedicated Sync Gate screen with three clear modes: no playlist configured (Configure Playlist / Continue to App), up to date (brief cached transition with zero re-sync or XMLTV overlay), and initial or expired sync (live step progress with Skip / Go to App)',
+        'Removed unused iptv_service.dart import in settings_screen.dart to clear the analyzer warning',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.6.8',
       title: 'Wave 33: First-Time Sync Screen, Stop Auto-Sync on Reopen & Reload Playlist',
       changes: [

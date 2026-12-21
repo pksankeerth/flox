@@ -6,22 +6,42 @@ import '../iptv_ingestion.dart';
 import '../iptv_service.dart';
 import '../tv_focus.dart';
 
-/// Dedicated full-screen initial sync view shown ONLY on first-time profile
-/// setup/login or when a newly added playlist has never completed an initial
-/// sync.
+/// Post-profile & new-playlist sync gate modes:
+/// - [noPlaylist]: Case A — new user / no active playlist configured.
+/// - [upToDate]: Case B — already synced & within configured interval/cooldown.
+/// - [needsSync]: Case C — never completed initial sync or interval expired.
+enum FloxInitialSyncMode {
+  noPlaylist,
+  upToDate,
+  needsSync,
+}
+
+/// Dedicated full-screen sync gate shown after profile selection and when a
+/// new playlist is added (or its credentials change).
 ///
-/// Displays a spinner, progress bar, human-readable step text, optional retry
-/// on error, and a D-pad-focusable `Skip / Go to App` button.
+/// - Case A ([FloxInitialSyncMode.noPlaylist]): informs the user that sync is
+///   skipped until a playlist is configured, with D-pad-focusable
+///   `Configure Playlist` and `Continue to App` buttons.
+/// - Case B ([FloxInitialSyncMode.upToDate]): briefly shows
+///   "Playlist up to date — loading cached channels…" (~1.1s) with ZERO
+///   network re-download or blocking XMLTV parsing, then enters the app.
+/// - Case C ([FloxInitialSyncMode.needsSync]): runs the live sync flow with
+///   spinner, progress bar, step text, optional retry on error, and a
+///   D-pad-focusable `Skip / Go to App` button.
 class FloxInitialSyncScreen extends StatefulWidget {
+  final FloxInitialSyncMode mode;
   final List<String>? onlySourceIds;
   final String? playlistLabel;
   final VoidCallback onDone;
+  final VoidCallback? onConfigurePlaylist;
 
   const FloxInitialSyncScreen({
     super.key,
+    this.mode = FloxInitialSyncMode.needsSync,
     this.onlySourceIds,
     this.playlistLabel,
     required this.onDone,
+    this.onConfigurePlaylist,
   });
 
   @override
@@ -33,11 +53,15 @@ class _FloxInitialSyncScreenState extends State<FloxInitialSyncScreen> {
   static const Color _cardDark = Color(0xFF121722);
   static const Color _accentCyan = Color(0xFF00E5FF);
   static const Color _accentPink = Color(0xFFFF4D8D);
+  static const Color _accentGreen = Color(0xFF34D399);
 
+  final FocusNode _primaryFocus =
+      FocusNode(debugLabel: 'initial_sync_primary_btn');
   final FocusNode _skipFocus = FocusNode(debugLabel: 'initial_sync_skip_btn');
   final FocusNode _retryFocus = FocusNode(debugLabel: 'initial_sync_retry_btn');
 
-  bool _running = true;
+  Timer? _autoAdvanceTimer;
+  bool _running = false;
   bool _navigated = false;
   String? _errorText;
   String _stepText = 'Syncing Categories…';
@@ -45,9 +69,24 @@ class _FloxInitialSyncScreenState extends State<FloxInitialSyncScreen> {
   @override
   void initState() {
     super.initState();
+    _running = widget.mode == FloxInitialSyncMode.needsSync;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _skipFocus.canRequestFocus) {
+      if (!mounted) return;
+      if (widget.mode == FloxInitialSyncMode.noPlaylist) {
+        if (_primaryFocus.canRequestFocus) {
+          _primaryFocus.requestFocus();
+        }
+        return;
+      }
+      if (_skipFocus.canRequestFocus) {
         _skipFocus.requestFocus();
+      }
+      if (widget.mode == FloxInitialSyncMode.upToDate) {
+        _autoAdvanceTimer = Timer(
+          const Duration(milliseconds: 1100),
+          _finishToApp,
+        );
+        return;
       }
       unawaited(_runInitialSync());
     });
@@ -55,6 +94,8 @@ class _FloxInitialSyncScreenState extends State<FloxInitialSyncScreen> {
 
   @override
   void dispose() {
+    _autoAdvanceTimer?.cancel();
+    _primaryFocus.dispose();
     _skipFocus.dispose();
     _retryFocus.dispose();
     super.dispose();
@@ -63,12 +104,26 @@ class _FloxInitialSyncScreenState extends State<FloxInitialSyncScreen> {
   void _finishToApp() {
     if (_navigated) return;
     _navigated = true;
+    _autoAdvanceTimer?.cancel();
     widget.onDone();
+  }
+
+  void _openConfigurePlaylist() {
+    if (_navigated) return;
+    _navigated = true;
+    _autoAdvanceTimer?.cancel();
+    if (widget.onConfigurePlaylist != null) {
+      widget.onConfigurePlaylist!();
+    } else {
+      widget.onDone();
+    }
   }
 
   String _formatStepText(String rawPhase) {
     final lower = rawPhase.toLowerCase();
-    if (lower.contains('xmltv') || lower.contains('tv guide') || lower.contains('epg')) {
+    if (lower.contains('xmltv') ||
+        lower.contains('tv guide') ||
+        lower.contains('epg')) {
       return 'Syncing TV Guide…';
     }
     if (lower.contains('categor')) {
@@ -141,7 +196,17 @@ class _FloxInitialSyncScreenState extends State<FloxInitialSyncScreen> {
     final subtitle = (widget.playlistLabel != null &&
             widget.playlistLabel!.trim().isNotEmpty)
         ? widget.playlistLabel!.trim()
-        : 'Preparing your Live TV, Movies, Series, and TV Guide cache';
+        : (widget.mode == FloxInitialSyncMode.noPlaylist
+            ? 'No active playlist configured yet'
+            : widget.mode == FloxInitialSyncMode.upToDate
+                ? 'Using cached Live TV, Movies, Series & TV Guide'
+                : 'Preparing your Live TV, Movies, Series, and TV Guide cache');
+
+    final heading = switch (widget.mode) {
+      FloxInitialSyncMode.noPlaylist => 'Welcome to OmiaTV',
+      FloxInitialSyncMode.upToDate => 'OmiaTV Ready',
+      FloxInitialSyncMode.needsSync => 'Setting up OmiaTV',
+    };
 
     return PopScope(
       canPop: false,
@@ -169,7 +234,10 @@ class _FloxInitialSyncScreenState extends State<FloxInitialSyncScreen> {
                     color: _cardDark,
                     borderRadius: BorderRadius.circular(20),
                     border: Border.all(
-                      color: _accentCyan.withValues(alpha: 0.25),
+                      color: (widget.mode == FloxInitialSyncMode.upToDate
+                              ? _accentGreen
+                              : _accentCyan)
+                          .withValues(alpha: 0.25),
                     ),
                     boxShadow: [
                       BoxShadow(
@@ -181,23 +249,6 @@ class _FloxInitialSyncScreenState extends State<FloxInitialSyncScreen> {
                   child: ValueListenableBuilder<IptvIngestionProgress>(
                     valueListenable: FloxIptvIngestionStore.progressNotifier,
                     builder: (context, progress, _) {
-                      final activeLabel = _running
-                          ? _formatStepText(progress.phaseLabel)
-                          : (_errorText != null
-                              ? 'Setup paused'
-                              : 'Ready to watch');
-                      final barValue = _running ? progress.fraction : 0.0;
-                      final countText = progress.processedCount > 0
-                          ? '${progress.processedCount} items indexed'
-                          : '';
-                      final elapsedText = progress.elapsedSeconds > 0
-                          ? '${progress.elapsedSeconds}s elapsed'
-                          : '';
-                      final meta = [
-                        if (countText.isNotEmpty) countText,
-                        if (elapsedText.isNotEmpty) elapsedText,
-                      ].join(' • ');
-
                       return Column(
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.center,
@@ -207,10 +258,10 @@ class _FloxInitialSyncScreenState extends State<FloxInitialSyncScreen> {
                             showWordmark: false,
                           ),
                           const SizedBox(height: 16),
-                          const Text(
-                            'Setting up OmiaTV',
+                          Text(
+                            heading,
                             textAlign: TextAlign.center,
-                            style: TextStyle(
+                            style: const TextStyle(
                               color: Colors.white,
                               fontSize: 22,
                               fontWeight: FontWeight.w900,
@@ -230,91 +281,86 @@ class _FloxInitialSyncScreenState extends State<FloxInitialSyncScreen> {
                             ),
                           ),
                           const SizedBox(height: 26),
-                          if (_running) ...[
-                            const SizedBox(
-                              width: 36,
-                              height: 36,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 3,
-                                color: _accentCyan,
+                          if (widget.mode == FloxInitialSyncMode.noPlaylist) ...[
+                            const Icon(
+                              Icons.playlist_add_rounded,
+                              color: _accentCyan,
+                              size: 40,
+                            ),
+                            const SizedBox(height: 14),
+                            const Text(
+                              'Skipping sync — please configure a playlist to load channels.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 14.5,
+                                fontWeight: FontWeight.w700,
+                                height: 1.35,
                               ),
                             ),
-                            const SizedBox(height: 20),
+                            const SizedBox(height: 26),
+                            Wrap(
+                              alignment: WrapAlignment.center,
+                              spacing: 12,
+                              runSpacing: 10,
+                              children: [
+                                _SyncActionButton(
+                                  focusNode: _primaryFocus,
+                                  label: 'Configure Playlist',
+                                  icon: Icons.playlist_add_rounded,
+                                  accent: _accentCyan,
+                                  filled: true,
+                                  onPressed: _openConfigurePlaylist,
+                                ),
+                                _SyncActionButton(
+                                  focusNode: _skipFocus,
+                                  label: 'Continue to App',
+                                  icon: Icons.arrow_forward_rounded,
+                                  accent: _accentCyan,
+                                  filled: false,
+                                  onPressed: _finishToApp,
+                                ),
+                              ],
+                            ),
+                          ] else if (widget.mode ==
+                              FloxInitialSyncMode.upToDate) ...[
+                            const Icon(
+                              Icons.check_circle_outline_rounded,
+                              color: _accentGreen,
+                              size: 40,
+                            ),
+                            const SizedBox(height: 16),
                             ClipRRect(
                               borderRadius: BorderRadius.circular(6),
-                              child: LinearProgressIndicator(
+                              child: const LinearProgressIndicator(
                                 minHeight: 6,
-                                value: barValue,
-                                color: _accentCyan,
-                                backgroundColor:
-                                    Colors.white.withValues(alpha: 0.12),
+                                value: 1.0,
+                                color: _accentGreen,
+                                backgroundColor: Colors.white12,
                               ),
                             ),
                             const SizedBox(height: 12),
-                            Text(
-                              activeLabel,
+                            const Text(
+                              'Playlist up to date — loading cached channels…',
                               textAlign: TextAlign.center,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 color: Colors.white,
                                 fontSize: 14.5,
                                 fontWeight: FontWeight.w700,
                               ),
                             ),
-                            if (meta.isNotEmpty) ...[
-                              const SizedBox(height: 4),
-                              Text(
-                                meta,
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  color: Colors.white.withValues(alpha: 0.55),
-                                  fontSize: 12,
-                                ),
-                              ),
-                            ],
-                          ] else if (_errorText != null) ...[
-                            Icon(
-                              Icons.error_outline_rounded,
-                              color: _accentPink,
-                              size: 38,
+                            const SizedBox(height: 24),
+                            _SyncActionButton(
+                              focusNode: _skipFocus,
+                              label: 'Go to App',
+                              icon: Icons.arrow_forward_rounded,
+                              accent: _accentGreen,
+                              filled: true,
+                              onPressed: _finishToApp,
                             ),
-                            const SizedBox(height: 12),
-                            Text(
-                              _errorText!,
-                              textAlign: TextAlign.center,
-                              maxLines: 3,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: Color(0xFFFCA5A5),
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
+                          ] else ...[
+                            ..._buildSyncingSection(progress),
                           ],
-                          const SizedBox(height: 26),
-                          Wrap(
-                            alignment: WrapAlignment.center,
-                            spacing: 12,
-                            runSpacing: 10,
-                            children: [
-                              if (!_running && _errorText != null)
-                                _SyncActionButton(
-                                  focusNode: _retryFocus,
-                                  label: 'Retry Sync',
-                                  icon: Icons.refresh_rounded,
-                                  accent: _accentCyan,
-                                  filled: true,
-                                  onPressed: () => unawaited(_runInitialSync()),
-                                ),
-                              _SyncActionButton(
-                                focusNode: _skipFocus,
-                                label: 'Skip / Go to App',
-                                icon: Icons.arrow_forward_rounded,
-                                accent: _accentCyan,
-                                filled: _running || _errorText == null,
-                                onPressed: _finishToApp,
-                              ),
-                            ],
-                          ),
                         ],
                       );
                     },
@@ -326,6 +372,110 @@ class _FloxInitialSyncScreenState extends State<FloxInitialSyncScreen> {
         ),
       ),
     );
+  }
+
+  List<Widget> _buildSyncingSection(IptvIngestionProgress progress) {
+    final activeLabel = _running
+        ? _formatStepText(progress.phaseLabel)
+        : (_errorText != null ? 'Setup paused' : 'Ready to watch');
+    final barValue = _running ? progress.fraction : 0.0;
+    final countText = progress.processedCount > 0
+        ? '${progress.processedCount} items indexed'
+        : '';
+    final elapsedText = progress.elapsedSeconds > 0
+        ? '${progress.elapsedSeconds}s elapsed'
+        : '';
+    final meta = [
+      if (countText.isNotEmpty) countText,
+      if (elapsedText.isNotEmpty) elapsedText,
+    ].join(' • ');
+
+    return [
+      if (_running) ...[
+        const SizedBox(
+          width: 36,
+          height: 36,
+          child: CircularProgressIndicator(
+            strokeWidth: 3,
+            color: _accentCyan,
+          ),
+        ),
+        const SizedBox(height: 20),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(6),
+          child: LinearProgressIndicator(
+            minHeight: 6,
+            value: barValue,
+            color: _accentCyan,
+            backgroundColor: Colors.white.withValues(alpha: 0.12),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Text(
+          activeLabel,
+          textAlign: TextAlign.center,
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 14.5,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        if (meta.isNotEmpty) ...[
+          const SizedBox(height: 4),
+          Text(
+            meta,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: Colors.white.withValues(alpha: 0.55),
+              fontSize: 12,
+            ),
+          ),
+        ],
+      ] else if (_errorText != null) ...[
+        const Icon(
+          Icons.error_outline_rounded,
+          color: _accentPink,
+          size: 38,
+        ),
+        const SizedBox(height: 12),
+        Text(
+          _errorText!,
+          textAlign: TextAlign.center,
+          maxLines: 3,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+            color: Color(0xFFFCA5A5),
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ],
+      const SizedBox(height: 26),
+      Wrap(
+        alignment: WrapAlignment.center,
+        spacing: 12,
+        runSpacing: 10,
+        children: [
+          if (!_running && _errorText != null)
+            _SyncActionButton(
+              focusNode: _retryFocus,
+              label: 'Retry Sync',
+              icon: Icons.refresh_rounded,
+              accent: _accentCyan,
+              filled: true,
+              onPressed: () => unawaited(_runInitialSync()),
+            ),
+          _SyncActionButton(
+            focusNode: _skipFocus,
+            label: 'Skip / Go to App',
+            icon: Icons.arrow_forward_rounded,
+            accent: _accentCyan,
+            filled: _running || _errorText == null,
+            onPressed: _finishToApp,
+          ),
+        ],
+      ),
+    ];
   }
 }
 

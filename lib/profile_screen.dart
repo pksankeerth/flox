@@ -569,32 +569,59 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
     FloxIptvIngestionStore.hydrateFromSources(FloxSettingsStore.iptvSources);
     unawaited(FloxIptvIngestionStore.loadCachedIntoStoreIfNeeded(profile.id));
 
-    final pendingPlaylists =
-        FloxIptvDatabase.instance.playlistsNeedingInitialSync();
-
-    if (!mounted) return;
-    if (pendingPlaylists.isNotEmpty) {
-      final label = pendingPlaylists.length == 1
-          ? 'Syncing "${pendingPlaylists.first.name}"'
-          : 'Syncing ${pendingPlaylists.length} playlists';
-      Navigator.of(context).pushReplacement(
-        MaterialPageRoute(
-          builder: (syncCtx) => FloxInitialSyncScreen(
-            onlySourceIds: [for (final p in pendingPlaylists) p.id],
-            playlistLabel: label,
-            onDone: () {
-              Navigator.of(syncCtx).pushReplacement(
-                MaterialPageRoute(builder: (_) => const FloxHomeScreen()),
-              );
-            },
-          ),
-        ),
-      );
-      return;
+    final gate = FloxIptvDatabase.instance.evaluatePostProfileSyncGate();
+    final FloxInitialSyncMode syncMode;
+    final List<String>? targetIds;
+    final String? playlistLabel;
+    switch (gate.mode) {
+      case 'no_playlist':
+        syncMode = FloxInitialSyncMode.noPlaylist;
+        targetIds = null;
+        playlistLabel = 'Add a playlist in Settings to start watching Live TV';
+        break;
+      case 'up_to_date':
+        syncMode = FloxInitialSyncMode.upToDate;
+        targetIds = null;
+        playlistLabel = gate.targetSources.length == 1
+            ? gate.targetSources.first.name
+            : '${gate.targetSources.length} playlists cached';
+        break;
+      default:
+        syncMode = FloxInitialSyncMode.needsSync;
+        targetIds = [for (final p in gate.targetSources) p.id];
+        playlistLabel = gate.targetSources.length == 1
+            ? 'Syncing "${gate.targetSources.first.name}"'
+            : 'Syncing ${gate.targetSources.length} playlists';
+        break;
     }
 
+    if (!mounted) return;
     Navigator.of(context).pushReplacement(
-      MaterialPageRoute(builder: (context) => const FloxHomeScreen()),
+      MaterialPageRoute(
+        builder: (syncCtx) => FloxInitialSyncScreen(
+          mode: syncMode,
+          onlySourceIds: targetIds,
+          playlistLabel: playlistLabel,
+          onDone: () {
+            Navigator.of(syncCtx).pushReplacement(
+              MaterialPageRoute(builder: (_) => const FloxHomeScreen()),
+            );
+          },
+          onConfigurePlaylist: () {
+            final nav = Navigator.of(syncCtx);
+            nav.pushReplacement(
+              MaterialPageRoute(builder: (_) => const FloxHomeScreen()),
+            );
+            unawaited(
+              nav.push(
+                MaterialPageRoute(
+                  builder: (_) => const FloxIptvPlaylistsScreen(),
+                ),
+              ),
+            );
+          },
+        ),
+      ),
     );
   }
 

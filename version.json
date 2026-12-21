@@ -1,11 +1,11 @@
 {
   "app_name": "OmiaTV",
-  "version": "1.6.8",
-  "build_number": "115",
-  "buildNumber": 115,
+  "version": "1.6.9",
+  "build_number": "116",
+  "buildNumber": 116,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.8+115/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.6.8+115/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.8+115/app-release.apk",
-  "notes": "v1.6.8+115: Wave 33: Added full-screen first-time initial sync screen with Skip / Go to App, persisted initialSyncCompleted & lastFullSyncAt per playlist with single-flight mutex, stopped auto-sync on app reopen/mounts, renamed manual refresh to Reload Playlist, and fixed Live TV header count formatting."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.9+116/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.6.9+116/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.9+116/app-release.apk",
+  "notes": "v1.6.9+116: Wave 33.1: Always show post-profile Sync Gate screen for new/no-playlist (Configure Playlist / Continue to App), up-to-date cached (~1.1s), and initial/expired sync cases; fixed unused iptv_service.dart import warning."
 }

@@ -1042,6 +1042,50 @@ class FloxIptvDatabase {
   bool hasPlaylistsNeedingInitialSync() =>
       playlistsNeedingInitialSync().isNotEmpty;
 
+  /// Evaluates which post-profile sync gate case applies:
+  /// - `'no_playlist'` (Case A): no active enabled playlist configured.
+  /// - `'up_to_date'` (Case B): all active playlists completed initial sync and
+  ///   are within the configured auto-update interval (or interval is Manual).
+  /// - `'needs_sync'` (Case C): at least one active playlist never completed
+  ///   initial sync OR its configured update interval has expired.
+  ({String mode, List<IptvPlaylistSource> targetSources})
+      evaluatePostProfileSyncGate() {
+    final active = resolveActivePlaylists();
+    if (active.isEmpty) {
+      return (
+        mode: 'no_playlist',
+        targetSources: const <IptvPlaylistSource>[],
+      );
+    }
+
+    final interval = _parseAutoUpdateInterval();
+    final now = DateTime.now();
+    final staleOrPending = <IptvPlaylistSource>[];
+
+    for (final src in active) {
+      if (!src.initialSyncCompleted) {
+        staleOrPending.add(src);
+        continue;
+      }
+      if (interval == null) {
+        // Manual / Manual only: never auto-sync on profile login.
+        continue;
+      }
+      final rawTs = src.lastFullSyncAt.trim().isNotEmpty
+          ? src.lastFullSyncAt.trim()
+          : src.lastUpdatedAt.trim();
+      final lastDt = DateTime.tryParse(rawTs);
+      if (lastDt == null || now.difference(lastDt) >= interval) {
+        staleOrPending.add(src);
+      }
+    }
+
+    if (staleOrPending.isEmpty) {
+      return (mode: 'up_to_date', targetSources: active);
+    }
+    return (mode: 'needs_sync', targetSources: staleOrPending);
+  }
+
   bool get _supportsSqflite =>
       kIsWeb ||
       defaultTargetPlatform == TargetPlatform.android ||
