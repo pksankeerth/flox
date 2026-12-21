@@ -13,6 +13,14 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.6.21',
+      title: 'Fix Literal \$1/ TMDB Image URL Bug Across Home, Hero, Discover & OTT Hub',
+      changes: [
+        'Fixed the regex bug in FloxPosterArtwork.normalizeImageUrl where replaceAll(..., r"\$1/") emitted literal \$1/\$1/ paths that caused Fire TV ArgumentError: No host specified in URI file:///\$1/\$1/...',
+        'Switched duplicate-slash normalization to replaceAllMapped and added cached \$1/ recovery plus strict http/https + non-empty host URI validation so file:/// URIs can never reach Image.network',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.6.20',
       title: 'Rollback v1.6.19 Regressions, Fix Home Routing, Artwork Error Details & Settings Scrollbar',
       changes: [

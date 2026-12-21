@@ -188,6 +188,16 @@ class FloxPosterArtwork extends StatelessWidget {
     final targetPosterSize = preferW500 ? 'w500' : 'w342';
     final targetSize =
         isAvatar ? 'w185' : (isBackdrop ? 'w1280' : targetPosterSize);
+    // Recover any cached URL corrupted by the legacy literal `$1/` regex bug.
+    if (url.contains(r'$1/')) {
+      url = url.replaceFirst(RegExp(r'^file:///+'), '');
+      url = url.replaceAll(RegExp(r'\$1/+'), '');
+      if (url.isEmpty) return '';
+      if (!url.startsWith('http://') && !url.startsWith('https://')) {
+        url = url.startsWith('/') ? url : '/$url';
+      }
+    }
+    if (url.startsWith('file://')) return '';
     if (url.startsWith('//')) {
       url = 'https:$url';
     } else if (url.startsWith('http://')) {
@@ -214,10 +224,16 @@ class FloxPosterArtwork extends StatelessWidget {
         );
       }
     }
-    url = url.replaceAll(
+    url = url.replaceAllMapped(
       RegExp(r'(https://image\.tmdb\.org/t/p/[^/]+)/+'),
-      r'$1/',
+      (m) => '${m[1]}/',
     );
+    final parsed = Uri.tryParse(url);
+    if (parsed == null ||
+        (parsed.scheme != 'https' && parsed.scheme != 'http') ||
+        parsed.host.isEmpty) {
+      return '';
+    }
     return url;
   }
 

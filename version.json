@@ -1,11 +1,11 @@
 {
   "app_name": "OmiaTV",
-  "version": "1.6.20",
-  "build_number": "127",
-  "buildNumber": 127,
+  "version": "1.6.21",
+  "build_number": "128",
+  "buildNumber": 128,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.20+127/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.6.20+127/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.20+127/app-release.apk",
-  "notes": "v1.6.20+127: Rolled back v1.6.19+126 regressions, fixed Home Settings/Sports Hub menu routing indices, exposed real Artwork Health error.runtimeType + message (~80 chars), and added always-visible Scrollbar to Settings panes."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.21+128/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.6.21+128/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.21+128/app-release.apk",
+  "notes": "v1.6.21+128: Fixed literal $1/$1/ regex bug in FloxPosterArtwork.normalizeImageUrl using replaceAllMapped, added cached $1/ recovery, and enforced http/https + non-empty host URI validation across Home, Hero Banner, Discover, and OTT Hub."
 }
