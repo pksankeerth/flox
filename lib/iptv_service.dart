@@ -875,6 +875,8 @@ class FloxIptvDatabase {
   Future<({int vodCount, int seriesCount, int providerCount, String? error})>?
       _inFlightVodHarvest;
   final Set<String> _inFlightProviders = <String>{};
+  final Map<String, Future<({int liveCount, int vodCount, int seriesCount, int epgCount, String? error})>>
+      _inFlightPlaylistSyncs = {};
   IptvSyncCancellationToken? _activeSyncCancelToken;
 
   void cancelActiveSync() {
@@ -1021,6 +1023,24 @@ class FloxIptvDatabase {
   }
 
   bool hasActiveConfiguredPlaylist() => resolveActivePlaylists().isNotEmpty;
+
+  /// Returns active playlists that have never completed an initial full sync
+  /// and have zero cached items.
+  List<IptvPlaylistSource> playlistsNeedingInitialSync() {
+    return resolveActivePlaylists()
+        .where(
+          (s) =>
+              !s.initialSyncCompleted &&
+              s.serverOrUrl.trim().isNotEmpty &&
+              s.tvCount == 0 &&
+              s.movieCount == 0 &&
+              s.seriesCount == 0,
+        )
+        .toList();
+  }
+
+  bool hasPlaylistsNeedingInitialSync() =>
+      playlistsNeedingInitialSync().isNotEmpty;
 
   bool get _supportsSqflite =>
       kIsWeb ||
@@ -1418,6 +1438,13 @@ class FloxIptvDatabase {
       return (vodCount: 0, seriesCount: 0, providerCount: 0, error: null);
     }
 
+    final configuredInterval = _parseAutoUpdateInterval();
+    if (!force && configuredInterval == null) {
+      return (vodCount: 0, seriesCount: 0, providerCount: 0, error: null);
+    }
+    final effectiveTtl =
+        !force && configuredInterval != null ? configuredInterval : cacheTtl;
+
     isHarvestingVod.value = true;
     vodHarvestStatus.value =
         'Harvesting VOD across ${providers.length} provider(s)...';
@@ -1447,9 +1474,12 @@ class FloxIptvDatabase {
       final tasks = providers.map((xt) async {
         final cacheKey = '${xt.base.toLowerCase()}|${xt.user}';
         final entry = cacheMap[cacheKey];
+        if (!force && !xt.src.initialSyncCompleted) {
+          return;
+        }
         if (!force && dbHasVod && entry is Map) {
           final lastMs = (entry['ts'] as num?)?.toInt() ?? 0;
-          if (nowMs - lastMs < cacheTtl.inMilliseconds) {
+          if (nowMs - lastMs < effectiveTtl.inMilliseconds) {
             totalVod += (entry['movies'] as num?)?.toInt() ?? 0;
             totalSeries += (entry['series'] as num?)?.toInt() ?? 0;
             return;
@@ -1577,34 +1607,74 @@ class FloxIptvDatabase {
       syncActivePlaylistToSqlite({
     bool includeEpg = true,
     bool force = false,
+    bool isInitialSetup = false,
+    bool silentBackground = false,
   }) =>
-      syncConfiguredSources(includeEpg: includeEpg, force: force);
+      syncConfiguredSources(
+        includeEpg: includeEpg,
+        force: force,
+        isInitialSetup: isInitialSetup,
+        silentBackground: silentBackground,
+      );
 
   /// Syncs configured Xtream / M3U playlists & XMLTV EPG feeds directly into
   /// SQLite (`flox_iptv.db`) in background isolates without storing 100k+ entries
   /// in Dart heap.
   ///
-  /// Uses per-provider TTL + in-flight locks so adding or refreshing one
-  /// provider never wipes or re-indexes already-fresh providers, and wires
-  /// [IptvSyncCancellationToken] so `Stop update` aborts active HTTP sockets.
+  /// Uses a per-playlist single-flight mutex + strict configured update
+  /// interval checks so overlapping triggers cannot duplicate runs and fresh
+  /// playlists are never re-synced automatically.
   Future<({int liveCount, int vodCount, int seriesCount, int epgCount, String? error})>
       syncConfiguredSources({
     bool includeEpg = true,
     bool force = false,
     List<String>? onlySourceIds,
+    bool isInitialSetup = false,
+    bool silentBackground = false,
   }) {
+    final targetKeys = (onlySourceIds != null && onlySourceIds.isNotEmpty)
+        ? onlySourceIds
+            .map((id) => id.trim())
+            .where((id) => id.isNotEmpty)
+            .toList()
+        : resolveActivePlaylists()
+            .map((s) => s.id.isNotEmpty ? s.id : s.name)
+            .toList();
+
+    for (final key in targetKeys) {
+      final existing = _inFlightPlaylistSyncs[key];
+      if (existing != null) {
+        return existing;
+      }
+    }
     if (_inFlightSync != null) {
       return _inFlightSync!;
     }
+
     final fut = _executeSyncConfiguredSources(
       includeEpg: includeEpg,
       force: force,
       onlySourceIds: onlySourceIds,
+      isInitialSetup: isInitialSetup,
+      silentBackground: silentBackground,
     );
-    _inFlightSync = fut.whenComplete(() {
-      _inFlightSync = null;
+    late final Future<({int liveCount, int vodCount, int seriesCount, int epgCount, String? error})>
+        wrapped;
+    wrapped = fut.whenComplete(() {
+      if (identical(_inFlightSync, wrapped)) {
+        _inFlightSync = null;
+      }
+      for (final key in targetKeys) {
+        if (identical(_inFlightPlaylistSyncs[key], wrapped)) {
+          _inFlightPlaylistSyncs.remove(key);
+        }
+      }
     });
-    return _inFlightSync!;
+    _inFlightSync = wrapped;
+    for (final key in targetKeys) {
+      _inFlightPlaylistSyncs[key] = wrapped;
+    }
+    return wrapped;
   }
 
   Future<({int liveCount, int vodCount, int seriesCount, int epgCount, String? error})>
@@ -1612,14 +1682,19 @@ class FloxIptvDatabase {
     required bool includeEpg,
     required bool force,
     List<String>? onlySourceIds,
+    bool isInitialSetup = false,
+    bool silentBackground = false,
   }) async {
-    isSyncing.value = true;
-    FloxIptvIngestionStore.isSyncing = true;
+    final showForegroundProgress = !silentBackground || isInitialSetup;
+    if (showForegroundProgress) {
+      isSyncing.value = true;
+      FloxIptvIngestionStore.isSyncing = true;
+    }
     final cancelToken = FloxIptvIngestionService.beginCancelToken();
     _activeSyncCancelToken = cancelToken;
     final sw = Stopwatch()..start();
     Timer? elapsedTimer;
-    String currentPhase = 'Connecting to playlists...';
+    String currentPhase = 'Connecting to playlists…';
     int currentProcessed = 0;
 
     void emitProgress({
@@ -1631,6 +1706,7 @@ class FloxIptvDatabase {
       currentPhase = phase;
       if (processed != null) currentProcessed = processed;
       if (cancelToken.isCancelled || FloxIptvIngestionStore.stopRequested) return;
+      if (!showForegroundProgress) return;
       FloxIptvIngestionStore.progressNotifier.value = IptvIngestionProgress(
         isUpdating: true,
         phaseLabel: currentPhase,
@@ -1638,25 +1714,29 @@ class FloxIptvDatabase {
         currentSourceName: sourceName,
         fraction: fraction,
         elapsedSeconds: sw.elapsed.inSeconds,
+        isSilentBackground: false,
       );
     }
 
-    elapsedTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (cancelToken.isCancelled || FloxIptvIngestionStore.stopRequested) return;
-      final cur = FloxIptvIngestionStore.progressNotifier.value;
-      if (!cur.isUpdating) return;
-      FloxIptvIngestionStore.progressNotifier.value = IptvIngestionProgress(
-        isUpdating: true,
-        phaseLabel: currentPhase,
-        processedCount: currentProcessed,
-        currentSourceName: cur.currentSourceName,
-        fraction: cur.fraction,
-        elapsedSeconds: sw.elapsed.inSeconds,
-      );
-    });
+    if (showForegroundProgress) {
+      elapsedTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (cancelToken.isCancelled || FloxIptvIngestionStore.stopRequested) return;
+        final cur = FloxIptvIngestionStore.progressNotifier.value;
+        if (!cur.isUpdating) return;
+        FloxIptvIngestionStore.progressNotifier.value = IptvIngestionProgress(
+          isUpdating: true,
+          phaseLabel: currentPhase,
+          processedCount: currentProcessed,
+          currentSourceName: cur.currentSourceName,
+          fraction: cur.fraction,
+          elapsedSeconds: sw.elapsed.inSeconds,
+          isSilentBackground: false,
+        );
+      });
+    }
 
-    syncStatus.value = 'Connecting to configured IPTV playlists...';
-    emitProgress(phase: 'Connecting to playlists...', fraction: 0.05);
+    syncStatus.value = 'Connecting to playlists…';
+    emitProgress(phase: 'Syncing Categories…', fraction: 0.05);
 
     int liveTotal = 0;
     int vodTotal = 0;
@@ -1706,15 +1786,24 @@ class FloxIptvDatabase {
           debugPrint('[FloxIptvDatabase] Skipping ${src.name} (already in-flight)');
           continue;
         }
-        if (!force && hasExistingDb) {
-          final lastDt = DateTime.tryParse(src.lastUpdatedAt.trim());
+        if (!force && (hasExistingDb || src.initialSyncCompleted)) {
+          if (ttl == null) {
+            debugPrint(
+              '[FloxIptvDatabase] Skipping ${src.name} (Manual interval)',
+            );
+            continue;
+          }
+          final rawTs = src.lastFullSyncAt.trim().isNotEmpty
+              ? src.lastFullSyncAt.trim()
+              : src.lastUpdatedAt.trim();
+          final lastDt = DateTime.tryParse(rawTs);
           final hasSrcCounts =
               src.tvCount > 0 || src.movieCount > 0 || src.seriesCount > 0;
-          if (lastDt != null && hasSrcCounts) {
-            if (ttl == null || now.difference(lastDt) < ttl) {
-              debugPrint('[FloxIptvDatabase] Skipping fresh provider ${src.name}');
-              continue;
-            }
+          if (lastDt != null &&
+              (src.initialSyncCompleted || hasSrcCounts) &&
+              now.difference(lastDt) < ttl) {
+            debugPrint('[FloxIptvDatabase] Skipping fresh provider ${src.name}');
+            continue;
           }
         }
         _inFlightProviders.add(lockKey);
@@ -2088,9 +2177,9 @@ class FloxIptvDatabase {
           }
           if (!seenEpg.add(feed.url)) continue;
           try {
-            syncStatus.value = 'Parsing XMLTV TV Guide...';
+            syncStatus.value = 'Syncing TV Guide…';
             emitProgress(
-              phase: 'Parsing XMLTV TV Guide...',
+              phase: 'Syncing TV Guide…',
               processed: liveTotal + vodTotal + seriesTotal,
               fraction: 0.94,
             );
@@ -2144,13 +2233,25 @@ class FloxIptvDatabase {
       final totalVodAll = dbCounts.movies > 0 ? dbCounts.movies : vodTotal;
       final totalSeriesAll = dbCounts.series > 0 ? dbCounts.series : seriesTotal;
       final totalEpgAll = epgTotal > 0 ? epgTotal : dbCounts.epg;
+      final completedAt = DateTime.now();
+      final completedIso = completedAt.toIso8601String();
+
+      for (final src in sourcesToSync) {
+        final hasAnyForSource =
+            src.tvCount > 0 || src.movieCount > 0 || src.seriesCount > 0;
+        if (hasAnyForSource) {
+          src.initialSyncCompleted = true;
+          src.lastFullSyncAt = completedIso;
+          src.lastUpdatedAt = completedIso;
+        }
+      }
 
       FloxIptvIngestionStore.liveCount = totalLiveAll;
       FloxIptvIngestionStore.vodCount = totalVodAll;
       FloxIptvIngestionStore.seriesCount = totalSeriesAll;
       FloxIptvIngestionStore.epgProgramCount =
           totalEpgAll > 0 ? totalEpgAll : totalLiveAll * 2;
-      FloxIptvIngestionStore.lastUpdatedAt = DateTime.now();
+      FloxIptvIngestionStore.lastUpdatedAt = completedAt;
       FloxIptvIngestionStore.lastError = errors.isEmpty ? '' : errors.join('; ');
       FloxIptvIngestionStore.summaryText =
           'Live Channels: $totalLiveAll | Movies: $totalVodAll | Series: $totalSeriesAll';
@@ -2198,7 +2299,7 @@ class FloxIptvDatabase {
         error: errors.join('; '),
       );
     } finally {
-      elapsedTimer.cancel();
+      elapsedTimer?.cancel();
       for (final key in lockedProviders) {
         _inFlightProviders.remove(key);
       }
@@ -2206,16 +2307,18 @@ class FloxIptvDatabase {
       if (identical(_activeSyncCancelToken, cancelToken)) {
         _activeSyncCancelToken = null;
       }
-      isSyncing.value = false;
-      FloxIptvIngestionStore.isSyncing = false;
-      FloxIptvIngestionStore.progressNotifier.value = IptvIngestionProgress(
-        isUpdating: false,
-        phaseLabel: (wasCancelled || FloxIptvIngestionStore.stopRequested)
-            ? 'Update cancelled'
-            : 'Idle',
-        processedCount: liveTotal + vodTotal + seriesTotal,
-        elapsedSeconds: sw.elapsed.inSeconds,
-      );
+      if (showForegroundProgress) {
+        isSyncing.value = false;
+        FloxIptvIngestionStore.isSyncing = false;
+        FloxIptvIngestionStore.progressNotifier.value = IptvIngestionProgress(
+          isUpdating: false,
+          phaseLabel: (wasCancelled || FloxIptvIngestionStore.stopRequested)
+              ? 'Update cancelled'
+              : 'Idle',
+          processedCount: liveTotal + vodTotal + seriesTotal,
+          elapsedSeconds: sw.elapsed.inSeconds,
+        );
+      }
       revision.value++;
     }
   }

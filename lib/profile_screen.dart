@@ -10,11 +10,13 @@ import 'flox_typography.dart';
 import 'flox_version_service.dart';
 import 'home_screen.dart';
 import 'iptv_ingestion.dart';
+import 'iptv_service.dart';
 import 'profile_storage.dart';
 import 'services/parental_control_service.dart';
 import 'settings_screen.dart';
 import 'settings_theme_store.dart';
 import 'tv_focus.dart';
+import 'widgets/initial_sync_screen.dart';
 
 class _ProfileAvatarPreset {
   final String id;
@@ -564,13 +566,33 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
     final allowAdult = profile.hasPin && profile.role != ProfileRole.kid;
     await FloxProfileStorage.setAdultUnlocked(profile.id, allowAdult);
     ParentalControlService.instance.setAdultUnlocked(allowAdult);
-    unawaited(
-      FloxIptvIngestionService.triggerAutoSyncOnLogin(
-        profileId: profile.id,
-      ),
-    );
+    FloxIptvIngestionStore.hydrateFromSources(FloxSettingsStore.iptvSources);
+    unawaited(FloxIptvIngestionStore.loadCachedIntoStoreIfNeeded(profile.id));
+
+    final pendingPlaylists =
+        FloxIptvDatabase.instance.playlistsNeedingInitialSync();
 
     if (!mounted) return;
+    if (pendingPlaylists.isNotEmpty) {
+      final label = pendingPlaylists.length == 1
+          ? 'Syncing "${pendingPlaylists.first.name}"'
+          : 'Syncing ${pendingPlaylists.length} playlists';
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute(
+          builder: (syncCtx) => FloxInitialSyncScreen(
+            onlySourceIds: [for (final p in pendingPlaylists) p.id],
+            playlistLabel: label,
+            onDone: () {
+              Navigator.of(syncCtx).pushReplacement(
+                MaterialPageRoute(builder: (_) => const FloxHomeScreen()),
+              );
+            },
+          ),
+        ),
+      );
+      return;
+    }
+
     Navigator.of(context).pushReplacement(
       MaterialPageRoute(builder: (context) => const FloxHomeScreen()),
     );

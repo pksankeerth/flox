@@ -190,7 +190,7 @@ class _FloxIptvAppRailDrawerState extends State<FloxIptvAppRailDrawer> {
                     ),
                     _RailRowItem(
                       icon: Icons.refresh,
-                      label: 'Reload playlist',
+                      label: 'Reload Playlist',
                       onTap: widget.onReloadPlaylist,
                       onArrowRight: widget.onClose,
                     ),

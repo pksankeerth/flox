@@ -580,7 +580,7 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
       setState(() => _activeProfile = profile);
     }
     if (profile != null) {
-      unawaited(_triggerLoginIptvAutoSync(profile.id));
+      unawaited(_hydrateCachedIptvForProfile(profile.id));
     }
     // Kick off hero slides in parallel with Cinemeta catalogs so a slow
     // Cinemeta response never delays the Hero banner.
@@ -596,11 +596,10 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
     });
   }
 
-  Future<void> _triggerLoginIptvAutoSync(String profileId) async {
+  Future<void> _hydrateCachedIptvForProfile(String profileId) async {
     try {
-      await FloxIptvIngestionService.triggerAutoSyncOnLogin(
-        profileId: profileId,
-      );
+      FloxIptvIngestionStore.hydrateFromSources(FloxSettingsStore.iptvSources);
+      await FloxIptvIngestionStore.loadCachedIntoStoreIfNeeded(profileId);
     } catch (_) {}
   }
 

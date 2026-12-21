@@ -1,11 +1,11 @@
 {
   "app_name": "OmiaTV",
-  "version": "1.6.7",
-  "build_number": "114",
-  "buildNumber": 114,
+  "version": "1.6.8",
+  "build_number": "115",
+  "buildNumber": 115,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.7+114/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.6.7+114/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.7+114/app-release.apk",
-  "notes": "v1.6.7+114: Wave 32: Removed middle Live TV drawer and 3-tab switcher (single-Back main OmiaTV rail), moved All channels next to Providers with Category Hold-OK-to-Pin, removed VOD A–Z rail, added Discovery-style VOD filter bar defaulting to Recently added, and fixed focused-title metadata strip labeling."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.8+115/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.6.8+115/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.8+115/app-release.apk",
+  "notes": "v1.6.8+115: Wave 33: Added full-screen first-time initial sync screen with Skip / Go to App, persisted initialSyncCompleted & lastFullSyncAt per playlist with single-flight mutex, stopped auto-sync on app reopen/mounts, renamed manual refresh to Reload Playlist, and fixed Live TV header count formatting."
 }

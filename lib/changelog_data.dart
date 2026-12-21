@@ -13,6 +13,16 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.6.8',
+      title: 'Wave 33: First-Time Sync Screen, Stop Auto-Sync on Reopen & Reload Playlist',
+      changes: [
+        'Added a dedicated full-screen initial sync screen with progress bar, step status, retry on failure, and D-pad-focusable Skip / Go to App button shown only on first-time setup or newly added playlists',
+        'Persisted initialSyncCompleted and lastFullSyncAt per playlist and added a per-playlist single-flight mutex to prevent duplicate overlapping sync runs',
+        'Stopped automatic playlist and TV Guide re-sync on app launch, web reload, Home/Search/Live TV mounts, and non-credential edits; enforced the configured update interval strictly and suppressed foreground overlays during silent background runs',
+        'Renamed manual refresh actions to Reload Playlist, kept Stop update clearing spinners cleanly, and fixed Live TV top bar channel count formatting (e.g., All channels (9906))',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.6.7',
       title: 'Wave 32: IPTV Navigation Cleanup, Single App Rail, VOD Filters & Metadata Sync',
       changes: [

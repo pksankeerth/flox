@@ -1075,7 +1075,10 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
                       },
                       onReloadPlaylist: () {
                         _closeAppRail();
-                        unawaited(FloxIptvDatabase.instance.syncConfiguredSources());
+                        unawaited(
+                          FloxIptvDatabase.instance
+                              .syncConfiguredSources(force: true),
+                        );
                       },
                     ),
                   ),

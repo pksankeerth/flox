@@ -215,7 +215,6 @@ class _FloxSearchScreenState extends State<FloxSearchScreen>
     );
     _loadRecentSearches();
     unawaited(_discoverSearchableStremioCatalogs());
-    unawaited(FloxIptvDatabase.instance.harvestAllProvidersVodInBackground());
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && _searchBarFocus.canRequestFocus) {
         _searchBarFocus.requestFocus();

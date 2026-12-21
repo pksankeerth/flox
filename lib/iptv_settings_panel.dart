@@ -10,6 +10,7 @@ import 'profile_storage.dart';
 import 'settings_screen.dart';
 import 'settings_theme_store.dart';
 import 'tv_focus.dart';
+import 'widgets/initial_sync_screen.dart';
 
 class FloxIptvSettingsPanel extends StatefulWidget {
   final VoidCallback onOpenPlaylistsScreen;
@@ -452,25 +453,53 @@ class _FloxIptvSettingsPanelState extends State<FloxIptvSettingsPanel> {
                       _showSnack(sanitized.warning!, isError: true);
                       return;
                     }
+                    final nextServerUrl = sanitized.serverUrl.isNotEmpty
+                        ? sanitized.serverUrl
+                        : urlCtrl.text.trim();
+                    final credsChanged =
+                        nextServerUrl != src.serverOrUrl.trim() ||
+                            sanitized.username != src.username.trim() ||
+                            sanitized.password != src.password.trim();
                     FloxSettingsStore.iptvSources[idx] = src.copyWith(
                       name: nameCtrl.text.trim().isEmpty
                           ? src.name
                           : nameCtrl.text.trim(),
-                      serverOrUrl: sanitized.serverUrl.isNotEmpty
-                          ? sanitized.serverUrl
-                          : urlCtrl.text.trim(),
+                      serverOrUrl: nextServerUrl,
                       username: sanitized.username,
                       password: sanitized.password,
                       expirationDate: expCtrl.text.trim().isEmpty
                           ? 'N/A'
                           : expCtrl.text.trim(),
+                      initialSyncCompleted:
+                          credsChanged ? false : src.initialSyncCompleted,
+                      lastFullSyncAt: credsChanged ? '' : src.lastFullSyncAt,
                     );
                     FloxSettingsStore.syncIptvConnectionSummary();
                     await _saveSettings();
-                    unawaited(FloxIptvDatabase.instance.syncConfiguredSources());
                     if (sanitized.warning != null) {
                       _showSnack(sanitized.warning!);
                     }
+                    if (ctx.mounted) Navigator.pop(ctx);
+                    if (credsChanged && mounted) {
+                      final updatedName =
+                          FloxSettingsStore.iptvSources[idx].name;
+                      unawaited(
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (syncCtx) => FloxInitialSyncScreen(
+                              onlySourceIds: [src.id],
+                              playlistLabel: 'Syncing "$updatedName"',
+                              onDone: () {
+                                if (Navigator.of(syncCtx).canPop()) {
+                                  Navigator.of(syncCtx).pop();
+                                }
+                              },
+                            ),
+                          ),
+                        ),
+                      );
+                    }
+                    return;
                   }
                   if (ctx.mounted) Navigator.pop(ctx);
                 },
@@ -1068,7 +1097,7 @@ class _FloxIptvSettingsPanelState extends State<FloxIptvSettingsPanel> {
         );
       }
       await _saveSettings();
-      unawaited(FloxIptvDatabase.instance.syncConfiguredSources());
+      FloxIptvIngestionStore.hydrateFromSources(FloxSettingsStore.iptvSources);
       _showSnack('Restored backup (${FloxSettingsStore.iptvSources.length} playlists)!');
     } catch (e) {
       _showSnack('Restore failed: $e', isError: true);
@@ -1517,7 +1546,9 @@ class _FloxIptvSettingsPanelState extends State<FloxIptvSettingsPanel> {
                   );
                 },
               ),
-              if (progress.isUpdating) ...[
+              if (progress.isUpdating &&
+                  !progress.isSilentBackground &&
+                  !FloxIptvIngestionStore.stopRequested) ...[
                 const SizedBox(height: 10),
                 LinearProgressIndicator(
                   value: progress.fraction,
@@ -1543,6 +1574,7 @@ class _FloxIptvSettingsPanelState extends State<FloxIptvSettingsPanel> {
                       borderRadius: BorderRadius.circular(8),
                       onTap: () {
                         FloxIptvIngestionStore.requestStopUpdate();
+                        FloxIptvDatabase.instance.cancelActiveSync();
                         _showSnack('Update cancelled');
                       },
                       builder: (_, focused) => Container(
@@ -1793,17 +1825,21 @@ class _FloxIptvSettingsPanelState extends State<FloxIptvSettingsPanel> {
         _actionRow(
           focusNode: _updateRowFocus,
           icon: Icons.sync_rounded,
-          title: 'Update',
-          subtitle: (progress.isUpdating || FloxIptvDatabase.instance.isSyncing.value)
+          title: 'Reload Playlist',
+          subtitle: ((progress.isUpdating && !progress.isSilentBackground) ||
+                  FloxIptvDatabase.instance.isSyncing.value) &&
+                  !FloxIptvIngestionStore.stopRequested
               ? (progress.etaLabel.isNotEmpty
                   ? '${progress.phaseLabel} • ${progress.etaLabel}'
                   : progress.phaseLabel)
               : (FloxIptvIngestionStore.lastError.isNotEmpty
                   ? 'Last sync error: ${FloxIptvIngestionStore.lastError}'
-                  : 'Sync active playlists, Live TV, VOD Movies, Series & EPG now'),
-          trailing: (progress.isUpdating || FloxIptvDatabase.instance.isSyncing.value)
-              ? 'Running...'
-              : 'Update now',
+                  : 'Manually refresh active playlists, Live TV, VOD Movies, Series & TV Guide'),
+          trailing: (((progress.isUpdating && !progress.isSilentBackground) ||
+                      FloxIptvDatabase.instance.isSyncing.value) &&
+                  !FloxIptvIngestionStore.stopRequested)
+              ? 'Running…'
+              : 'Reload',
           onTap: () async {
             if (FloxIptvIngestionStore.progressNotifier.value.isUpdating ||
                 FloxIptvDatabase.instance.isSyncing.value ||

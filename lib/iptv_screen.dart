@@ -367,15 +367,9 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
       }
     }
 
-    if (counts.live == 0 && _db.hasActiveConfiguredPlaylist()) {
-      await _reloadGroupsAndChannels(resetScroll: true);
-      final syncRes = await _db.syncActivePlaylistToSqlite();
-      if (mounted && syncRes.liveCount > 0) {
-        await _reloadGroupsAndChannels(resetScroll: true);
-      }
-    } else {
-      await _reloadGroupsAndChannels(resetScroll: true);
-    }
+    // Open straight into cached Live TV immediately with zero automatic re-sync
+    // or blocking XMLTV parsing overlay on mount.
+    await _reloadGroupsAndChannels(resetScroll: true);
 
     if (widget.initialChannel != null && mounted) {
       final target = widget.initialChannel!;
@@ -773,11 +767,11 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
       final parts = ['Sports'];
       if (_selectedCountry != 'All Countries') parts.add(_selectedCountry);
       if (_sportsLeague != 'All Sports') parts.add(_sportsLeague);
-      return parts.join(' â€¢ ');
+      return parts.join(' • ');
     }
     final grp = _selectedGroup == 'All' ? 'All channels' : _selectedGroup;
     if (_selectedCountry != 'All Countries') {
-      return '$grp â€¢ $_selectedCountry';
+      return '$grp • $_selectedCountry';
     }
     return grp;
   }
@@ -887,7 +881,7 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
                     },
                     onReloadPlaylist: () {
                       _closeAppRail(restoreFocus: true);
-                      unawaited(_db.syncConfiguredSources());
+                      unawaited(_db.syncConfiguredSources(force: true));
                     },
                   ),
                 ),
@@ -981,7 +975,7 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
                 value: g.name,
                 label: '${g.name} (${g.count})',
                 subtitle: g.isPinned
-                    ? 'Pinned group â€¢ Hold OK to unpin'
+                    ? 'Pinned group • Hold OK to unpin'
                     : 'Hold OK to pin to top',
                 trailingIcon: g.isPinned ? Icons.push_pin : null,
                 trailingColor: g.isPinned ? _accentPink : null,
@@ -1000,7 +994,7 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
           ];
           return FloxFilterBoxDialog<String>(
             title: 'Select Category / Group',
-            headerHint: 'OK SELECT â€¢ HOLD OK PIN',
+            headerHint: 'OK SELECT • HOLD OK PIN',
             currentValue: _selectedGroup,
             options: options,
             onSelected: (value) => Navigator.of(dialogCtx).pop(value),
@@ -1074,7 +1068,7 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
               const SizedBox(width: 12),
               Expanded(
                 child: Text(
-                  '$_activeCategoryHeading  â€¢  $_totalChannels',
+                  '$_activeCategoryHeading ($_totalChannels)',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
@@ -1116,15 +1110,22 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
               const SizedBox(width: 8),
               ValueListenableBuilder<bool>(
                 valueListenable: _db.isSyncing,
-                builder: (context, syncing, _) => _LiveChipPill(
-                  focusNode: _syncFocusNode,
-                  icon: syncing ? Icons.sync : Icons.refresh,
-                  label: syncing ? 'Syncing...' : 'Sync',
-                  selected: syncing,
-                  onPressed: syncing
-                      ? () => _db.cancelActiveSync()
-                      : () => _db.syncActivePlaylistToSqlite(force: true),
-                ),
+                builder: (context, syncing, _) {
+                  final activeSync =
+                      syncing && !FloxIptvIngestionStore.stopRequested;
+                  return _LiveChipPill(
+                    focusNode: _syncFocusNode,
+                    icon: activeSync ? Icons.sync : Icons.refresh,
+                    label: activeSync ? 'Reloading…' : 'Reload Playlist',
+                    selected: activeSync,
+                    onPressed: activeSync
+                        ? () {
+                            FloxIptvIngestionStore.requestStopUpdate();
+                            _db.cancelActiveSync();
+                          }
+                        : () => _db.syncActivePlaylistToSqlite(force: true),
+                  );
+                },
               ),
             ],
           ),
@@ -1299,12 +1300,14 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
   }
 
   Widget _buildNonBlockingSyncBanner(IptvIngestionProgress progress, bool dbSyncing) {
-    final active = progress.isUpdating || dbSyncing;
+    final active = (progress.isUpdating || dbSyncing) &&
+        !progress.isSilentBackground &&
+        !FloxIptvIngestionStore.stopRequested;
     if (!active) return const SizedBox.shrink();
     final stage = progress.phaseLabel.isNotEmpty && progress.phaseLabel != 'Idle'
         ? progress.phaseLabel
-        : (_db.syncStatus.value.isNotEmpty ? _db.syncStatus.value : 'Syncing...');
-    final meta = progress.etaLabel.isNotEmpty ? ' â€¢ ${progress.etaLabel}' : '';
+        : (_db.syncStatus.value.isNotEmpty ? _db.syncStatus.value : 'Syncing…');
+    final meta = progress.etaLabel.isNotEmpty ? ' • ${progress.etaLabel}' : '';
     return Container(
       margin: const EdgeInsets.fromLTRB(10, 8, 10, 4),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -1349,6 +1352,7 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
                 selected: true,
                 onPressed: () {
                   FloxIptvIngestionStore.requestStopUpdate();
+                  _db.cancelActiveSync();
                 },
               ),
             ],
@@ -1452,7 +1456,7 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
                               else
                                 _LiveChipPill(
                                   icon: Icons.refresh,
-                                  label: 'Sync IPTV Playlist',
+                                  label: 'Reload Playlist',
                                   selected: true,
                                   onPressed: () =>
                                       _db.syncActivePlaylistToSqlite(
@@ -1679,7 +1683,7 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
                             ),
                             child: _FloxMarqueeText(
                               text: _previewChannel!.sourceName.trim().isNotEmpty
-                                  ? '${_previewChannel!.number}  ${_previewChannel!.name}  â€¢  ${_previewChannel!.sourceName}'
+                                  ? '${_previewChannel!.number}  ${_previewChannel!.name}  •  ${_previewChannel!.sourceName}'
                                   : '${_previewChannel!.number}  ${_previewChannel!.name}',
                               active: true,
                               style: const TextStyle(
@@ -2493,7 +2497,7 @@ class _IptvChannelLogoHelper {
                           : (h >= 480)
                               ? '480p'
                               : 'SD';
-      return '$tag â€¢ $wÃ—$h';
+      return '$tag • $w×$h';
     }
     if (_res4kRx.hasMatch(channelName)) return '4K';
     if (_res1080Rx.hasMatch(channelName)) return '1080p';

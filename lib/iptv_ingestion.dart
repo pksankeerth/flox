@@ -18,6 +18,7 @@ class IptvIngestionProgress {
   final double? fraction;
   final int? etaSeconds;
   final int elapsedSeconds;
+  final bool isSilentBackground;
 
   const IptvIngestionProgress({
     this.isUpdating = false,
@@ -27,6 +28,7 @@ class IptvIngestionProgress {
     this.fraction,
     this.etaSeconds,
     this.elapsedSeconds = 0,
+    this.isSilentBackground = false,
   });
 
   String get etaLabel {
@@ -1168,6 +1170,7 @@ class FloxIptvIngestionService {
   static bool _isRefreshing = false;
   static bool get isRefreshing => _isRefreshing;
   static Future<IptvIngestionResult>? _inFlightSyncFuture;
+  static final Map<String, Future<IptvIngestionResult>> _inFlightPerPlaylist = {};
   static IptvSyncCancellationToken? _activeCancelToken;
   static IptvSyncCancellationToken? get activeCancelToken => _activeCancelToken;
   static final List<VoidCallback> _externalCancelListeners = [];
@@ -3689,9 +3692,10 @@ class FloxIptvIngestionService {
     }
   }
 
-  /// Hydrates cached playlist & non-zero counts immediately on login, then
-  /// triggers a deduplicated background playlist + EPG sync without duplicating
-  /// any in-flight refresh.
+  /// Hydrates cached playlist & non-zero counts immediately on login, and
+  /// strictly respects persisted `initialSyncCompleted`, `lastFullSyncAt`, and
+  /// the configured update interval so reopening the app never triggers an
+  /// unnecessary re-sync.
   static Future<IptvIngestionResult> triggerAutoSyncOnLogin({
     required String profileId,
     bool includeEpg = true,
@@ -3709,18 +3713,50 @@ class FloxIptvIngestionService {
       );
     }
 
+    final activeKey = FloxExtendedSettingsStore.iptvActivePlaylistId.trim().isNotEmpty
+        ? FloxExtendedSettingsStore.iptvActivePlaylistId.trim()
+        : 'all';
+    final inFlightForPlaylist = _inFlightPerPlaylist[activeKey];
+    if (inFlightForPlaylist != null) {
+      return inFlightForPlaylist;
+    }
     if (_isRefreshing && _inFlightSyncFuture != null) {
       return _inFlightSyncFuture!;
     }
 
-    if (!FloxExtendedSettingsStore.iptvAutoSyncOnLogin ||
-        FloxExtendedSettingsStore.iptvAutoUpdateInterval == 'Manual') {
+    final interval = FloxExtendedSettingsStore.iptvAutoUpdateIntervalDuration;
+    if (!FloxExtendedSettingsStore.iptvAutoSyncOnLogin || interval == null) {
       return IptvIngestionResult(
         entries: FloxIptvIngestionStore.entries,
         liveCount: FloxIptvIngestionStore.effectiveLiveCount,
         vodCount: FloxIptvIngestionStore.effectiveVodCount,
         seriesCount: FloxIptvIngestionStore.effectiveSeriesCount,
       );
+    }
+
+    // Check persisted per-playlist completion flags & timestamps so app/web
+    // restarts do not re-sync playlists that already synced within interval.
+    final enabledSources =
+        FloxSettingsStore.iptvSources.where((s) => s.isEnabled).toList();
+    if (enabledSources.isNotEmpty) {
+      final now = DateTime.now();
+      final anyNeedsSync = enabledSources.any((s) {
+        if (!s.initialSyncCompleted) return true;
+        final rawTs = s.lastFullSyncAt.trim().isNotEmpty
+            ? s.lastFullSyncAt.trim()
+            : s.lastUpdatedAt.trim();
+        final lastDt = DateTime.tryParse(rawTs);
+        if (lastDt == null) return true;
+        return now.difference(lastDt) >= interval;
+      });
+      if (!anyNeedsSync) {
+        return IptvIngestionResult(
+          entries: FloxIptvIngestionStore.entries,
+          liveCount: FloxIptvIngestionStore.effectiveLiveCount,
+          vodCount: FloxIptvIngestionStore.effectiveVodCount,
+          seriesCount: FloxIptvIngestionStore.effectiveSeriesCount,
+        );
+      }
     }
 
     if (_autoSyncedLoginKey == pid &&
@@ -3756,6 +3792,13 @@ class FloxIptvIngestionService {
     Duration cooldown = syncCooldown,
     bool includeEpg = true,
   }) {
+    final activeKey = FloxExtendedSettingsStore.iptvActivePlaylistId.trim().isNotEmpty
+        ? FloxExtendedSettingsStore.iptvActivePlaylistId.trim()
+        : 'all';
+    final existingForPlaylist = _inFlightPerPlaylist[activeKey];
+    if (existingForPlaylist != null) {
+      return existingForPlaylist;
+    }
     if (_isRefreshing && _inFlightSyncFuture != null) {
       return _inFlightSyncFuture!;
     }
@@ -3803,17 +3846,24 @@ class FloxIptvIngestionService {
     _isRefreshing = true;
     _lastSyncAttemptAt = now;
     _lastSyncedProfileId = currentPid;
-    final future = _executeSyncAllConfiguredProviders(
+    late final Future<IptvIngestionResult> future;
+    future = _executeSyncAllConfiguredProviders(
       currentPid: currentPid,
       includeEpg: includeEpg,
       pauseWhenPlaybackActive: !force,
     ).whenComplete(() {
       _stopEtaTicker();
       _isRefreshing = false;
-      _inFlightSyncFuture = null;
+      if (identical(_inFlightSyncFuture, future)) {
+        _inFlightSyncFuture = null;
+      }
+      if (identical(_inFlightPerPlaylist[activeKey], future)) {
+        _inFlightPerPlaylist.remove(activeKey);
+      }
       FloxIptvIngestionStore.isSyncing = false;
     });
     _inFlightSyncFuture = future;
+    _inFlightPerPlaylist[activeKey] = future;
     return future;
   }
 
@@ -4094,10 +4144,17 @@ class FloxIptvIngestionService {
       totalSw.stop();
       final errorMsg = errors.isEmpty ? null : errors.join(' • ');
       final programTotal = totalLive * 2;
-      if (aggregated.isNotEmpty) {
-        _lastSuccessfulSyncAt = DateTime.now();
+      if (aggregated.isNotEmpty && !FloxIptvIngestionStore.stopRequested) {
+        final completedAt = DateTime.now();
+        final completedIso = completedAt.toIso8601String();
+        _lastSuccessfulSyncAt = completedAt;
         _lastSyncedProfileId = currentPid;
         _lastMeasuredSyncSeconds = totalSw.elapsed.inSeconds.clamp(4, 35);
+        for (final src in enabledSources) {
+          src.initialSyncCompleted = true;
+          src.lastFullSyncAt = completedIso;
+          src.lastUpdatedAt = completedIso;
+        }
 
         FloxIptvIngestionStore.updateSnapshot(
           nextEntries: aggregated,

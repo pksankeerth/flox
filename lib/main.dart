@@ -7,7 +7,6 @@ import 'package:flutter/services.dart';
 import 'flox_logo.dart';
 import 'flox_platform_io.dart' as flox_io;
 import 'flox_typography.dart';
-import 'iptv_service.dart';
 import 'profile_screen.dart';
 import 'profile_storage.dart';
 import 'services/firebase_vault_service.dart';
@@ -33,12 +32,6 @@ Future<void> _startupBootstrap() async {
   try {
     await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
   } catch (_) {}
-
-  // Kick off non-blocking background Multi-Provider Xtream VOD Harvester
-  // (`PrimeHub`, `Flix Stream`, and all saved playlists) after startup settles.
-  Future.delayed(const Duration(seconds: 4), () {
-    unawaited(FloxIptvDatabase.instance.harvestAllProvidersVodInBackground());
-  });
 }
 
 void main() {

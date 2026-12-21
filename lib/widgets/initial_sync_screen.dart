@@ -1,0 +1,414 @@
+import 'dart:async';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../flox_logo.dart';
+import '../iptv_ingestion.dart';
+import '../iptv_service.dart';
+import '../tv_focus.dart';
+
+/// Dedicated full-screen initial sync view shown ONLY on first-time profile
+/// setup/login or when a newly added playlist has never completed an initial
+/// sync.
+///
+/// Displays a spinner, progress bar, human-readable step text, optional retry
+/// on error, and a D-pad-focusable `Skip / Go to App` button.
+class FloxInitialSyncScreen extends StatefulWidget {
+  final List<String>? onlySourceIds;
+  final String? playlistLabel;
+  final VoidCallback onDone;
+
+  const FloxInitialSyncScreen({
+    super.key,
+    this.onlySourceIds,
+    this.playlistLabel,
+    required this.onDone,
+  });
+
+  @override
+  State<FloxInitialSyncScreen> createState() => _FloxInitialSyncScreenState();
+}
+
+class _FloxInitialSyncScreenState extends State<FloxInitialSyncScreen> {
+  static const Color _bgDark = Color(0xFF0B0E14);
+  static const Color _cardDark = Color(0xFF121722);
+  static const Color _accentCyan = Color(0xFF00E5FF);
+  static const Color _accentPink = Color(0xFFFF4D8D);
+
+  final FocusNode _skipFocus = FocusNode(debugLabel: 'initial_sync_skip_btn');
+  final FocusNode _retryFocus = FocusNode(debugLabel: 'initial_sync_retry_btn');
+
+  bool _running = true;
+  bool _navigated = false;
+  String? _errorText;
+  String _stepText = 'Syncing Categories…';
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _skipFocus.canRequestFocus) {
+        _skipFocus.requestFocus();
+      }
+      unawaited(_runInitialSync());
+    });
+  }
+
+  @override
+  void dispose() {
+    _skipFocus.dispose();
+    _retryFocus.dispose();
+    super.dispose();
+  }
+
+  void _finishToApp() {
+    if (_navigated) return;
+    _navigated = true;
+    widget.onDone();
+  }
+
+  String _formatStepText(String rawPhase) {
+    final lower = rawPhase.toLowerCase();
+    if (lower.contains('xmltv') || lower.contains('tv guide') || lower.contains('epg')) {
+      return 'Syncing TV Guide…';
+    }
+    if (lower.contains('categor')) {
+      return 'Syncing Categories…';
+    }
+    if (lower.contains('live')) {
+      return 'Syncing Live TV…';
+    }
+    if (lower.contains('movie')) {
+      return 'Syncing Movies…';
+    }
+    if (lower.contains('series')) {
+      return 'Syncing Series…';
+    }
+    if (lower.contains('connect')) {
+      return 'Connecting to playlist…';
+    }
+    if (rawPhase.trim().isEmpty || rawPhase == 'Idle') {
+      return _stepText;
+    }
+    return rawPhase;
+  }
+
+  Future<void> _runInitialSync() async {
+    if (!mounted) return;
+    setState(() {
+      _running = true;
+      _errorText = null;
+      _stepText = 'Syncing Categories…';
+    });
+
+    try {
+      final res = await FloxIptvDatabase.instance.syncConfiguredSources(
+        includeEpg: true,
+        force: true,
+        onlySourceIds: widget.onlySourceIds,
+        isInitialSetup: true,
+      );
+      if (!mounted || _navigated) return;
+
+      final hasContent =
+          res.liveCount > 0 || res.vodCount > 0 || res.seriesCount > 0;
+      if (hasContent || res.error == null || res.error!.isEmpty) {
+        _finishToApp();
+        return;
+      }
+
+      setState(() {
+        _running = false;
+        _errorText = res.error == 'Update cancelled'
+            ? 'Initial sync was cancelled.'
+            : res.error;
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _retryFocus.canRequestFocus) {
+          _retryFocus.requestFocus();
+        }
+      });
+    } catch (e) {
+      if (!mounted || _navigated) return;
+      setState(() {
+        _running = false;
+        _errorText = e.toString();
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final subtitle = (widget.playlistLabel != null &&
+            widget.playlistLabel!.trim().isNotEmpty)
+        ? widget.playlistLabel!.trim()
+        : 'Preparing your Live TV, Movies, Series, and TV Guide cache';
+
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _finishToApp();
+      },
+      child: Scaffold(
+        backgroundColor: _bgDark,
+        body: CallbackShortcuts(
+          bindings: {
+            const SingleActivator(LogicalKeyboardKey.escape): _finishToApp,
+            const SingleActivator(LogicalKeyboardKey.goBack): _finishToApp,
+          },
+          child: SafeArea(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 520),
+                child: Container(
+                  margin: const EdgeInsets.all(24),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 32,
+                    vertical: 30,
+                  ),
+                  decoration: BoxDecoration(
+                    color: _cardDark,
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(
+                      color: _accentCyan.withValues(alpha: 0.25),
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.45),
+                        blurRadius: 32,
+                      ),
+                    ],
+                  ),
+                  child: ValueListenableBuilder<IptvIngestionProgress>(
+                    valueListenable: FloxIptvIngestionStore.progressNotifier,
+                    builder: (context, progress, _) {
+                      final activeLabel = _running
+                          ? _formatStepText(progress.phaseLabel)
+                          : (_errorText != null
+                              ? 'Setup paused'
+                              : 'Ready to watch');
+                      final barValue = _running ? progress.fraction : 0.0;
+                      final countText = progress.processedCount > 0
+                          ? '${progress.processedCount} items indexed'
+                          : '';
+                      final elapsedText = progress.elapsedSeconds > 0
+                          ? '${progress.elapsedSeconds}s elapsed'
+                          : '';
+                      final meta = [
+                        if (countText.isNotEmpty) countText,
+                        if (elapsedText.isNotEmpty) elapsedText,
+                      ].join(' • ');
+
+                      return Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          const FloxBrandLogo(
+                            iconSize: 56,
+                            showWordmark: false,
+                          ),
+                          const SizedBox(height: 16),
+                          const Text(
+                            'Setting up OmiaTV',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 22,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 0.4,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            subtitle,
+                            textAlign: TextAlign.center,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: Colors.white.withValues(alpha: 0.65),
+                              fontSize: 13.5,
+                              height: 1.35,
+                            ),
+                          ),
+                          const SizedBox(height: 26),
+                          if (_running) ...[
+                            const SizedBox(
+                              width: 36,
+                              height: 36,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 3,
+                                color: _accentCyan,
+                              ),
+                            ),
+                            const SizedBox(height: 20),
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(6),
+                              child: LinearProgressIndicator(
+                                minHeight: 6,
+                                value: barValue,
+                                color: _accentCyan,
+                                backgroundColor:
+                                    Colors.white.withValues(alpha: 0.12),
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            Text(
+                              activeLabel,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 14.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            if (meta.isNotEmpty) ...[
+                              const SizedBox(height: 4),
+                              Text(
+                                meta,
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  color: Colors.white.withValues(alpha: 0.55),
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ],
+                          ] else if (_errorText != null) ...[
+                            Icon(
+                              Icons.error_outline_rounded,
+                              color: _accentPink,
+                              size: 38,
+                            ),
+                            const SizedBox(height: 12),
+                            Text(
+                              _errorText!,
+                              textAlign: TextAlign.center,
+                              maxLines: 3,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Color(0xFFFCA5A5),
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 26),
+                          Wrap(
+                            alignment: WrapAlignment.center,
+                            spacing: 12,
+                            runSpacing: 10,
+                            children: [
+                              if (!_running && _errorText != null)
+                                _SyncActionButton(
+                                  focusNode: _retryFocus,
+                                  label: 'Retry Sync',
+                                  icon: Icons.refresh_rounded,
+                                  accent: _accentCyan,
+                                  filled: true,
+                                  onPressed: () => unawaited(_runInitialSync()),
+                                ),
+                              _SyncActionButton(
+                                focusNode: _skipFocus,
+                                label: 'Skip / Go to App',
+                                icon: Icons.arrow_forward_rounded,
+                                accent: _accentCyan,
+                                filled: _running || _errorText == null,
+                                onPressed: _finishToApp,
+                              ),
+                            ],
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SyncActionButton extends StatefulWidget {
+  final FocusNode focusNode;
+  final String label;
+  final IconData icon;
+  final Color accent;
+  final bool filled;
+  final VoidCallback onPressed;
+
+  const _SyncActionButton({
+    required this.focusNode,
+    required this.label,
+    required this.icon,
+    required this.accent,
+    required this.filled,
+    required this.onPressed,
+  });
+
+  @override
+  State<_SyncActionButton> createState() => _SyncActionButtonState();
+}
+
+class _SyncActionButtonState extends State<_SyncActionButton> {
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final bg = _focused
+        ? widget.accent
+        : widget.filled
+            ? widget.accent.withValues(alpha: 0.16)
+            : Colors.white.withValues(alpha: 0.08);
+    final fg = _focused ? const Color(0xFF0B0E14) : Colors.white;
+    final borderColor = _focused
+        ? Colors.white
+        : widget.filled
+            ? widget.accent.withValues(alpha: 0.55)
+            : Colors.white.withValues(alpha: 0.22);
+
+    return Focus(
+      focusNode: widget.focusNode,
+      onFocusChange: (f) {
+        if (mounted) setState(() => _focused = f);
+      },
+      onKeyEvent: (_, event) {
+        if (event is KeyDownEvent && isTvSelectKey(event.logicalKey)) {
+          widget.onPressed();
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+      child: GestureDetector(
+        onTap: widget.onPressed,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 120),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 11),
+          decoration: BoxDecoration(
+            color: bg,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: borderColor,
+              width: _focused ? 2.2 : 1.1,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(widget.icon, size: 17, color: fg),
+              const SizedBox(width: 8),
+              Text(
+                widget.label,
+                style: TextStyle(
+                  color: fg,
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

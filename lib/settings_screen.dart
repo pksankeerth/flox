@@ -26,6 +26,7 @@ import 'sports_hub_screen.dart';
 import 'tv_focus.dart';
 import 'widgets/flox_poster_artwork.dart';
 import 'widgets/flox_search_bar.dart';
+import 'widgets/initial_sync_screen.dart';
 
 enum DefaultPlayerMode {
   floxBuiltIn,
@@ -72,6 +73,8 @@ class IptvPlaylistSource {
   int lastLatencyMs;
   String serverStatus;
   String lastError;
+  bool initialSyncCompleted;
+  String lastFullSyncAt;
 
   IptvPlaylistSource({
     required this.id,
@@ -94,6 +97,8 @@ class IptvPlaylistSource {
     this.lastLatencyMs = 0,
     this.serverStatus = 'Standby',
     this.lastError = '',
+    this.initialSyncCompleted = false,
+    this.lastFullSyncAt = '',
   });
 
   IptvPlaylistSource copyWith({
@@ -107,6 +112,8 @@ class IptvPlaylistSource {
     bool? isEnabled,
     String? expirationDate,
     String? scopeLabel,
+    bool? initialSyncCompleted,
+    String? lastFullSyncAt,
   }) {
     return IptvPlaylistSource(
       id: id,
@@ -129,6 +136,8 @@ class IptvPlaylistSource {
       lastLatencyMs: lastLatencyMs,
       serverStatus: serverStatus,
       lastError: lastError,
+      initialSyncCompleted: initialSyncCompleted ?? this.initialSyncCompleted,
+      lastFullSyncAt: lastFullSyncAt ?? this.lastFullSyncAt,
     );
   }
 
@@ -206,6 +215,8 @@ class IptvPlaylistSource {
         'lastLatencyMs': lastLatencyMs,
         'serverStatus': serverStatus,
         'lastError': lastError,
+        'initialSyncCompleted': initialSyncCompleted,
+        'lastFullSyncAt': lastFullSyncAt,
       };
 
   factory IptvPlaylistSource.fromJson(Map<String, dynamic> m) {
@@ -214,6 +225,17 @@ class IptvPlaylistSource {
       (e) => e.name == typeName,
       orElse: () => IptvSourceLoginType.fromUrl,
     );
+    final rawLastUpdatedAt = (m['lastUpdatedAt'] ?? '').toString();
+    final parsedMovieCount = (m['movieCount'] as num?)?.toInt() ?? 0;
+    final parsedSeriesCount = (m['seriesCount'] as num?)?.toInt() ?? 0;
+    final parsedTvCount = (m['tvCount'] as num?)?.toInt() ?? 0;
+    final rawLastFullSyncAt = (m['lastFullSyncAt'] ?? '').toString();
+    final inferredCompleted = m.containsKey('initialSyncCompleted')
+        ? m['initialSyncCompleted'] == true
+        : (rawLastUpdatedAt.trim().isNotEmpty ||
+            parsedTvCount > 0 ||
+            parsedMovieCount > 0 ||
+            parsedSeriesCount > 0);
     return IptvPlaylistSource(
       id: (m['id'] ?? '').toString(),
       loginType: parsedType,
@@ -227,14 +249,17 @@ class IptvPlaylistSource {
       isEnabled: m['isEnabled'] != false,
       expirationDate: (m['expirationDate'] ?? 'N/A').toString(),
       scopeLabel: (m['scopeLabel'] ?? 'TV | VOD favorites').toString(),
-      lastUpdatedAt: (m['lastUpdatedAt'] ?? '').toString(),
-      movieCount: (m['movieCount'] as num?)?.toInt() ?? 0,
-      seriesCount: (m['seriesCount'] as num?)?.toInt() ?? 0,
-      tvCount: (m['tvCount'] as num?)?.toInt() ?? 0,
+      lastUpdatedAt: rawLastUpdatedAt,
+      movieCount: parsedMovieCount,
+      seriesCount: parsedSeriesCount,
+      tvCount: parsedTvCount,
       programCount: (m['programCount'] as num?)?.toInt() ?? 0,
       lastLatencyMs: (m['lastLatencyMs'] as int?) ?? 0,
       serverStatus: (m['serverStatus'] ?? 'Standby').toString(),
       lastError: (m['lastError'] ?? '').toString(),
+      initialSyncCompleted: inferredCompleted,
+      lastFullSyncAt:
+          rawLastFullSyncAt.trim().isNotEmpty ? rawLastFullSyncAt : rawLastUpdatedAt,
     );
   }
 }
@@ -1529,9 +1554,11 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
                           : (Uri.tryParse(cleanUrl)?.host.isNotEmpty == true
                               ? Uri.parse(cleanUrl).host
                               : 'TV Playlist');
+                      final newPlaylistId =
+                          'tv_pl_${DateTime.now().millisecondsSinceEpoch}';
                       FloxSettingsStore.iptvSources.add(
                         IptvPlaylistSource(
-                          id: 'tv_pl_${DateTime.now().millisecondsSinceEpoch}',
+                          id: newPlaylistId,
                           loginType: selectedType,
                           name: name,
                           serverOrUrl: cleanUrl,
@@ -1544,18 +1571,33 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
                           macAddress: macCtrl.text.trim(),
                           customHeader: headerCtrl.text.trim(),
                           epgUrl: epgCtrl.text.trim(),
+                          initialSyncCompleted: false,
+                          lastFullSyncAt: '',
                         ),
                       );
                       FloxSettingsStore.syncIptvConnectionSummary();
                       FloxIptvIngestionService.resetSyncCooldown();
                       await FloxProfileStorage.saveConnections();
                       FloxSettingsStore.notifySyncChanged();
-                      unawaited(
-                        FloxIptvDatabase.instance.syncConfiguredSources(),
-                      );
                       if (!ctx.mounted) return;
                       Navigator.pop(ctx);
+                      if (!mounted) return;
                       setState(() {});
+                      unawaited(
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (syncCtx) => FloxInitialSyncScreen(
+                              onlySourceIds: [newPlaylistId],
+                              playlistLabel: 'Syncing "$name"',
+                              onDone: () {
+                                if (Navigator.of(syncCtx).canPop()) {
+                                  Navigator.of(syncCtx).pop();
+                                }
+                              },
+                            ),
+                          ),
+                        ),
+                      );
                       ScaffoldMessenger.of(context)
                         ..hideCurrentSnackBar()
                         ..showSnackBar(
@@ -5939,7 +5981,8 @@ class _FloxIptvPlaylistsScreenState extends State<FloxIptvPlaylistsScreen> {
 
     await FloxProfileStorage.saveConnections();
     FloxSettingsStore.notifySyncChanged();
-    if (sanitized.warning != null && mounted) {
+    if (!mounted) return;
+    if (sanitized.warning != null) {
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(
@@ -5949,7 +5992,21 @@ class _FloxIptvPlaylistsScreenState extends State<FloxIptvPlaylistsScreen> {
           ),
         );
     }
-    unawaited(FloxIptvDatabase.instance.syncConfiguredSources());
+    unawaited(
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (syncCtx) => FloxInitialSyncScreen(
+            onlySourceIds: [newSource.id],
+            playlistLabel: 'Syncing "${newSource.name}"',
+            onDone: () {
+              if (Navigator.of(syncCtx).canPop()) {
+                Navigator.of(syncCtx).pop();
+              }
+            },
+          ),
+        ),
+      ),
+    );
   }
 
   Future<void> _removePlaylistSource(IptvPlaylistSource src) async {
