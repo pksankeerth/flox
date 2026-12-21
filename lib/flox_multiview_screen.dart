@@ -11,6 +11,7 @@ import 'flox_platform_io.dart' as flox_io;
 import 'iptv_ingestion.dart';
 import 'iptv_service.dart';
 import 'player_screen.dart';
+import 'services/flox_nav_shell.dart';
 import 'tv_focus.dart';
 
 /// Shared 2-Screen Multiview experience for FLOX LIVE and SportsHub.
@@ -783,8 +784,9 @@ class _FloxMultiviewScreenState extends State<FloxMultiviewScreen> {
       ),
       child: Row(
         children: [
-          FloxTvFocusable(
+          FloxCompactBackButton(
             focusNode: _topLeftBackFocus,
+            tooltip: 'Back',
             onKeyEvent: (_, event) {
               if (event is! KeyDownEvent) return KeyEventResult.ignored;
               if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
@@ -797,26 +799,7 @@ class _FloxMultiviewScreenState extends State<FloxMultiviewScreen> {
               }
               return KeyEventResult.ignored;
             },
-            onTap: () => unawaited(_handleBackExit()),
-            borderRadius: BorderRadius.circular(10),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            idleFillColor: Colors.white.withValues(alpha: 0.08),
-            focusBorderColor: _accentCyan,
-            child: const Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.arrow_back_rounded, color: Colors.white, size: 18),
-                SizedBox(width: 6),
-                Text(
-                  'Back',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w800,
-                    fontSize: 13,
-                  ),
-                ),
-              ],
-            ),
+            onPressed: () => unawaited(_handleBackExit()),
           ),
           const SizedBox(width: 12),
           const Icon(Icons.view_column_rounded, color: _accentCyan, size: 20),

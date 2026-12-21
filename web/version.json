@@ -1,11 +1,11 @@
 {
   "app_name": "OmiaTV",
-  "version": "1.6.9",
-  "build_number": "116",
-  "buildNumber": 116,
+  "version": "1.6.10",
+  "build_number": "117",
+  "buildNumber": 117,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.9+116/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.6.9+116/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.9+116/app-release.apk",
-  "notes": "v1.6.9+116: Wave 33.1: Always show post-profile Sync Gate screen for new/no-playlist (Configure Playlist / Continue to App), up-to-date cached (~1.1s), and initial/expired sync cases; fixed unused iptv_service.dart import warning."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.10+117/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.6.10+117/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.10+117/app-release.apk",
+  "notes": "v1.6.10+117: Wave 34: Fixed floating Syncing toast (opaque background, ETA/step counter, Stop button, auto-dismiss), standardized compact top-left Back arrow across all IPTV screens, fixed IPTV Playlists D-pad freeze, and added dedicated Catch-up screen with tv_archive support."
 }

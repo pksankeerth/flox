@@ -855,6 +855,55 @@ class FloxMenuHeaderButton extends StatelessWidget {
   }
 }
 
+/// Standardized compact (`38x38`) top-left `<-` arrow button for all IPTV
+/// top-level screens (opens main navigation rail) and sub-screens (pops cleanly).
+/// Supports both D-pad focus (high-contrast cyan ring) and touch/mouse click.
+class FloxCompactBackButton extends StatelessWidget {
+  final FocusNode? focusNode;
+  final VoidCallback onPressed;
+  final KeyEventResult Function(FocusNode node, KeyEvent event)? onKeyEvent;
+  final bool autofocus;
+  final String tooltip;
+
+  const FloxCompactBackButton({
+    super.key,
+    this.focusNode,
+    required this.onPressed,
+    this.onKeyEvent,
+    this.autofocus = false,
+    this.tooltip = 'Back',
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: FloxTvFocusable(
+        focusNode: focusNode,
+        autofocus: autofocus,
+        onKeyEvent: onKeyEvent,
+        borderRadius: BorderRadius.circular(10),
+        idleFillColor: const Color(0xFF141B29),
+        focusFillColor: kFloxTvFocusFill,
+        idleBorderColor: Colors.white.withValues(alpha: 0.16),
+        focusBorderColor: kFloxTvAccent,
+        onTap: onPressed,
+        child: const SizedBox(
+          width: 38,
+          height: 38,
+          child: Center(
+            child: Icon(
+              Icons.arrow_back_rounded,
+              color: Colors.white,
+              size: 19,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// Opaque top-left Back button for sub-screens.
 class FloxBackHeaderButton extends StatelessWidget {
   final FocusNode? focusNode;

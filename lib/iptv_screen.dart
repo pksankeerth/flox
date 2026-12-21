@@ -13,6 +13,7 @@ import 'settings_screen.dart';
 import 'settings_theme_store.dart';
 import 'tv_focus.dart';
 import 'vod_screen.dart';
+import 'widgets/flox_catchup_screen.dart';
 import 'widgets/flox_channel_action_row.dart';
 import 'widgets/flox_filter_box_dialog.dart';
 import 'widgets/flox_iptv_app_rail.dart';
@@ -868,7 +869,16 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
                         ),
                       );
                     },
-                    onCatchUp: () => _closeAppRail(restoreFocus: true),
+                    onCatchUp: () {
+                      _closeAppRail(restoreFocus: false);
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => FloxCatchUpScreen(
+                            providerName: _selectedProvider,
+                          ),
+                        ),
+                      );
+                    },
                     onRecordings: () => _closeAppRail(restoreFocus: true),
                     onSettings: () {
                       _closeAppRail(restoreFocus: false);
@@ -1043,19 +1053,15 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
           // Header strip: Brand + Active Category Count + FloxSearchBar + Sync + Clock
           Row(
             children: [
-              // Clear outer FloxHomeScreen Menu pill when embedded; show Menu only in standalone mode
+              // Compact standardized top-left `<-` button opens main OmiaTV rail
               if (widget.onBackToChannels != null)
-                const SizedBox(width: 124)
-              else ...[
-                _LiveChipPill(
-                  focusNode: _menuButtonFocus,
-                  icon: Icons.menu,
-                  label: 'Menu',
-                  selected: _appRailOpen,
-                  onPressed: _openAppRail,
-                ),
-                const SizedBox(width: 10),
-              ],
+                const SizedBox(width: 118),
+              FloxCompactBackButton(
+                focusNode: _menuButtonFocus,
+                tooltip: 'Open navigation rail',
+                onPressed: _openAppRail,
+              ),
+              const SizedBox(width: 10),
               Text(
                 'OmiaTV LIVE',
                 style: TextStyle(

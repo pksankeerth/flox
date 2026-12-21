@@ -1994,104 +1994,133 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
               right: 28,
               bottom: 22,
               child: SafeArea(
-                child: ExcludeFocus(
-                  child: IgnorePointer(
-                    child: ValueListenableBuilder<IptvIngestionProgress>(
-                      valueListenable: FloxIptvIngestionStore.progressNotifier,
-                      builder: (_, progress, _) {
-                        if (!progress.isUpdating ||
-                            activeMenu.label == 'IPTV') {
-                          return const SizedBox.shrink();
-                        }
-                        final eta = progress.etaSeconds;
-                        return Container(
-                          constraints: const BoxConstraints(maxWidth: 310),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 10,
+                child: ValueListenableBuilder<IptvIngestionProgress>(
+                  valueListenable: FloxIptvIngestionStore.progressNotifier,
+                  builder: (_, progress, _) {
+                    final showToast = progress.isUpdating &&
+                        !progress.isSilentBackground &&
+                        !FloxIptvIngestionStore.stopRequested &&
+                        activeMenu.label != 'IPTV';
+                    if (!showToast) {
+                      return const SizedBox.shrink();
+                    }
+                    final etaText = progress.etaLabel;
+                    final titleText = progress.currentSourceName.isNotEmpty
+                        ? 'Syncing ${progress.currentSourceName}'
+                        : (progress.phaseLabel.isNotEmpty &&
+                                progress.phaseLabel != 'Idle'
+                            ? progress.phaseLabel
+                            : 'Syncing playlist…');
+                    return Material(
+                      color: Colors.transparent,
+                      child: Container(
+                        constraints: const BoxConstraints(
+                          minWidth: 280,
+                          maxWidth: 370,
+                        ),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 11,
+                        ),
+                        decoration: BoxDecoration(
+                          // Solid opaque surface so Settings rows never bleed through.
+                          color: const Color(0xFF0E1420),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: _tvAccent.withValues(alpha: 0.6),
+                            width: 1.2,
                           ),
-                          decoration: BoxDecoration(
-                            color: const Color(0xE8111622),
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(
-                              color: _tvAccent.withValues(alpha: 0.45),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.72),
+                              blurRadius: 22,
+                              offset: const Offset(0, 6),
                             ),
-                            boxShadow: [
-                              BoxShadow(
-                                color: Colors.black.withValues(alpha: 0.45),
-                                blurRadius: 16,
-                              ),
-                            ],
-                          ),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  const SizedBox(
-                                    width: 13,
-                                    height: 13,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2.0,
-                                      color: _tvAccent,
+                          ],
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                const SizedBox(
+                                  width: 14,
+                                  height: 14,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2.0,
+                                    color: _tvAccent,
+                                  ),
+                                ),
+                                const SizedBox(width: 9),
+                                Expanded(
+                                  child: Text(
+                                    titleText,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: FloxTypography.subtitleSize,
+                                      fontWeight: FontWeight.w800,
                                     ),
                                   ),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      progress.currentSourceName.isNotEmpty
-                                          ? 'Syncing ${progress.currentSourceName}'
-                                          : progress.phaseLabel,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontSize: FloxTypography.subtitleSize,
-                                        fontWeight: FontWeight.w800,
-                                      ),
+                                ),
+                                const SizedBox(width: 10),
+                                FloxTvFocusable(
+                                  borderRadius: BorderRadius.circular(8),
+                                  idleFillColor: const Color(0xFF7F1D1D),
+                                  focusFillColor: const Color(0xFFEF4444),
+                                  idleBorderColor: const Color(0xFFF87171)
+                                      .withValues(alpha: 0.65),
+                                  focusBorderColor: Colors.white,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 5,
+                                  ),
+                                  onTap: () {
+                                    FloxIptvIngestionStore.requestStopUpdate();
+                                    FloxIptvDatabase.instance
+                                        .cancelActiveSync();
+                                  },
+                                  child: const Text(
+                                    'Stop',
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontSize: FloxTypography.badgeSize,
+                                      fontWeight: FontWeight.w800,
                                     ),
                                   ),
-                                  if (eta != null && eta > 0) ...[
-                                    const SizedBox(width: 8),
-                                    Text(
-                                      '~${eta}s remaining',
-                                      style: const TextStyle(
-                                        color: _tvAccent,
-                                        fontSize: FloxTypography.badgeSize,
-                                        fontWeight: FontWeight.w800,
-                                      ),
-                                    ),
-                                  ],
-                                ],
-                              ),
-                              const SizedBox(height: 6),
-                              ClipRRect(
-                                borderRadius: BorderRadius.circular(4),
-                                child: LinearProgressIndicator(
-                                  value: progress.fraction,
-                                  minHeight: 4,
-                                  backgroundColor: Colors.white12,
-                                  color: _tvAccent,
                                 ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(4),
+                              child: LinearProgressIndicator(
+                                value: progress.fraction,
+                                minHeight: 4,
+                                backgroundColor: Colors.white12,
+                                color: _tvAccent,
                               ),
-                              const SizedBox(height: 4),
-                              Text(
-                                progress.phaseLabel,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: Colors.white.withValues(alpha: 0.65),
-                                  fontSize: FloxTypography.badgeSize,
-                                ),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              etaText.isNotEmpty
+                                  ? '${progress.phaseLabel} • $etaText'
+                                  : progress.phaseLabel,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Color(0xFFCBD5E1),
+                                fontSize: FloxTypography.badgeSize,
+                                fontWeight: FontWeight.w600,
                               ),
-                            ],
-                          ),
-                        );
-                      },
-                    ),
-                  ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
                 ),
               ),
             ),

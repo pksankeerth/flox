@@ -460,6 +460,12 @@ List<Map<String, Object?>> _parseXtreamLiveSqlRowsIsolate(Map<String, Object> ar
       'sort_index': startOrder + i,
       'region_tag': cls.regionTag,
       'sports_tags': cls.sportsTags,
+      'tv_archive':
+          (int.tryParse((item['tv_archive'] ?? '0').toString()) ?? 0) > 0
+              ? 1
+              : 0,
+      'tv_archive_duration':
+          int.tryParse((item['tv_archive_duration'] ?? '0').toString()) ?? 0,
     });
   }
   return rows;
@@ -723,6 +729,8 @@ List<Map<String, Object?>> _parseM3uLiveSqlRowsIsolate(Map<String, Object> args)
       'sort_index': startOrder + i,
       'region_tag': cls.regionTag,
       'sports_tags': cls.sportsTags,
+      'tv_archive': 0,
+      'tv_archive_duration': 0,
     });
   }
   return rows;
@@ -844,7 +852,7 @@ class FloxIptvDatabase {
   static final FloxIptvDatabase instance = FloxIptvDatabase._();
 
   static const String _dbName = 'flox_iptv.db';
-  static const int _dbVersion = 3;
+  static const int _dbVersion = 4;
   static const int _batchChunkSize = 2000;
   static const int _vodHarvestChunkSize = 400;
   static const String _vodHarvestCacheKey = 'flox_vod_harvest_cache_v1';
@@ -1140,7 +1148,9 @@ class FloxIptvDatabase {
             is_restricted INTEGER NOT NULL DEFAULT 0,
             sort_index INTEGER NOT NULL DEFAULT 0,
             region_tag TEXT NOT NULL DEFAULT 'GLOBAL',
-            sports_tags TEXT NOT NULL DEFAULT ''
+            sports_tags TEXT NOT NULL DEFAULT '',
+            tv_archive INTEGER NOT NULL DEFAULT 0,
+            tv_archive_duration INTEGER NOT NULL DEFAULT 0
           )
         ''');
         await db.execute(
@@ -1290,6 +1300,9 @@ class FloxIptvDatabase {
         if (oldVersion < 3) {
           await _upgradeToV3(db);
         }
+        if (oldVersion < 4) {
+          await _upgradeToV4(db);
+        }
       },
     );
   }
@@ -1300,6 +1313,18 @@ class FloxIptvDatabase {
       "ALTER TABLE vod_movies ADD COLUMN media_class TEXT NOT NULL DEFAULT 'Movies'",
       "ALTER TABLE vod_series ADD COLUMN tmdb_id TEXT NOT NULL DEFAULT ''",
       "ALTER TABLE vod_series ADD COLUMN media_class TEXT NOT NULL DEFAULT 'Series'",
+    ];
+    for (final sql in alters) {
+      try {
+        await db.execute(sql);
+      } catch (_) {}
+    }
+  }
+
+  Future<void> _upgradeToV4(DatabaseExecutor db) async {
+    const alters = <String>[
+      'ALTER TABLE live_channels ADD COLUMN tv_archive INTEGER NOT NULL DEFAULT 0',
+      'ALTER TABLE live_channels ADD COLUMN tv_archive_duration INTEGER NOT NULL DEFAULT 0',
     ];
     for (final sql in alters) {
       try {
@@ -1740,25 +1765,42 @@ class FloxIptvDatabase {
     Timer? elapsedTimer;
     String currentPhase = 'Connecting to playlists…';
     int currentProcessed = 0;
+    int currentStepIndex = 0;
+    const int totalSyncSteps = 5;
+    double? currentFraction;
+
+    int? computeEtaSeconds(double? frac, int elapsed) {
+      if (frac == null || frac < 0.08 || frac >= 0.99 || elapsed < 2) {
+        return null;
+      }
+      return (elapsed * (1.0 - frac) / frac).round().clamp(1, 300);
+    }
 
     void emitProgress({
       required String phase,
       int? processed,
       String sourceName = '',
       double? fraction,
+      int? stepIndex,
     }) {
       currentPhase = phase;
       if (processed != null) currentProcessed = processed;
+      if (fraction != null) currentFraction = fraction;
+      if (stepIndex != null) currentStepIndex = stepIndex;
       if (cancelToken.isCancelled || FloxIptvIngestionStore.stopRequested) return;
       if (!showForegroundProgress) return;
+      final elapsed = sw.elapsed.inSeconds;
       FloxIptvIngestionStore.progressNotifier.value = IptvIngestionProgress(
         isUpdating: true,
         phaseLabel: currentPhase,
         processedCount: currentProcessed,
         currentSourceName: sourceName,
-        fraction: fraction,
-        elapsedSeconds: sw.elapsed.inSeconds,
+        fraction: currentFraction,
+        etaSeconds: computeEtaSeconds(currentFraction, elapsed),
+        elapsedSeconds: elapsed,
         isSilentBackground: false,
+        stepIndex: currentStepIndex,
+        totalSteps: totalSyncSteps,
       );
     }
 
@@ -1767,20 +1809,24 @@ class FloxIptvDatabase {
         if (cancelToken.isCancelled || FloxIptvIngestionStore.stopRequested) return;
         final cur = FloxIptvIngestionStore.progressNotifier.value;
         if (!cur.isUpdating) return;
+        final elapsed = sw.elapsed.inSeconds;
         FloxIptvIngestionStore.progressNotifier.value = IptvIngestionProgress(
           isUpdating: true,
           phaseLabel: currentPhase,
           processedCount: currentProcessed,
           currentSourceName: cur.currentSourceName,
-          fraction: cur.fraction,
-          elapsedSeconds: sw.elapsed.inSeconds,
+          fraction: currentFraction,
+          etaSeconds: computeEtaSeconds(currentFraction, elapsed),
+          elapsedSeconds: elapsed,
           isSilentBackground: false,
+          stepIndex: currentStepIndex,
+          totalSteps: totalSyncSteps,
         );
       });
     }
 
     syncStatus.value = 'Connecting to playlists…';
-    emitProgress(phase: 'Syncing Categories…', fraction: 0.05);
+    emitProgress(phase: 'Syncing Categories…', fraction: 0.05, stepIndex: 1);
 
     int liveTotal = 0;
     int vodTotal = 0;
@@ -1937,6 +1983,7 @@ class FloxIptvDatabase {
             phase: 'Fetching Live TV channels (${xt.src.name})...',
             sourceName: xt.src.name,
             fraction: 0.15,
+            stepIndex: 2,
           );
           final liveCatMap = await _fetchXtreamCatMap(
             '${xt.base}/player_api.php?username=${xt.encUser}&password=${xt.encPass}&action=get_live_categories',
@@ -1986,6 +2033,7 @@ class FloxIptvDatabase {
               processed: liveTotal + vodTotal + seriesTotal,
               sourceName: xt.src.name,
               fraction: 0.35,
+              stepIndex: 2,
             );
             revision.value++;
           } else {
@@ -2080,6 +2128,7 @@ class FloxIptvDatabase {
               processed: liveTotal + vodTotal + seriesTotal,
               sourceName: xt.src.name,
               fraction: 0.55,
+              stepIndex: 3,
             );
             final vodCatMap = await _fetchXtreamCatMap(
               '${xt.base}/player_api.php?username=${xt.encUser}&password=${xt.encPass}&action=get_vod_categories',
@@ -2123,6 +2172,7 @@ class FloxIptvDatabase {
                 processed: liveTotal + vodTotal + seriesTotal,
                 sourceName: xt.src.name,
                 fraction: 0.7,
+                stepIndex: 3,
               );
             } else {
               errors.add('${xt.src.name} Movies ${FloxIptvIngestionService.describeHttpError(res)}');
@@ -2146,6 +2196,7 @@ class FloxIptvDatabase {
               processed: liveTotal + vodTotal + seriesTotal,
               sourceName: xt.src.name,
               fraction: 0.8,
+              stepIndex: 4,
             );
             final seriesCatMap = await _fetchXtreamCatMap(
               '${xt.base}/player_api.php?username=${xt.encUser}&password=${xt.encPass}&action=get_series_categories',
@@ -2187,6 +2238,7 @@ class FloxIptvDatabase {
                 processed: liveTotal + vodTotal + seriesTotal,
                 sourceName: xt.src.name,
                 fraction: 0.88,
+                stepIndex: 4,
               );
             } else {
               errors.add('${xt.src.name} Series ${FloxIptvIngestionService.describeHttpError(res)}');
@@ -2226,6 +2278,7 @@ class FloxIptvDatabase {
               phase: 'Syncing TV Guide…',
               processed: liveTotal + vodTotal + seriesTotal,
               fraction: 0.94,
+              stepIndex: 5,
             );
             final res = await FloxIptvIngestionService.resilientGet(
               feed.url,
@@ -2900,6 +2953,87 @@ class FloxIptvDatabase {
       xtreamStreamId: (r['xtream_stream_id'] ?? '').toString(),
       customHeader: (r['custom_header'] ?? '').toString(),
     );
+  }
+
+  /// Queries only `tv_archive`-enabled Live TV channels for the Catch-up screen.
+  Future<({List<({IptvChannelEntry channel, int archiveDays})> items, int total})>
+      queryCatchupChannels({
+    String providerName = 'All',
+    String search = '',
+    int limit = 250,
+  }) async {
+    final db = await _getDb();
+    if (db == null) {
+      return (
+        items: const <({IptvChannelEntry channel, int archiveDays})>[],
+        total: 0,
+      );
+    }
+    final whereParts = <String>['tv_archive > 0'];
+    final args = <Object>[];
+    final normProvider = providerName.trim();
+    if (normProvider.isNotEmpty && normProvider != 'All') {
+      whereParts.add('source_name = ?');
+      args.add(normProvider);
+    }
+    final normSearch = search.trim().toLowerCase();
+    if (normSearch.isNotEmpty) {
+      whereParts.add('(name_lower LIKE ? OR group_lower LIKE ?)');
+      args.add('%$normSearch%');
+      args.add('%$normSearch%');
+    }
+    final whereSql = 'WHERE ${whereParts.join(' AND ')}';
+    try {
+      final total = Sqflite.firstIntValue(
+            await db.rawQuery(
+              'SELECT COUNT(*) FROM live_channels $whereSql',
+              args,
+            ),
+          ) ??
+          0;
+      if (total == 0) {
+        return (
+          items: const <({IptvChannelEntry channel, int archiveDays})>[],
+          total: 0,
+        );
+      }
+      final rows = await db.rawQuery(
+        'SELECT * FROM live_channels $whereSql ORDER BY sort_index ASC LIMIT ?',
+        [...args, limit],
+      );
+      final items = [
+        for (final r in rows)
+          (
+            channel: IptvChannelEntry(
+              id: (r['id'] ?? '').toString(),
+              number: (r['num'] ?? 1).toString(),
+              name: (r['name'] ?? '').toString(),
+              group: (r['group_name'] ?? 'Live TV').toString(),
+              sourceName: (r['source_name'] ?? 'OmiaTV').toString(),
+              mediaKind: 'live',
+              maturity: ((r['is_restricted'] as num?)?.toInt() ?? 0) == 1
+                  ? 'TV-MA'
+                  : 'LIVE',
+              streamUrl: (r['stream_url'] ?? '').toString(),
+              backdropUrl: (r['logo'] ?? '').toString(),
+              isLive: true,
+              isRestricted: ((r['is_restricted'] as num?)?.toInt() ?? 0) == 1,
+              xtreamBaseUrl: (r['xtream_base_url'] ?? '').toString(),
+              xtreamUsername: (r['xtream_user'] ?? '').toString(),
+              xtreamPassword: (r['xtream_pass'] ?? '').toString(),
+              xtreamStreamId: (r['xtream_stream_id'] ?? '').toString(),
+              customHeader: (r['custom_header'] ?? '').toString(),
+            ),
+            archiveDays: (r['tv_archive_duration'] as num?)?.toInt() ?? 0,
+          ),
+      ];
+      return (items: items, total: total);
+    } catch (_) {
+      return (
+        items: const <({IptvChannelEntry channel, int archiveDays})>[],
+        total: 0,
+      );
+    }
   }
 
   /// Queries full EPG schedule for a single channel (used by Schedule-beside-list).

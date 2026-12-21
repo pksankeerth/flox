@@ -19,6 +19,8 @@ class IptvIngestionProgress {
   final int? etaSeconds;
   final int elapsedSeconds;
   final bool isSilentBackground;
+  final int stepIndex;
+  final int totalSteps;
 
   const IptvIngestionProgress({
     this.isUpdating = false,
@@ -29,14 +31,28 @@ class IptvIngestionProgress {
     this.etaSeconds,
     this.elapsedSeconds = 0,
     this.isSilentBackground = false,
+    this.stepIndex = 0,
+    this.totalSteps = 0,
   });
 
   String get etaLabel {
     if (!isUpdating) return '';
     final parts = <String>[];
-    if (elapsedSeconds > 0) parts.add('${elapsedSeconds}s elapsed');
-    if (processedCount > 0) parts.add('Live: $processedCount items');
-    return parts.isEmpty ? 'Syncing...' : parts.join(' • ');
+    if (stepIndex > 0 && totalSteps > 0) {
+      parts.add('Step $stepIndex/$totalSteps');
+    }
+    if (elapsedSeconds > 0) {
+      parts.add('${elapsedSeconds}s elapsed');
+    }
+    if (etaSeconds != null && etaSeconds! > 0) {
+      parts.add('~${etaSeconds}s left');
+    }
+    if (fraction != null && fraction! > 0 && fraction! <= 1.0) {
+      parts.add('${(fraction! * 100).round()}%');
+    } else if (processedCount > 0) {
+      parts.add('$processedCount items');
+    }
+    return parts.isEmpty ? 'Syncing…' : parts.join(' • ');
   }
 }
 

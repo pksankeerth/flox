@@ -398,10 +398,13 @@ class FloxTvDialogTextField extends StatelessWidget {
         final key = event.logicalKey;
         if (isTvBackKey(key)) {
           final kbOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
-          if (kbOpen || focusNode.hasFocus) {
-            _dismissAndMove(context, prevFocusNode ?? nextFocusNode);
+          if (kbOpen) {
+            focusNode.unfocus();
+            SystemChannels.textInput.invokeMethod<void>('TextInput.hide');
             return KeyEventResult.handled;
           }
+          // Let screen-level Back / PopScope handle navigation cleanly instead
+          // of bouncing focus back into another text field.
           return KeyEventResult.ignored;
         }
         if (maxLines == 1 && key == LogicalKeyboardKey.arrowDown) {

@@ -13,6 +13,16 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.6.10',
+      title: 'Wave 34: Sync Toast ETA/Stop/Opacity, Compact Back Arrow, Playlists D-Pad Fix & Catch-up',
+      changes: [
+        'Fixed floating Syncing toast with solid opaque surface (no Settings text bleed-through), live step counter/elapsed/ETA/percentage, D-pad-focusable Stop button, and clean auto-dismiss on finish, error, or cancel',
+        'Added standardized compact 38x38 top-left Back arrow button across Live TV, Movies, Series, Catch-up, IPTV Playlists, Multi-view, and Details screens',
+        'Fixed D-pad freeze on IPTV Playlists screen by fixing the Back-key focus loop inside text fields, adding initial autofocus on mount, wrapping sections in FocusTraversalGroups, adding PopScope, and fixing prev/next focus chains',
+        'Added tv_archive schema support (DB v4), queryCatchupChannels(), and dedicated Catch-up screen wired from the main navigation rail with a clear empty state when no archive channels exist',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.6.9',
       title: 'Wave 33.1: Always-Shown Post-Profile Sync Gate (New, Up-to-Date & Stale)',
       changes: [

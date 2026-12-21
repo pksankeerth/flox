@@ -4629,7 +4629,8 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                   ),
                   child: Row(
                     children: [
-                      FloxBackHeaderButton(
+                      FloxCompactBackButton(
+                        tooltip: 'Back',
                         onPressed: () => Navigator.of(context).pop(),
                       ),
                       const SizedBox(width: 8),

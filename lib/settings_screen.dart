@@ -5817,14 +5817,21 @@ class _FloxIptvPlaylistsScreenState extends State<FloxIptvPlaylistsScreen> {
   final TextEditingController _headerCtrl = TextEditingController();
   final TextEditingController _epgCtrl = TextEditingController();
 
-  final FocusNode _nameFocus = FocusNode();
-  final FocusNode _urlFocus = FocusNode();
-  final FocusNode _userFocus = FocusNode();
-  final FocusNode _passFocus = FocusNode();
-  final FocusNode _macFocus = FocusNode();
-  final FocusNode _headerFocus = FocusNode();
-  final FocusNode _epgFocus = FocusNode();
-  final FocusNode _addPlaylistBtnFocus = FocusNode();
+  final FocusNode _backBtnFocus = FocusNode(debugLabel: 'iptv_playlists_back');
+  final FocusNode _qrImportFocus = FocusNode(debugLabel: 'iptv_playlists_qr');
+  final List<FocusNode> _modeFocusNodes = List<FocusNode>.generate(
+    5,
+    (i) => FocusNode(debugLabel: 'iptv_playlists_mode_$i'),
+  );
+  final FocusNode _nameFocus = FocusNode(debugLabel: 'iptv_playlists_name');
+  final FocusNode _urlFocus = FocusNode(debugLabel: 'iptv_playlists_url');
+  final FocusNode _userFocus = FocusNode(debugLabel: 'iptv_playlists_user');
+  final FocusNode _passFocus = FocusNode(debugLabel: 'iptv_playlists_pass');
+  final FocusNode _macFocus = FocusNode(debugLabel: 'iptv_playlists_mac');
+  final FocusNode _headerFocus = FocusNode(debugLabel: 'iptv_playlists_header');
+  final FocusNode _epgFocus = FocusNode(debugLabel: 'iptv_playlists_epg');
+  final FocusNode _addPlaylistBtnFocus =
+      FocusNode(debugLabel: 'iptv_playlists_add');
 
   @override
   void initState() {
@@ -5839,6 +5846,11 @@ class _FloxIptvPlaylistsScreenState extends State<FloxIptvPlaylistsScreen> {
       _userCtrl.text = iptvConn.username.trim();
       _passCtrl.text = iptvConn.password.trim();
     }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _backBtnFocus.canRequestFocus) {
+        _backBtnFocus.requestFocus();
+      }
+    });
   }
 
   void _onIptvStoreChanged() {
@@ -5857,6 +5869,11 @@ class _FloxIptvPlaylistsScreenState extends State<FloxIptvPlaylistsScreen> {
     _macCtrl.dispose();
     _headerCtrl.dispose();
     _epgCtrl.dispose();
+    _backBtnFocus.dispose();
+    _qrImportFocus.dispose();
+    for (final node in _modeFocusNodes) {
+      node.dispose();
+    }
     _nameFocus.dispose();
     _urlFocus.dispose();
     _userFocus.dispose();
@@ -6126,107 +6143,133 @@ class _FloxIptvPlaylistsScreenState extends State<FloxIptvPlaylistsScreen> {
     final dispSeries = FloxIptvIngestionStore.effectiveSeriesCount;
     final dispProg = FloxIptvIngestionStore.effectiveProgramCount;
 
-    return Focus(
-      canRequestFocus: false,
-      onKeyEvent: (_, event) {
-        if (event is KeyDownEvent && isTvBackKey(event.logicalKey)) {
-          if (FloxTvBackCoordinator.tryDismissActiveTextInput(context)) {
-            return KeyEventResult.handled;
+    return PopScope(
+      canPop: true,
+      child: Focus(
+        canRequestFocus: false,
+        onKeyEvent: (_, event) {
+          if (event is KeyDownEvent && isTvBackKey(event.logicalKey)) {
+            if (FloxTvBackCoordinator.tryDismissActiveTextInput(context)) {
+              return KeyEventResult.handled;
+            }
+            if (Navigator.of(context).canPop()) {
+              Navigator.of(context).pop();
+              return KeyEventResult.handled;
+            }
           }
-          Navigator.pop(context);
-          return KeyEventResult.handled;
-        }
-        return KeyEventResult.ignored;
-      },
-      child: Scaffold(
-      backgroundColor: const Color(0xFF090B10),
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(28, 20, 28, 20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
+          return KeyEventResult.ignored;
+        },
+        child: Scaffold(
+          backgroundColor: const Color(0xFF090B10),
+          body: SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(24, 18, 24, 18),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  IconButton(
-                    onPressed: () => Navigator.pop(context),
-                    icon: const Icon(
-                      Icons.arrow_back_rounded,
-                      color: Colors.white,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  const Expanded(
-                    child: Text(
-                      'IPTV Playlists',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: FloxTypography.screenTitleSize,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ),
-                  if (sources.isNotEmpty) ...[
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF111520),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(
-                          color: const Color(0xFF38BDF8).withValues(alpha: 0.35),
+                  FocusTraversalGroup(
+                    policy: ReadingOrderTraversalPolicy(),
+                    child: Row(
+                      children: [
+                        FloxCompactBackButton(
+                          focusNode: _backBtnFocus,
+                          autofocus: true,
+                          tooltip: 'Back',
+                          onPressed: () {
+                            if (Navigator.of(context).canPop()) {
+                              Navigator.of(context).pop();
+                            }
+                          },
                         ),
-                      ),
-                      child: Text(
-                        progress.isUpdating
-                            ? '${progress.phaseLabel}${progress.etaLabel.isNotEmpty ? ' • ${progress.etaLabel}' : ''}'
-                            : 'Live TV = $dispLive • Movies = $dispVod • Series = $dispSeries • TV Programs = $dispProg',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: FloxTypography.subtitleSize,
-                          fontWeight: FontWeight.w700,
+                        const SizedBox(width: 12),
+                        const Expanded(
+                          child: Text(
+                            'IPTV Playlists',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: FloxTypography.screenTitleSize,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
                         ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                  ],
-                  OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: const Color(0xFF38BDF8),
-                      side: const BorderSide(color: Color(0xFF38BDF8)),
-                      backgroundColor: const Color(0xFF111520),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 8,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                    ),
-                    onPressed: () => FloxQrImportService.showImportDialog(
-                      context,
-                      initialTarget: FloxQrTarget.playlist,
-                      onImported: () => setState(() {}),
-                    ),
-                    icon: const Icon(Icons.qr_code_scanner_rounded, size: 15),
-                    label: const Text(
-                      'QR Import',
-                      style:
-                          TextStyle(fontSize: FloxTypography.bodyTitleSize, fontWeight: FontWeight.w800),
+                        if (sources.isNotEmpty) ...[
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 6,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF111520),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: const Color(0xFF38BDF8)
+                                    .withValues(alpha: 0.35),
+                              ),
+                            ),
+                            child: Text(
+                              progress.isUpdating &&
+                                      !progress.isSilentBackground &&
+                                      !FloxIptvIngestionStore.stopRequested
+                                  ? '${progress.phaseLabel}${progress.etaLabel.isNotEmpty ? ' • ${progress.etaLabel}' : ''}'
+                                  : 'Live TV = $dispLive • Movies = $dispVod • Series = $dispSeries • TV Programs = $dispProg',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: FloxTypography.subtitleSize,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                        ],
+                        FloxTvFocusable(
+                          focusNode: _qrImportFocus,
+                          borderRadius: BorderRadius.circular(10),
+                          idleFillColor: const Color(0xFF111520),
+                          focusFillColor: kFloxTvFocusFill,
+                          idleBorderColor: const Color(0xFF38BDF8),
+                          focusBorderColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
+                          onTap: () => FloxQrImportService.showImportDialog(
+                            context,
+                            initialTarget: FloxQrTarget.playlist,
+                            onImported: () => setState(() {}),
+                          ),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.qr_code_scanner_rounded,
+                                size: 15,
+                                color: Color(0xFF38BDF8),
+                              ),
+                              SizedBox(width: 6),
+                              Text(
+                                'QR Import',
+                                style: TextStyle(
+                                  color: Color(0xFF38BDF8),
+                                  fontSize: FloxTypography.bodyTitleSize,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              Expanded(
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    SizedBox(
-                      width: 250,
-                      child: ListView(
+                  const SizedBox(height: 14),
+                  Expanded(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        SizedBox(
+                          width: 250,
+                          child: FocusTraversalGroup(
+                            policy: ReadingOrderTraversalPolicy(),
+                            child: ListView(
                         children: [
                           for (final src in sources)
                             Container(
@@ -6330,16 +6373,22 @@ class _FloxIptvPlaylistsScreenState extends State<FloxIptvPlaylistsScreen> {
                             ),
                         ],
                       ),
+                          ),
                     ),
                     const SizedBox(width: 24),
                     Expanded(
-                      child: ListView(
+                      child: FocusTraversalGroup(
+                        policy: ReadingOrderTraversalPolicy(),
+                        child: ListView(
                         children: [
-                          Wrap(
+                          FocusTraversalGroup(
+                            policy: ReadingOrderTraversalPolicy(),
+                            child: Wrap(
                             spacing: 10,
                             runSpacing: 10,
                             children: [
                               _IptvModeCard(
+                                focusNode: _modeFocusNodes[0],
                                 icon: Icons.link_rounded,
                                 title: 'From URL',
                                 subtitle: 'M3U / M3U8 link',
@@ -6351,6 +6400,7 @@ class _FloxIptvPlaylistsScreenState extends State<FloxIptvPlaylistsScreen> {
                                 ),
                               ),
                               _IptvModeCard(
+                                focusNode: _modeFocusNodes[1],
                                 icon: Icons.folder_open_rounded,
                                 title: 'From file',
                                 subtitle: 'File or #EXTM3U',
@@ -6362,6 +6412,7 @@ class _FloxIptvPlaylistsScreenState extends State<FloxIptvPlaylistsScreen> {
                                 ),
                               ),
                               _IptvModeCard(
+                                focusNode: _modeFocusNodes[2],
                                 icon: Icons.vpn_key_outlined,
                                 title: 'Xtream login',
                                 subtitle: 'Server, user, pass',
@@ -6373,6 +6424,7 @@ class _FloxIptvPlaylistsScreenState extends State<FloxIptvPlaylistsScreen> {
                                 ),
                               ),
                               _IptvModeCard(
+                                focusNode: _modeFocusNodes[3],
                                 icon: Icons.router_outlined,
                                 title: 'Stalker login',
                                 subtitle: 'Portal & MAC',
@@ -6384,6 +6436,7 @@ class _FloxIptvPlaylistsScreenState extends State<FloxIptvPlaylistsScreen> {
                                 ),
                               ),
                               _IptvModeCard(
+                                focusNode: _modeFocusNodes[4],
                                 icon: Icons.stream_rounded,
                                 title: 'M3U8 login',
                                 subtitle: 'HLS & headers',
@@ -6396,10 +6449,12 @@ class _FloxIptvPlaylistsScreenState extends State<FloxIptvPlaylistsScreen> {
                               ),
                             ],
                           ),
+                          ),
                           const SizedBox(height: 14),
                           _IptvInputField(
                             controller: _nameCtrl,
                             focusNode: _nameFocus,
+                            prevFocusNode: _modeFocusNodes.first,
                             nextFocusNode: _urlFocus,
                             icon: Icons.label_outline_rounded,
                             label: 'Playlist Name',
@@ -6479,14 +6534,23 @@ class _FloxIptvPlaylistsScreenState extends State<FloxIptvPlaylistsScreen> {
                               nextFocusNode: _epgFocus,
                               icon: Icons.http_rounded,
                               label: 'Custom User-Agent / Referer (optional)',
-                              hint: 'User-Agent=FLOX-TV/1.0',
+                              hint: 'User-Agent=OmiaTV/1.0',
                             ),
                           ],
                           const SizedBox(height: 10),
                           _IptvInputField(
                             controller: _epgCtrl,
                             focusNode: _epgFocus,
-                            prevFocusNode: _urlFocus,
+                            prevFocusNode: _selectedLoginType ==
+                                    IptvSourceLoginType.xtreamLogin
+                                ? _passFocus
+                                : (_selectedLoginType ==
+                                        IptvSourceLoginType.stalkerLogin
+                                    ? _macFocus
+                                    : (_selectedLoginType ==
+                                            IptvSourceLoginType.m3u8Login
+                                        ? _headerFocus
+                                        : _urlFocus)),
                             nextFocusNode: _addPlaylistBtnFocus,
                             textInputAction: TextInputAction.done,
                             icon: Icons.notes_rounded,
@@ -6512,6 +6576,7 @@ class _FloxIptvPlaylistsScreenState extends State<FloxIptvPlaylistsScreen> {
                           ),
                         ],
                       ),
+                      ),
                     ),
                   ],
                 ),
@@ -6520,12 +6585,14 @@ class _FloxIptvPlaylistsScreenState extends State<FloxIptvPlaylistsScreen> {
           ),
         ),
       ),
+        ),
       ),
     );
   }
 }
 
 class _IptvModeCard extends StatelessWidget {
+  final FocusNode? focusNode;
   final IconData icon;
   final String title;
   final String subtitle;
@@ -6533,6 +6600,7 @@ class _IptvModeCard extends StatelessWidget {
   final VoidCallback onTap;
 
   const _IptvModeCard({
+    this.focusNode,
     required this.icon,
     required this.title,
     required this.subtitle,
@@ -6544,6 +6612,7 @@ class _IptvModeCard extends StatelessWidget {
   Widget build(BuildContext context) {
     const accent = Color(0xFF38BDF8);
     return FloxTvFocusable(
+      focusNode: focusNode,
       borderRadius: BorderRadius.circular(12),
       onTap: onTap,
       builder: (context, focused) => Container(

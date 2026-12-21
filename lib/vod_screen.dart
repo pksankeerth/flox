@@ -6,8 +6,10 @@ import 'flox_media_engine.dart';
 import 'flox_typography.dart';
 import 'iptv_service.dart';
 import 'player_screen.dart';
+import 'services/flox_nav_shell.dart';
 import 'settings_screen.dart';
 import 'tv_focus.dart';
+import 'widgets/flox_catchup_screen.dart';
 import 'widgets/flox_iptv_app_rail.dart';
 import 'widgets/flox_poster_artwork.dart';
 
@@ -1058,7 +1060,18 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
                               if (mounted) _requestRootFocus();
                             });
                       },
-                      onCatchUp: () => _closeAppRail(),
+                      onCatchUp: () {
+                        setState(() => _appRailOpen = false);
+                        Navigator.of(context)
+                            .push(
+                              MaterialPageRoute(
+                                builder: (_) => const FloxCatchUpScreen(),
+                              ),
+                            )
+                            .then((_) {
+                              if (mounted) _requestRootFocus();
+                            });
+                      },
                       onRecordings: () => _closeAppRail(),
                       onSettings: () {
                         setState(() => _appRailOpen = false);
@@ -1106,19 +1119,28 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+            padding: const EdgeInsets.fromLTRB(12, 14, 14, 12),
             child: Row(
               children: [
-                Text(
-                  sectionTitle,
-                  style: TextStyle(
-                    color: _accentCyan,
-                    fontSize: FloxTypography.sectionHeaderSize,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: 1.2,
+                FloxCompactBackButton(
+                  tooltip: 'Open navigation rail',
+                  onPressed: _openAppRail,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    sectionTitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: _accentCyan,
+                      fontSize: FloxTypography.sectionHeaderSize,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 1.2,
+                    ),
                   ),
                 ),
-                const Spacer(),
+                const SizedBox(width: 6),
                 Text(
                   '$_totalCount',
                   style: TextStyle(
@@ -1229,16 +1251,8 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
               ),
             ),
             child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              mainAxisAlignment: MainAxisAlignment.end,
               children: [
-                Text(
-                  '< Back',
-                  style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.72),
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
                 Text(
                   'Hold OK: Menu',
                   style: TextStyle(
