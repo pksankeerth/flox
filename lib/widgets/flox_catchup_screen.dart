@@ -5,12 +5,13 @@ import '../iptv_ingestion.dart';
 import '../iptv_service.dart';
 import '../player_screen.dart';
 import '../services/flox_nav_shell.dart';
+import '../settings_theme_store.dart';
 import '../tv_focus.dart';
 import 'flox_search_bar.dart';
 
 /// Dedicated Catch-up screen listing only `tv_archive`-enabled Live TV channels
-/// from the local SQLite database. Displays a clear empty state when the active
-/// playlist exposes no catch-up channels.
+/// from the local SQLite database, with Country pills and Sports Hub filter
+/// chips that strictly honor the user's configured Sports visibility & order.
 class FloxCatchUpScreen extends StatefulWidget {
   final String providerName;
 
@@ -27,6 +28,17 @@ class _FloxCatchUpScreenState extends State<FloxCatchUpScreen> {
   static const Color _bgDark = Color(0xFF090D16);
   static const Color _panelDark = Color(0xFF101622);
   static const Color _accentCyan = Color(0xFF00E5FF);
+  static const Color _accentPink = Color(0xFFFF4D8D);
+
+  static const List<String> _countries = [
+    'All',
+    'US',
+    'UK',
+    'IN',
+    'CA',
+    'AU',
+    'Global',
+  ];
 
   final FocusNode _backFocus = FocusNode(debugLabel: 'catchup_back_btn');
   final FocusNode _searchFocus = FocusNode(debugLabel: 'catchup_search');
@@ -36,12 +48,23 @@ class _FloxCatchUpScreenState extends State<FloxCatchUpScreen> {
   bool _loading = true;
   int _total = 0;
   String _query = '';
+  String _selectedCountry = 'All';
+  String _selectedSport = 'All';
   List<({IptvChannelEntry channel, int archiveDays})> _items = const [];
+
+  List<String> get _enabledSports {
+    final disabled = FloxExtendedSettingsStore.iptvDisabledSports;
+    final visible = FloxExtendedSettingsStore.iptvSportsOrder
+        .where((s) => !disabled.contains(s))
+        .toList();
+    return ['All', ...visible];
+  }
 
   @override
   void initState() {
     super.initState();
     FloxIptvDatabase.instance.revision.addListener(_onDbRevision);
+    FloxExtendedSettingsStore.revision.addListener(_onSportsPrefsChanged);
     unawaited(_loadCatchup());
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && _backFocus.canRequestFocus) {
@@ -53,6 +76,7 @@ class _FloxCatchUpScreenState extends State<FloxCatchUpScreen> {
   @override
   void dispose() {
     FloxIptvDatabase.instance.revision.removeListener(_onDbRevision);
+    FloxExtendedSettingsStore.revision.removeListener(_onSportsPrefsChanged);
     _backFocus.dispose();
     _searchFocus.dispose();
     _reloadFocus.dispose();
@@ -64,10 +88,22 @@ class _FloxCatchUpScreenState extends State<FloxCatchUpScreen> {
     if (mounted) unawaited(_loadCatchup());
   }
 
+  void _onSportsPrefsChanged() {
+    if (!mounted) return;
+    if (_selectedSport != 'All' && !_enabledSports.contains(_selectedSport)) {
+      _selectedSport = 'All';
+      unawaited(_loadCatchup());
+    } else {
+      setState(() {});
+    }
+  }
+
   Future<void> _loadCatchup() async {
     if (mounted) setState(() => _loading = true);
     final res = await FloxIptvDatabase.instance.queryCatchupChannels(
       providerName: widget.providerName,
+      country: _selectedCountry,
+      sport: _selectedSport,
       search: _query,
     );
     if (!mounted) return;
@@ -76,6 +112,16 @@ class _FloxCatchUpScreenState extends State<FloxCatchUpScreen> {
       _total = res.total;
       _loading = false;
     });
+  }
+
+  void _clearFilters() {
+    _searchCtrl.clear();
+    setState(() {
+      _query = '';
+      _selectedCountry = 'All';
+      _selectedSport = 'All';
+    });
+    unawaited(_loadCatchup());
   }
 
   void _openChannel(IptvChannelEntry ch) {
@@ -98,6 +144,11 @@ class _FloxCatchUpScreenState extends State<FloxCatchUpScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final sportOptions = _enabledSports;
+    final hasFilters = _query.isNotEmpty ||
+        _selectedCountry != 'All' ||
+        _selectedSport != 'All';
+
     return PopScope(
       canPop: true,
       child: Focus(
@@ -121,7 +172,7 @@ class _FloxCatchUpScreenState extends State<FloxCatchUpScreen> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Container(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
                   decoration: BoxDecoration(
                     color: _panelDark,
                     border: Border(
@@ -130,85 +181,135 @@ class _FloxCatchUpScreenState extends State<FloxCatchUpScreen> {
                       ),
                     ),
                   ),
-                  child: Row(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      FloxCompactBackButton(
-                        focusNode: _backFocus,
-                        autofocus: true,
-                        tooltip: 'Back',
-                        onPressed: () {
-                          if (Navigator.of(context).canPop()) {
-                            Navigator.of(context).pop();
-                          }
-                        },
-                      ),
-                      const SizedBox(width: 12),
-                      const Icon(
-                        Icons.replay_circle_filled_outlined,
-                        color: _accentCyan,
-                        size: 20,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          _total > 0 ? 'Catch-up ($_total)' : 'Catch-up',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 16,
-                            fontWeight: FontWeight.w900,
-                            letterSpacing: 0.4,
+                      Row(
+                        children: [
+                          FloxCompactBackButton(
+                            focusNode: _backFocus,
+                            autofocus: true,
+                            tooltip: 'Back',
+                            onPressed: () {
+                              if (Navigator.of(context).canPop()) {
+                                Navigator.of(context).pop();
+                              }
+                            },
                           ),
-                        ),
-                      ),
-                      FloxSearchBar(
-                        width: 220,
-                        height: 36,
-                        controller: _searchCtrl,
-                        focusNode: _searchFocus,
-                        hintText: 'Filter catch-up channels…',
-                        accentColor: _accentCyan,
-                        onChanged: (v) {
-                          _query = v.trim();
-                          unawaited(_loadCatchup());
-                        },
-                        onSubmitted: (v) {
-                          _query = v.trim();
-                          unawaited(_loadCatchup());
-                        },
-                        onClear: () {
-                          _query = '';
-                          unawaited(_loadCatchup());
-                        },
-                      ),
-                      const SizedBox(width: 8),
-                      FloxTvFocusable(
-                        focusNode: _reloadFocus,
-                        borderRadius: BorderRadius.circular(10),
-                        idleFillColor: const Color(0xFF141B29),
-                        focusFillColor: kFloxTvFocusFill,
-                        idleBorderColor: Colors.white.withValues(alpha: 0.16),
-                        focusBorderColor: _accentCyan,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 9,
-                        ),
-                        onTap: () => unawaited(_loadCatchup()),
-                        child: const Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.refresh_rounded,
-                                color: Colors.white, size: 16),
-                            SizedBox(width: 6),
-                            Text(
-                              'Refresh',
-                              style: TextStyle(
+                          const SizedBox(width: 12),
+                          const Icon(
+                            Icons.replay_circle_filled_outlined,
+                            color: _accentCyan,
+                            size: 20,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              _total > 0 ? 'Catch-up ($_total)' : 'Catch-up',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
                                 color: Colors.white,
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w700,
+                                fontSize: 16,
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: 0.4,
                               ),
                             ),
+                          ),
+                          FloxSearchBar(
+                            width: 220,
+                            height: 36,
+                            controller: _searchCtrl,
+                            focusNode: _searchFocus,
+                            hintText: 'Filter catch-up channels…',
+                            accentColor: _accentCyan,
+                            onChanged: (v) {
+                              _query = v.trim();
+                              unawaited(_loadCatchup());
+                            },
+                            onSubmitted: (v) {
+                              _query = v.trim();
+                              unawaited(_loadCatchup());
+                            },
+                            onClear: () {
+                              _query = '';
+                              unawaited(_loadCatchup());
+                            },
+                          ),
+                          const SizedBox(width: 8),
+                          FloxTvFocusable(
+                            focusNode: _reloadFocus,
+                            borderRadius: BorderRadius.circular(10),
+                            idleFillColor: const Color(0xFF141B29),
+                            focusFillColor: kFloxTvFocusFill,
+                            idleBorderColor:
+                                Colors.white.withValues(alpha: 0.16),
+                            focusBorderColor: _accentCyan,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 9,
+                            ),
+                            onTap: () => unawaited(_loadCatchup()),
+                            child: const Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.refresh_rounded,
+                                    color: Colors.white, size: 16),
+                                SizedBox(width: 6),
+                                Text(
+                                  'Refresh',
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      // Country filter pills
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [
+                            for (final country in _countries) ...[
+                              _CatchupFilterChip(
+                                label: country,
+                                selected: _selectedCountry == country,
+                                accent: _accentCyan,
+                                onTap: () {
+                                  if (_selectedCountry == country) return;
+                                  setState(() => _selectedCountry = country);
+                                  unawaited(_loadCatchup());
+                                },
+                              ),
+                              const SizedBox(width: 6),
+                            ],
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      // Sports Hub visibility/order-aware filter chips
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [
+                            for (final sport in sportOptions) ...[
+                              _CatchupFilterChip(
+                                label: sport,
+                                selected: _selectedSport == sport,
+                                accent: _accentPink,
+                                onTap: () {
+                                  if (_selectedSport == sport) return;
+                                  setState(() => _selectedSport = sport);
+                                  unawaited(_loadCatchup());
+                                },
+                              ),
+                              const SizedBox(width: 6),
+                            ],
                           ],
                         ),
                       ),
@@ -248,8 +349,8 @@ class _FloxCatchUpScreenState extends State<FloxCatchUpScreen> {
                                       ),
                                       const SizedBox(height: 8),
                                       Text(
-                                        _query.isNotEmpty
-                                            ? 'No catch-up channels match "$_query".'
+                                        hasFilters
+                                            ? 'No catch-up channels match your active filters.'
                                             : 'Your active playlist does not expose any tv_archive-enabled channels. Run Reload Playlist after adding a provider that supports catch-up.',
                                         textAlign: TextAlign.center,
                                         style: TextStyle(
@@ -259,6 +360,31 @@ class _FloxCatchUpScreenState extends State<FloxCatchUpScreen> {
                                           height: 1.4,
                                         ),
                                       ),
+                                      if (hasFilters) ...[
+                                        const SizedBox(height: 16),
+                                        FloxTvFocusable(
+                                          borderRadius:
+                                              BorderRadius.circular(10),
+                                          idleFillColor:
+                                              _accentCyan.withValues(alpha: 0.16),
+                                          focusFillColor: _accentCyan,
+                                          idleBorderColor: _accentCyan,
+                                          focusBorderColor: Colors.white,
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 16,
+                                            vertical: 9,
+                                          ),
+                                          onTap: _clearFilters,
+                                          child: const Text(
+                                            'Clear filters',
+                                            style: TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w800,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
                                     ],
                                   ),
                                 ),
@@ -384,6 +510,44 @@ class _FloxCatchUpScreenState extends State<FloxCatchUpScreen> {
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CatchupFilterChip extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final Color accent;
+  final VoidCallback onTap;
+
+  const _CatchupFilterChip({
+    required this.label,
+    required this.selected,
+    required this.accent,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return FloxTvFocusable(
+      borderRadius: BorderRadius.circular(18),
+      idleFillColor: selected
+          ? accent.withValues(alpha: 0.2)
+          : const Color(0xFF141B29),
+      focusFillColor: accent.withValues(alpha: 0.3),
+      idleBorderColor:
+          selected ? accent : Colors.white.withValues(alpha: 0.14),
+      focusBorderColor: Colors.white,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      onTap: onTap,
+      child: Text(
+        label,
+        style: TextStyle(
+          color: selected ? Colors.white : Colors.white70,
+          fontSize: 12,
+          fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
         ),
       ),
     );

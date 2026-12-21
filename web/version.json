@@ -1,11 +1,11 @@
 {
   "app_name": "OmiaTV",
-  "version": "1.6.10",
-  "build_number": "117",
-  "buildNumber": 117,
+  "version": "1.6.11",
+  "build_number": "118",
+  "buildNumber": 118,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.10+117/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.6.10+117/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.10+117/app-release.apk",
-  "notes": "v1.6.10+117: Wave 34: Fixed floating Syncing toast (opaque background, ETA/step counter, Stop button, auto-dismiss), standardized compact top-left Back arrow across all IPTV screens, fixed IPTV Playlists D-pad freeze, and added dedicated Catch-up screen with tv_archive support."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.11+118/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.6.11+118/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.11+118/app-release.apk",
+  "notes": "v1.6.11+118: Wave 34.1: Removed TV Catalogue from navigation rail, added inline Stop Reload toggle with instant cancel, cleaned up Live TV header & initial D-pad focus, and added Country + Sports Hub filters to Catch-up."
 }

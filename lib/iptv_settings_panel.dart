@@ -1575,6 +1575,7 @@ class _FloxIptvSettingsPanelState extends State<FloxIptvSettingsPanel> {
                       onTap: () {
                         FloxIptvIngestionStore.requestStopUpdate();
                         FloxIptvDatabase.instance.cancelActiveSync();
+                        setState(() {});
                         _showSnack('Update cancelled');
                       },
                       builder: (_, focused) => Container(
@@ -1822,47 +1823,60 @@ class _FloxIptvSettingsPanelState extends State<FloxIptvSettingsPanel> {
 
         // PLAYLISTS & UPDATES
         _sectionLabel('Playlists & Updates'),
-        _actionRow(
-          focusNode: _updateRowFocus,
-          icon: Icons.sync_rounded,
-          title: 'Reload Playlist',
-          subtitle: ((progress.isUpdating && !progress.isSilentBackground) ||
-                  FloxIptvDatabase.instance.isSyncing.value) &&
-                  !FloxIptvIngestionStore.stopRequested
-              ? (progress.etaLabel.isNotEmpty
-                  ? '${progress.phaseLabel} • ${progress.etaLabel}'
-                  : progress.phaseLabel)
-              : (FloxIptvIngestionStore.lastError.isNotEmpty
-                  ? 'Last sync error: ${FloxIptvIngestionStore.lastError}'
-                  : 'Manually refresh active playlists, Live TV, VOD Movies, Series & TV Guide'),
-          trailing: (((progress.isUpdating && !progress.isSilentBackground) ||
-                      FloxIptvDatabase.instance.isSyncing.value) &&
-                  !FloxIptvIngestionStore.stopRequested)
-              ? 'Running…'
-              : 'Reload',
-          onTap: () async {
-            if (FloxIptvIngestionStore.progressNotifier.value.isUpdating ||
-                FloxIptvDatabase.instance.isSyncing.value ||
-                FloxIptvIngestionService.isRefreshing) {
-              _showSnack('Sync already running — press Stop update to cancel');
-              return;
-            }
-            final res = await FloxIptvDatabase.instance
-                .syncConfiguredSources(force: true);
-            if (!mounted) return;
-            setState(() {});
-            if (res.error == 'Update cancelled') {
-              _showSnack('Update cancelled');
-            } else if (res.liveCount > 0 || res.vodCount > 0 || res.seriesCount > 0) {
-              _showSnack(
-                'Synced ${res.liveCount} Live • ${res.vodCount} Movies • ${res.seriesCount} Series',
-              );
-            } else if (res.error != null && res.error!.isNotEmpty) {
-              _showSnack(
-                'Sync failed: ${res.error}',
-                isError: true,
-              );
-            }
+        Builder(
+          builder: (_) {
+            final isReloadRunning = (((progress.isUpdating &&
+                        !progress.isSilentBackground) ||
+                    FloxIptvDatabase.instance.isSyncing.value ||
+                    FloxIptvIngestionService.isRefreshing) &&
+                !FloxIptvIngestionStore.stopRequested);
+            return _actionRow(
+              focusNode: _updateRowFocus,
+              icon: isReloadRunning
+                  ? Icons.stop_circle_outlined
+                  : Icons.sync_rounded,
+              title: isReloadRunning ? 'Stop Reload' : 'Reload Playlist',
+              accentOverride: isReloadRunning ? _crimson : null,
+              subtitle: isReloadRunning
+                  ? (progress.etaLabel.isNotEmpty
+                      ? '${progress.phaseLabel} • ${progress.etaLabel}'
+                      : progress.phaseLabel)
+                  : (FloxIptvIngestionStore.lastError.isNotEmpty
+                      ? 'Last sync error: ${FloxIptvIngestionStore.lastError}'
+                      : 'Manually refresh active playlists, Live TV, VOD Movies, Series & TV Guide'),
+              trailing: isReloadRunning ? 'Stop' : 'Reload',
+              onTap: () async {
+                if (isReloadRunning ||
+                    ((FloxIptvIngestionStore.progressNotifier.value.isUpdating ||
+                            FloxIptvDatabase.instance.isSyncing.value ||
+                            FloxIptvIngestionService.isRefreshing) &&
+                        !FloxIptvIngestionStore.stopRequested)) {
+                  FloxIptvIngestionStore.requestStopUpdate();
+                  FloxIptvDatabase.instance.cancelActiveSync();
+                  if (mounted) setState(() {});
+                  _showSnack('Reload stopped');
+                  return;
+                }
+                final res = await FloxIptvDatabase.instance
+                    .syncConfiguredSources(force: true);
+                if (!mounted) return;
+                setState(() {});
+                if (res.error == 'Update cancelled') {
+                  _showSnack('Update cancelled');
+                } else if (res.liveCount > 0 ||
+                    res.vodCount > 0 ||
+                    res.seriesCount > 0) {
+                  _showSnack(
+                    'Synced ${res.liveCount} Live • ${res.vodCount} Movies • ${res.seriesCount} Series',
+                  );
+                } else if (res.error != null && res.error!.isNotEmpty) {
+                  _showSnack(
+                    'Sync failed: ${res.error}',
+                    isError: true,
+                  );
+                }
+              },
+            );
           },
         ),
         _actionRow(

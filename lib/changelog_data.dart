@@ -13,6 +13,16 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.6.11',
+      title: 'Wave 34.1: Remove TV Catalogue, Inline Stop Reload, Live TV Focus & Catch-up Filters',
+      changes: [
+        'Removed TV Catalogue from the main navigation rail so destinations stay distinct (Home, Search, Movies, Series, Multi-view, Playlists, Catch-up, Recordings)',
+        'Turned the Settings Reload Playlist row into an inline Stop Reload toggle with a red Stop button while syncing, preserving D-pad focus and cancelling cleanly across Settings, Live TV, and the floating toast',
+        'Removed the redundant floating Menu pill on Live TV so only the standardized top-left Back arrow opens the main rail, and added safe initial focus fallback so D-pad never stalls on entry',
+        'Added horizontal Country pills (All, US, UK, IN, CA, AU, Global) and Sports Hub filter chips to Catch-up, strictly honoring configured Sports visibility and order preferences',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.6.10',
       title: 'Wave 34: Sync Toast ETA/Stop/Opacity, Compact Back Arrow, Playlists D-Pad Fix & Catch-up',
       changes: [

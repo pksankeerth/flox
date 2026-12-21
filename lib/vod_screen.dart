@@ -1043,10 +1043,6 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
                           _switchKind('series');
                         }
                       },
-                      onTvCatalogue: () {
-                        setState(() => _appRailOpen = false);
-                        _returnToLiveTv('live_all');
-                      },
                       onMultiView: () => _closeAppRail(),
                       onPlaylists: () {
                         setState(() => _appRailOpen = false);

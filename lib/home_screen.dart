@@ -1800,7 +1800,7 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
                 ),
               ),
             ),
-            if (!isMenuOpen)
+            if (!isMenuOpen && selectedMenuIndex != 3)
               Positioned(
                 top: MediaQuery.viewPaddingOf(context).top + 10,
                 left: 32,

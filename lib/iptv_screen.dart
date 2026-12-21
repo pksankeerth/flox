@@ -456,14 +456,17 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
     if (resetScroll && _channelScroll.hasClients) {
       _channelScroll.jumpTo(0);
     }
-    if (!_initialFocusRequested && _channels.isNotEmpty && !_appRailOpen) {
+    if (!_initialFocusRequested && !_appRailOpen) {
       _initialFocusRequested = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted &&
-            !_appRailOpen &&
+        if (!mounted || _appRailOpen) return;
+        if (_channels.isNotEmpty &&
             _firstChannelFocus.context != null &&
             _firstChannelFocus.canRequestFocus) {
           _firstChannelFocus.requestFocus();
+        } else if (_menuButtonFocus.context != null &&
+            _menuButtonFocus.canRequestFocus) {
+          _menuButtonFocus.requestFocus();
         }
       });
     }
@@ -847,16 +850,6 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
                     },
                     onMovies: () => unawaited(_openVodScreen('movie')),
                     onSeries: () => unawaited(_openVodScreen('series')),
-                    onTvCatalogue: () {
-                      setState(() {
-                        _favoritesOnly = false;
-                        _sportsOnly = false;
-                        _selectedGroup = 'All';
-                        _appRailOpen = false;
-                      });
-                      _deferFocus(_firstChannelFocus);
-                      unawaited(_reloadGroupsAndChannels(resetScroll: true));
-                    },
                     onMultiView: () {
                       _closeAppRail(restoreFocus: false);
                       _openMultiview();
@@ -1053,9 +1046,7 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
           // Header strip: Brand + Active Category Count + FloxSearchBar + Sync + Clock
           Row(
             children: [
-              // Compact standardized top-left `<-` button opens main OmiaTV rail
-              if (widget.onBackToChannels != null)
-                const SizedBox(width: 118),
+              // Single compact standardized top-left `<-` button opens main OmiaTV rail
               FloxCompactBackButton(
                 focusNode: _menuButtonFocus,
                 tooltip: 'Open navigation rail',

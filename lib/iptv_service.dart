@@ -2959,6 +2959,8 @@ class FloxIptvDatabase {
   Future<({List<({IptvChannelEntry channel, int archiveDays})> items, int total})>
       queryCatchupChannels({
     String providerName = 'All',
+    String country = 'All',
+    String sport = 'All',
     String search = '',
     int limit = 250,
   }) async {
@@ -2975,6 +2977,56 @@ class FloxIptvDatabase {
     if (normProvider.isNotEmpty && normProvider != 'All') {
       whereParts.add('source_name = ?');
       args.add(normProvider);
+    }
+    final normCountry = country.trim();
+    if (normCountry.isNotEmpty && normCountry != 'All') {
+      final mappedRegion = switch (normCountry.toUpperCase()) {
+        'GLOBAL' => 'GLOBAL',
+        'INDIA' || 'IN' => 'IN',
+        _ => normCountry.toUpperCase(),
+      };
+      whereParts.add('region_tag = ?');
+      args.add(mappedRegion);
+    }
+    final normSport = sport.trim().toLowerCase();
+    if (normSport.isNotEmpty && normSport != 'all') {
+      switch (normSport) {
+        case 'american football':
+          whereParts.add("sports_tags LIKE '%NFL%'");
+          break;
+        case 'basketball':
+          whereParts.add("sports_tags LIKE '%NBA%'");
+          break;
+        case 'cricket':
+          whereParts.add(
+            "(sports_tags LIKE '%CRICKET%' OR name_lower LIKE '%cricket%' OR name_lower LIKE '%willow%' OR group_lower LIKE '%cricket%')",
+          );
+          break;
+        case 'tennis':
+          whereParts.add("sports_tags LIKE '%TENNIS%'");
+          break;
+        case 'football':
+          whereParts.add("sports_tags LIKE '%FOOTBALL%'");
+          break;
+        case 'motor racing':
+          whereParts.add("sports_tags LIKE '%MOTORSPORT%'");
+          break;
+        case 'boxing':
+          whereParts.add(
+            "(name_lower LIKE '%boxing%' OR name_lower LIKE '%dazn%' OR name_lower LIKE '%ppv%' OR group_lower LIKE '%boxing%')",
+          );
+          break;
+        case 'fights':
+          whereParts.add(
+            "(name_lower LIKE '%ufc%' OR name_lower LIKE '%mma%' OR name_lower LIKE '%fight%' OR group_lower LIKE '%ufc%' OR group_lower LIKE '%fight%')",
+          );
+          break;
+        default:
+          whereParts.add('(name_lower LIKE ? OR group_lower LIKE ?)');
+          args.add('%$normSport%');
+          args.add('%$normSport%');
+          break;
+      }
     }
     final normSearch = search.trim().toLowerCase();
     if (normSearch.isNotEmpty) {

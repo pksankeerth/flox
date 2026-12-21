@@ -14,7 +14,6 @@ class FloxIptvAppRailDrawer extends StatefulWidget {
   final VoidCallback onSearch;
   final VoidCallback onMovies;
   final VoidCallback onSeries;
-  final VoidCallback onTvCatalogue;
   final VoidCallback onMultiView;
   final VoidCallback onPlaylists;
   final VoidCallback onCatchUp;
@@ -31,7 +30,6 @@ class FloxIptvAppRailDrawer extends StatefulWidget {
     required this.onSearch,
     required this.onMovies,
     required this.onSeries,
-    required this.onTvCatalogue,
     required this.onMultiView,
     required this.onPlaylists,
     required this.onCatchUp,
@@ -155,13 +153,6 @@ class _FloxIptvAppRailDrawerState extends State<FloxIptvAppRailDrawer> {
                       icon: Icons.grid_view_rounded,
                       label: 'Multi-view',
                       onTap: widget.onMultiView,
-                      onArrowRight: widget.onClose,
-                    ),
-                    _RailRowItem(
-                      icon: Icons.menu_book_outlined,
-                      label: 'TV Catalogue',
-                      selected: widget.activeSection == 'live',
-                      onTap: widget.onTvCatalogue,
                       onArrowRight: widget.onClose,
                     ),
                     _RailRowItem(
