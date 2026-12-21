@@ -1265,6 +1265,15 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
       }
     }
 
+    final enforcedQp = ParentalControlService.instance.enforceTmdbDiscoverParams(
+      qp,
+      isDiscoverEndpoint: !canUseTrendingEndpoint,
+      isTv: isTv,
+    );
+    qp
+      ..clear()
+      ..addAll(enforcedQp);
+
     List<_DiscoverTitleItem> parsed = [];
     int totalPages = 1;
     int totalResults = 0;
@@ -1496,12 +1505,11 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
         }
 
         var parsed = metas
-            .where((m) =>
-                allowAdult ||
-                (!m.adult &&
-                    !ParentalControlService.instance.isAdultLabel(m.name) &&
-                    !m.genres.any(
-                        ParentalControlService.instance.isAdultLabel)))
+            .where((m) => !ParentalControlService.instance.shouldHideItem(
+                  isAdult: m.adult,
+                  title: m.name,
+                  genres: m.genres,
+                ))
             .map((m) {
           return _DiscoverTitleItem(
             tmdbId: m.tmdbId,
@@ -1817,15 +1825,27 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
         if (raw is! Map) continue;
         final id = (raw['imdb_id'] ?? raw['id'] ?? '').toString().trim();
         final name = (raw['name'] ?? '').toString().trim();
-        final poster = (raw['poster'] ?? '').toString().trim();
+        final poster = FloxPosterArtwork.normalizeImageUrl(
+          (raw['poster'] ?? '').toString(),
+          preferW500: true,
+        );
         if (id.isEmpty || name.isEmpty || poster.isEmpty) continue;
+        final rawGenres = ((raw['genres'] as List?) ?? const [])
+            .map((g) => g.toString())
+            .toList();
+        final cert = (raw['certification'] ?? raw['maturity'] ?? '').toString();
+        if (ParentalControlService.instance.shouldHideItem(
+          isAdult: raw['adult'] == true,
+          title: name,
+          rating: cert,
+          genres: rawGenres,
+        )) {
+          continue;
+        }
         if (genreLabel.isNotEmpty) {
-          final genres = ((raw['genres'] as List?) ?? const [])
-              .map((g) => g.toString().toLowerCase())
-              .toList();
+          final genres = rawGenres.map((g) => g.toLowerCase()).toList();
           if (!genres.any((g) => g.contains(genreLabel))) continue;
         }
-        final cert = (raw['certification'] ?? raw['maturity'] ?? '').toString();
         if (cert.trim().isNotEmpty) {
           final tier = _normalizeCertificationToTier(cert);
           _tvCertCache[id] = tier;
@@ -1939,8 +1959,7 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
     for (final raw in list) {
       if (raw is! Map) continue;
       final rawMap = Map<String, dynamic>.from(raw);
-      if (!ParentalControlService.instance.isAdultUnlocked &&
-          ParentalControlService.instance.isAdultTmdbItem(rawMap)) {
+      if (ParentalControlService.instance.isAdultTmdbItem(rawMap)) {
         continue;
       }
       final id = (raw['id'] ?? '').toString().trim();
@@ -1972,21 +1991,21 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
       final voteAvg = (raw['vote_average'] as num?)?.toDouble() ?? 0.0;
       final rating = voteAvg > 0 ? voteAvg.toStringAsFixed(1) : '';
       final posterPath = (raw['poster_path'] ?? '').toString().trim();
-      final posterLower = posterPath.toLowerCase();
-      final hasValidPoster = posterPath.isNotEmpty &&
-          posterLower != 'null' &&
-          posterLower != 'n/a' &&
-          posterLower != 'undefined';
+      final normPoster = FloxPosterArtwork.normalizeImageUrl(
+        posterPath,
+        preferW500: true,
+      );
+      final hasValidPoster = normPoster.isNotEmpty;
       if (_freshGlobalMode && !hasValidPoster) {
         continue;
       }
       final backdropPath = (raw['backdrop_path'] ?? '').toString().trim();
-      final posterUrl = hasValidPoster
-          ? 'https://image.tmdb.org/t/p/w500$posterPath'
-          : '';
-      final backdropUrl = backdropPath.isNotEmpty
-          ? 'https://image.tmdb.org/t/p/w780$backdropPath'
-          : posterUrl;
+      final normBackdrop = FloxPosterArtwork.normalizeImageUrl(
+        backdropPath,
+        isBackdrop: true,
+      );
+      final posterUrl = hasValidPoster ? normPoster : normBackdrop;
+      final backdropUrl = normBackdrop.isNotEmpty ? normBackdrop : posterUrl;
 
       items.add(
         _DiscoverTitleItem(

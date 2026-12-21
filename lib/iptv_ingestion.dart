@@ -9,6 +9,7 @@ import 'profile_storage.dart';
 import 'services/parental_control_service.dart';
 import 'settings_screen.dart';
 import 'settings_theme_store.dart';
+import 'widgets/flox_poster_artwork.dart';
 
 class IptvIngestionProgress {
   final bool isUpdating;
@@ -1680,17 +1681,15 @@ class FloxIptvIngestionService {
       ...queryParameters,
       if (!isV4Token && cleanKey.isNotEmpty) 'api_key': cleanKey,
     };
-    if (!ParentalControlService.instance.isAdultUnlocked) {
-      qp['include_adult'] = 'false';
-      if (path.startsWith('/3/discover/')) {
-        qp['certification_country'] = 'US';
-        qp['certification.lte'] = 'PG-13';
-      }
-    }
+    final enforcedQp = ParentalControlService.instance.enforceTmdbDiscoverParams(
+      qp,
+      isDiscoverEndpoint: path.startsWith('/3/discover/'),
+      isTv: path.contains('/tv'),
+    );
     final uri = Uri.https(
       hostOverride ?? _activeTmdbHost,
       path,
-      qp.isEmpty ? null : qp,
+      enforcedQp.isEmpty ? null : enforcedQp,
     );
     final headers = <String, String>{
       ...buildApiHeaders(),
@@ -1844,14 +1843,17 @@ class FloxIptvIngestionService {
                 : (raw['release_date'] ?? ''))
             .toString()
             .trim();
+        final normalizedPoster = FloxPosterArtwork.normalizeImageUrl(
+          posterPath,
+          preferW500: true,
+        );
         final backdropPath = (raw['backdrop_path'] ?? '').toString().trim();
-        final backdropLower = backdropPath.toLowerCase();
-        final validBackdrop = backdropPath.isNotEmpty &&
-                backdropLower != 'null' &&
-                backdropLower != 'n/a' &&
-                backdropLower != 'undefined'
-            ? 'https://image.tmdb.org/t/p/w780$backdropPath'
-            : 'https://image.tmdb.org/t/p/w500$posterPath';
+        final normalizedBackdrop = FloxPosterArtwork.normalizeImageUrl(
+          backdropPath,
+          isBackdrop: true,
+        );
+        final validBackdrop =
+            normalizedBackdrop.isNotEmpty ? normalizedBackdrop : normalizedPoster;
         final voteAvg = (raw['vote_average'] as num?)?.toDouble() ?? 0.0;
         final yearMatch = RegExp(r'\b(19|20)\d{2}\b').firstMatch(releaseDate);
         final genreIds = raw['genre_ids'] is List
@@ -1870,7 +1872,7 @@ class FloxIptvIngestionService {
           releaseDate: releaseDate,
           year: yearMatch?.group(0) ?? '',
           rating: voteAvg > 0 ? voteAvg.toStringAsFixed(1) : '',
-          posterUrl: 'https://image.tmdb.org/t/p/w500$posterPath',
+          posterUrl: normalizedPoster,
           backdropUrl: validBackdrop,
           genreIds: genreIds,
           isAdult: raw['adult'] == true,

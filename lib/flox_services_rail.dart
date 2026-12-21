@@ -40,6 +40,9 @@ class FloxStreamingServiceSpec {
   final bool useTypographicCard;
   final String? localLogoAsset;
   final List<int> networkIds;
+  final bool isSportsOnly;
+  final List<String> sportsLeagueKeys;
+  final List<String> sportsKeywords;
 
   const FloxStreamingServiceSpec({
     required this.id,
@@ -56,6 +59,9 @@ class FloxStreamingServiceSpec {
     this.useTypographicCard = false,
     this.localLogoAsset,
     this.networkIds = const [],
+    this.isSportsOnly = false,
+    this.sportsLeagueKeys = const [],
+    this.sportsKeywords = const [],
   });
 
   List<int> providerIdsForRegion(String region) {
@@ -132,7 +138,7 @@ class FloxWatchProviderCatalog {
       accentColor: Color(0xFF1476FF),
       defaultRegion: 'IN',
       supportedRegions: ['IN'],
-      defaultProviderIds: [122, 220],
+      defaultProviderIds: [122, 220, 2336],
       languageTag: 'Pan-India',
       useDarkLogoSurface: true,
       localLogoAsset: 'assets/images/ott/jiohotstar.png',
@@ -547,6 +553,7 @@ class FloxWatchProviderCatalog {
     defaultProviderIds: [
       122,
       220,
+      2336,
       119,
       8,
       232,
@@ -615,7 +622,7 @@ class FloxWatchProviderCatalog {
       accentColor: Color(0xFF1476FF),
       defaultRegion: 'IN',
       supportedRegions: ['IN'],
-      defaultProviderIds: [122, 220],
+      defaultProviderIds: [122, 220, 2336],
       languageTag: 'Pan-India',
       useDarkLogoSurface: true,
       localLogoAsset: 'assets/images/ott/jiohotstar.png',
@@ -717,6 +724,9 @@ class FloxWatchProviderCatalog {
       defaultProviderIds: [2337],
       languageTag: 'Live Sports',
       useTypographicCard: false,
+      isSportsOnly: true,
+      sportsLeagueKeys: ['cricket_in', 'cricket_bbl', 'cricket_uk', 'isl', 'pro_kabaddi'],
+      sportsKeywords: ['fancode', 'cricket', 'kabaddi', 'isl'],
     ),
     // Telugu & Tamil
     FloxStreamingServiceSpec(
@@ -1375,10 +1385,13 @@ class FloxWatchProviderCatalog {
       shortCode: 'DAZN',
       accentColor: Color(0xFFFACC15),
       defaultRegion: 'US',
-      supportedRegions: ['US'],
+      supportedRegions: ['US', 'GB'],
       defaultProviderIds: const [],
       languageTag: 'Live Sports',
       useTypographicCard: true,
+      isSportsOnly: true,
+      sportsLeagueKeys: ['ufc', 'champions_league', 'premier_league', 'nfl'],
+      sportsKeywords: ['dazn', 'boxing', 'mma', 'ufc', 'fight', 'soccer', 'football'],
     ),
     FloxStreamingServiceSpec(
       id: 'espn_plus',
@@ -1391,6 +1404,9 @@ class FloxWatchProviderCatalog {
       networkIds: [29],
       languageTag: 'Sports',
       useTypographicCard: true,
+      isSportsOnly: true,
+      sportsLeagueKeys: ['nfl', 'nba', 'mlb', 'nhl', 'mls', 'ufc', 'f1'],
+      sportsKeywords: ['espn', 'sports', 'ufc', 'nhl', 'mlb', 'nfl', 'nba', 'mls'],
     ),
     FloxStreamingServiceSpec(
       id: 'f1_tv',
@@ -1398,10 +1414,13 @@ class FloxWatchProviderCatalog {
       shortCode: 'F1 TV',
       accentColor: Color(0xFFE10600),
       defaultRegion: 'US',
-      supportedRegions: ['US'],
+      supportedRegions: ['US', 'GB', 'IN'],
       defaultProviderIds: const [],
       languageTag: 'Motorsport',
       useTypographicCard: true,
+      isSportsOnly: true,
+      sportsLeagueKeys: ['f1'],
+      sportsKeywords: ['f1', 'formula 1', 'formula one', 'motorsport', 'grand prix', 'sky sports f1'],
     ),
     FloxStreamingServiceSpec(
       id: 'nba_league_pass',
@@ -1409,10 +1428,13 @@ class FloxWatchProviderCatalog {
       shortCode: 'NBA',
       accentColor: Color(0xFF2563EB),
       defaultRegion: 'US',
-      supportedRegions: ['US'],
+      supportedRegions: ['US', 'IN'],
       defaultProviderIds: const [],
       languageTag: 'Basketball',
       useTypographicCard: true,
+      isSportsOnly: true,
+      sportsLeagueKeys: ['nba'],
+      sportsKeywords: ['nba', 'basketball', 'league pass'],
     ),
     FloxStreamingServiceSpec(
       id: 'curiosity_stream',
@@ -1624,7 +1646,10 @@ class FloxWatchProviderCatalog {
                   if (pid == null || !wantedIds.contains(pid)) continue;
                   final logoPath = (raw['logo_path'] ?? '').toString().trim();
                   if (logoPath.isEmpty) continue;
-                  merged[pid] = 'https://image.tmdb.org/t/p/original$logoPath';
+                  final normLogo = logoPath.startsWith('/') ? logoPath : '/$logoPath';
+                  merged[pid] = logoPath.startsWith('http')
+                      ? FloxPosterArtwork.normalizeImageUrl(logoPath, isAvatar: true)
+                      : 'https://image.tmdb.org/t/p/w185$normLogo';
                 }
               } catch (_) {}
             }(),
@@ -2973,7 +2998,8 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
   List<SportsFixture> _fanCodeFixtures = const [];
   List<IptvChannelEntry> _fanCodeIptvChannels = const [];
 
-  bool get _isFanCode => widget.service?.id == 'fancode';
+  bool get _isFanCode =>
+      widget.service?.isSportsOnly == true || widget.service?.id == 'fancode';
 
   static const List<({String code, String label})> _countryOptions = [
     (code: '', label: 'All Countries'),
@@ -3128,15 +3154,44 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
       if (forceRefresh) {
         await FloxSportsService.instance.refreshAllFixtures();
       }
-      var fixtures = await FloxSportsService.instance.queryAllCachedFixtures();
-      if (fixtures.isEmpty) {
+      var allFixtures = await FloxSportsService.instance.queryAllCachedFixtures();
+      if (allFixtures.isEmpty) {
         await FloxSportsService.instance.refreshAllFixtures();
-        fixtures = await FloxSportsService.instance.queryAllCachedFixtures();
+        allFixtures = await FloxSportsService.instance.queryAllCachedFixtures();
       }
+      final svc = widget.service;
+      final leagueKeys = svc?.sportsLeagueKeys ?? const <String>[];
+      final keywords = svc?.sportsKeywords ?? const <String>[];
+      List<SportsFixture> fixtures = allFixtures;
+      if (leagueKeys.isNotEmpty || keywords.isNotEmpty) {
+        final matched = allFixtures.where((f) {
+          if (leagueKeys.contains(f.leagueKey)) return true;
+          final hay =
+              '${f.league} ${f.sport} ${f.homeTeam} ${f.awayTeam}'.toLowerCase();
+          return keywords.any((k) => hay.contains(k.toLowerCase()));
+        }).toList();
+        if (matched.isNotEmpty) {
+          fixtures = matched;
+        }
+      }
+      final primarySport = switch (svc?.id) {
+        'f1_tv' => 'motorsport',
+        'nba_league_pass' => 'basketball',
+        'dazn' => 'boxing',
+        'espn_plus' => 'sports',
+        _ => 'cricket',
+      };
+      final primaryLeague = switch (svc?.id) {
+        'f1_tv' => 'formula 1',
+        'nba_league_pass' => 'nba',
+        'dazn' => 'dazn',
+        'espn_plus' => 'espn',
+        _ => 'fancode sports',
+      };
       final matchingChannels =
           await FloxIptvDatabase.instance.findSportsBroadcastChannels(
-        sport: 'cricket',
-        league: 'fancode sports',
+        sport: primarySport,
+        league: primaryLeague,
         homeTeam: '',
         awayTeam: '',
         limit: 40,
@@ -3152,7 +3207,8 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
       if (!mounted) return;
       setState(() {
         _isLoading = false;
-        _errorText = 'Could not load FanCode sports feed: $e';
+        _errorText =
+            'Could not load ${widget.service?.name ?? 'sports'} feed: $e';
       });
     }
   }
@@ -3208,6 +3264,7 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
       context: context,
       title: 'Sort Catalog',
       currentValue: _sortMode,
+      columns: 2,
       options: [
         for (final o in _sortOptions)
           FloxFilterBoxOption(value: o.id, label: o.label),
@@ -3223,6 +3280,7 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
       context: context,
       title: 'Filter by Country',
       currentValue: _selectedCountry,
+      columns: 2,
       options: [
         for (final c in _countryOptions)
           FloxFilterBoxOption(value: c.code, label: c.label),
@@ -3236,13 +3294,13 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
   Future<void> _pickGenreFilter() async {
     final allowedGenres = FloxGenres.allowed(
       adultUnlocked: ParentalControlService.instance.isAdultUnlocked,
-    );
+    ).where((g) => g.isAll || !ParentalControlService.instance.isGenreBlocked(g.label));
     final chosen = await showFloxFilterBoxDialog<FloxGenreOption>(
       context: context,
       title: 'Filter by Genre',
       currentValue: _selectedGenreOption,
       equals: (a, b) => a.id == b.id,
-      columns: 3,
+      columns: 2,
       options: [
         for (final g in allowedGenres)
           FloxFilterBoxOption(value: g, label: g.label),
@@ -3341,6 +3399,7 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
       context: context,
       title: 'Filter Sport / League',
       currentValue: _fanCodeSportFilter,
+      columns: 2,
       options: [
         for (final s in sportNames)
           FloxFilterBoxOption<String>(value: s, label: s),
@@ -3831,8 +3890,7 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
   List<_TmdbDiscoverTitle> _parseRawTmdbResults(List<Map<String, dynamic>> results) {
     final parsed = <_TmdbDiscoverTitle>[];
     for (final rawMap in results) {
-      if (!ParentalControlService.instance.isAdultUnlocked &&
-          ParentalControlService.instance.isAdultTmdbItem(rawMap)) {
+      if (ParentalControlService.instance.isAdultTmdbItem(rawMap)) {
         continue;
       }
       final id = (rawMap['id'] ?? '').toString().trim();
@@ -3854,14 +3912,16 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
           : '';
       final posterPath = (rawMap['poster_path'] ?? '').toString().trim();
       final backdropPath = (rawMap['backdrop_path'] ?? '').toString().trim();
-      final posterUrl = posterPath.isNotEmpty
-          ? FloxPosterArtwork.normalizeImageUrl(posterPath)
-          : (backdropPath.isNotEmpty
-              ? FloxPosterArtwork.normalizeImageUrl(backdropPath, isBackdrop: true)
-              : '');
-      final backdropUrl = backdropPath.isNotEmpty
-          ? FloxPosterArtwork.normalizeImageUrl(backdropPath, isBackdrop: true)
-          : posterUrl;
+      final normPoster = FloxPosterArtwork.normalizeImageUrl(
+        posterPath,
+        preferW500: true,
+      );
+      final normBackdrop = FloxPosterArtwork.normalizeImageUrl(
+        backdropPath,
+        isBackdrop: true,
+      );
+      final posterUrl = normPoster.isNotEmpty ? normPoster : normBackdrop;
+      final backdropUrl = normBackdrop.isNotEmpty ? normBackdrop : posterUrl;
       final synopsis = (rawMap['overview'] ?? '').toString().trim();
       final classified = FloxMediaTaxonomy.classify(
         mediaType: itemIsTv ? 'series' : 'movie',
@@ -3929,8 +3989,24 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
         final id = (raw['id'] ?? '').toString().trim();
         final name = (raw['name'] ?? '').toString().trim();
         if (id.isEmpty || name.isEmpty) continue;
-        final poster = (raw['poster'] ?? '').toString().trim();
-        final bg = (raw['background'] ?? poster).toString().trim();
+        final genres = ((raw['genres'] as List?) ?? const [])
+            .map((e) => e.toString());
+        if (ParentalControlService.instance.shouldHideItem(
+          isAdult: raw['adult'] == true,
+          title: name,
+          rating: (raw['certification'] ?? raw['maturity'] ?? '').toString(),
+          genres: genres,
+        )) {
+          continue;
+        }
+        final poster = FloxPosterArtwork.normalizeImageUrl(
+          (raw['poster'] ?? '').toString(),
+          preferW500: true,
+        );
+        final bg = FloxPosterArtwork.normalizeImageUrl(
+          (raw['background'] ?? poster).toString(),
+          isBackdrop: true,
+        );
         parsed.add(
           _TmdbDiscoverTitle(
             tmdbId: id,
@@ -3943,8 +4019,8 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
               (raw['releaseInfo'] ?? '').toString().trim(),
             ].where((s) => s.isNotEmpty).join(' • '),
             synopsis: (raw['description'] ?? '').toString().trim(),
-            posterUrl: poster,
-            backdropUrl: bg,
+            posterUrl: poster.isNotEmpty ? poster : bg,
+            backdropUrl: bg.isNotEmpty ? bg : poster,
             categoryBadge: _selectedCategory.isTv ? 'Series' : 'Movie',
           ),
         );
@@ -4003,8 +4079,24 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
         final id = (raw['id'] ?? '').toString().trim();
         final name = (raw['name'] ?? '').toString().trim();
         if (id.isEmpty || name.isEmpty) continue;
-        final poster = (raw['poster'] ?? '').toString().trim();
-        final bg = (raw['background'] ?? poster).toString().trim();
+        final genres = ((raw['genres'] as List?) ?? const [])
+            .map((e) => e.toString());
+        if (ParentalControlService.instance.shouldHideItem(
+          isAdult: raw['adult'] == true,
+          title: name,
+          rating: (raw['certification'] ?? raw['maturity'] ?? '').toString(),
+          genres: genres,
+        )) {
+          continue;
+        }
+        final poster = FloxPosterArtwork.normalizeImageUrl(
+          (raw['poster'] ?? '').toString(),
+          preferW500: true,
+        );
+        final bg = FloxPosterArtwork.normalizeImageUrl(
+          (raw['background'] ?? poster).toString(),
+          isBackdrop: true,
+        );
         parsed.add(
           _TmdbDiscoverTitle(
             tmdbId: id,
@@ -4017,8 +4109,8 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
               (raw['releaseInfo'] ?? '').toString().trim(),
             ].where((s) => s.isNotEmpty).join(' • '),
             synopsis: (raw['description'] ?? '').toString().trim(),
-            posterUrl: poster,
-            backdropUrl: bg,
+            posterUrl: poster.isNotEmpty ? poster : bg,
+            backdropUrl: bg.isNotEmpty ? bg : poster,
           ),
         );
       }

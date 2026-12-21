@@ -23,6 +23,7 @@ class FloxMenuEntry {
 const List<FloxMenuEntry> kFloxMenuEntries = [
   FloxMenuEntry(label: 'Search', icon: Icons.search_rounded),
   FloxMenuEntry(label: 'Home', icon: Icons.home_rounded),
+  FloxMenuEntry(label: 'OTT Hub', icon: Icons.apps_rounded),
   FloxMenuEntry(label: 'Discover', icon: Icons.explore_outlined),
   FloxMenuEntry(label: 'IPTV', icon: Icons.live_tv_rounded),
   FloxMenuEntry(label: 'Sports Hub', icon: Icons.sports_soccer_rounded),
@@ -1238,7 +1239,7 @@ class _FloxMenuDrawerOverlayState extends State<_FloxMenuDrawerOverlay> {
                                               ),
                                             ),
                                           ),
-                                          if (index == 3)
+                                          if (index == 4)
                                             ValueListenableBuilder<
                                                 IptvHydratedCounts>(
                                               valueListenable:
@@ -1288,7 +1289,7 @@ class _FloxMenuDrawerOverlayState extends State<_FloxMenuDrawerOverlay> {
                                                 );
                                               },
                                             ),
-                                          if (index == 7)
+                                          if (index == 8)
                                             ListenableBuilder(
                                               listenable:
                                                   UpdateService.instance,

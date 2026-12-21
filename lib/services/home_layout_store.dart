@@ -27,8 +27,6 @@ class FloxHomeLayoutStore extends ChangeNotifier {
     FloxHomeRowMeta('popular_soap', 'Popular Soap'),
     FloxHomeRowMeta('popular_shows', 'Popular Shows'),
     FloxHomeRowMeta('live_tv', 'Live TV Channels'),
-    FloxHomeRowMeta('indian_ott', 'Indian OTT'),
-    FloxHomeRowMeta('world_ott', 'Rest of the World OTT'),
     FloxHomeRowMeta('genres', 'Genres'),
     FloxHomeRowMeta('new_movies', 'New Releases • Movies'),
     FloxHomeRowMeta('new_series', 'New Releases • Series'),

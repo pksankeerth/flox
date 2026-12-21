@@ -35,6 +35,7 @@ import 'trailer_player_screen.dart';
 import 'tv_focus.dart';
 import 'watchlist_screen.dart';
 import 'widgets/flox_filter_box_dialog.dart';
+import 'widgets/flox_ott_hub_screen.dart';
 import 'widgets/flox_poster_action_menu.dart';
 import 'widgets/flox_poster_artwork.dart';
 
@@ -189,6 +190,7 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
   final List<_MenuEntry> menuEntries = const [
     _MenuEntry(label: 'Search', icon: Icons.search_rounded),
     _MenuEntry(label: 'Home', icon: Icons.home_rounded),
+    _MenuEntry(label: 'OTT Hub', icon: Icons.apps_rounded),
     _MenuEntry(label: 'Discover', icon: Icons.explore_outlined),
     _MenuEntry(label: 'IPTV', icon: Icons.live_tv_rounded),
     _MenuEntry(label: 'Sports Hub', icon: Icons.sports_soccer_rounded),
@@ -215,10 +217,6 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
   final FocusNode _heroTrailerNode = FocusNode(debugLabel: 'hero_trailer');
   final FocusNode _firstCatalogCardNode =
       FocusNode(debugLabel: 'home_first_catalog_card');
-  final FocusNode _indianOttFirstNode =
-      FocusNode(debugLabel: 'home_indian_ott_first');
-  final FocusNode _worldOttFirstNode =
-      FocusNode(debugLabel: 'home_world_ott_first');
   final FocusNode _genresFirstNode =
       FocusNode(debugLabel: 'home_genres_first');
   final Map<String, Map<int, FocusNode>> _rowCardNodes = {};
@@ -363,8 +361,6 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
     _heroStreamsNode.dispose();
     _heroTrailerNode.dispose();
     _firstCatalogCardNode.dispose();
-    _indianOttFirstNode.dispose();
-    _worldOttFirstNode.dispose();
     _genresFirstNode.dispose();
     for (final rowMap in _rowCardNodes.values) {
       for (final node in rowMap.values) {
@@ -502,7 +498,7 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
   }
 
   void _selectMenuIndex(int index) {
-    if (selectedMenuIndex == 3 && index != 3) {
+    if (selectedMenuIndex == 4 && index != 4) {
       FloxPlayerService.instance.cancelPendingOpens();
       unawaited(FloxPlayerService.instance.stop());
     }
@@ -510,9 +506,9 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
     setState(() {
       selectedMenuIndex = index;
       _focusedDrawerIndex = index;
-      if (index != 2) _discoverInitialGenreId = null;
-      if (index != 4) _openedSportsHubFromSettings = false;
-      if (index != 7) _settingsInitialCategory = 0;
+      if (index != 3) _discoverInitialGenreId = null;
+      if (index != 5) _openedSportsHubFromSettings = false;
+      if (index != 8) _settingsInitialCategory = 0;
     });
     if (index == 1) {
       _registerHomeFocusAnchor();
@@ -521,15 +517,15 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
   }
 
   void _openDiscoverWithGenre(String genreId) {
-    if (selectedMenuIndex == 3) {
+    if (selectedMenuIndex == 4) {
       FloxPlayerService.instance.cancelPendingOpens();
       unawaited(FloxPlayerService.instance.stop());
     }
-    FloxNavShell.instance.setSelectedMenuIndex(2);
+    FloxNavShell.instance.setSelectedMenuIndex(3);
     setState(() {
       _discoverInitialGenreId = genreId;
-      selectedMenuIndex = 2;
-      _focusedDrawerIndex = 2;
+      selectedMenuIndex = 3;
+      _focusedDrawerIndex = 3;
       _openedSportsHubFromSettings = false;
       _settingsInitialCategory = 0;
     });
@@ -741,8 +737,15 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
   }
 
   List<_CinemetaItem> _filterForProfile(List<_CinemetaItem> source) {
-    if (_canAccessRestricted) return source;
-    return source.where((item) => !item.isRestricted).toList();
+    return source.where((item) {
+      if (!_canAccessRestricted && item.isRestricted) return false;
+      return !ParentalControlService.instance.shouldHideItem(
+        isAdult: item.isRestricted,
+        title: item.title,
+        rating: item.maturity,
+        genres: item.genres,
+      );
+    }).toList();
   }
 
   static const List<String> _monthShort = [
@@ -872,14 +875,19 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
                     '${mediaType == 'series' ? 'Series' : 'Movie'}${dateStr.isNotEmpty ? ' • $dateStr' : ''}',
                 synopsis:
                     (raw['overview'] ?? 'Featured upcoming release.').toString(),
-                posterUrl: posterPath.isNotEmpty
-                    ? 'https://image.tmdb.org/t/p/w342$posterPath'
-                    : '',
-                backdropUrl: backdropPath.isNotEmpty
-                    ? 'https://image.tmdb.org/t/p/w1280$backdropPath'
-                    : (posterPath.isNotEmpty
-                        ? 'https://image.tmdb.org/t/p/w500$posterPath'
-                        : ''),
+                posterUrl: FloxPosterArtwork.normalizeImageUrl(posterPath),
+                backdropUrl: FloxPosterArtwork.normalizeImageUrl(
+                  backdropPath,
+                  isBackdrop: true,
+                ).isNotEmpty
+                    ? FloxPosterArtwork.normalizeImageUrl(
+                        backdropPath,
+                        isBackdrop: true,
+                      )
+                    : FloxPosterArtwork.normalizeImageUrl(
+                        posterPath,
+                        preferW500: true,
+                      ),
                 mediaType: mediaType,
                 heroBadge: fmtDate.isNotEmpty ? '$prefix $fmtDate' : prefix,
                 genres: mappedGenres.take(2).toList(),
@@ -994,8 +1002,6 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
         'popular_soap' => popularSoap.isNotEmpty,
         'popular_shows' => popularShows.isNotEmpty,
         'live_tv' => _homeLiveChannels.isNotEmpty,
-        'indian_ott' => true,
-        'world_ott' => true,
         'genres' => true,
         'new_movies' => newMovies.isNotEmpty,
         'new_series' => newSeries.isNotEmpty,
@@ -1104,22 +1110,6 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
       }
     }
 
-    if (rowId == 'indian_ott') {
-      final node = isFirst ? _firstCatalogCardNode : _indianOttFirstNode;
-      if (node.canRequestFocus) {
-        requestNodeSafely(node, 0);
-        return true;
-      }
-      return false;
-    }
-    if (rowId == 'world_ott') {
-      final node = isFirst ? _firstCatalogCardNode : _worldOttFirstNode;
-      if (node.canRequestFocus) {
-        requestNodeSafely(node, 0);
-        return true;
-      }
-      return false;
-    }
     if (rowId == 'genres') {
       final node = isFirst ? _firstCatalogCardNode : _genresFirstNode;
       if (node.canRequestFocus) {
@@ -1425,12 +1415,16 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
               }
             }
           }
-          final posterUrl = posterPath.isNotEmpty
-              ? 'https://image.tmdb.org/t/p/w500$posterPath'
-              : 'https://image.tmdb.org/t/p/w780$backdropPath';
-          final backdropUrl = backdropPath.isNotEmpty
-              ? 'https://image.tmdb.org/t/p/w780$backdropPath'
-              : posterUrl;
+          final normPoster = FloxPosterArtwork.normalizeImageUrl(
+            posterPath,
+            preferW500: true,
+          );
+          final normBackdrop = FloxPosterArtwork.normalizeImageUrl(
+            backdropPath,
+            isBackdrop: true,
+          );
+          final posterUrl = normPoster.isNotEmpty ? normPoster : normBackdrop;
+          final backdropUrl = normBackdrop.isNotEmpty ? normBackdrop : posterUrl;
           out.add(
             _CinemetaItem(
               id: 'tmdb:${raw['id']}',
@@ -1735,74 +1729,86 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
                       selectedMenuIndex == 0
                           ? const FloxSearchScreen()
                           : selectedMenuIndex == 2
-                        ? FloxDiscoverScreen(
-                            key: ValueKey(
-                              'discover_${_discoverInitialGenreId ?? 'default'}',
-                            ),
-                            initialGenreId: _discoverInitialGenreId,
-                          )
-                        : selectedMenuIndex == 3
-                            ? FloxIptvScreen(
-                                onBackToChannels: () {
-                                  _selectMenuIndex(1);
-                                  WidgetsBinding.instance
-                                      .addPostFrameCallback((_) {
-                                    if (!mounted ||
-                                        isMenuOpen ||
-                                        selectedMenuIndex != 1) {
-                                      return;
-                                    }
-                                    if (heroItems.isNotEmpty &&
-                                        _heroPlayNode.canRequestFocus) {
-                                      _heroPlayNode.requestFocus();
-                                    } else if (_homeMenuPillNode
-                                        .canRequestFocus) {
-                                      _homeMenuPillNode.requestFocus();
-                                    }
-                                  });
-                                },
-                              )
-                            : selectedMenuIndex == 4
-                                ? FloxSportsHubScreen(
-                                    onBackToChannels:
-                                        _openedSportsHubFromSettings
-                                            ? () => setState(() {
-                                                  _openedSportsHubFromSettings =
-                                                      false;
-                                                  _settingsInitialCategory = 9;
-                                                  selectedMenuIndex = 7;
-                                                })
-                                            : _openMenuDrawer,
-                                  )
-                                : selectedMenuIndex == 5
-                                    ? _buildAddonsHubView()
-                                    : selectedMenuIndex == 6
-                                        ? FloxWatchlistScreen(
-                                            onBackToHome: () =>
-                                                _selectMenuIndex(1),
-                                            onMoveUpToNav: () {
-                                              if (_homeMenuPillNode
+                              ? FloxOttHubScreen(
+                                  onMoveUpToNav: _moveUpToTopNav,
+                                  onMoveLeftToMenu: _openMenuDrawer,
+                                  onOpenDiscoverGenre: _openDiscoverWithGenre,
+                                )
+                              : selectedMenuIndex == 3
+                                  ? FloxDiscoverScreen(
+                                      key: ValueKey(
+                                        'discover_${_discoverInitialGenreId ?? 'default'}',
+                                      ),
+                                      initialGenreId: _discoverInitialGenreId,
+                                    )
+                                  : selectedMenuIndex == 4
+                                      ? FloxIptvScreen(
+                                          onBackToChannels: () {
+                                            _selectMenuIndex(1);
+                                            WidgetsBinding.instance
+                                                .addPostFrameCallback((_) {
+                                              if (!mounted ||
+                                                  isMenuOpen ||
+                                                  selectedMenuIndex != 1) {
+                                                return;
+                                              }
+                                              if (heroItems.isNotEmpty &&
+                                                  _heroPlayNode
+                                                      .canRequestFocus) {
+                                                _heroPlayNode.requestFocus();
+                                              } else if (_homeMenuPillNode
                                                   .canRequestFocus) {
                                                 _homeMenuPillNode
                                                     .requestFocus();
                                               }
-                                            },
-                                          )
-                                        : FloxSettingsScreen(
-                                            initialCategoryIndex:
-                                                _settingsInitialCategory,
-                                            onOpenSportsHub: () => setState(() {
-                                              _openedSportsHubFromSettings =
-                                                  true;
-                                              _settingsInitialCategory = 9;
-                                              selectedMenuIndex = 4;
-                                            }),
-                                          ),
+                                            });
+                                          },
+                                        )
+                                      : selectedMenuIndex == 5
+                                          ? FloxSportsHubScreen(
+                                              onBackToChannels:
+                                                  _openedSportsHubFromSettings
+                                                      ? () => setState(() {
+                                                            _openedSportsHubFromSettings =
+                                                                false;
+                                                            _settingsInitialCategory =
+                                                                9;
+                                                            selectedMenuIndex =
+                                                                8;
+                                                          })
+                                                      : _openMenuDrawer,
+                                            )
+                                          : selectedMenuIndex == 6
+                                              ? _buildAddonsHubView()
+                                              : selectedMenuIndex == 7
+                                                  ? FloxWatchlistScreen(
+                                                      onBackToHome: () =>
+                                                          _selectMenuIndex(1),
+                                                      onMoveUpToNav: () {
+                                                        if (_homeMenuPillNode
+                                                            .canRequestFocus) {
+                                                          _homeMenuPillNode
+                                                              .requestFocus();
+                                                        }
+                                                      },
+                                                    )
+                                                  : FloxSettingsScreen(
+                                                      initialCategoryIndex:
+                                                          _settingsInitialCategory,
+                                                      onOpenSportsHub: () =>
+                                                          setState(() {
+                                                        _openedSportsHubFromSettings =
+                                                            true;
+                                                        _settingsInitialCategory =
+                                                            9;
+                                                        selectedMenuIndex = 5;
+                                                      }),
+                                                    ),
                   ],
                 ),
               ),
             ),
-            if (!isMenuOpen && selectedMenuIndex != 3)
+            if (!isMenuOpen && selectedMenuIndex != 4)
               Positioned(
                 top: MediaQuery.viewPaddingOf(context).top + 10,
                 left: 32,
@@ -1985,8 +1991,8 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
               ),
             if (!isMenuOpen &&
                 selectedMenuIndex != 1 &&
-                selectedMenuIndex != 3 &&
-                selectedMenuIndex != 4)
+                selectedMenuIndex != 4 &&
+                selectedMenuIndex != 5)
               Positioned(
                 top: MediaQuery.viewPaddingOf(context).top + 12,
                 right: 32,
@@ -2953,38 +2959,6 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
           isFirstRow: isFirst,
           prevRowId: prevRowId,
           nextRowId: nextRowId,
-        );
-      case 'indian_ott':
-        return FloxServicesRailSection(
-          title: 'Indian OTT',
-          customServices: FloxWatchProviderCatalog.indianOttServices,
-          orderStorageKey: 'indian_ott',
-          firstCardFocusNode:
-              isFirst ? _firstCatalogCardNode : _indianOttFirstNode,
-          onMoveLeftFromFirst: _openMenuDrawer,
-          onMoveUp: upCb,
-          onMoveDown: downCb,
-          onItemFocused: (idx) {
-            _activeHomeRowIndex = visualIndex;
-            _activeHomeItemIndex = idx;
-          },
-          onHeaderReorderRequested: _openReorderHomeRowsDialog,
-        );
-      case 'world_ott':
-        return FloxServicesRailSection(
-          title: 'Rest of the World OTT',
-          customServices: FloxWatchProviderCatalog.restOfWorldOttServices,
-          orderStorageKey: 'world_ott',
-          firstCardFocusNode:
-              isFirst ? _firstCatalogCardNode : _worldOttFirstNode,
-          onMoveLeftFromFirst: _openMenuDrawer,
-          onMoveUp: upCb,
-          onMoveDown: downCb,
-          onItemFocused: (idx) {
-            _activeHomeRowIndex = visualIndex;
-            _activeHomeItemIndex = idx;
-          },
-          onHeaderReorderRequested: _openReorderHomeRowsDialog,
         );
       case 'genres':
         return _HomeBrowseByGenreRail(

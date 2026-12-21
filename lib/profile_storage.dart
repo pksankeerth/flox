@@ -38,6 +38,8 @@ class FloxProfile {
   final Map<String, bool> abilities;
   final List<String> allowedAddonIds;
   final List<String> allowedConnectionIds;
+  final String maxRating;
+  final List<String> blockedGenres;
   final bool lockOnResume;
   final int autoLockMinutes;
   final String updatedAt;
@@ -71,6 +73,8 @@ class FloxProfile {
     },
     this.allowedAddonIds = const [],
     this.allowedConnectionIds = const [],
+    this.maxRating = '',
+    this.blockedGenres = const [],
     this.lockOnResume = false,
     this.autoLockMinutes = 15,
     this.updatedAt = '',
@@ -103,6 +107,8 @@ class FloxProfile {
     Map<String, bool>? abilities,
     List<String>? allowedAddonIds,
     List<String>? allowedConnectionIds,
+    String? maxRating,
+    List<String>? blockedGenres,
     bool? lockOnResume,
     int? autoLockMinutes,
     String? updatedAt,
@@ -126,6 +132,8 @@ class FloxProfile {
       abilities: abilities ?? this.abilities,
       allowedAddonIds: allowedAddonIds ?? this.allowedAddonIds,
       allowedConnectionIds: allowedConnectionIds ?? this.allowedConnectionIds,
+      maxRating: maxRating ?? this.maxRating,
+      blockedGenres: blockedGenres ?? this.blockedGenres,
       lockOnResume: lockOnResume ?? this.lockOnResume,
       autoLockMinutes: autoLockMinutes ?? this.autoLockMinutes,
       updatedAt: updatedAt ?? this.updatedAt,
@@ -152,6 +160,8 @@ class FloxProfile {
         'abilities': abilities,
         'allowedAddonIds': allowedAddonIds,
         'allowedConnectionIds': allowedConnectionIds,
+        if (maxRating.isNotEmpty) 'maxRating': maxRating,
+        if (blockedGenres.isNotEmpty) 'blockedGenres': blockedGenres,
         'lockOnResume': lockOnResume,
         'autoLockMinutes': autoLockMinutes,
         if (updatedAt.isNotEmpty) 'updatedAt': updatedAt,
@@ -205,6 +215,12 @@ class FloxProfile {
           const [],
       allowedConnectionIds: (json['allowedConnectionIds'] as List?)
               ?.map((e) => e.toString())
+              .toList() ??
+          const [],
+      maxRating: (json['maxRating'] ?? '').toString().trim().toUpperCase(),
+      blockedGenres: (json['blockedGenres'] as List?)
+              ?.map((e) => e.toString().trim())
+              .where((e) => e.isNotEmpty)
               .toList() ??
           const [],
       lockOnResume: json['lockOnResume'] == true,

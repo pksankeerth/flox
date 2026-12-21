@@ -13,6 +13,17 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.6.18',
+      title: 'OTT Hub, TMDB Poster Fixes, Sports-Only Queries & Profile Restrictions',
+      changes: [
+        'Added dedicated OTT Hub screen directly below Home in the navigation rail (housing Sports Streaming, Indian OTT, Rest of the World OTT, and Genres) and removed OTT rows from Home to keep Home fast and clean',
+        'Fixed blank TMDB posters and logos across Home, Discover, and OTT by routing URL builders through FloxPosterArtwork.normalizeImageUrl, adding provider ID 2336 for JioHotstar, and loading w185 provider logos instead of multi-megabyte originals',
+        'Switched DAZN, ESPN+, F1 TV, and NBA League Pass to Sports-only fixture & broadcast channel queries alongside FanCode instead of generic movie/series feeds',
+        'Standardized compact 2-column filter pickers across OTT Hub and Discover (both Cinemeta and TMDB)',
+        'Enforced active profile maxRating and blockedGenres restrictions consistently inside ParentalControlService across Cinemeta, TMDB, Discover, Home, and OTT Hub',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.6.17',
       title: 'Web No-Cache Headers, OTA Cache-Busting & Automated Cloudflare Deploy',
       changes: [

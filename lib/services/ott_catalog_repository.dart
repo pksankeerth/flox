@@ -220,9 +220,14 @@ class FloxOttCatalogRepository {
             releaseLte;
       }
     }
+    final enforcedQp = ParentalControlService.instance.enforceTmdbDiscoverParams(
+      qp,
+      isDiscoverEndpoint: true,
+      isTv: isTv,
+    );
     return FloxIptvIngestionService.buildTmdbRequest(
       path,
-      queryParameters: qp,
+      queryParameters: enforcedQp,
       apiKeyOrToken: apiKeyOrToken,
     );
   }
@@ -256,9 +261,14 @@ class FloxOttCatalogRepository {
     if (withoutGenres != null && withoutGenres.trim().isNotEmpty) {
       qp['without_genres'] = withoutGenres.trim();
     }
+    final enforcedQp = ParentalControlService.instance.enforceTmdbDiscoverParams(
+      qp,
+      isDiscoverEndpoint: true,
+      isTv: true,
+    );
     return FloxIptvIngestionService.buildTmdbRequest(
       '/3/discover/tv',
-      queryParameters: qp,
+      queryParameters: enforcedQp,
       apiKeyOrToken: apiKeyOrToken,
     );
   }
