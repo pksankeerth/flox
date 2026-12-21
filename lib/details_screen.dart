@@ -590,7 +590,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
         if (epNum <= 0) continue;
         final stillPath = (raw['still_path'] ?? '').toString().trim();
         final stillUrl = stillPath.isNotEmpty
-            ? 'https://image.tmdb.org/t/p/w500$stillPath'
+            ? FloxPosterArtwork.normalizeImageUrl(stillPath, preferW500: true)
             : '';
         final epTitle = (raw['name'] ?? '').toString().trim();
         final epOverview = (raw['overview'] ?? '').toString().trim();
@@ -979,12 +979,13 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
         final key = cName.toLowerCase();
         if (!seenStudioNames.add(key)) return;
         final logoPath = (raw['logo_path'] ?? '').toString().trim();
+        final normLogo = logoPath.isNotEmpty
+            ? FloxPosterArtwork.normalizeImageUrl(logoPath, isAvatar: true)
+            : '';
         parsedStudios.add(
           StudioEntry(
             name: cName,
-            logoUrl: logoPath.isNotEmpty
-                ? 'https://image.tmdb.org/t/p/w300$logoPath'
-                : null,
+            logoUrl: normLogo.isNotEmpty ? normLogo : null,
           ),
         );
       }
@@ -1007,15 +1008,16 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
         final dName = (dMap['name'] ?? '').toString().trim();
         if (dName.isEmpty) continue;
         final pPath = (dMap['profile_path'] ?? '').toString().trim();
+        final avatarUrl = pPath.isNotEmpty
+            ? FloxPosterArtwork.normalizeImageUrl(pPath, isAvatar: true)
+            : '';
         tmdbCastCards.add(
           CastCreditEntry(
             tmdbPersonId: (dMap['id'] as num?)?.toInt(),
             name: dName,
             roleLabel: 'Director',
             isDirector: true,
-            avatarUrl: pPath.isNotEmpty
-                ? 'https://image.tmdb.org/t/p/w500$pPath'
-                : null,
+            avatarUrl: avatarUrl.isNotEmpty ? avatarUrl : null,
           ),
         );
         if (tmdbCastCards.where((e) => e.isDirector).length >= 2) break;
@@ -1039,6 +1041,9 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
         if (aName.isEmpty) continue;
         final character = (actor['character'] ?? '').toString().trim();
         final pPath = (actor['profile_path'] ?? '').toString().trim();
+        final avatarUrl = pPath.isNotEmpty
+            ? FloxPosterArtwork.normalizeImageUrl(pPath, isAvatar: true)
+            : '';
         tmdbCastCards.add(
           CastCreditEntry(
             tmdbPersonId: (actor['id'] as num?)?.toInt(),
@@ -1047,9 +1052,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                 ? character
                 : (isSeries ? 'Series Cast' : 'Featured Cast'),
             isDirector: false,
-            avatarUrl: pPath.isNotEmpty
-                ? 'https://image.tmdb.org/t/p/w500$pPath'
-                : null,
+            avatarUrl: avatarUrl.isNotEmpty ? avatarUrl : null,
           ),
         );
       }
@@ -1097,12 +1100,15 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
             final pName = (p['provider_name'] ?? '').toString().trim();
             final logo = (p['logo_path'] ?? '').toString().trim();
             if (pName.isEmpty || logo.isEmpty) continue;
-            if (!parsedWatchProviders
-                .any((existing) => existing.providerName == pName)) {
+            final normLogo =
+                FloxPosterArtwork.normalizeImageUrl(logo, isAvatar: true);
+            if (normLogo.isNotEmpty &&
+                !parsedWatchProviders
+                    .any((existing) => existing.providerName == pName)) {
               parsedWatchProviders.add(
                 WatchProviderEntry(
                   providerName: pName,
-                  logoUrl: 'https://image.tmdb.org/t/p/w500$logo',
+                  logoUrl: normLogo,
                   category: catLabel,
                 ),
               );
@@ -1155,7 +1161,10 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
           trailerYoutubeId = tmdbTrailerKey;
         }
         if (backdropUrl.isEmpty && tmdbBackdrop.isNotEmpty) {
-          backdropUrl = 'https://image.tmdb.org/t/p/w1280$tmdbBackdrop';
+          backdropUrl = FloxPosterArtwork.normalizeImageUrl(
+            tmdbBackdrop,
+            isBackdrop: true,
+          );
         }
         if (lang.isNotEmpty) originalLanguage = lang;
         if (parsedCountries.isNotEmpty) {
@@ -2635,6 +2644,14 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
         final voteCount = (raw['vote_count'] as num?)?.toInt() ?? 0;
         final popularity = (raw['popularity'] as num?)?.toDouble() ?? 0.0;
 
+        final normPoster = FloxPosterArtwork.normalizeImageUrl(
+          posterPath,
+          preferW500: true,
+        );
+        final normBackdrop = FloxPosterArtwork.normalizeImageUrl(
+          backdropPath,
+          isBackdrop: true,
+        );
         final item = TmdbPersonCreditItem(
           tmdbId: tmdbId,
           mediaType: rawType == 'tv' ? 'series' : 'movie',
@@ -2643,10 +2660,8 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
           releaseYear: year,
           rating: voteAvg > 0 ? voteAvg.toStringAsFixed(1) : '',
           overview: (raw['overview'] ?? '').toString().trim(),
-          posterUrl: 'https://image.tmdb.org/t/p/w500$posterPath',
-          backdropUrl: backdropPath.isNotEmpty
-              ? 'https://image.tmdb.org/t/p/w780$backdropPath'
-              : 'https://image.tmdb.org/t/p/w500$posterPath',
+          posterUrl: normPoster.isNotEmpty ? normPoster : normBackdrop,
+          backdropUrl: normBackdrop.isNotEmpty ? normBackdrop : normPoster,
           popularity: popularity,
           voteCount: voteCount,
         );
@@ -2673,7 +2688,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
         birthday: birthday.isNotEmpty ? birthday : null,
         placeOfBirth: birthPlace.isNotEmpty ? birthPlace : null,
         profileUrl: pPath.isNotEmpty
-            ? 'https://image.tmdb.org/t/p/w500$pPath'
+            ? FloxPosterArtwork.normalizeImageUrl(pPath, isAvatar: true)
             : person.avatarUrl,
         movies: movies.take(24).toList(),
         series: series.take(24).toList(),

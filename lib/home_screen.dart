@@ -497,6 +497,9 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
   }
 
   void _selectMenuIndex(int index) {
+    if (!FloxNavShell.instance.isMenuOpen) {
+      FloxNavShell.instance.clearPushedRoutesToRoot();
+    }
     if (selectedMenuIndex == 4 && index != 4) {
       FloxPlayerService.instance.cancelPendingOpens();
       unawaited(FloxPlayerService.instance.stop());

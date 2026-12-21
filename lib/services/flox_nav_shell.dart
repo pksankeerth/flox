@@ -165,6 +165,15 @@ class FloxNavShell extends ChangeNotifier {
     _openedMenuViaBack = false;
   }
 
+  /// Pops any pushed sub-routes (e.g. stale Movie Details or Settings screens)
+  /// back to the root `FloxHomeScreen` shell route.
+  void clearPushedRoutesToRoot() {
+    final nav = navigatorKey?.currentState;
+    if (nav != null && nav.canPop()) {
+      nav.popUntil((route) => route.isFirst);
+    }
+  }
+
   void selectMenuFromDrawer(int index) {
     final nav = navigatorKey?.currentState;
     if (_isMenuOpen && nav != null && nav.canPop()) {
@@ -174,11 +183,13 @@ class FloxNavShell extends ChangeNotifier {
     _isMenuOpen = false;
     resetBackStreak();
 
-    // If we are on a pushed sub-screen (e.g. DetailsScreen, SportsMatchDetail),
-    // pop back to the root FloxHomeScreen route first.
-    if (nav != null) {
+    // Clear any stale pushed sub-routes (e.g. DetailsScreen, SettingsScreen,
+    // SportsMatchDetail) so switching from Settings -> IPTV never reveals a
+    // stale Movie Details route underneath.
+    if (nav != null && nav.canPop()) {
       nav.popUntil((route) => route.isFirst);
     }
+    FocusManager.instance.primaryFocus?.unfocus();
 
     _selectedMenuIndex = index;
     _settingsSubPageOpen = false;

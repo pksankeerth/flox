@@ -14,10 +14,12 @@ class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
       version: 'v1.6.21',
-      title: 'Fix Literal \$1/ TMDB Image URL Bug Across Home, Hero, Discover & OTT Hub',
+      title: 'Fix Literal \$1/ TMDB URLs, Settings -> IPTV Routing & Recent Searches Clear',
       changes: [
         'Fixed the regex bug in FloxPosterArtwork.normalizeImageUrl where replaceAll(..., r"\$1/") emitted literal \$1/\$1/ paths that caused Fire TV ArgumentError: No host specified in URI file:///\$1/\$1/...',
-        'Switched duplicate-slash normalization to replaceAllMapped and added cached \$1/ recovery plus strict http/https + non-empty host URI validation so file:/// URIs can never reach Image.network',
+        'Switched duplicate-slash normalization to replaceAllMapped with cached \$1/ recovery and strict http/https + non-empty host URI validation, and routed Details Cast & Crew profile_path, studio logos, watch provider logos, stills, backdrops, and filmography through normalizeImageUrl',
+        'Fixed Settings -> IPTV navigation clearing any stale pushed Movie Details or Settings routes back to root before switching tabs',
+        'Added a D-pad-focusable Clear button next to Recent Searches on Search (leaving the 2-column keypad layout unchanged), clearing saved searches and moving focus cleanly to Trending Searches',
       ],
     ),
     FloxChangelogRelease(

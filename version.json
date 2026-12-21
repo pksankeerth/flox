@@ -7,5 +7,5 @@
   "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.21+128/app-release.apk",
   "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.6.21+128/app-release.apk",
   "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.21+128/app-release.apk",
-  "notes": "v1.6.21+128: Fixed literal $1/$1/ regex bug in FloxPosterArtwork.normalizeImageUrl using replaceAllMapped, added cached $1/ recovery, and enforced http/https + non-empty host URI validation across Home, Hero Banner, Discover, and OTT Hub."
+  "notes": "v1.6.21+128: Fixed literal $1/$1/ TMDB URL regex bug via replaceAllMapped (plus Details Cast & Crew/poster normalization), fixed Settings -> IPTV stale Movie Details route cleanup, and added Recent Searches Clear button on Search."
 }

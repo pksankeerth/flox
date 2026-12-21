@@ -193,6 +193,8 @@ class _FloxSearchScreenState extends State<FloxSearchScreen>
       FocusNode(debugLabel: 'search_kb_first_key');
   final FocusNode _resultsAnchorFocus =
       FocusNode(debugLabel: 'search_results_first_tab');
+  final FocusNode _trendingFirstFocus =
+      FocusNode(debugLabel: 'search_trending_first');
 
   @override
   void initState() {
@@ -262,6 +264,7 @@ class _FloxSearchScreenState extends State<FloxSearchScreen>
     _searchBarFocus.dispose();
     _keyboardAnchorFocus.dispose();
     _resultsAnchorFocus.dispose();
+    _trendingFirstFocus.dispose();
     super.dispose();
   }
 
@@ -305,6 +308,29 @@ class _FloxSearchScreenState extends State<FloxSearchScreen>
       final prefs = await SharedPreferences.getInstance();
       await prefs.setStringList(_recentPrefsKey, next);
     } catch (_) {}
+  }
+
+  Future<void> _clearRecentSearches() async {
+    if (mounted) {
+      setState(() => _recentSearches = const []);
+    }
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_recentPrefsKey);
+    } catch (_) {}
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (_trendingFirstFocus.context != null &&
+          _trendingFirstFocus.canRequestFocus) {
+        _trendingFirstFocus.requestFocus();
+      } else if (_resultsAnchorFocus.context != null &&
+          _resultsAnchorFocus.canRequestFocus) {
+        _resultsAnchorFocus.requestFocus();
+      } else if (_keyboardAnchorFocus.context != null &&
+          _keyboardAnchorFocus.canRequestFocus) {
+        _keyboardAnchorFocus.requestFocus();
+      }
+    });
   }
 
   Future<void> _discoverSearchableStremioCatalogs() async {
@@ -1558,13 +1584,25 @@ class _FloxSearchScreenState extends State<FloxSearchScreen>
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (_recentSearches.isNotEmpty) ...[
-            const Text(
-              'Recent Searches',
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: FloxTypography.sectionHeaderSize,
-                fontWeight: FontWeight.w800,
-              ),
+            Row(
+              children: [
+                const Text(
+                  'Recent Searches',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: FloxTypography.sectionHeaderSize,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                _SearchPillButton(
+                  icon: Icons.delete_sweep_rounded,
+                  label: 'Clear',
+                  compact: true,
+                  selected: false,
+                  onTap: _clearRecentSearches,
+                ),
+              ],
             ),
             const SizedBox(height: 10),
             Wrap(
@@ -1600,6 +1638,7 @@ class _FloxSearchScreenState extends State<FloxSearchScreen>
             children: [
               for (int i = 0; i < _trendingSearches.length; i++)
                 _SearchPillButton(
+                  focusNode: i == 0 ? _trendingFirstFocus : null,
                   icon: Icons.trending_up_rounded,
                   label: _trendingSearches[i],
                   selected: false,
