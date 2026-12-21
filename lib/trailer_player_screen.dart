@@ -8,6 +8,7 @@ import 'flox_media_engine.dart';
 import 'flox_typography.dart';
 import 'services/flox_nav_shell.dart';
 import 'services/trailer_service.dart';
+import 'widgets/flox_seek_bar.dart';
 
 /// Resolves the best official trailer and plays it inside FLOX.
 class FloxTrailerLauncher {
@@ -374,28 +375,42 @@ class _FloxTrailerPlayerScreenState extends State<FloxTrailerPlayerScreen> {
               ),
               if (!_useWebView)
                 Positioned(
-                  left: 0,
-                  right: 0,
+                  left: 24,
+                  right: 24,
                   bottom: 18,
-                  child: IgnorePointer(
-                    child: Center(
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 14, vertical: 6),
-                        decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.55),
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                        child: const Text(
-                          '\u25C4 \u25BA \u00B110s  \u2022  \u25BC then OK: Play/Pause  \u2022  Back: Close',
-                          style: TextStyle(
-                            color: Colors.white70,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    ),
+                  child: ValueListenableBuilder<Duration>(
+                    valueListenable: _player.position,
+                    builder: (context, pos, _) {
+                      return ValueListenableBuilder<Duration>(
+                        valueListenable: _player.duration,
+                        builder: (context, dur, _) {
+                          if (dur <= Duration.zero) {
+                            return const SizedBox.shrink();
+                          }
+                          return Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF0E131F)
+                                  .withValues(alpha: 0.88),
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.14),
+                              ),
+                            ),
+                            child: FloxSeekBar(
+                              position: pos,
+                              duration: dur,
+                              accentColor: _accent,
+                              onSeekCommit: (target) =>
+                                  unawaited(_player.seekTo(target)),
+                            ),
+                          );
+                        },
+                      );
+                    },
                   ),
                 ),
             ],

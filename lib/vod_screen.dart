@@ -12,6 +12,7 @@ import 'tv_focus.dart';
 import 'widgets/flox_catchup_screen.dart';
 import 'widgets/flox_iptv_app_rail.dart';
 import 'widgets/flox_poster_artwork.dart';
+import 'widgets/flox_seek_bar.dart';
 
 enum _BrowserZone { filters, sidebar, grid }
 
@@ -2336,6 +2337,9 @@ class _FloxVodDetailsScreenState extends State<FloxVodDetailsScreen> {
                                     return _EpisodeFocusRow(
                                       index: idx + 1,
                                       seriesTitle: item.name,
+                                      seriesPosterUrl: item.posterUrl.isNotEmpty
+                                          ? item.posterUrl
+                                          : item.backdropUrl,
                                       episode: ep,
                                       history: epHist,
                                       onPressed: () => _playEpisode(activeSeason, ep),
@@ -2365,9 +2369,42 @@ class _FloxVodDetailsScreenState extends State<FloxVodDetailsScreen> {
   }
 }
 
+String _cleanEpisodeDisplayTitle({
+  required int episodeNumber,
+  required String rawTitle,
+  required String seriesTitle,
+}) {
+  var cleaned = rawTitle.trim();
+  // Strip common container extensions
+  cleaned = cleaned.replaceAll(
+    RegExp(r'\.(mkv|mp4|avi|mov|m4v|ts|wmv)$', caseSensitive: false),
+    '',
+  );
+  // Strip duplicated leading series title
+  final sTitle = seriesTitle.trim();
+  if (sTitle.isNotEmpty &&
+      cleaned.toLowerCase().startsWith(sTitle.toLowerCase())) {
+    cleaned = cleaned.substring(sTitle.length).trim();
+  }
+  // Strip leading separators & S01E01 / E01 / 1x01 markers
+  cleaned = cleaned.replaceFirst(
+    RegExp(
+      r'^(?:[\s\-–—:|•]+)?(?:S\d{1,2}\s*E\d{1,3}|\d{1,2}x\d{1,3}|Ep(?:isode)?\.?\s*\d{1,3}|E\d{1,3})(?:[\s\-–—:|•]+)?',
+      caseSensitive: false,
+    ),
+    '',
+  );
+  cleaned = cleaned.replaceFirst(RegExp(r'^[\s\-–—:|•]+'), '').trim();
+  if (cleaned.isEmpty) {
+    cleaned = 'Episode $episodeNumber';
+  }
+  return 'E$episodeNumber • $cleaned';
+}
+
 class _EpisodeFocusRow extends StatefulWidget {
   final int index;
   final String seriesTitle;
+  final String seriesPosterUrl;
   final FloxVodEpisode episode;
   final FloxWatchHistoryItem? history;
   final VoidCallback onPressed;
@@ -2375,6 +2412,7 @@ class _EpisodeFocusRow extends StatefulWidget {
   const _EpisodeFocusRow({
     required this.index,
     required this.seriesTitle,
+    this.seriesPosterUrl = '',
     required this.episode,
     this.history,
     required this.onPressed,
@@ -2392,20 +2430,40 @@ class _EpisodeFocusRowState extends State<_EpisodeFocusRow> {
     final hist = widget.history;
     final progress = hist?.progress ?? 0.0;
     final watched = hist?.watched ?? false;
-    final rowTitle =
-        '${widget.index}  ${widget.seriesTitle} - ${widget.episode.formattedCode} - ${widget.episode.title}';
+    final epNum = widget.episode.episodeNumber > 0
+        ? widget.episode.episodeNumber
+        : widget.index;
+    final cleanTitle = _cleanEpisodeDisplayTitle(
+      episodeNumber: epNum,
+      rawTitle: widget.episode.title,
+      seriesTitle: widget.seriesTitle,
+    );
+    final thumbUrl = widget.episode.stillUrl.trim().isNotEmpty
+        ? widget.episode.stillUrl.trim()
+        : widget.seriesPosterUrl.trim();
+
+    Widget fallbackThumb() => Container(
+          color: const Color(0xFF0A0F1A),
+          child: const Center(
+            child: Icon(
+              Icons.play_circle_outline_rounded,
+              color: Color(0xFF00E5FF),
+              size: 26,
+            ),
+          ),
+        );
 
     return FloxTvFocusable(
       onFocusChange: (f) => setState(() => _focused = f),
       onTap: widget.onPressed,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 110),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(
           color: _focused
               ? const Color(0xFF00E5FF).withValues(alpha: 0.16)
               : const Color(0xFF111827),
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(12),
           border: Border.all(
             color: _focused ? const Color(0xFF00E5FF) : Colors.white12,
             width: _focused ? 2.4 : 1.0,
@@ -2419,52 +2477,90 @@ class _EpisodeFocusRowState extends State<_EpisodeFocusRow> {
                 ]
               : const [],
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        child: Row(
           children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    rowTitle,
-                    maxLines: 1,
+            ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: SizedBox(
+                width: 112,
+                height: 64,
+                child: thumbUrl.isNotEmpty
+                    ? Image.network(
+                        thumbUrl,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, _, _) => fallbackThumb(),
+                      )
+                    : fallbackThumb(),
+              ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(
+                    cleanTitle,
+                    maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      color: _focused ? Colors.white : Colors.white.withValues(alpha: 0.9),
+                      color: _focused
+                          ? Colors.white
+                          : Colors.white.withValues(alpha: 0.92),
                       fontSize: 14,
-                      fontWeight: FontWeight.w700,
+                      fontWeight: FontWeight.w800,
+                      height: 1.25,
                     ),
                   ),
-                ),
-                if (widget.episode.duration.isNotEmpty) ...[
-                  const SizedBox(width: 10),
-                  Text(
-                    widget.episode.duration,
-                    style: TextStyle(
-                      color: Colors.white.withValues(alpha: 0.5),
-                      fontSize: 12,
-                    ),
+                  const SizedBox(height: 5),
+                  Row(
+                    children: [
+                      if (widget.episode.duration.isNotEmpty) ...[
+                        Text(
+                          widget.episode.duration,
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.58),
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                      ],
+                      if (watched) ...[
+                        const Icon(
+                          Icons.check_circle,
+                          size: 14,
+                          color: Color(0xFF00E5FF),
+                        ),
+                        const SizedBox(width: 4),
+                        const Text(
+                          'Watched',
+                          style: TextStyle(
+                            color: Color(0xFF00E5FF),
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
+                  if (progress > 0.02 && !watched) ...[
+                    const SizedBox(height: 6),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(3),
+                      child: LinearProgressIndicator(
+                        value: progress,
+                        minHeight: 3,
+                        backgroundColor: Colors.white12,
+                        valueColor: const AlwaysStoppedAnimation<Color>(
+                          Color(0xFF00E5FF),
+                        ),
+                      ),
+                    ),
+                  ],
                 ],
-                if (watched) ...[
-                  const SizedBox(width: 8),
-                  const Icon(Icons.check_circle, size: 17, color: Color(0xFF00E5FF)),
-                ],
-              ],
-            ),
-            if (progress > 0.02 && !watched) ...[
-              const SizedBox(height: 6),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(3),
-                child: LinearProgressIndicator(
-                  value: progress,
-                  minHeight: 3,
-                  backgroundColor: Colors.white12,
-                  valueColor:
-                      const AlwaysStoppedAnimation<Color>(Color(0xFF00E5FF)),
-                ),
               ),
-            ],
+            ),
           ],
         ),
       ),

@@ -13,6 +13,15 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.6.14',
+      title: 'Wave 35: Series Episode Posters & Shared 32x D-Pad Seek Bar',
+      changes: [
+        'Replaced text-only Series Details episode pills with Home-style episode cards showing episode poster thumbnail (falling back to series artwork), clean episode title (E1 • Title) without duplicate filename/tag clutter, duration, watched indicator, and progress bar',
+        'Added shared D-pad-focusable and touch-draggable FloxSeekBar widget with smooth speed ramp up to 32x (1x -> 2x -> 4x -> 8x -> 16x -> 32x), live speed pill (>> 32x / << 32x), timestamp preview, and OK/pause commit',
+        'Wired FloxSeekBar across all seekable players (player_screen.dart for Movies, Series, Catch-up, Recordings & seekable Live TV; trailer_player_screen.dart for non-WebView trailers) and kept it hidden on non-seekable live streams',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.6.13',
       title: 'Hotfix: Fix Search Screen Null-Check Crash on Open',
       changes: [

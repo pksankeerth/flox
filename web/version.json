@@ -1,11 +1,11 @@
 {
   "app_name": "OmiaTV",
-  "version": "1.6.13",
-  "build_number": "120",
-  "buildNumber": 120,
+  "version": "1.6.14",
+  "build_number": "121",
+  "buildNumber": 121,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.13+120/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.6.13+120/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.13+120/app-release.apk",
-  "notes": "v1.6.13+120: Hotfix: Fixed null-check operator crash when opening Search (initialProviderRegion!) and hardened remaining null checks in Search and FloxSearchBar."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.14+121/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.6.14+121/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.14+121/app-release.apk",
+  "notes": "v1.6.14+121: Wave 35: Upgraded Series Details episode rows with poster thumbnails and clean titles, and introduced shared D-pad + touch FloxSeekBar (up to 32x scrub) across all seekable players."
 }

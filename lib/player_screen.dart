@@ -17,6 +17,7 @@ import 'services/watchlist_repository.dart';
 import 'settings_screen.dart';
 import 'settings_theme_store.dart';
 import 'tv_focus.dart';
+import 'widgets/flox_seek_bar.dart';
 import 'widgets/live_clock_widget.dart';
 
 class FloxPlayerEpisodeItem {
@@ -205,6 +206,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
   final FocusNode _rootFocus = FocusNode();
   final FocusNode _errorVlcFocusNode = FocusNode(debugLabel: 'ErrorVlcButton');
   final FocusNode _osdPlayFocusNode = FocusNode(debugLabel: 'OsdPlayButton');
+  final FocusNode _osdSeekBarFocusNode = FocusNode(debugLabel: 'OsdSeekBar');
   final FocusNode _osdPrevFocusNode = FocusNode(debugLabel: 'OsdPrevButton');
   final FocusNode _osdNextFocusNode = FocusNode(debugLabel: 'OsdNextButton');
   final FocusNode _osdPrevEpFocusNode = FocusNode(debugLabel: 'OsdPrevEpButton');
@@ -436,6 +438,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
     _rootFocus.dispose();
     _errorVlcFocusNode.dispose();
     _osdPlayFocusNode.dispose();
+    _osdSeekBarFocusNode.dispose();
     _osdPrevFocusNode.dispose();
     _osdNextFocusNode.dispose();
     _osdPrevEpFocusNode.dispose();
@@ -2964,9 +2967,12 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
                         if (event is! KeyDownEvent) return KeyEventResult.ignored;
                         _scheduleOsdHide();
                         if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
-                          final target = _osdPlayFocusNode.canRequestFocus
-                              ? _osdPlayFocusNode
-                              : _firstUtilityFocusNode;
+                          final target = (_player.duration.value > Duration.zero &&
+                                  _osdSeekBarFocusNode.canRequestFocus)
+                              ? _osdSeekBarFocusNode
+                              : (_osdPlayFocusNode.canRequestFocus
+                                  ? _osdPlayFocusNode
+                                  : _firstUtilityFocusNode);
                           if (target != _topLeftBackFocus &&
                               target.canRequestFocus) {
                             target.requestFocus();
@@ -3033,48 +3039,48 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (!_isLiveMode)
-                  ValueListenableBuilder<Duration>(
-                    valueListenable: _player.position,
-                    builder: (context, pos, _) {
-                      return ValueListenableBuilder<Duration>(
-                        valueListenable: _player.duration,
-                        builder: (context, dur, __) {
-                          final maxMs =
-                              dur.inMilliseconds > 0 ? dur.inMilliseconds : 1;
-                          final curMs = pos.inMilliseconds.clamp(0, maxMs);
-                          return Row(
-                            children: [
-                              Text(
-                                _formatDuration(pos),
-                                style: const TextStyle(
-                                    color: Colors.white70, fontSize: 12),
-                              ),
-                              Expanded(
-                                child: Slider(
-                                  value: curMs.toDouble(),
-                                  max: maxMs.toDouble(),
-                                  activeColor: _accentCyan,
-                                  inactiveColor: Colors.white24,
-                                  onChanged: (v) {
-                                    _player.seekTo(
-                                        Duration(milliseconds: v.round()));
-                                    _scheduleOsdHide();
-                                  },
-                                ),
-                              ),
-                              Text(
-                                _formatDuration(dur),
-                                style: const TextStyle(
-                                    color: Colors.white70, fontSize: 12),
-                              ),
-                            ],
-                          );
-                        },
-                      );
-                    },
-                  ),
-                if (!_isLiveMode) const SizedBox(height: 8),
+                ValueListenableBuilder<Duration>(
+                  valueListenable: _player.position,
+                  builder: (context, pos, _) {
+                    return ValueListenableBuilder<Duration>(
+                      valueListenable: _player.duration,
+                      builder: (context, dur, _) {
+                        if (dur <= Duration.zero) {
+                          return const SizedBox.shrink();
+                        }
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: FloxSeekBar(
+                            position: pos,
+                            duration: dur,
+                            focusNode: _osdSeekBarFocusNode,
+                            accentColor: _accentCyan,
+                            onInteraction: _scheduleOsdHide,
+                            onMoveUp: () {
+                              if (_topLeftBackFocus.canRequestFocus) {
+                                _topLeftBackFocus.requestFocus();
+                              }
+                            },
+                            onMoveDown: () {
+                              final target = _osdPlayFocusNode.canRequestFocus
+                                  ? _osdPlayFocusNode
+                                  : _firstUtilityFocusNode;
+                              if (target.canRequestFocus) {
+                                target.requestFocus();
+                              }
+                            },
+                            onSeekCommit: (target) {
+                              _lastWatchdogPos = target;
+                              _frozenWatchdogTicks = 0;
+                              _player.seekTo(target);
+                              _scheduleOsdHide();
+                            },
+                          ),
+                        );
+                      },
+                    );
+                  },
+                ),
                 ValueListenableBuilder<bool>(
                   valueListenable: _player.isPlaying,
                   builder: (context, playing, _) => ListenableBuilder(
@@ -3114,6 +3120,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
                         aspectFocusNode: _osdAspectFocusNode,
                         vlcFocusNode: _osdVlcFocusNode,
                         backFocusNode: _topLeftBackFocus,
+                        seekBarFocusNode: _osdSeekBarFocusNode,
                         onInteraction: _scheduleOsdHide,
                         onPlayPause: () {
                           if (playing) {
@@ -3204,6 +3211,7 @@ class FloxPlayerBottomControlBar extends StatelessWidget {
   final FocusNode aspectFocusNode;
   final FocusNode vlcFocusNode;
   final FocusNode backFocusNode;
+  final FocusNode? seekBarFocusNode;
 
   final VoidCallback onInteraction;
   final VoidCallback onPlayPause;
@@ -3251,6 +3259,7 @@ class FloxPlayerBottomControlBar extends StatelessWidget {
     required this.aspectFocusNode,
     required this.vlcFocusNode,
     required this.backFocusNode,
+    this.seekBarFocusNode,
     required this.onInteraction,
     required this.onPlayPause,
     required this.onPrevChannel,
@@ -3313,6 +3322,11 @@ class FloxPlayerBottomControlBar extends StatelessWidget {
         return KeyEventResult.handled;
       }
       if (key == LogicalKeyboardKey.arrowUp) {
+        final seekNode = seekBarFocusNode;
+        if (seekNode != null && seekNode.canRequestFocus) {
+          seekNode.requestFocus();
+          return KeyEventResult.handled;
+        }
         if (backFocusNode.canRequestFocus) {
           backFocusNode.requestFocus();
         }
