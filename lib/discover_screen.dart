@@ -2061,6 +2061,7 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
       title: 'Select Country',
       options: options,
       currentValue: _selectedCountry,
+      columns: 2,
       equals: (a, b) => a.code == b.code,
     );
     if (picked != null && mounted) {
@@ -3462,7 +3463,7 @@ class _DiscoverUnifiedDetailModalState
                           imdbId: item.imdbId,
                           title: item.canonicalTitle,
                           cacheWidth: 240,
-                          showTitleInFallback: false,
+                          showTitleInFallback: true,
                         ),
                       ),
                     ),
@@ -4008,7 +4009,7 @@ class _SearchableFilterBoxDialogState<T>
             .toList();
 
     final screenSize = MediaQuery.sizeOf(context);
-    final modalMaxWidth = math.min(560.0, screenSize.width * 0.68);
+    final modalMaxWidth = math.min(740.0, screenSize.width * 0.82);
     final modalMaxHeight = screenSize.height * 0.78;
 
     return PopScope(
@@ -4017,6 +4018,9 @@ class _SearchableFilterBoxDialogState<T>
         canRequestFocus: false,
         onKeyEvent: (_, event) {
           if (event is KeyDownEvent && isTvBackKey(event.logicalKey)) {
+            if (FloxTvBackCoordinator.tryDismissActiveTextInput(context)) {
+              return KeyEventResult.handled;
+            }
             Navigator.of(context).pop();
             return KeyEventResult.handled;
           }
@@ -4141,11 +4145,16 @@ class _SearchableFilterBoxDialogState<T>
                                 ),
                               ),
                             )
-                          : ListView.separated(
+                          : GridView.builder(
                               shrinkWrap: true,
                               itemCount: filtered.length,
-                              separatorBuilder: (_, _) =>
-                                  const SizedBox(height: 6),
+                              gridDelegate:
+                                  const SliverGridDelegateWithFixedCrossAxisCount(
+                                crossAxisCount: 2,
+                                mainAxisSpacing: 6,
+                                crossAxisSpacing: 8,
+                                childAspectRatio: 4.3,
+                              ),
                               itemBuilder: (ctx, idx) {
                                 final opt = filtered[idx];
                                 final selected =
@@ -4159,7 +4168,7 @@ class _SearchableFilterBoxDialogState<T>
                                   builder: (_, focused) => Container(
                                     padding: const EdgeInsets.symmetric(
                                       horizontal: 12,
-                                      vertical: 10,
+                                      vertical: 7,
                                     ),
                                     decoration: BoxDecoration(
                                       color: focused
@@ -4184,12 +4193,14 @@ class _SearchableFilterBoxDialogState<T>
                                         Expanded(
                                           child: Text(
                                             opt.label,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
                                             style: TextStyle(
                                               color: opt.labelColor ??
                                                   (focused || selected
                                                       ? kFloxTvAccent
                                                       : Colors.white),
-                                              fontSize: 13.5,
+                                              fontSize: 13,
                                               fontWeight: FontWeight.w700,
                                             ),
                                           ),
@@ -4198,7 +4209,7 @@ class _SearchableFilterBoxDialogState<T>
                                           const Icon(
                                             Icons.check_rounded,
                                             color: kFloxTvAccent,
-                                            size: 18,
+                                            size: 16,
                                           ),
                                       ],
                                     ),

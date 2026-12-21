@@ -64,10 +64,11 @@ class FloxFilterBoxDialog<T> extends StatelessWidget {
     final focusIdx = selectedIdx >= 0 ? selectedIdx : 0;
 
     final screenSize = MediaQuery.sizeOf(context);
-    final effectiveCols = columns.clamp(1, 3);
+    final effectiveCols =
+        (columns == 1 && options.length > 4) ? 2 : columns.clamp(1, 3);
     final modalMaxWidth = math.min(
-      effectiveCols > 1 ? 760.0 : 560.0,
-      math.max(320.0, screenSize.width - 96.0),
+      effectiveCols > 1 ? 740.0 : 540.0,
+      math.max(320.0, screenSize.width - 72.0),
     );
     final modalMaxHeight = screenSize.height * 0.78;
 
@@ -157,9 +158,9 @@ class FloxFilterBoxDialog<T> extends StatelessWidget {
                               gridDelegate:
                                   SliverGridDelegateWithFixedCrossAxisCount(
                                 crossAxisCount: effectiveCols,
-                                mainAxisSpacing: 8,
+                                mainAxisSpacing: 6,
                                 crossAxisSpacing: 8,
-                                childAspectRatio: effectiveCols == 3 ? 3.2 : 3.8,
+                                childAspectRatio: effectiveCols == 3 ? 3.8 : 4.3,
                               ),
                               itemBuilder: (itemContext, index) {
                                 final opt = options[index];
@@ -224,8 +225,8 @@ class FloxFilterBoxDialog<T> extends StatelessWidget {
         onLongPress: opt.onLongPress,
         builder: (context, focused) => Container(
           padding: const EdgeInsets.symmetric(
-            horizontal: 14,
-            vertical: 10,
+            horizontal: 12,
+            vertical: 7,
           ),
           decoration: BoxDecoration(
             color: focused
@@ -233,7 +234,7 @@ class FloxFilterBoxDialog<T> extends StatelessWidget {
                 : (isSelected
                     ? kFloxTvAccent.withValues(alpha: 0.14)
                     : const Color(0xFF131824)),
-            borderRadius: BorderRadius.circular(11),
+            borderRadius: BorderRadius.circular(10),
             border: Border.all(
               color: focused
                   ? kFloxTvAccent

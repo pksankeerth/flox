@@ -210,6 +210,12 @@ class FloxPosterArtwork extends StatelessWidget {
     return url;
   }
 
+  static const Map<String, String> defaultImageHeaders = <String, String>{
+    'User-Agent':
+        'Mozilla/5.0 (Linux; Android 12; AFTKA) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36',
+    'Accept': 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
+  };
+
   List<String> get _candidates {
     final seen = <String>{};
     final out = <String>[];
@@ -236,6 +242,14 @@ class FloxPosterArtwork extends StatelessWidget {
       if (url.isNotEmpty && seen.add(url)) {
         out.add(url);
       }
+      // If a non-TMDB http:// URL was upgraded to https://, keep the original
+      // http:// URL as a last-resort fallback for legacy CDNs.
+      final trimmedRaw = e.raw.trim();
+      if (trimmedRaw.startsWith('http://') &&
+          !trimmedRaw.contains('image.tmdb.org') &&
+          seen.add(trimmedRaw)) {
+        out.add(trimmedRaw);
+      }
     }
     return out;
   }
@@ -255,15 +269,12 @@ class FloxPosterArtwork extends StatelessWidget {
     }
     final effectiveCacheWidth =
         cacheWidth ?? (isBackdrop ? 1280 : (preferW500 ? 500 : 342));
-    final effectiveCacheHeight =
-        cacheHeight ?? (isBackdrop ? 720 : (preferW500 ? 750 : 513));
     return _ChainedNetworkArtwork(
       urls: urls,
       index: 0,
       fit: fit,
       alignment: alignment,
       cacheWidth: effectiveCacheWidth,
-      cacheHeight: effectiveCacheHeight,
       filterQuality: isBackdrop ? FilterQuality.medium : FilterQuality.low,
       fallbackBuilder: () => _StyledPosterFallbackCard(
         title: title,
@@ -484,6 +495,7 @@ class _ChainedNetworkArtworkState extends State<_ChainedNetworkArtwork> {
       alignment: widget.alignment,
       cacheWidth: effectiveCacheWidth,
       cacheHeight: effectiveCacheHeight,
+      headers: kIsWeb ? null : FloxPosterArtwork.defaultImageHeaders,
       filterQuality: widget.filterQuality,
       webHtmlElementStrategy:
           kIsWeb ? WebHtmlElementStrategy.prefer : WebHtmlElementStrategy.never,
@@ -495,15 +507,7 @@ class _ChainedNetworkArtworkState extends State<_ChainedNetworkArtwork> {
         if (wasSynchronouslyLoaded || frame != null) {
           return child;
         }
-        return const DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [Color(0xFF151C2C), Color(0xFF0D121D)],
-            ),
-          ),
-        );
+        return widget.fallbackBuilder();
       },
       errorBuilder: (_, error, _) {
         debugPrint(

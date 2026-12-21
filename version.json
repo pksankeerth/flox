@@ -1,11 +1,11 @@
 {
   "app_name": "OmiaTV",
-  "version": "1.6.15",
-  "build_number": "122",
-  "buildNumber": 122,
+  "version": "1.6.16",
+  "build_number": "123",
+  "buildNumber": 123,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.15+122/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.6.15+122/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.15+122/app-release.apk",
-  "notes": "v1.6.15+122: Wave 35.1: Multi-view polish with 2-Split/3-Split/4-Grid layouts, D-pad focus & audio routing with Mute toggle, quick actions (Fullscreen, Change Channel, Mute, Remove Tile), + Add Channel empty slots, and auto-fading LIVE corner badges."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.16+123/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.6.16+123/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.16+123/app-release.apk",
+  "notes": "v1.6.16+123: Wave 36: Fixed blank posters/backdrops across Home, OTT/JioHotstar, Watchlist & Discover; redesigned Home Hero Banner as a curved rounded card with adjacent-slide preloading; standardized compact 2-column filter pickers."
 }

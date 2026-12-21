@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -2121,6 +2122,10 @@ class _ServiceBrandCard extends StatelessWidget {
                                             : 60,
                                         fit: BoxFit.contain,
                                         filterQuality: FilterQuality.medium,
+                                        headers: kIsWeb
+                                            ? null
+                                            : FloxPosterArtwork
+                                                .defaultImageHeaders,
                                         webHtmlElementStrategy:
                                             WebHtmlElementStrategy.prefer,
                                         errorBuilder: (_, _, _) =>
@@ -2753,24 +2758,17 @@ class _FloxGenresRailSectionState extends State<FloxGenresRailSection> {
                                   child: Stack(
                                     fit: StackFit.expand,
                                     children: [
-                                      if (backdropUrl.isNotEmpty)
-                                        Image.network(
-                                          backdropUrl.replaceFirst(
-                                            '/t/p/w780/',
-                                            '/t/p/w500/',
-                                          ),
-                                          fit: BoxFit.cover,
-                                          cacheWidth: 500,
-                                          webHtmlElementStrategy:
-                                              WebHtmlElementStrategy.prefer,
-                                          errorBuilder: (_, _, _) => Container(
-                                            color: const Color(0xFF141824),
-                                          ),
-                                        )
-                                      else
-                                        Container(
-                                          color: const Color(0xFF141824),
+                                      FloxPosterArtwork(
+                                        primaryUrl: backdropUrl.replaceFirst(
+                                          '/t/p/w780/',
+                                          '/t/p/w500/',
                                         ),
+                                        title: genre.label,
+                                        accentColor: genre.accentColor,
+                                        isBackdrop: true,
+                                        cacheWidth: 500,
+                                        fit: BoxFit.cover,
+                                      ),
                                       Container(
                                         decoration: const BoxDecoration(
                                           gradient: LinearGradient(
@@ -5006,7 +5004,7 @@ class _ServicePosterCard extends StatelessWidget {
                     : (item.mediaType == 'series' ? 'Series' : 'Movie'),
                 year: item.year,
                 cacheWidth: 342,
-                showTitleInFallback: false,
+                showTitleInFallback: true,
               )
             else
               FutureBuilder<String>(
@@ -5029,7 +5027,7 @@ class _ServicePosterCard extends StatelessWidget {
                         ? item.categoryBadge
                         : (item.mediaType == 'series' ? 'Series' : 'Movie'),
                     year: item.year,
-                    showTitleInFallback: false,
+                    showTitleInFallback: true,
                   );
                 },
               ),

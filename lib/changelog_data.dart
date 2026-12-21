@@ -13,6 +13,15 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.6.16',
+      title: 'Wave 36: Fix Blank Posters, Curved Hero Banner & Compact 2-Column Picker',
+      changes: [
+        'Fixed blank empty poster boxes across Home, JioHotstar/OTT, Watchlist, and Discover by enabling titled styled fallback cards during load/error, sending standard HTTP image headers on native Android/Fire TV, dropping paired cacheHeight distortion, removing /t/p/original/ Watchlist downgrade, and keeping legacy http:// fallback URLs',
+        'Redesigned the Home Hero Banner inside a curved rounded-corner card (BorderRadius 22) with border, shadow, smooth gradient scrim, faster 300ms transitions, and adjacent-slide precacheImage preloading so switching feels instant',
+        'Standardized compact 2-column rounded card grid pickers in FloxFilterBoxDialog and Discover _SearchableFilterBoxDialog with tightened height/padding, keyboard-aware Back dismissal, and existing PIN-based content/genre filtering intact',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.6.15',
       title: 'Wave 35.1: Multi-view Polish (2-Split, 3-Split, 4-Grid, Audio & Focus)',
       changes: [

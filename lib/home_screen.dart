@@ -308,6 +308,7 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
       setState(() {
         heroIndex = (heroIndex + 1) % heroItems.length;
       });
+      _precacheAdjacentHeroSlides();
     });
     unawaited(FloxHomeLayoutStore.instance.load());
     unawaited(_loadHomeLiveChannels());
@@ -558,6 +559,7 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
           heroItems = filtered;
           if (heroIndex >= heroItems.length) heroIndex = 0;
         });
+        _precacheAdjacentHeroSlides();
       }
     } catch (e) {
       debugPrint('[HomeHero] cache read warning: $e');
@@ -2132,6 +2134,33 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
     );
   }
 
+  void _precacheAdjacentHeroSlides() {
+    if (!mounted || heroItems.length <= 1) return;
+    final len = heroItems.length;
+    final indices = <int>{
+      (heroIndex + 1) % len,
+      (heroIndex - 1 + len) % len,
+    };
+    for (final idx in indices) {
+      final slide = heroItems[idx];
+      final raw = slide.backdropUrl.trim().isNotEmpty
+          ? slide.backdropUrl
+          : slide.posterUrl;
+      final url = FloxPosterArtwork.normalizeImageUrl(
+        raw,
+        isBackdrop: slide.backdropUrl.trim().isNotEmpty,
+      );
+      if (url.isEmpty) continue;
+      final provider = NetworkImage(
+        url,
+        headers: kIsWeb ? null : FloxPosterArtwork.defaultImageHeaders,
+      );
+      unawaited(
+        precacheImage(provider, context).catchError((_) {}),
+      );
+    }
+  }
+
   Widget buildHomeCanvas() {
     final hasHeroes = heroItems.isNotEmpty;
     final currentHero =
@@ -2152,54 +2181,96 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
             child: Stack(
               fit: StackFit.expand,
               children: [
-                Container(
-                  decoration: const BoxDecoration(
+                const DecoratedBox(
+                  decoration: BoxDecoration(
                     gradient: LinearGradient(
                       begin: Alignment.topRight,
                       end: Alignment.bottomLeft,
-                      colors: [Color(0xFF162032), Color(0xFF090B10)],
+                      colors: [Color(0xFF0E1420), Color(0xFF070A10)],
                     ),
                   ),
                 ),
-                if (currentHero != null)
-                  RepaintBoundary(
-                    child: AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 600),
-                      switchInCurve: Curves.easeOut,
-                      switchOutCurve: Curves.easeIn,
-                      child: FloxPosterArtwork(
-                        key: ValueKey<String>(
-                          '${currentHero.id}_${currentHero.backdropUrl}',
-                        ),
-                        primaryUrl: currentHero.backdropUrl,
-                        fallbackBackdropUrl: currentHero.posterUrl,
-                        imdbId: RegExp(r'^tt\d+$', caseSensitive: false)
-                                .hasMatch(currentHero.id.trim())
-                            ? currentHero.id.trim()
-                            : '',
-                        title: currentHero.title,
-                        badge: currentHero.heroBadge,
-                        year: currentHero.year,
-                        isBackdrop: true,
-                        cacheWidth: 1280,
-                        fit: BoxFit.cover,
-                        alignment: Alignment.center,
-                      ),
-                    ),
+                // Curved rounded-corner Hero Banner card with subtle border & scrim
+                Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    24,
+                    topSafeInset + 56,
+                    24,
+                    16,
                   ),
-                Container(
-                  decoration: const BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.bottomCenter,
-                      end: Alignment.topCenter,
-                      stops: [0.0, 0.24, 0.46, 0.68, 1.0],
-                      colors: [
-                        Color(0xFF080A0F),
-                        Color(0xE6080A0F),
-                        Color(0x88080A0F),
-                        Colors.transparent,
-                        Colors.transparent,
+                  child: Container(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(22),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.14),
+                        width: 1.2,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.55),
+                          blurRadius: 28,
+                          offset: const Offset(0, 10),
+                        ),
                       ],
+                    ),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(21),
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          const DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topRight,
+                                end: Alignment.bottomLeft,
+                                colors: [Color(0xFF162032), Color(0xFF090B10)],
+                              ),
+                            ),
+                          ),
+                          if (currentHero != null)
+                            RepaintBoundary(
+                              child: AnimatedSwitcher(
+                                duration: const Duration(milliseconds: 300),
+                                switchInCurve: Curves.easeOut,
+                                switchOutCurve: Curves.easeIn,
+                                child: FloxPosterArtwork(
+                                  key: ValueKey<String>(
+                                    '${currentHero.id}_${currentHero.backdropUrl}',
+                                  ),
+                                  primaryUrl: currentHero.backdropUrl,
+                                  fallbackBackdropUrl: currentHero.posterUrl,
+                                  imdbId: RegExp(r'^tt\d+$', caseSensitive: false)
+                                          .hasMatch(currentHero.id.trim())
+                                      ? currentHero.id.trim()
+                                      : '',
+                                  title: currentHero.title,
+                                  badge: currentHero.heroBadge,
+                                  year: currentHero.year,
+                                  isBackdrop: true,
+                                  cacheWidth: 1280,
+                                  fit: BoxFit.cover,
+                                  alignment: Alignment.center,
+                                ),
+                              ),
+                            ),
+                          const DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.bottomCenter,
+                                end: Alignment.topCenter,
+                                stops: [0.0, 0.28, 0.52, 0.78, 1.0],
+                                colors: [
+                                  Color(0xF2080A0F),
+                                  Color(0xCC080A0F),
+                                  Color(0x66080A0F),
+                                  Colors.transparent,
+                                  Colors.transparent,
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),

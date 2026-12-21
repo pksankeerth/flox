@@ -1044,7 +1044,7 @@ class _WatchlistPosterCardState extends State<_WatchlistPosterCard> {
                               primaryUrl: posterUrl,
                               secondaryUrl: posterUrl.replaceFirst(
                                 RegExp(r'/t/p/w\d+/'),
-                                '/t/p/original/',
+                                '/t/p/w500/',
                               ),
                               imdbId: imdbId,
                               title: widget.item.title,
@@ -1052,7 +1052,8 @@ class _WatchlistPosterCardState extends State<_WatchlistPosterCard> {
                               year: widget.item.releaseYear,
                               alignment: Alignment.topCenter,
                               cacheWidth: 360,
-                              showTitleInFallback: false,
+                              preferW500: true,
+                              showTitleInFallback: true,
                             ),
                             Container(
                               decoration: BoxDecoration(
