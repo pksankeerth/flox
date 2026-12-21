@@ -1,11 +1,11 @@
 {
   "app_name": "OmiaTV",
-  "version": "1.6.14",
-  "build_number": "121",
-  "buildNumber": 121,
+  "version": "1.6.15",
+  "build_number": "122",
+  "buildNumber": 122,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.14+121/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.6.14+121/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.14+121/app-release.apk",
-  "notes": "v1.6.14+121: Wave 35: Upgraded Series Details episode rows with poster thumbnails and clean titles, and introduced shared D-pad + touch FloxSeekBar (up to 32x scrub) across all seekable players."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.15+122/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.6.15+122/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.15+122/app-release.apk",
+  "notes": "v1.6.15+122: Wave 35.1: Multi-view polish with 2-Split/3-Split/4-Grid layouts, D-pad focus & audio routing with Mute toggle, quick actions (Fullscreen, Change Channel, Mute, Remove Tile), + Add Channel empty slots, and auto-fading LIVE corner badges."
 }

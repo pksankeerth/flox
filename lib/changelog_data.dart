@@ -13,6 +13,15 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.6.15',
+      title: 'Wave 35.1: Multi-view Polish (2-Split, 3-Split, 4-Grid, Audio & Focus)',
+      changes: [
+        'Added 2-Split, 3-Split, and 4-Grid Multi-view layouts with automatic decoder teardown for hidden tiles and clean exit disposal so audio never bleeds across screens',
+        'Improved D-pad tile navigation with high-contrast focus borders, auto audio routing to the active tile, one-click Audio On/Off mute toggle, and quick action bar (Fullscreen, Change Channel, Mute Audio / Audio On, Remove Tile)',
+        'Replaced blank empty slots with clear + Add Channel buttons opening the picker directly, and added auto-fading corner Channel Name + LIVE + audio badges',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.6.14',
       title: 'Wave 35: Series Episode Posters & Shared 32x D-Pad Seek Bar',
       changes: [
