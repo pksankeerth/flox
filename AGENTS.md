@@ -34,3 +34,6 @@
 5. **Official Brand Identity Rule:**
    - Official public app name is **OmiaTV** (domain: omiahub.com / https://tv.omiahub.com). Do NOT revert user-facing UI text, anti-scam notices, Android/Web titles, or GitHub Release names back to FLOX or FloxTV.
 
+6. **No Third-Party App Names Rule:**
+   - Do NOT reference third-party app names anywhere in user-facing UI, copy, changelog entries, or documentation.
+
