@@ -1,11 +1,11 @@
 {
   "app_name": "OmiaTV",
-  "version": "1.7.0",
-  "build_number": "133",
-  "buildNumber": 133,
+  "version": "1.7.1",
+  "build_number": "134",
+  "buildNumber": 134,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.7.0+133/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.7.0+133/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.7.0+133/app-release.apk",
-  "notes": "v1.7.0+133: Human-readable audio track labels, auto-hide bottom key-hint bar during playback, clickable Studios & networks catalog browse, Font Size selector (8-12), and Subtitles/CC stream filter."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.7.1+134/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.7.1+134/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.7.1+134/app-release.apk",
+  "notes": "v1.7.1+134: Fixed washed-out profile avatars, removed splash→profiles spinner, hardened Profile Delete and Cloud Vault tombstones, unified D-pad reordering, fixed modal button contrast, and wired Cloudflare Worker CI deploy."
 }

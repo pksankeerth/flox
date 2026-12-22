@@ -585,7 +585,7 @@ class FloxFirebaseVaultService extends ChangeNotifier {
           }
         } catch (_) {}
       }
-      final profiles = await FloxProfileStorage.loadProfiles();
+      final profiles = await FloxProfileStorage.loadProfiles(allowEmpty: true);
       final tombstones = await FloxProfileStorage.loadDeletedProfileTombstones();
       final activeProfile = await FloxProfileStorage.getActiveProfile();
       final masterConnections =
@@ -611,7 +611,7 @@ class FloxFirebaseVaultService extends ChangeNotifier {
         'appId': 'flox',
         'activeProfileId':
             activeProfile?.id ?? FloxProfileStorage.activeProfileId,
-        if (profiles.isNotEmpty)
+        if (profiles.isNotEmpty || tombstones.isNotEmpty)
           'profiles':
               profiles.map(FloxProfileStorage.buildCloudProfileEntry).toList(),
         if (tombstones.isNotEmpty) 'deletedProfiles': tombstones,

@@ -536,6 +536,16 @@ class _FloxAnimatedAvatarState extends State<_FloxAnimatedAvatar>
         cacheHeight: 256,
         gaplessPlayback: true,
         filterQuality: FilterQuality.medium,
+        frameBuilder: (_, child, frame, wasSyncLoaded) {
+          if (wasSyncLoaded || frame != null) {
+            return AnimatedOpacity(
+              opacity: 1.0,
+              duration: const Duration(milliseconds: 160),
+              child: child,
+            );
+          }
+          return _buildPresetFallback(preset, c1, c2);
+        },
         errorBuilder: (_, __, ___) => _buildPresetFallback(preset, c1, c2),
       );
       return radius != null
@@ -564,6 +574,10 @@ class _FloxAnimatedAvatarState extends State<_FloxAnimatedAvatar>
         cacheHeight: 256,
         gaplessPlayback: true,
         filterQuality: FilterQuality.medium,
+        frameBuilder: (_, child, frame, wasSyncLoaded) {
+          if (wasSyncLoaded || frame != null) return child;
+          return _buildPresetFallback(preset, c1, c2);
+        },
         errorBuilder: (_, __, ___) => _buildPresetVisual(preset, c1, c2, radius),
       );
       inner = radius != null
@@ -592,19 +606,19 @@ class _FloxAnimatedAvatarState extends State<_FloxAnimatedAvatar>
         shape: radius == null ? BoxShape.circle : BoxShape.rectangle,
         borderRadius: radius,
         gradient: RadialGradient(
-          center: const Alignment(-0.28, -0.34),
+          center: const Alignment(-0.25, -0.3),
           radius: 1.05,
           colors: [
-            Color.lerp(c2, Colors.white, 0.14)!,
-            c1,
-            Color.lerp(c1, const Color(0xFF060912), 0.45)!,
+            Color.lerp(c1, const Color(0xFF162032), 0.28)!,
+            Color.lerp(c1, const Color(0xFF0A0F1C), 0.56)!,
+            const Color(0xFF070A12),
           ],
         ),
         boxShadow: [
           BoxShadow(
-            color: c1.withValues(alpha: 0.34),
-            blurRadius: 16,
-            offset: const Offset(0, 6),
+            color: c1.withValues(alpha: 0.26),
+            blurRadius: 14,
+            offset: const Offset(0, 5),
           ),
         ],
       ),
@@ -633,20 +647,24 @@ class _CharacterAvatarPainter extends CustomPainter {
     final cx = w * 0.5;
     final cy = h * 0.52;
 
-    // 3D top specular highlight
+    // Subtle top specular highlight (no white wash)
     final glossPaint = Paint()
       ..shader = RadialGradient(
         center: const Alignment(-0.35, -0.45),
         radius: 0.65,
         colors: [
-          Colors.white.withValues(alpha: 0.34),
+          highlightColor.withValues(alpha: 0.24),
           Colors.transparent,
         ],
       ).createShader(Rect.fromLTWH(0, 0, w, h));
     canvas.drawCircle(Offset(cx, h * 0.48), w * 0.44, glossPaint);
 
-    final earPaint = Paint()..color = Colors.white.withValues(alpha: 0.22);
-    final facePaint = Paint()..color = Colors.white.withValues(alpha: 0.94);
+    final earPaint = Paint()
+      ..color = Color.lerp(primaryColor, highlightColor, 0.55)!
+          .withValues(alpha: 0.65);
+    final facePaint = Paint()
+      ..color = Color.lerp(highlightColor, Colors.white, 0.28)!
+          .withValues(alpha: 0.94);
 
     if (avatarId == 'fox' || avatarId == 'cat') {
       // Pointed ears
@@ -929,6 +947,40 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
   bool manageView = false;
   DateTime? _lastProfileBackPress;
 
+  final FocusNode _manageBackNode = FocusNode(debugLabel: 'manage_back');
+  final Map<String, FocusNode> _rowNodes = <String, FocusNode>{};
+  final Map<String, FocusNode> _upNodes = <String, FocusNode>{};
+  final Map<String, FocusNode> _downNodes = <String, FocusNode>{};
+
+  FocusNode _rowNodeFor(String id) =>
+      _rowNodes.putIfAbsent(id, () => FocusNode(debugLabel: 'profile_row_$id'));
+  FocusNode _upNodeFor(String id) =>
+      _upNodes.putIfAbsent(id, () => FocusNode(debugLabel: 'profile_up_$id'));
+  FocusNode _downNodeFor(String id) =>
+      _downNodes.putIfAbsent(id, () => FocusNode(debugLabel: 'profile_down_$id'));
+
+  void _pruneProfileNodes(List<FloxProfile> list) {
+    final ids = {for (final p in list) p.id};
+    for (final map in [_rowNodes, _upNodes, _downNodes]) {
+      final stale = map.keys.where((k) => !ids.contains(k)).toList();
+      for (final k in stale) {
+        map.remove(k)?.dispose();
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _manageBackNode.dispose();
+    for (final map in [_rowNodes, _upNodes, _downNodes]) {
+      for (final n in map.values) {
+        n.dispose();
+      }
+      map.clear();
+    }
+    super.dispose();
+  }
+
   void _handleProfileBack() {
     if (!mounted) return;
     if (manageView) {
@@ -961,28 +1013,25 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
   @override
   void initState() {
     super.initState();
-    unawaited(FloxVersionService.instance.load(forceRefresh: kIsWeb));
-    _loadProfilesFromStorage();
-  }
-
-  void _precacheAvatars(List<FloxProfile> list) {
-    if (!mounted) return;
-    for (final p in list) {
-      final rawCustom = p.customAvatarPath.trim();
-      final url = _isRemoteAvatarUrl(rawCustom)
-          ? rawCustom
-          : _resolveAvatarPreset(p.avatarId, p.iconCodePoint).imageUrl;
-      if (url != null && url.isNotEmpty) {
-        unawaited(
-          precacheImage(NetworkImage(url), context, onError: (_, __) {}),
-        );
-      }
+    // Show cached profiles immediately on frame 1 (zero splash→profiles spinner).
+    if (FloxProfileStorage.cachedProfiles.isNotEmpty) {
+      profiles = List<FloxProfile>.from(FloxProfileStorage.cachedProfiles);
+      isLoading = false;
     }
+    unawaited(FloxVersionService.instance.load(forceRefresh: kIsWeb));
+    unawaited(_loadProfilesFromStorage(silent: !isLoading));
   }
 
-  Future<void> _loadProfilesFromStorage() async {
+  Future<void> _loadProfilesFromStorage({bool silent = false}) async {
     final loaded = await FloxProfileStorage.loadProfiles(allowEmpty: true);
     if (!mounted) return;
+    _pruneProfileNodes(loaded);
+    if (silent &&
+        loaded.length == profiles.length &&
+        List.generate(loaded.length, (i) => loaded[i].id == profiles[i].id && loaded[i].name == profiles[i].name && loaded[i].avatarId == profiles[i].avatarId && loaded[i].isDisabled == profiles[i].isDisabled && loaded[i].hasPin == profiles[i].hasPin && loaded[i].customAvatarPath == profiles[i].customAvatarPath)
+            .every((eq) => eq)) {
+      return;
+    }
     setState(() {
       profiles = loaded;
       isLoading = false;
@@ -990,7 +1039,6 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
         manageView = false;
       }
     });
-    _precacheAvatars(loaded);
   }
 
   Future<void> _persistProfiles(List<FloxProfile> nextList) async {
@@ -1168,7 +1216,17 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
     }
   }
 
-  Future<void> _moveProfile(int index, int delta) async {
+  void _focusNodeSafe(FocusNode? node) {
+    if (mounted && node != null && node.context != null && node.canRequestFocus) {
+      node.requestFocus();
+    }
+  }
+
+  Future<void> _moveProfile(
+    int index,
+    int delta, {
+    String focusTarget = 'row',
+  }) async {
     final target = index + delta;
     if (index < 0 ||
         index >= profiles.length ||
@@ -1177,9 +1235,32 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
       return;
     }
     final next = List<FloxProfile>.from(profiles);
-    final item = next.removeAt(index);
-    next.insert(target, item);
-    await _persistProfiles(next);
+    final moved = next.removeAt(index);
+    next.insert(target, moved);
+
+    // Update UI immediately on the same frame and persist cleanly.
+    setState(() => profiles = next);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !manageView) return;
+      final canMoveUpNow = target > 0;
+      final canMoveDownNow = target < profiles.length - 1;
+      if (focusTarget == 'up') {
+        _focusNodeSafe(
+          canMoveUpNow
+              ? _upNodeFor(moved.id)
+              : (canMoveDownNow ? _downNodeFor(moved.id) : _rowNodeFor(moved.id)),
+        );
+      } else if (focusTarget == 'down') {
+        _focusNodeSafe(
+          canMoveDownNow
+              ? _downNodeFor(moved.id)
+              : (canMoveUpNow ? _upNodeFor(moved.id) : _rowNodeFor(moved.id)),
+        );
+      } else {
+        _focusNodeSafe(_rowNodeFor(moved.id));
+      }
+    });
+    await FloxProfileStorage.saveProfiles(next, triggerCloudSync: true);
   }
 
   Future<void> _configureProfilePin(int index) async {
@@ -1220,9 +1301,10 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
     final canMoveUp = index > 0;
     final canMoveDown = index < profiles.length - 1;
 
-    final action = await showDialog<String>(
+    final action = await showFloxDialogWithFocusRestore<String>(
       context: context,
       barrierDismissible: true,
+      returnFocusNode: _rowNodeFor(profile.id),
       builder: (ctx) => PopScope(
         canPop: true,
         child: Focus(
@@ -1333,9 +1415,9 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
     } else if (action == 'pin') {
       await _configureProfilePin(index);
     } else if (action == 'move_up') {
-      await _moveProfile(index, -1);
+      await _moveProfile(index, -1, focusTarget: 'row');
     } else if (action == 'move_down') {
-      await _moveProfile(index, 1);
+      await _moveProfile(index, 1, focusTarget: 'row');
     } else if (action == 'toggle_disable') {
       final next = [
         for (int i = 0; i < profiles.length; i++)
@@ -1354,17 +1436,39 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
       );
       if (!confirmed || !mounted) return;
       final deleted = await FloxProfileStorage.deleteProfile(profile.id);
-      if (!deleted || !mounted) return;
-      final remaining = await FloxProfileStorage.loadProfiles(allowEmpty: true);
       if (!mounted) return;
+      if (!deleted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: const Color(0xFF7F1D1D),
+            content: Text('Could not delete "${profile.name}". Please try again.'),
+          ),
+        );
+        return;
+      }
+      final remaining = List<FloxProfile>.from(FloxProfileStorage.cachedProfiles);
+      _pruneProfileNodes(remaining);
       setState(() {
         profiles = remaining;
         if (remaining.isEmpty) {
           manageView = false;
         }
       });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: const Color(0xFF162032),
+          content: Text('Deleted profile "${profile.name}".'),
+        ),
+      );
       if (remaining.isEmpty) {
         await _openThreeColumnEditor();
+      } else {
+        final focusIdx = index < remaining.length ? index : remaining.length - 1;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && manageView) {
+            _focusNodeSafe(_rowNodeFor(remaining[focusIdx].id));
+          }
+        });
       }
     }
   }
@@ -1521,7 +1625,8 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
                       };
 
                       final isPressed = _pressedProfileId == profile.id;
-                      return FloxTvFocusable(
+                      return RepaintBoundary(
+                        child: FloxTvFocusable(
                         autofocus: index == 0,
                         scaleOnFocus: 1.07,
                         borderRadius: BorderRadius.circular(20),
@@ -1714,6 +1819,7 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
                           ),
                         ),
                         ),
+                      ),
                       );
                     }),
                   ),
@@ -1825,21 +1931,35 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
               child: Row(
                 children: [
                   FloxTvFocusable(
+                    focusNode: _manageBackNode,
                     borderRadius: BorderRadius.circular(10),
                     onTap: () => setState(() => manageView = false),
+                    onKeyEvent: (_, event) {
+                      if (event is KeyDownEvent &&
+                          event.logicalKey == LogicalKeyboardKey.arrowDown &&
+                          profiles.isNotEmpty) {
+                        _focusNodeSafe(_rowNodeFor(profiles.first.id));
+                        return KeyEventResult.handled;
+                      }
+                      return KeyEventResult.ignored;
+                    },
                     builder: (_, focused) => Container(
                       width: 38,
                       height: 38,
                       decoration: BoxDecoration(
                         color: focused
-                            ? Colors.white
+                            ? kFloxTvFocusFill
                             : Colors.white.withValues(alpha: 0.08),
                         borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: focused ? kFloxTvAccent : Colors.white12,
+                          width: focused ? 2.0 : 1.0,
+                        ),
                       ),
                       child: Icon(
                         Icons.arrow_back_rounded,
                         size: 18,
-                        color: focused ? _bgDark : Colors.white,
+                        color: focused ? kFloxTvAccent : Colors.white,
                       ),
                     ),
                   ),
@@ -1884,140 +2004,278 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
                         final p = profiles[index];
                         final canMoveUp = index > 0;
                         final canMoveDown = index < profiles.length - 1;
-                        return Row(
-                          children: [
-                            Expanded(
-                              child: FloxTvFocusable(
-                                autofocus: index == 0,
-                                borderRadius: BorderRadius.circular(14),
-                                onTap: () => _openManageActionModal(index),
-                                builder: (context, focused) => Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 16,
-                                    vertical: 12,
+                        return KeyedSubtree(
+                          key: ValueKey('manage_profile_${p.id}'),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: FloxTvFocusable(
+                                  focusNode: _rowNodeFor(p.id),
+                                  autofocus: index == 0,
+                                  borderRadius: BorderRadius.circular(14),
+                                  onTap: () => _openManageActionModal(index),
+                                  onKeyEvent: (_, event) {
+                                    if (event is! KeyDownEvent &&
+                                        event is! KeyRepeatEvent) {
+                                      return KeyEventResult.ignored;
+                                    }
+                                    if (event.logicalKey ==
+                                        LogicalKeyboardKey.arrowRight) {
+                                      if (canMoveUp) {
+                                        _focusNodeSafe(_upNodeFor(p.id));
+                                      } else if (canMoveDown) {
+                                        _focusNodeSafe(_downNodeFor(p.id));
+                                      }
+                                      return KeyEventResult.handled;
+                                    }
+                                    if (event.logicalKey ==
+                                        LogicalKeyboardKey.arrowUp) {
+                                      if (index > 0) {
+                                        _focusNodeSafe(
+                                          _rowNodeFor(profiles[index - 1].id),
+                                        );
+                                      } else {
+                                        _focusNodeSafe(_manageBackNode);
+                                      }
+                                      return KeyEventResult.handled;
+                                    }
+                                    if (event.logicalKey ==
+                                            LogicalKeyboardKey.arrowDown &&
+                                        index + 1 < profiles.length) {
+                                      _focusNodeSafe(
+                                        _rowNodeFor(profiles[index + 1].id),
+                                      );
+                                      return KeyEventResult.handled;
+                                    }
+                                    return KeyEventResult.ignored;
+                                  },
+                                  builder: (context, focused) => Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 16,
+                                      vertical: 12,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: focused
+                                          ? const Color(0xFF162032)
+                                          : const Color(0xFF111520),
+                                      borderRadius: BorderRadius.circular(14),
+                                      border: Border.all(
+                                        color: focused
+                                            ? _accentSky
+                                            : Colors.white12,
+                                        width: focused ? 2.0 : 1.0,
+                                      ),
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        _ProfileOrbAvatar(
+                                          profile: p,
+                                          size: 46,
+                                          borderRadius:
+                                              BorderRadius.circular(12),
+                                        ),
+                                        const SizedBox(width: 14),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                p.name,
+                                                style: const TextStyle(
+                                                  color: Colors.white,
+                                                  fontSize: FloxTypography
+                                                      .bodyTitleSize,
+                                                  fontWeight: FontWeight.w800,
+                                                ),
+                                              ),
+                                              const SizedBox(height: 2),
+                                              Text(
+                                                '${p.role.name.toUpperCase()} • ${p.hasPin ? 'PIN Locked • Full Access' : 'No PIN • Parental Safe'}${p.isDisabled ? ' • DISABLED' : ''}',
+                                                style: TextStyle(
+                                                  color: p.isDisabled
+                                                      ? const Color(0xFFF87171)
+                                                      : (p.hasPin
+                                                          ? const Color(
+                                                              0xFFFBBF24)
+                                                          : const Color(
+                                                              0xFF34D399)),
+                                                  fontSize: FloxTypography
+                                                      .subtitleSize,
+                                                  fontWeight: FontWeight.w600,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        Icon(
+                                          Icons.more_horiz_rounded,
+                                          color: focused
+                                              ? _accentSky
+                                              : Colors.white54,
+                                        ),
+                                      ],
+                                    ),
                                   ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              FloxTvFocusable(
+                                focusNode: _upNodeFor(p.id),
+                                borderRadius: BorderRadius.circular(10),
+                                onTap: canMoveUp
+                                    ? () => _moveProfile(
+                                          index,
+                                          -1,
+                                          focusTarget: 'up',
+                                        )
+                                    : null,
+                                onKeyEvent: (_, event) {
+                                  if (event is! KeyDownEvent &&
+                                      event is! KeyRepeatEvent) {
+                                    return KeyEventResult.ignored;
+                                  }
+                                  if (event.logicalKey ==
+                                      LogicalKeyboardKey.arrowLeft) {
+                                    _focusNodeSafe(_rowNodeFor(p.id));
+                                    return KeyEventResult.handled;
+                                  }
+                                  if (event.logicalKey ==
+                                      LogicalKeyboardKey.arrowRight) {
+                                    if (canMoveDown) {
+                                      _focusNodeSafe(_downNodeFor(p.id));
+                                    }
+                                    return KeyEventResult.handled;
+                                  }
+                                  if (event.logicalKey ==
+                                      LogicalKeyboardKey.arrowUp) {
+                                    for (int j = index - 1; j >= 0; j--) {
+                                      if (j > 0) {
+                                        _focusNodeSafe(
+                                          _upNodeFor(profiles[j].id),
+                                        );
+                                        return KeyEventResult.handled;
+                                      }
+                                    }
+                                    _focusNodeSafe(_manageBackNode);
+                                    return KeyEventResult.handled;
+                                  }
+                                  if (event.logicalKey ==
+                                      LogicalKeyboardKey.arrowDown) {
+                                    if (index + 1 < profiles.length) {
+                                      final nextId = profiles[index + 1].id;
+                                      _focusNodeSafe(_upNodeFor(nextId));
+                                    }
+                                    return KeyEventResult.handled;
+                                  }
+                                  return KeyEventResult.ignored;
+                                },
+                                builder: (_, focused) => Container(
+                                  width: 40,
+                                  height: 48,
                                   decoration: BoxDecoration(
                                     color: focused
-                                        ? const Color(0xFF162032)
+                                        ? kFloxTvFocusFill
                                         : const Color(0xFF111520),
-                                    borderRadius: BorderRadius.circular(14),
+                                    borderRadius: BorderRadius.circular(10),
                                     border: Border.all(
-                                      color:
-                                          focused ? _accentSky : Colors.white12,
+                                      color: focused
+                                          ? _accentSky
+                                          : Colors.white12,
                                       width: focused ? 2.0 : 1.0,
                                     ),
                                   ),
-                                  child: Row(
-                                    children: [
-                                      _ProfileOrbAvatar(
-                                        profile: p,
-                                        size: 46,
-                                        borderRadius: BorderRadius.circular(12),
-                                      ),
-                                      const SizedBox(width: 14),
-                                      Expanded(
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              p.name,
-                                              style: const TextStyle(
-                                                color: Colors.white,
-                                                fontSize: FloxTypography
-                                                    .bodyTitleSize,
-                                                fontWeight: FontWeight.w800,
-                                              ),
-                                            ),
-                                            const SizedBox(height: 2),
-                                            Text(
-                                              '${p.role.name.toUpperCase()} • ${p.hasPin ? 'PIN Locked • Full Access' : 'No PIN • Parental Safe'}${p.isDisabled ? ' • DISABLED' : ''}',
-                                              style: TextStyle(
-                                                color: p.isDisabled
-                                                    ? const Color(0xFFF87171)
-                                                    : (p.hasPin
-                                                        ? const Color(
-                                                            0xFFFBBF24)
-                                                        : const Color(
-                                                            0xFF34D399)),
-                                                fontSize:
-                                                    FloxTypography.subtitleSize,
-                                                fontWeight: FontWeight.w600,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                      Icon(
-                                        Icons.more_horiz_rounded,
-                                        color: focused
+                                  child: Icon(
+                                    Icons.arrow_upward_rounded,
+                                    size: 18,
+                                    color: !canMoveUp
+                                        ? Colors.white12
+                                        : (focused
                                             ? _accentSky
-                                            : Colors.white54,
-                                      ),
-                                    ],
+                                            : Colors.white70),
                                   ),
                                 ),
                               ),
-                            ),
-                            const SizedBox(width: 8),
-                            FloxTvFocusable(
-                              borderRadius: BorderRadius.circular(10),
-                              onTap: canMoveUp
-                                  ? () => _moveProfile(index, -1)
-                                  : null,
-                              builder: (_, focused) => Container(
-                                width: 40,
-                                height: 48,
-                                decoration: BoxDecoration(
-                                  color: focused
-                                      ? _accentSky
-                                      : const Color(0xFF111520),
-                                  borderRadius: BorderRadius.circular(10),
-                                  border: Border.all(
+                              const SizedBox(width: 6),
+                              FloxTvFocusable(
+                                focusNode: _downNodeFor(p.id),
+                                borderRadius: BorderRadius.circular(10),
+                                onTap: canMoveDown
+                                    ? () => _moveProfile(
+                                          index,
+                                          1,
+                                          focusTarget: 'down',
+                                        )
+                                    : null,
+                                onKeyEvent: (_, event) {
+                                  if (event is! KeyDownEvent &&
+                                      event is! KeyRepeatEvent) {
+                                    return KeyEventResult.ignored;
+                                  }
+                                  if (event.logicalKey ==
+                                      LogicalKeyboardKey.arrowLeft) {
+                                    if (canMoveUp) {
+                                      _focusNodeSafe(_upNodeFor(p.id));
+                                    } else {
+                                      _focusNodeSafe(_rowNodeFor(p.id));
+                                    }
+                                    return KeyEventResult.handled;
+                                  }
+                                  if (event.logicalKey ==
+                                      LogicalKeyboardKey.arrowUp) {
+                                    if (index > 0) {
+                                      _focusNodeSafe(
+                                        _downNodeFor(profiles[index - 1].id),
+                                      );
+                                    } else {
+                                      _focusNodeSafe(_manageBackNode);
+                                    }
+                                    return KeyEventResult.handled;
+                                  }
+                                  if (event.logicalKey ==
+                                      LogicalKeyboardKey.arrowDown) {
+                                    for (int j = index + 1;
+                                        j < profiles.length;
+                                        j++) {
+                                      if (j < profiles.length - 1) {
+                                        _focusNodeSafe(
+                                          _downNodeFor(profiles[j].id),
+                                        );
+                                        return KeyEventResult.handled;
+                                      }
+                                    }
+                                    return KeyEventResult.handled;
+                                  }
+                                  return KeyEventResult.ignored;
+                                },
+                                builder: (_, focused) => Container(
+                                  width: 40,
+                                  height: 48,
+                                  decoration: BoxDecoration(
                                     color: focused
-                                        ? _accentSky
-                                        : Colors.white12,
+                                        ? kFloxTvFocusFill
+                                        : const Color(0xFF111520),
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(
+                                      color: focused
+                                          ? _accentSky
+                                          : Colors.white12,
+                                      width: focused ? 2.0 : 1.0,
+                                    ),
+                                  ),
+                                  child: Icon(
+                                    Icons.arrow_downward_rounded,
+                                    size: 18,
+                                    color: !canMoveDown
+                                        ? Colors.white12
+                                        : (focused
+                                            ? _accentSky
+                                            : Colors.white70),
                                   ),
                                 ),
-                                child: Icon(
-                                  Icons.arrow_upward_rounded,
-                                  size: 18,
-                                  color: !canMoveUp
-                                      ? Colors.white12
-                                      : (focused ? _bgDark : Colors.white70),
-                                ),
                               ),
-                            ),
-                            const SizedBox(width: 6),
-                            FloxTvFocusable(
-                              borderRadius: BorderRadius.circular(10),
-                              onTap: canMoveDown
-                                  ? () => _moveProfile(index, 1)
-                                  : null,
-                              builder: (_, focused) => Container(
-                                width: 40,
-                                height: 48,
-                                decoration: BoxDecoration(
-                                  color: focused
-                                      ? _accentSky
-                                      : const Color(0xFF111520),
-                                  borderRadius: BorderRadius.circular(10),
-                                  border: Border.all(
-                                    color: focused
-                                        ? _accentSky
-                                        : Colors.white12,
-                                  ),
-                                ),
-                                child: Icon(
-                                  Icons.arrow_downward_rounded,
-                                  size: 18,
-                                  color: !canMoveDown
-                                      ? Colors.white12
-                                      : (focused ? _bgDark : Colors.white70),
-                                ),
-                              ),
-                            ),
-                          ],
+                            ],
+                          ),
                         );
                       },
                     ),
@@ -3401,22 +3659,23 @@ class _ManageModalActionRow extends StatelessWidget {
         decoration: BoxDecoration(
           color: isDanger
               ? (focused
-                  ? danger
-                  : danger.withValues(alpha: 0.12))
-              : (focused ? Colors.white : const Color(0xFF0E131F)),
+                  ? const Color(0xFFDC2626)
+                  : danger.withValues(alpha: 0.14))
+              : (focused ? kFloxTvFocusFill : const Color(0xFF0E131F)),
           borderRadius: BorderRadius.circular(10),
           border: Border.all(
             color: isDanger
                 ? (focused
                     ? const Color(0xFFFCA5A5)
-                    : danger.withValues(alpha: 0.55))
-                : (focused ? Colors.white : Colors.white12),
-            width: focused ? 2.0 : 1.0,
+                    : danger.withValues(alpha: 0.6))
+                : (focused ? kFloxTvAccent : Colors.white12),
+            width: focused ? 2.2 : 1.0,
           ),
-          boxShadow: (isDanger && focused)
+          boxShadow: focused
               ? [
                   BoxShadow(
-                    color: danger.withValues(alpha: 0.4),
+                    color: (isDanger ? danger : kFloxTvAccent)
+                        .withValues(alpha: 0.35),
                     blurRadius: 12,
                   ),
                 ]
@@ -3429,9 +3688,7 @@ class _ManageModalActionRow extends StatelessWidget {
               size: 18,
               color: isDanger
                   ? (focused ? Colors.white : const Color(0xFFF87171))
-                  : (focused
-                      ? const Color(0xFF090B10)
-                      : (textColor ?? Colors.white70)),
+                  : (focused ? kFloxTvAccent : (textColor ?? Colors.white70)),
             ),
             const SizedBox(width: 12),
             Text(
@@ -3439,9 +3696,7 @@ class _ManageModalActionRow extends StatelessWidget {
               style: TextStyle(
                 color: isDanger
                     ? (focused ? Colors.white : const Color(0xFFF87171))
-                    : (focused
-                        ? const Color(0xFF090B10)
-                        : (textColor ?? Colors.white)),
+                    : (focused ? Colors.white : (textColor ?? Colors.white)),
                 fontSize: FloxTypography.bodyTitleSize,
                 fontWeight: FontWeight.w700,
               ),

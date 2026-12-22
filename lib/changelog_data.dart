@@ -13,6 +13,18 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.7.1',
+      title: 'Profiles Polish (Avatars, Delete, Reorder, Contrast) & Cloudflare CI Deploy',
+      changes: [
+        'Replaced washed-out white radial gradients and bright fallback ovals behind profile avatars with rich dark gradients, tinted vector fallbacks, and Image.network frameBuilder progressive loading',
+        'Eliminated the Splash → Profiles buffering spinner by displaying cached profiles immediately on frame 1 without blocking avatar precaching, and wrapped profile cards in RepaintBoundary',
+        'Hardened Profile Delete (case-insensitive ID matching, tombstones, allowEmpty cloud sync/merge fixes, immediate UI refresh with feedback, and clean fallback/Create redirect when zero profiles remain)',
+        'Unified inline ↑/↓ arrows and modal Move Up/Move Down through one _moveProfile helper with optimistic reordering, cloud sync, keyed FocusNodes, and deterministic horizontal/vertical D-pad traversal',
+        'Fixed low-contrast focused buttons in the Profile action modal using dark tinted fills with crisp cyan borders (and high-contrast red danger styling for Delete) with Back focus restoration',
+        'Updated .github/workflows/release.yml to deploy build/web to Cloudflare Worker (tv.omiahub.com) via cloudflare/wrangler-action@v3 after build-web when CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID secrets are configured',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.7.0',
       title: 'Audio Track Labels, Auto-Hide Hint Bar, Studio Browse, Font Size & CC Filter',
       changes: [

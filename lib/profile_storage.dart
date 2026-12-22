@@ -1676,16 +1676,30 @@ class FloxProfileStorage {
   /// tombstone so Cloud Vault sync does not resurrect it across devices,
   /// switches active profile cleanly if needed, and schedules a cloud push.
   static Future<bool> deleteProfile(String profileId) async {
+    final normalizedTarget = profileId.trim().toLowerCase();
     final profiles = List<FloxProfile>.from(
       await loadProfiles(allowEmpty: true),
     );
-    final targetIdx = profiles.indexWhere((p) => p.id == profileId);
+    var targetIdx = profiles.indexWhere((p) => p.id == profileId);
+    if (targetIdx < 0 && normalizedTarget.isNotEmpty) {
+      targetIdx = profiles.indexWhere(
+        (p) => p.id.trim().toLowerCase() == normalizedTarget,
+      );
+    }
     if (targetIdx < 0) return false;
 
-    profiles.removeAt(targetIdx);
-    await clearProfileLocalPrefs(profileId);
+    final removed = profiles.removeAt(targetIdx);
+    final removedId = removed.id;
+    await clearProfileLocalPrefs(removedId);
+    if (removedId != profileId) {
+      await clearProfileLocalPrefs(profileId);
+    }
     final tombstones = await loadDeletedProfileTombstones();
-    tombstones[profileId] = DateTime.now().toUtc().toIso8601String();
+    final deletedAtIso = DateTime.now().toUtc().toIso8601String();
+    tombstones[removedId] = deletedAtIso;
+    if (removedId.trim().toLowerCase() != removedId) {
+      tombstones[removedId.trim().toLowerCase()] = deletedAtIso;
+    }
     await _saveDeletedProfileTombstones(tombstones);
 
     final prefs = await SharedPreferences.getInstance();
@@ -1702,7 +1716,8 @@ class FloxProfileStorage {
       return true;
     }
 
-    if (activeProfileId == profileId) {
+    if (activeProfileId == removedId ||
+        activeProfileId.trim().toLowerCase() == normalizedTarget) {
       final fallback = profiles.firstWhere(
         (p) => p.role == ProfileRole.admin,
         orElse: () => profiles.first,
@@ -1719,7 +1734,8 @@ class FloxProfileStorage {
     FloxProfile profile,
     Map<String, String> tombstones,
   ) {
-    final deletedIso = tombstones[profile.id];
+    final deletedIso =
+        tombstones[profile.id] ?? tombstones[profile.id.trim().toLowerCase()];
     if (deletedIso == null || deletedIso.isEmpty) return false;
     final deletedAt = DateTime.tryParse(deletedIso)?.toUtc();
     if (deletedAt == null) return true;
@@ -1762,17 +1778,15 @@ class FloxProfileStorage {
       } catch (_) {}
     }
 
-    final localProfiles = List<FloxProfile>.from(await loadProfiles());
-    // Apply tombstones to local profiles as well, while never deleting down
-    // to zero profiles or removing the sole remaining Admin.
+    final localProfiles =
+        List<FloxProfile>.from(await loadProfiles(allowEmpty: true));
+    // Apply tombstones to local profiles as well so deleted profiles never
+    // reappear during background Cloud Vault merges.
     final filteredLocal = <FloxProfile>[];
     for (final p in localProfiles) {
       if (!_isProfileTombstoned(p, tombstones)) {
         filteredLocal.add(p);
       }
-    }
-    if (filteredLocal.isEmpty && localProfiles.isNotEmpty) {
-      filteredLocal.add(localProfiles.first);
     }
 
     if (parsedRemote.isEmpty) {
