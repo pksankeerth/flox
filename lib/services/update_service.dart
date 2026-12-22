@@ -45,9 +45,9 @@ class UpdateService extends ChangeNotifier {
   String get latestApkUrl {
     final rel = _availableRelease;
     if (rel != null && rel.apkUrl.trim().isNotEmpty) {
-      return rel.apkUrl.trim();
+      return FloxVersionService.normalizeReleaseAssetUrl(rel.apkUrl);
     }
-    return FloxVersionService.defaultReleaseApkUrl;
+    return '';
   }
 
   String get changelogSummary {

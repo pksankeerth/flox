@@ -13,6 +13,15 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.7.3',
+      title: 'Fix Recurring HTTP 404 in In-App Updater',
+      changes: [
+        'Prioritized GitHub Releases API `releases/latest` exact `.apk` asset `browser_download_url` so the updater never guesses or overwrites with an unbuilt `version.json` tag URL while CI is still compiling',
+        'Encoded literal `+` as `%2B` in GitHub Release asset URLs (`version.json`, `web/version.json`, and URL normalizer) to match actual GitHub Releases download URLs',
+        'Replaced raw HTTP 404 failures with a clear "Release APK is still building — try again in 2 minutes." message when the APK asset is not yet uploaded',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.7.2',
       title: 'Continue Watching, Skip Controls, Always-On Clock & In-App Trailers',
       changes: [

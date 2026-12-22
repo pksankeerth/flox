@@ -60,15 +60,26 @@ class FloxVersionService {
   FloxVersionService._();
   static final FloxVersionService instance = FloxVersionService._();
 
-  static const String appVersion = '1.7.2';
-  static const String appBuildNumber = '135';
+  static const String appVersion = '1.7.3';
+  static const String appBuildNumber = '136';
   static const String publicReleasesRepo = 'pksankeerth/flox';
   static const String downloadShortCode = '1699207';
   static const String downloadShortUrl = 'aftv.news/1699207';
   static const String directLatestApkUrl =
       'https://github.com/$publicReleasesRepo/releases/latest/download/app-release.apk';
   static const String defaultReleaseApkUrl =
-      'https://github.com/$publicReleasesRepo/releases/download/v$appVersion+$appBuildNumber/app-release.apk';
+      'https://github.com/$publicReleasesRepo/releases/download/v$appVersion%2B$appBuildNumber/app-release.apk';
+
+  /// Normalizes literal `+` inside a GitHub Releases `/download/vX.Y.Z+N/`
+  /// path segment to `%2B` so URLs match GitHub's published asset URLs.
+  static String normalizeReleaseAssetUrl(String rawUrl) {
+    final trimmed = rawUrl.trim();
+    if (trimmed.isEmpty) return '';
+    return trimmed.replaceAllMapped(
+      RegExp(r'(/releases/(?:download|tag)/[^/]+)'),
+      (m) => m.group(1)!.replaceAll('+', '%2B'),
+    );
+  }
 
   static String get _fallbackSemver {
     final latest = FloxChangelogData.releases.isNotEmpty
@@ -158,33 +169,110 @@ class FloxVersionService {
     final cleanBase =
         base.endsWith('/') ? base.substring(0, base.length - 1) : base;
     final ts = DateTime.now().millisecondsSinceEpoch;
-    final endpoints = <String>[
-      if (kIsWeb) ...[
-        'https://api.github.com/repos/$publicReleasesRepo/releases/latest?t=$ts',
-        'https://raw.githubusercontent.com/$publicReleasesRepo/main/version.json?t=$ts',
-        Uri.base.resolve('version.json').replace(
-          queryParameters: {'t': '$ts'},
-        ).toString(),
-      ] else ...[
-        'https://api.github.com/repos/$publicReleasesRepo/releases/latest?t=$ts',
-        'https://raw.githubusercontent.com/$publicReleasesRepo/main/version.json?t=$ts',
-        if (cleanBase.isNotEmpty) '$cleanBase/version.json?t=$ts',
-        if (cleanBase.isNotEmpty) '$cleanBase/api/release?t=$ts',
-      ],
-    ];
-
-    String foundVersion = '';
-    int? foundBuild;
-    String foundNotes = '';
-    String foundApkUrl = '';
-    String foundDesktopUrl = '';
-    String foundReleasePageUrl = cleanBase.isNotEmpty
-        ? cleanBase
-        : 'https://github.com/$publicReleasesRepo/releases/latest';
+    final localBuildInt = int.tryParse(runningInfo.buildNumber.trim());
 
     final client = http.Client();
     try {
-      for (final endpoint in endpoints) {
+      // 1. Primary source: GitHub Releases API `releases/latest`.
+      //    Always pick the exact published `.apk` asset `browser_download_url`
+      //    (never guess or overwrite with an unbuilt `version.json` tag URL).
+      try {
+        final ghUri = Uri.parse(
+          'https://api.github.com/repos/$publicReleasesRepo/releases/latest?t=$ts',
+        );
+        final res = await client
+            .get(
+              ghUri,
+              headers: const {
+                'Accept': 'application/vnd.github+json',
+                'User-Agent': 'OmiaTV-Updater/1.0',
+                'Cache-Control': 'no-cache, no-store, must-revalidate',
+                'Pragma': 'no-cache',
+              },
+            )
+            .timeout(timeout);
+        if (res.statusCode == 200 && res.body.trim().isNotEmpty) {
+          final data = jsonDecode(res.body);
+          if (data is Map<String, dynamic>) {
+            final rawVer = (data['tag_name'] ?? data['name'] ?? '')
+                .toString()
+                .replaceFirst(RegExp(r'^[vV]'), '')
+                .trim();
+            final splitVer = _splitVersionParts(rawVer);
+            final foundBuild = splitVer.build;
+            final rawNotes = (data['body'] ?? '').toString().trim();
+            final rawHtmlUrl = (data['html_url'] ?? '').toString().trim();
+            String foundApkUrl = '';
+            String foundDesktopUrl = '';
+
+            if (data['assets'] is List) {
+              for (final asset in (data['assets'] as List)) {
+                if (asset is! Map) continue;
+                final dl =
+                    (asset['browser_download_url'] ?? '').toString().trim();
+                final lower = dl.toLowerCase();
+                if (foundApkUrl.isEmpty && lower.endsWith('.apk')) {
+                  foundApkUrl = dl;
+                } else if (foundDesktopUrl.isEmpty &&
+                    (lower.endsWith('.exe') ||
+                        lower.endsWith('.msix') ||
+                        lower.endsWith('.msi') ||
+                        (lower.endsWith('.zip') && lower.contains('win')))) {
+                  foundDesktopUrl = dl;
+                }
+              }
+            }
+
+            if (splitVer.semver.isNotEmpty) {
+              final hasNewer = compareVersionAndBuild(
+                    splitVer.semver,
+                    runningInfo.version,
+                    remoteBuild: foundBuild,
+                    localBuild: localBuildInt,
+                  ) >
+                  0;
+              return FloxOtaReleaseInfo(
+                version: splitVer.semver,
+                buildNumber: foundBuild,
+                apkUrl: foundApkUrl,
+                desktopUrl: foundDesktopUrl,
+                releasePageUrl: rawHtmlUrl.startsWith('http')
+                    ? rawHtmlUrl
+                    : 'https://github.com/$publicReleasesRepo/releases/latest',
+                notes: rawNotes,
+                hasNewer: hasNewer,
+              );
+            }
+          }
+        }
+      } catch (_) {
+        // Fall through to version.json fallback only when GitHub API fails.
+      }
+
+      // 2. Fallback: version.json endpoints (only when GitHub Releases API fails).
+      final fallbackEndpoints = <String>[
+        if (kIsWeb) ...[
+          'https://raw.githubusercontent.com/$publicReleasesRepo/main/version.json?t=$ts',
+          Uri.base.resolve('version.json').replace(
+            queryParameters: {'t': '$ts'},
+          ).toString(),
+        ] else ...[
+          'https://raw.githubusercontent.com/$publicReleasesRepo/main/version.json?t=$ts',
+          if (cleanBase.isNotEmpty) '$cleanBase/version.json?t=$ts',
+          if (cleanBase.isNotEmpty) '$cleanBase/api/release?t=$ts',
+        ],
+      ];
+
+      String foundVersion = '';
+      int? foundBuild;
+      String foundNotes = '';
+      String foundApkUrl = '';
+      String foundDesktopUrl = '';
+      String foundReleasePageUrl = cleanBase.isNotEmpty
+          ? cleanBase
+          : 'https://github.com/$publicReleasesRepo/releases/latest';
+
+      for (final endpoint in fallbackEndpoints) {
         try {
           final res = await client
               .get(
@@ -211,40 +299,25 @@ class FloxVersionService {
               splitVer.build;
           final rawNotes =
               (data['notes'] ?? data['body'] ?? '').toString().trim();
-          var rawApkUrl = (data['apk_url'] ??
-                  data['apkUrl'] ??
-                  data['downloadUrl'] ??
-                  '')
-              .toString()
-              .trim();
-          var rawDesktopUrl = (data['windows_url'] ??
-                  data['desktop_url'] ??
-                  data['windowsUrl'] ??
-                  data['desktopUrl'] ??
-                  '')
-              .toString()
-              .trim();
+          final rawApkUrl = normalizeReleaseAssetUrl(
+            (data['apk_url'] ??
+                    data['apkUrl'] ??
+                    data['downloadUrl'] ??
+                    '')
+                .toString(),
+          );
+          final rawDesktopUrl = normalizeReleaseAssetUrl(
+            (data['windows_url'] ??
+                    data['desktop_url'] ??
+                    data['windowsUrl'] ??
+                    data['desktopUrl'] ??
+                    '')
+                .toString(),
+          );
           final rawHtmlUrl =
               (data['html_url'] ?? data['release_url'] ?? '').toString().trim();
           if (rawHtmlUrl.startsWith('http')) {
             foundReleasePageUrl = rawHtmlUrl;
-          }
-
-          if (data['assets'] is List) {
-            for (final asset in (data['assets'] as List)) {
-              if (asset is! Map) continue;
-              final dl = (asset['browser_download_url'] ?? '').toString().trim();
-              final lower = dl.toLowerCase();
-              if (rawApkUrl.isEmpty && lower.endsWith('.apk')) {
-                rawApkUrl = dl;
-              } else if (rawDesktopUrl.isEmpty &&
-                  (lower.endsWith('.exe') ||
-                      lower.endsWith('.msix') ||
-                      lower.endsWith('.msi') ||
-                      (lower.endsWith('.zip') && lower.contains('win')))) {
-                rawDesktopUrl = dl;
-              }
-            }
           }
 
           final isCandidateNewer = splitVer.semver.isNotEmpty &&
@@ -278,39 +351,37 @@ class FloxVersionService {
           }
         } catch (_) {}
       }
+
+      if (foundVersion.isEmpty &&
+          foundApkUrl.isEmpty &&
+          foundDesktopUrl.isEmpty) {
+        return null;
+      }
+
+      final hasNewer = foundVersion.isNotEmpty &&
+          compareVersionAndBuild(
+                foundVersion,
+                runningInfo.version,
+                remoteBuild: foundBuild,
+                localBuild: localBuildInt,
+              ) >
+              0;
+
+      final effectiveVersion =
+          foundVersion.isNotEmpty ? foundVersion : runningInfo.version;
+
+      return FloxOtaReleaseInfo(
+        version: effectiveVersion,
+        buildNumber: foundBuild,
+        apkUrl: foundApkUrl,
+        desktopUrl: foundDesktopUrl,
+        releasePageUrl: foundReleasePageUrl,
+        notes: foundNotes,
+        hasNewer: hasNewer,
+      );
     } finally {
       client.close();
     }
-
-    if (foundVersion.isEmpty && foundApkUrl.isEmpty && foundDesktopUrl.isEmpty) {
-      return null;
-    }
-
-    final localBuildInt = int.tryParse(runningInfo.buildNumber.trim());
-    final hasNewer = foundVersion.isNotEmpty &&
-        compareVersionAndBuild(
-              foundVersion,
-              runningInfo.version,
-              remoteBuild: foundBuild,
-              localBuild: localBuildInt,
-            ) >
-            0;
-
-    final effectiveVersion =
-        foundVersion.isNotEmpty ? foundVersion : runningInfo.version;
-    final resolvedApkUrl = foundApkUrl.isNotEmpty
-        ? foundApkUrl
-        : (effectiveVersion == appVersion ? defaultReleaseApkUrl : '');
-
-    return FloxOtaReleaseInfo(
-      version: effectiveVersion,
-      buildNumber: foundBuild,
-      apkUrl: resolvedApkUrl,
-      desktopUrl: foundDesktopUrl,
-      releasePageUrl: foundReleasePageUrl,
-      notes: foundNotes,
-      hasNewer: hasNewer,
-    );
   }
 
   static Future<bool> canRequestPackageInstalls() async {
@@ -347,8 +418,9 @@ class FloxVersionService {
       cacheDir = await _nativeChannel.invokeMethod<String>('getApkCacheDir');
     } catch (_) {}
 
+    final normalizedUrl = normalizeReleaseAssetUrl(apkUrl);
     final outPath = await flox_io.downloadStreamToApkFile(
-      url: apkUrl,
+      url: normalizedUrl,
       version: version,
       preferredDir: cacheDir,
       onProgress: (frac) {
@@ -394,34 +466,35 @@ class FloxVersionService {
 
     if (defaultTargetPlatform == TargetPlatform.android) {
       if (release.apkUrl.trim().isEmpty) {
-        if (release.releasePageUrl.isNotEmpty) {
-          final opened = await launchUrl(
-            Uri.parse(release.releasePageUrl),
-            mode: LaunchMode.externalApplication,
-          );
-          return (
-            launched: opened,
-            message: opened
-                ? 'Opened OmiaTV v${release.version} release page.'
-                : 'No APK download URL attached for v${release.version}.',
-          );
-        }
         return (
           launched: false,
-          message: 'No APK package URL attached for v${release.version}.',
+          message:
+              'Release APK is still building — try again in 2 minutes.',
         );
       }
-      final launched = await downloadAndLaunchApkUpdate(
-        apkUrl: release.apkUrl,
-        version: release.version,
-        onProgress: onProgress,
-      );
-      return (
-        launched: launched,
-        message: launched
-            ? 'Android package installer launched for v${release.version}.'
-            : 'Could not launch Android package installer.',
-      );
+      try {
+        final launched = await downloadAndLaunchApkUpdate(
+          apkUrl: release.apkUrl,
+          version: release.version,
+          onProgress: onProgress,
+        );
+        return (
+          launched: launched,
+          message: launched
+              ? 'Android package installer launched for v${release.version}.'
+              : 'Could not launch Android package installer.',
+        );
+      } catch (e) {
+        final errStr = e.toString().replaceFirst('Exception: ', '').trim();
+        if (errStr.contains('404')) {
+          return (
+            launched: false,
+            message:
+                'Release APK is still building — try again in 2 minutes.',
+          );
+        }
+        rethrow;
+      }
     }
 
     // Windows / Desktop: download installer/archive to Downloads & launch, or open release URL.
