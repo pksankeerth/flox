@@ -18,81 +18,366 @@ import 'settings_theme_store.dart';
 import 'tv_focus.dart';
 import 'widgets/initial_sync_screen.dart';
 
+enum _AvatarCategory {
+  characters('Characters'),
+  stylized('Stylized'),
+  icons('Icons');
+
+  final String label;
+  const _AvatarCategory(this.label);
+}
+
+bool _isRemoteAvatarUrl(String raw) {
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty) return false;
+  final uri = Uri.tryParse(trimmed);
+  return uri != null &&
+      (uri.scheme == 'http' || uri.scheme == 'https') &&
+      uri.host.isNotEmpty;
+}
+
 class _ProfileAvatarPreset {
   final String id;
   final String label;
   final IconData icon;
+  final _AvatarCategory category;
+  final String? imageUrl;
+  final String fallbackPainterId;
   final bool isIconAvatar;
 
   const _ProfileAvatarPreset({
     required this.id,
     required this.label,
     required this.icon,
+    required this.category,
+    this.imageUrl,
+    this.fallbackPainterId = 'fox',
     this.isIconAvatar = false,
   });
 }
 
-const List<_ProfileAvatarPreset> kFloxAvatarPresets = [
-  // Non-icon animated character / 3D-style mascot avatars (eye-blinking)
-  _ProfileAvatarPreset(id: 'fox', label: 'Fox', icon: Icons.pets_rounded),
+String _diceBearPng(String style, String seed) =>
+    'https://api.dicebear.com/9.x/$style/png?seed=$seed&size=256';
+
+/// Curated open-license DiceBear v9 illustrated character avatars (26 total)
+/// plus 10 clean Cinema & Minimal Icon fallbacks.
+final List<_ProfileAvatarPreset> kFloxAvatarPresets = [
+  // ---- Characters (12: stylized adventurer & lorelei personas) ----
   _ProfileAvatarPreset(
-      id: 'astro', label: 'Astro', icon: Icons.rocket_launch_rounded),
-  _ProfileAvatarPreset(
-      id: 'owl', label: 'Owl', icon: Icons.nightlight_round),
-  _ProfileAvatarPreset(
-      id: 'bear', label: 'Bear', icon: Icons.cruelty_free_rounded),
-  _ProfileAvatarPreset(
-      id: 'bot', label: 'Bot', icon: Icons.smart_toy_rounded),
-  _ProfileAvatarPreset(
-      id: 'cat', label: 'Lynx', icon: Icons.catching_pokemon_rounded),
-  _ProfileAvatarPreset(
-      id: 'panda', label: 'Panda', icon: Icons.face_retouching_natural),
-  _ProfileAvatarPreset(
-      id: 'spark', label: 'Spark', icon: Icons.auto_awesome_rounded),
-  // Static Icon (ICO) avatars (never blink)
-  _ProfileAvatarPreset(
-    id: 'admin',
-    label: 'Guardian ICO',
-    icon: Icons.admin_panel_settings_rounded,
-    isIconAvatar: true,
+    id: 'adv_nova',
+    label: 'Nova',
+    icon: Icons.auto_awesome_rounded,
+    category: _AvatarCategory.characters,
+    imageUrl: _diceBearPng('adventurer', 'NovaCinema'),
+    fallbackPainterId: 'spark',
   ),
   _ProfileAvatarPreset(
-    id: 'cinema',
-    label: 'Cinema ICO',
+    id: 'adv_kai',
+    label: 'Kai',
+    icon: Icons.rocket_launch_rounded,
+    category: _AvatarCategory.characters,
+    imageUrl: _diceBearPng('adventurer', 'KaiVoyager'),
+    fallbackPainterId: 'astro',
+  ),
+  _ProfileAvatarPreset(
+    id: 'adv_maya',
+    label: 'Maya',
     icon: Icons.movie_filter_rounded,
-    isIconAvatar: true,
+    category: _AvatarCategory.characters,
+    imageUrl: _diceBearPng('adventurer', 'MayaStarlight'),
+    fallbackPainterId: 'cat',
   ),
   _ProfileAvatarPreset(
-    id: 'gamer',
-    label: 'Arcade ICO',
-    icon: Icons.sports_esports_rounded,
-    isIconAvatar: true,
+    id: 'adv_orion',
+    label: 'Orion',
+    icon: Icons.nightlight_round,
+    category: _AvatarCategory.characters,
+    imageUrl: _diceBearPng('adventurer', 'OrionNight'),
+    fallbackPainterId: 'owl',
   ),
   _ProfileAvatarPreset(
-    id: 'kid',
-    label: 'Family ICO',
-    icon: Icons.child_care_rounded,
-    isIconAvatar: true,
-  ),
-  _ProfileAvatarPreset(
-    id: 'crown',
-    label: 'VIP ICO',
-    icon: Icons.workspace_premium_rounded,
-    isIconAvatar: true,
-  ),
-  _ProfileAvatarPreset(
-    id: 'music',
-    label: 'Vibe ICO',
-    icon: Icons.headphones_rounded,
-    isIconAvatar: true,
-  ),
-  _ProfileAvatarPreset(
-    id: 'bolt',
-    label: 'Flash ICO',
+    id: 'adv_zara',
+    label: 'Zara',
     icon: Icons.bolt_rounded,
+    category: _AvatarCategory.characters,
+    imageUrl: _diceBearPng('adventurer', 'ZaraPulse'),
+    fallbackPainterId: 'fox',
+  ),
+  _ProfileAvatarPreset(
+    id: 'adv_leo',
+    label: 'Leo',
+    icon: Icons.explore_rounded,
+    category: _AvatarCategory.characters,
+    imageUrl: _diceBearPng('adventurer', 'LeoHorizon'),
+    fallbackPainterId: 'bear',
+  ),
+  _ProfileAvatarPreset(
+    id: 'lor_aria',
+    label: 'Aria',
+    icon: Icons.music_note_rounded,
+    category: _AvatarCategory.characters,
+    imageUrl: _diceBearPng('lorelei', 'AriaVelvet'),
+    fallbackPainterId: 'cat',
+  ),
+  _ProfileAvatarPreset(
+    id: 'lor_kieran',
+    label: 'Kieran',
+    icon: Icons.live_tv_rounded,
+    category: _AvatarCategory.characters,
+    imageUrl: _diceBearPng('lorelei', 'KieranNeon'),
+    fallbackPainterId: 'fox',
+  ),
+  _ProfileAvatarPreset(
+    id: 'lor_elena',
+    label: 'Elena',
+    icon: Icons.lens_blur_rounded,
+    category: _AvatarCategory.characters,
+    imageUrl: _diceBearPng('lorelei', 'ElenaPrism'),
+    fallbackPainterId: 'spark',
+  ),
+  _ProfileAvatarPreset(
+    id: 'lor_devon',
+    label: 'Devon',
+    icon: Icons.directions_run_rounded,
+    category: _AvatarCategory.characters,
+    imageUrl: _diceBearPng('lorelei', 'DevonDrift'),
+    fallbackPainterId: 'owl',
+  ),
+  _ProfileAvatarPreset(
+    id: 'lor_sora',
+    label: 'Sora',
+    icon: Icons.cloud_rounded,
+    category: _AvatarCategory.characters,
+    imageUrl: _diceBearPng('lorelei', 'SoraCloud'),
+    fallbackPainterId: 'panda',
+  ),
+  _ProfileAvatarPreset(
+    id: 'lor_nadia',
+    label: 'Nadia',
+    icon: Icons.flare_rounded,
+    category: _AvatarCategory.characters,
+    imageUrl: _diceBearPng('lorelei', 'NadiaSpark'),
+    fallbackPainterId: 'astro',
+  ),
+
+  // ---- Stylized (14: sci-fi bottts, avataaars & fun-emoji mascots) ----
+  _ProfileAvatarPreset(
+    id: 'bot_atlas',
+    label: 'Atlas',
+    icon: Icons.smart_toy_rounded,
+    category: _AvatarCategory.stylized,
+    imageUrl: _diceBearPng('bottts', 'AtlasBot'),
+    fallbackPainterId: 'bot',
+  ),
+  _ProfileAvatarPreset(
+    id: 'bot_vega',
+    label: 'Vega',
+    icon: Icons.memory_rounded,
+    category: _AvatarCategory.stylized,
+    imageUrl: _diceBearPng('bottts', 'VegaUnit'),
+    fallbackPainterId: 'bot',
+  ),
+  _ProfileAvatarPreset(
+    id: 'bot_cipher',
+    label: 'Cipher',
+    icon: Icons.hub_rounded,
+    category: _AvatarCategory.stylized,
+    imageUrl: _diceBearPng('bottts', 'CipherCore'),
+    fallbackPainterId: 'bot',
+  ),
+  _ProfileAvatarPreset(
+    id: 'bot_echo',
+    label: 'Echo',
+    icon: Icons.graphic_eq_rounded,
+    category: _AvatarCategory.stylized,
+    imageUrl: _diceBearPng('bottts', 'EchoDrive'),
+    fallbackPainterId: 'astro',
+  ),
+  _ProfileAvatarPreset(
+    id: 'bot_nimbus',
+    label: 'Nimbus',
+    icon: Icons.satellite_alt_rounded,
+    category: _AvatarCategory.stylized,
+    imageUrl: _diceBearPng('bottts', 'NimbusAI'),
+    fallbackPainterId: 'bot',
+  ),
+  _ProfileAvatarPreset(
+    id: 'bot_pixel',
+    label: 'Pixel',
+    icon: Icons.videogame_asset_rounded,
+    category: _AvatarCategory.stylized,
+    imageUrl: _diceBearPng('bottts', 'PixelMech'),
+    fallbackPainterId: 'bot',
+  ),
+  _ProfileAvatarPreset(
+    id: 'ava_ace',
+    label: 'Ace',
+    icon: Icons.theaters_rounded,
+    category: _AvatarCategory.stylized,
+    imageUrl: _diceBearPng('avataaars', 'AceStream'),
+    fallbackPainterId: 'fox',
+  ),
+  _ProfileAvatarPreset(
+    id: 'ava_ruby',
+    label: 'Ruby',
+    icon: Icons.diamond_rounded,
+    category: _AvatarCategory.stylized,
+    imageUrl: _diceBearPng('avataaars', 'RubyWave'),
+    fallbackPainterId: 'spark',
+  ),
+  _ProfileAvatarPreset(
+    id: 'ava_theo',
+    label: 'Theo',
+    icon: Icons.cast_rounded,
+    category: _AvatarCategory.stylized,
+    imageUrl: _diceBearPng('avataaars', 'TheoCast'),
+    fallbackPainterId: 'bear',
+  ),
+  _ProfileAvatarPreset(
+    id: 'ava_iris',
+    label: 'Iris',
+    icon: Icons.visibility_rounded,
+    category: _AvatarCategory.stylized,
+    imageUrl: _diceBearPng('avataaars', 'IrisGlow'),
+    fallbackPainterId: 'cat',
+  ),
+  _ProfileAvatarPreset(
+    id: 'fun_popcorn',
+    label: 'Popcorn',
+    icon: Icons.local_movies_rounded,
+    category: _AvatarCategory.stylized,
+    imageUrl: _diceBearPng('fun-emoji', 'MovieNight'),
+    fallbackPainterId: 'panda',
+  ),
+  _ProfileAvatarPreset(
+    id: 'fun_comet',
+    label: 'Comet',
+    icon: Icons.star_rounded,
+    category: _AvatarCategory.stylized,
+    imageUrl: _diceBearPng('fun-emoji', 'CometSmile'),
+    fallbackPainterId: 'spark',
+  ),
+  _ProfileAvatarPreset(
+    id: 'fun_groove',
+    label: 'Groove',
+    icon: Icons.headphones_rounded,
+    category: _AvatarCategory.stylized,
+    imageUrl: _diceBearPng('fun-emoji', 'GrooveBeat'),
+    fallbackPainterId: 'bear',
+  ),
+  _ProfileAvatarPreset(
+    id: 'fun_breeze',
+    label: 'Breeze',
+    icon: Icons.air_rounded,
+    category: _AvatarCategory.stylized,
+    imageUrl: _diceBearPng('fun-emoji', 'BreezeFun'),
+    fallbackPainterId: 'owl',
+  ),
+
+  // ---- Icons (10: Cinema & Minimal Icons fallback row) ----
+  const _ProfileAvatarPreset(
+    id: 'cinema',
+    label: 'Cinema',
+    icon: Icons.movie_filter_rounded,
+    category: _AvatarCategory.icons,
+    isIconAvatar: true,
+  ),
+  const _ProfileAvatarPreset(
+    id: 'admin',
+    label: 'Guardian',
+    icon: Icons.admin_panel_settings_rounded,
+    category: _AvatarCategory.icons,
+    isIconAvatar: true,
+  ),
+  const _ProfileAvatarPreset(
+    id: 'gamer',
+    label: 'Arcade',
+    icon: Icons.sports_esports_rounded,
+    category: _AvatarCategory.icons,
+    isIconAvatar: true,
+  ),
+  const _ProfileAvatarPreset(
+    id: 'kid',
+    label: 'Family',
+    icon: Icons.child_care_rounded,
+    category: _AvatarCategory.icons,
+    isIconAvatar: true,
+  ),
+  const _ProfileAvatarPreset(
+    id: 'crown',
+    label: 'VIP',
+    icon: Icons.workspace_premium_rounded,
+    category: _AvatarCategory.icons,
+    isIconAvatar: true,
+  ),
+  const _ProfileAvatarPreset(
+    id: 'music',
+    label: 'Audio',
+    icon: Icons.headphones_rounded,
+    category: _AvatarCategory.icons,
+    isIconAvatar: true,
+  ),
+  const _ProfileAvatarPreset(
+    id: 'bolt',
+    label: 'Flash',
+    icon: Icons.bolt_rounded,
+    category: _AvatarCategory.icons,
+    isIconAvatar: true,
+  ),
+  const _ProfileAvatarPreset(
+    id: 'live',
+    label: 'Live TV',
+    icon: Icons.live_tv_rounded,
+    category: _AvatarCategory.icons,
+    isIconAvatar: true,
+  ),
+  const _ProfileAvatarPreset(
+    id: 'star',
+    label: 'Star',
+    icon: Icons.auto_awesome_rounded,
+    category: _AvatarCategory.icons,
+    isIconAvatar: true,
+  ),
+  const _ProfileAvatarPreset(
+    id: 'globe',
+    label: 'World',
+    icon: Icons.public_rounded,
+    category: _AvatarCategory.icons,
     isIconAvatar: true,
   ),
 ];
+
+/// Legacy vector mascot IDs kept so older saved profiles keep their look.
+const Map<String, IconData> _kLegacyVectorAvatarIcons = {
+  'fox': Icons.pets_rounded,
+  'astro': Icons.rocket_launch_rounded,
+  'owl': Icons.nightlight_round,
+  'bear': Icons.cruelty_free_rounded,
+  'bot': Icons.smart_toy_rounded,
+  'cat': Icons.catching_pokemon_rounded,
+  'panda': Icons.face_retouching_natural,
+  'spark': Icons.auto_awesome_rounded,
+};
+
+_ProfileAvatarPreset _resolveAvatarPreset(String avatarId, int iconCodePoint) {
+  for (final a in kFloxAvatarPresets) {
+    if (a.id == avatarId) return a;
+  }
+  final legacyIcon = _kLegacyVectorAvatarIcons[avatarId];
+  if (legacyIcon != null) {
+    return _ProfileAvatarPreset(
+      id: avatarId,
+      label: avatarId,
+      icon: legacyIcon,
+      category: _AvatarCategory.characters,
+      fallbackPainterId: avatarId,
+    );
+  }
+  for (final a in kFloxAvatarPresets) {
+    if (a.icon.codePoint == iconCodePoint) return a;
+  }
+  return kFloxAvatarPresets.first;
+}
 
 class _ProfileSwatchPair {
   final String label;
@@ -138,20 +423,23 @@ class _FloxAnimatedAvatarState extends State<_FloxAnimatedAvatar>
   late final AnimationController _blinkCtrl;
   Timer? _blinkTimer;
 
-  _ProfileAvatarPreset get _resolvedPreset => kFloxAvatarPresets.firstWhere(
-        (a) => a.id == widget.avatarId,
-        orElse: () => kFloxAvatarPresets.firstWhere(
-          (a) => a.icon.codePoint == widget.iconCodePoint,
-          orElse: () => kFloxAvatarPresets.first,
-        ),
-      );
+  _ProfileAvatarPreset get _resolvedPreset =>
+      _resolveAvatarPreset(widget.avatarId, widget.iconCodePoint);
 
-  bool get _shouldAnimateBlink {
-    final hasFile = !kIsWeb &&
-        widget.customAvatarPath.trim().isNotEmpty &&
-        flox_io.localFileExistsSync(widget.customAvatarPath.trim());
-    return !hasFile && !_resolvedPreset.isIconAvatar;
-  }
+  bool get _hasRemoteCustomUrl =>
+      _isRemoteAvatarUrl(widget.customAvatarPath);
+
+  bool get _hasCustomLocalFile =>
+      !kIsWeb &&
+      !_hasRemoteCustomUrl &&
+      widget.customAvatarPath.trim().isNotEmpty &&
+      flox_io.localFileExistsSync(widget.customAvatarPath.trim());
+
+  bool get _shouldAnimateBlink =>
+      !_hasRemoteCustomUrl &&
+      !_hasCustomLocalFile &&
+      _resolvedPreset.imageUrl == null &&
+      !_resolvedPreset.isIconAvatar;
 
   @override
   void initState() {
@@ -203,56 +491,98 @@ class _FloxAnimatedAvatarState extends State<_FloxAnimatedAvatar>
     super.dispose();
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final c1 = Color(widget.color1Value);
-    final c2 = Color(widget.color2Value);
-    final preset = _resolvedPreset;
-    final hasCustomFile = !kIsWeb &&
-        widget.customAvatarPath.trim().isNotEmpty &&
-        flox_io.localFileExistsSync(widget.customAvatarPath.trim());
-    final radius = widget.borderRadius;
-
-    Widget inner;
-    final customImg = hasCustomFile
-        ? flox_io.buildLocalFileImage(
-            widget.customAvatarPath.trim(),
-            fit: BoxFit.cover,
-            gaplessPlayback: true,
-            errorBuilder: (_, __, ___) => Center(
-              child: Icon(
-                preset.icon,
-                color: Colors.white,
-                size: widget.size * 0.48,
-              ),
-            ),
-          )
-        : null;
-    if (customImg != null) {
-      inner = radius != null
-          ? ClipRRect(borderRadius: radius, child: customImg)
-          : ClipOval(child: customImg);
-    } else if (preset.isIconAvatar) {
-      inner = Center(
+  Widget _buildPresetFallback(
+    _ProfileAvatarPreset preset,
+    Color c1,
+    Color c2,
+  ) {
+    if (preset.isIconAvatar) {
+      return Center(
         child: Icon(
           preset.icon,
           color: Colors.white,
           size: widget.size * 0.48,
         ),
       );
-    } else {
-      inner = AnimatedBuilder(
-        animation: _blinkCtrl,
-        builder: (_, __) => CustomPaint(
-          size: Size.square(widget.size),
-          painter: _CharacterAvatarPainter(
-            avatarId: preset.id,
-            primaryColor: c1,
-            highlightColor: c2,
-            blinkAmount: Curves.easeInOut.transform(_blinkCtrl.value),
-          ),
+    }
+    return AnimatedBuilder(
+      animation: _blinkCtrl,
+      builder: (_, __) => CustomPaint(
+        size: Size.square(widget.size),
+        painter: _CharacterAvatarPainter(
+          avatarId: preset.fallbackPainterId,
+          primaryColor: c1,
+          highlightColor: c2,
+          blinkAmount: Curves.easeInOut.transform(_blinkCtrl.value),
         ),
+      ),
+    );
+  }
+
+  Widget _buildPresetVisual(
+    _ProfileAvatarPreset preset,
+    Color c1,
+    Color c2,
+    BorderRadius? radius,
+  ) {
+    final url = preset.imageUrl;
+    if (url != null && url.isNotEmpty) {
+      final img = Image.network(
+        url,
+        width: widget.size,
+        height: widget.size,
+        fit: BoxFit.cover,
+        cacheWidth: 256,
+        cacheHeight: 256,
+        gaplessPlayback: true,
+        filterQuality: FilterQuality.medium,
+        errorBuilder: (_, __, ___) => _buildPresetFallback(preset, c1, c2),
       );
+      return radius != null
+          ? ClipRRect(borderRadius: radius, child: img)
+          : ClipOval(child: img);
+    }
+    return _buildPresetFallback(preset, c1, c2);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c1 = Color(widget.color1Value);
+    final c2 = Color(widget.color2Value);
+    final preset = _resolvedPreset;
+    final trimmedCustom = widget.customAvatarPath.trim();
+    final radius = widget.borderRadius;
+
+    Widget inner;
+    if (_hasRemoteCustomUrl) {
+      final netImg = Image.network(
+        trimmedCustom,
+        width: widget.size,
+        height: widget.size,
+        fit: BoxFit.cover,
+        cacheWidth: 256,
+        cacheHeight: 256,
+        gaplessPlayback: true,
+        filterQuality: FilterQuality.medium,
+        errorBuilder: (_, __, ___) => _buildPresetVisual(preset, c1, c2, radius),
+      );
+      inner = radius != null
+          ? ClipRRect(borderRadius: radius, child: netImg)
+          : ClipOval(child: netImg);
+    } else if (_hasCustomLocalFile) {
+      final customImg = flox_io.buildLocalFileImage(
+        trimmedCustom,
+        fit: BoxFit.cover,
+        gaplessPlayback: true,
+        errorBuilder: (_, __, ___) => _buildPresetVisual(preset, c1, c2, radius),
+      );
+      inner = customImg != null
+          ? (radius != null
+              ? ClipRRect(borderRadius: radius, child: customImg)
+              : ClipOval(child: customImg))
+          : _buildPresetVisual(preset, c1, c2, radius);
+    } else {
+      inner = _buildPresetVisual(preset, c1, c2, radius);
     }
 
     return Container(
@@ -262,13 +592,17 @@ class _FloxAnimatedAvatarState extends State<_FloxAnimatedAvatar>
         shape: radius == null ? BoxShape.circle : BoxShape.rectangle,
         borderRadius: radius,
         gradient: RadialGradient(
-          center: const Alignment(-0.32, -0.36),
+          center: const Alignment(-0.28, -0.34),
           radius: 1.05,
-          colors: [c2, c1, Color.lerp(c1, Colors.black, 0.35)!],
+          colors: [
+            Color.lerp(c2, Colors.white, 0.14)!,
+            c1,
+            Color.lerp(c1, const Color(0xFF060912), 0.45)!,
+          ],
         ),
         boxShadow: [
           BoxShadow(
-            color: c1.withValues(alpha: 0.35),
+            color: c1.withValues(alpha: 0.34),
             blurRadius: 16,
             offset: const Offset(0, 6),
           ),
@@ -443,10 +777,12 @@ class _CharacterAvatarPainter extends CustomPainter {
 class _ProfileOrbAvatar extends StatelessWidget {
   final FloxProfile profile;
   final double size;
+  final BorderRadius? borderRadius;
 
   const _ProfileOrbAvatar({
     required this.profile,
     this.size = 76,
+    this.borderRadius,
   });
 
   @override
@@ -458,8 +794,113 @@ class _ProfileOrbAvatar extends StatelessWidget {
       iconCodePoint: profile.iconCodePoint,
       customAvatarPath: profile.customAvatarPath,
       size: size,
+      borderRadius: borderRadius,
     );
   }
+}
+
+/// Shared D-pad-friendly confirmation dialog used by both Manage Profiles
+/// action modal and Edit Profile screen before deleting any profile.
+Future<bool> _showDeleteProfileConfirmDialog({
+  required BuildContext context,
+  required FloxProfile profile,
+  required bool isLastProfile,
+}) async {
+  final result = await showFloxDialogWithFocusRestore<bool>(
+    context: context,
+    builder: (ctx) => PopScope(
+      canPop: true,
+      child: Focus(
+        canRequestFocus: false,
+        onKeyEvent: (_, event) {
+          if (event is KeyDownEvent && isTvBackKey(event.logicalKey)) {
+            Navigator.pop(ctx, false);
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.ignored;
+        },
+        child: AlertDialog(
+          backgroundColor: const Color(0xFF0E131D),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+            side: BorderSide(
+              color: const Color(0xFFEF4444).withValues(alpha: 0.72),
+              width: 1.4,
+            ),
+          ),
+          title: const Row(
+            children: [
+              Icon(
+                Icons.delete_outline_rounded,
+                color: Color(0xFFF87171),
+                size: 22,
+              ),
+              SizedBox(width: 10),
+              Text(
+                'Delete Profile?',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: FloxTypography.sectionHeaderSize,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ],
+          ),
+          content: Text(
+            isLastProfile
+                ? 'Permanently delete "${profile.name}"? This is your last remaining profile — you will be taken to Create Profile setup right after.'
+                : 'Permanently delete "${profile.name}" and its local preferences? This will also sync the removal to your Cloud Vault.',
+            style: const TextStyle(
+              color: Colors.white70,
+              fontSize: FloxTypography.bodyTitleSize,
+              height: 1.4,
+            ),
+          ),
+          actionsPadding: const EdgeInsets.fromLTRB(20, 0, 20, 18),
+          actions: [
+            FloxTvFocusable(
+              autofocus: true,
+              borderRadius: BorderRadius.circular(10),
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+              idleFillColor: const Color(0xFF151C2C),
+              focusFillColor: kFloxTvFocusFill,
+              idleBorderColor: Colors.white12,
+              focusBorderColor: kFloxTvAccent,
+              onTap: () => Navigator.pop(ctx, false),
+              child: const Text(
+                'Cancel',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: FloxTypography.bodyTitleSize,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            FloxTvFocusable(
+              borderRadius: BorderRadius.circular(10),
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+              idleFillColor: const Color(0xFF45121B),
+              focusFillColor: const Color(0xFFDC2626),
+              idleBorderColor:
+                  const Color(0xFFEF4444).withValues(alpha: 0.65),
+              focusBorderColor: const Color(0xFFFCA5A5),
+              onTap: () => Navigator.pop(ctx, true),
+              child: const Text(
+                'Delete Profile',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: FloxTypography.bodyTitleSize,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+  return result == true;
 }
 
 String _timeOfDayGreeting() {
@@ -522,13 +963,32 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
     _loadProfilesFromStorage();
   }
 
+  void _precacheAvatars(List<FloxProfile> list) {
+    if (!mounted) return;
+    for (final p in list) {
+      final rawCustom = p.customAvatarPath.trim();
+      final url = _isRemoteAvatarUrl(rawCustom)
+          ? rawCustom
+          : _resolveAvatarPreset(p.avatarId, p.iconCodePoint).imageUrl;
+      if (url != null && url.isNotEmpty) {
+        unawaited(
+          precacheImage(NetworkImage(url), context, onError: (_, __) {}),
+        );
+      }
+    }
+  }
+
   Future<void> _loadProfilesFromStorage() async {
-    final loaded = await FloxProfileStorage.loadProfiles();
+    final loaded = await FloxProfileStorage.loadProfiles(allowEmpty: true);
     if (!mounted) return;
     setState(() {
       profiles = loaded;
       isLoading = false;
+      if (loaded.isEmpty) {
+        manageView = false;
+      }
     });
+    _precacheAvatars(loaded);
   }
 
   Future<void> _persistProfiles(List<FloxProfile> nextList) async {
@@ -631,11 +1091,11 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
           id: 'profile_${DateTime.now().millisecondsSinceEpoch}',
           name: 'New Member',
           tag: 'Member',
-          role: ProfileRole.member,
+          role: profiles.isEmpty ? ProfileRole.admin : ProfileRole.member,
           color1Value: kFloxProfileSwatches[1].c1,
           color2Value: kFloxProfileSwatches[1].c2,
-          iconCodePoint: Icons.person_rounded.codePoint,
-          avatarId: 'astro',
+          iconCodePoint: Icons.auto_awesome_rounded.codePoint,
+          avatarId: 'adv_nova',
         );
 
     final saved = await Navigator.of(context).push<FloxProfile>(
@@ -659,8 +1119,14 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
           if (i == index) saved else profiles[i],
       ];
       await _persistProfiles(next);
+      _precacheAvatars(next);
     } else {
-      await _persistProfiles([...profiles, saved]);
+      final next = [...profiles, saved];
+      if (next.length == 1) {
+        FloxProfileStorage.activeProfileId = saved.id;
+      }
+      await _persistProfiles(next);
+      _precacheAvatars(next);
     }
   }
 
@@ -713,7 +1179,6 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
 
   Future<void> _openManageActionModal(int index) async {
     final profile = profiles[index];
-    final canDelete = profiles.length > 1 && profile.id != 'admin';
     final canMoveUp = index > 0;
     final canMoveDown = index < profiles.length - 1;
 
@@ -746,15 +1211,29 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      profile.name,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: FloxTypography.sectionHeaderSize,
-                        fontWeight: FontWeight.w800,
-                      ),
+                    Row(
+                      children: [
+                        _ProfileOrbAvatar(
+                          profile: profile,
+                          size: 40,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            profile.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: FloxTypography.sectionHeaderSize,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 14),
                     _ManageModalActionRow(
                       autofocus: true,
                       icon: Icons.edit_outlined,
@@ -793,15 +1272,14 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
                       label: profile.isDisabled ? 'Enable' : 'Disable',
                       onTap: () => Navigator.pop(ctx, 'toggle_disable'),
                     ),
-                    if (canDelete) ...[
-                      const SizedBox(height: 8),
-                      _ManageModalActionRow(
-                        icon: Icons.delete_outline_rounded,
-                        label: 'Delete',
-                        textColor: const Color(0xFFF87171),
-                        onTap: () => Navigator.pop(ctx, 'delete'),
-                      ),
-                    ],
+                    const SizedBox(height: 8),
+                    _ManageModalActionRow(
+                      icon: Icons.delete_outline_rounded,
+                      label: 'Delete',
+                      textColor: const Color(0xFFF87171),
+                      isDanger: true,
+                      onTap: () => Navigator.pop(ctx, 'delete'),
+                    ),
                   ],
                 ),
               ),
@@ -829,12 +1307,27 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
             profiles[i],
       ];
       await _persistProfiles(next);
-    } else if (action == 'delete' && canDelete) {
-      final next = [
-        for (int i = 0; i < profiles.length; i++)
-          if (i != index) profiles[i],
-      ];
-      await _persistProfiles(next);
+    } else if (action == 'delete') {
+      final isLast = profiles.length <= 1;
+      final confirmed = await _showDeleteProfileConfirmDialog(
+        context: context,
+        profile: profile,
+        isLastProfile: isLast,
+      );
+      if (!confirmed || !mounted) return;
+      final deleted = await FloxProfileStorage.deleteProfile(profile.id);
+      if (!deleted || !mounted) return;
+      final remaining = await FloxProfileStorage.loadProfiles(allowEmpty: true);
+      if (!mounted) return;
+      setState(() {
+        profiles = remaining;
+        if (remaining.isEmpty) {
+          manageView = false;
+        }
+      });
+      if (remaining.isEmpty) {
+        await _openThreeColumnEditor();
+      }
     }
   }
 
@@ -895,6 +1388,87 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
                     ),
                   ),
                   const SizedBox(height: 26),
+                  if (profiles.isEmpty)
+                    Container(
+                      constraints: const BoxConstraints(maxWidth: 420),
+                      padding: const EdgeInsets.all(24),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF111520),
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(
+                          color: _accentSky.withValues(alpha: 0.45),
+                        ),
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.person_add_alt_1_rounded,
+                            color: _accentSky,
+                            size: 40,
+                          ),
+                          const SizedBox(height: 12),
+                          const Text(
+                            'No profiles yet',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: FloxTypography.sectionHeaderSize,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          const Text(
+                            'Create a profile to choose your avatar and start watching.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: Colors.white60,
+                              fontSize: FloxTypography.bodyTitleSize,
+                            ),
+                          ),
+                          const SizedBox(height: 18),
+                          FloxTvFocusable(
+                            autofocus: true,
+                            borderRadius: BorderRadius.circular(14),
+                            scaleOnFocus: 1.05,
+                            onTap: () => _openThreeColumnEditor(),
+                            builder: (_, focused) => Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 22,
+                                vertical: 12,
+                              ),
+                              decoration: BoxDecoration(
+                                color: focused ? Colors.white : _accentSky,
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                  color: focused ? _accentSky : Colors.transparent,
+                                  width: 2.0,
+                                ),
+                              ),
+                              child: const Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.add_rounded,
+                                    color: _bgDark,
+                                    size: 18,
+                                  ),
+                                  SizedBox(width: 6),
+                                  Text(
+                                    'Create Profile',
+                                    style: TextStyle(
+                                      color: _bgDark,
+                                      fontSize: FloxTypography.bodyTitleSize,
+                                      fontWeight: FontWeight.w900,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    )
+                  else
                   Wrap(
                     spacing: 20,
                     runSpacing: 20,
@@ -911,27 +1485,27 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
                       return FloxTvFocusable(
                         autofocus: index == 0,
                         scaleOnFocus: 1.07,
-                        borderRadius: BorderRadius.circular(18),
+                        borderRadius: BorderRadius.circular(20),
                         onTap: () => _openProfile(profile),
                         builder: (context, focused) => AnimatedContainer(
                           duration: const Duration(milliseconds: 150),
-                          width: 184,
-                          height: 252,
+                          width: 190,
+                          height: 266,
                           padding: const EdgeInsets.all(14),
                           decoration: BoxDecoration(
                             color: focused
                                 ? const Color(0xFF162032)
                                 : const Color(0xFF111520),
-                            borderRadius: BorderRadius.circular(18),
+                            borderRadius: BorderRadius.circular(20),
                             border: Border.all(
-                              color: focused ? Colors.white : Colors.white12,
-                              width: focused ? 2.4 : 1.0,
+                              color: focused ? _accentSky : Colors.white12,
+                              width: focused ? 2.6 : 1.0,
                             ),
                             boxShadow: focused
                                 ? [
                                     BoxShadow(
-                                      color: accent.withValues(alpha: 0.28),
-                                      blurRadius: 22,
+                                      color: _accentSky.withValues(alpha: 0.36),
+                                      blurRadius: 24,
                                       spreadRadius: 1,
                                     ),
                                   ]
@@ -942,85 +1516,91 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Row(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            profile.name,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: const TextStyle(
-                                              color: Colors.white,
-                                              fontSize:
-                                                  FloxTypography.bodyTitleSize,
-                                              fontWeight: FontWeight.w800,
-                                            ),
-                                          ),
-                                          const SizedBox(height: 2),
-                                          Text(
-                                            profile.isDisabled
-                                                ? 'DISABLED'
-                                                : roleUpper,
-                                            style: TextStyle(
-                                              color: profile.isDisabled
-                                                  ? const Color(0xFFF87171)
-                                                  : accent,
-                                              fontSize:
-                                                  FloxTypography.badgeSize,
-                                              fontWeight: FontWeight.w800,
-                                              letterSpacing: 0.7,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                    if (profile.hasPin)
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 6,
-                                          vertical: 3,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: Colors.black54,
+                                Expanded(
+                                  child: Stack(
+                                    children: [
+                                      Positioned.fill(
+                                        child: _ProfileOrbAvatar(
+                                          profile: profile,
+                                          size: 162,
                                           borderRadius:
-                                              BorderRadius.circular(6),
-                                          border:
-                                              Border.all(color: Colors.white12),
+                                              BorderRadius.circular(16),
                                         ),
-                                        child: const Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            Icon(
-                                              Icons.lock_rounded,
-                                              size: 10,
-                                              color: Colors.amberAccent,
+                                      ),
+                                      if (profile.hasPin)
+                                        Positioned(
+                                          top: 8,
+                                          right: 8,
+                                          child: Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 6,
+                                              vertical: 3,
                                             ),
-                                            SizedBox(width: 3),
-                                            Text(
-                                              'PIN',
-                                              style: TextStyle(
-                                                color: Colors.amberAccent,
-                                                fontSize: FloxTypography.badge,
-                                                fontWeight: FontWeight.w800,
+                                            decoration: BoxDecoration(
+                                              color: const Color(0xCC090B10),
+                                              borderRadius:
+                                                  BorderRadius.circular(7),
+                                              border: Border.all(
+                                                color: Colors.amberAccent
+                                                    .withValues(alpha: 0.55),
                                               ),
                                             ),
-                                          ],
+                                            child: const Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Icon(
+                                                  Icons.lock_rounded,
+                                                  size: 10,
+                                                  color: Colors.amberAccent,
+                                                ),
+                                                SizedBox(width: 3),
+                                                Text(
+                                                  'PIN',
+                                                  style: TextStyle(
+                                                    color: Colors.amberAccent,
+                                                    fontSize:
+                                                        FloxTypography.badge,
+                                                    fontWeight: FontWeight.w800,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(height: 10),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        profile.name,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize:
+                                              FloxTypography.bodyTitleSize,
+                                          fontWeight: FontWeight.w800,
                                         ),
                                       ),
-                                  ],
-                                ),
-                                Expanded(
-                                  child: Center(
-                                    child: _ProfileOrbAvatar(
-                                      profile: profile,
-                                      size: 92,
                                     ),
-                                  ),
+                                    const SizedBox(width: 6),
+                                    Text(
+                                      profile.isDisabled
+                                          ? 'DISABLED'
+                                          : roleUpper,
+                                      style: TextStyle(
+                                        color: profile.isDisabled
+                                            ? const Color(0xFFF87171)
+                                            : accent,
+                                        fontSize: FloxTypography.badgeSize,
+                                        fontWeight: FontWeight.w800,
+                                        letterSpacing: 0.7,
+                                      ),
+                                    ),
+                                  ],
                                 ),
                                 const SizedBox(height: 6),
                                 Container(
@@ -1276,7 +1856,11 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
                                   ),
                                   child: Row(
                                     children: [
-                                      _ProfileOrbAvatar(profile: p, size: 44),
+                                      _ProfileOrbAvatar(
+                                        profile: p,
+                                        size: 46,
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
                                       const SizedBox(width: 14),
                                       Expanded(
                                         child: Column(
@@ -1491,13 +2075,16 @@ class _FloxEditProfileScreenState extends State<FloxEditProfileScreen> {
 
   late final TextEditingController _nameCtrl;
   late final TextEditingController _pinCtrl;
+  late final TextEditingController _customUrlCtrl;
   late FloxProfile _draft;
   late Map<String, bool> _pages;
   late Map<String, bool> _abilities;
   late List<String> _allowedAddons;
   late List<String> _allowedConnections;
-  bool _canDelete = false;
-  String? _deleteDisabledReason;
+  _AvatarCategory _avatarCategory = _AvatarCategory.characters;
+  String? _customUrlStatus;
+  bool _customUrlError = false;
+  bool _canDelete = true;
   List<FloxProfile> _allProfiles = const [];
 
   @override
@@ -1506,6 +2093,13 @@ class _FloxEditProfileScreenState extends State<FloxEditProfileScreen> {
     _draft = widget.profile;
     _nameCtrl = TextEditingController(text: _draft.name);
     _pinCtrl = TextEditingController(text: _draft.pin ?? '');
+    _customUrlCtrl = TextEditingController(
+      text: _isRemoteAvatarUrl(_draft.customAvatarPath)
+          ? _draft.customAvatarPath.trim()
+          : '',
+    );
+    _avatarCategory =
+        _resolveAvatarPreset(_draft.avatarId, _draft.iconCodePoint).category;
     _pages = Map<String, bool>.from(_draft.pagesConfig);
     _abilities = Map<String, bool>.from(_draft.abilities);
     _allowedAddons = _draft.allowedAddonIds.isNotEmpty
@@ -1523,97 +2117,27 @@ class _FloxEditProfileScreenState extends State<FloxEditProfileScreen> {
   }
 
   Future<void> _loadDeleteEligibility() async {
-    final all = await FloxProfileStorage.loadProfiles();
+    final all = await FloxProfileStorage.loadProfiles(allowEmpty: true);
     if (!mounted) return;
-    final adminCount = all.where((p) => p.role == ProfileRole.admin).length;
-    bool canDel = true;
-    String? reason;
-    if (all.length <= 1) {
-      canDel = false;
-      reason = 'Cannot delete the only profile';
-    } else if (widget.profile.role == ProfileRole.admin && adminCount <= 1) {
-      canDel = false;
-      reason = 'Cannot delete the sole Admin profile';
-    }
     setState(() {
       _allProfiles = all;
-      _canDelete = canDel;
-      _deleteDisabledReason = reason;
+      _canDelete = true;
     });
   }
 
   Future<void> _handleDeleteProfile() async {
     if (widget.isNew || !_canDelete) return;
+    final all = _allProfiles.isNotEmpty
+        ? _allProfiles
+        : await FloxProfileStorage.loadProfiles(allowEmpty: true);
+    if (!mounted) return;
 
-    // PIN verification: target profile PIN first, or configured Admin PIN for Admin profiles.
-    FloxProfile? pinTarget;
-    if (widget.profile.hasPin) {
-      pinTarget = widget.profile;
-    } else if (widget.profile.role == ProfileRole.admin) {
-      for (final p in _allProfiles) {
-        if (p.role == ProfileRole.admin && p.hasPin) {
-          pinTarget = p;
-          break;
-        }
-      }
-    }
-    if (pinTarget != null) {
-      final verified = await showDialog<bool>(
-        context: context,
-        builder: (_) => _PinPromptDialog(profile: pinTarget!),
-      );
-      if (verified != true || !mounted) return;
-    }
-
-    final confirmed = await showFloxDialogWithFocusRestore<bool>(
+    final confirmed = await _showDeleteProfileConfirmDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF0E131D),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: BorderSide(
-            color: const Color(0xFFEF4444).withValues(alpha: 0.7),
-          ),
-        ),
-        title: const Text(
-          'Delete Profile?',
-          style: TextStyle(
-            color: Colors.white,
-            fontSize: FloxTypography.sectionHeaderSize,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-        content: Text(
-          'Permanently delete "${widget.profile.name}"? It will be removed from this device and Cloud Vault.',
-          style: const TextStyle(
-            color: Colors.white70,
-            fontSize: FloxTypography.bodyTitleSize,
-          ),
-        ),
-        actions: [
-          TextButton(
-            autofocus: true,
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text(
-              'Cancel',
-              style: TextStyle(color: Colors.white70),
-            ),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFFEF4444),
-              foregroundColor: Colors.white,
-            ),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text(
-              'Delete',
-              style: TextStyle(fontWeight: FontWeight.w800),
-            ),
-          ),
-        ],
-      ),
+      profile: widget.profile,
+      isLastProfile: all.length <= 1,
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
 
     final deleted = await FloxProfileStorage.deleteProfile(widget.profile.id);
     if (deleted && mounted) {
@@ -1622,15 +2146,43 @@ class _FloxEditProfileScreenState extends State<FloxEditProfileScreen> {
   }
 
   final FocusNode _nameFocus = FocusNode();
+  final FocusNode _customUrlFocus = FocusNode();
   final FocusNode _pinFocus = FocusNode();
   final FocusNode _saveFocus = FocusNode();
   final FocusNode _deleteFocus = FocusNode();
+
+  void _applyCustomAvatarUrl([String? rawInput]) {
+    final raw = (rawInput ?? _customUrlCtrl.text).trim();
+    if (raw.isEmpty) {
+      setState(() {
+        _draft = _draft.copyWith(customAvatarPath: '');
+        _customUrlStatus = 'Using selected illustrated avatar.';
+        _customUrlError = false;
+      });
+      return;
+    }
+    if (!_isRemoteAvatarUrl(raw)) {
+      setState(() {
+        _customUrlStatus = 'Enter a valid http:// or https:// image URL.';
+        _customUrlError = true;
+      });
+      return;
+    }
+    setState(() {
+      _draft = _draft.copyWith(customAvatarPath: raw);
+      _customUrlStatus =
+          'Custom URL applied (falls back to selected avatar if load fails).';
+      _customUrlError = false;
+    });
+  }
 
   @override
   void dispose() {
     _nameCtrl.dispose();
     _pinCtrl.dispose();
+    _customUrlCtrl.dispose();
     _nameFocus.dispose();
+    _customUrlFocus.dispose();
     _pinFocus.dispose();
     _saveFocus.dispose();
     _deleteFocus.dispose();
@@ -1931,19 +2483,6 @@ class _FloxEditProfileScreenState extends State<FloxEditProfileScreen> {
                                   );
                                 },
                               ),
-                              if (!_canDelete && _deleteDisabledReason != null)
-                                Padding(
-                                  padding: const EdgeInsets.only(top: 5),
-                                  child: Text(
-                                    _deleteDisabledReason!,
-                                    textAlign: TextAlign.center,
-                                    style: const TextStyle(
-                                      color: Colors.white54,
-                                      fontSize: FloxTypography.badgeSize,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                ),
                             ],
                           ],
                         ),
@@ -2038,35 +2577,64 @@ class _FloxEditProfileScreenState extends State<FloxEditProfileScreen> {
   }
 
   List<Widget> _buildProfileTab() {
+    final categoryAvatars = kFloxAvatarPresets
+        .where((a) => a.category == _avatarCategory)
+        .toList(growable: false);
+
     return [
       _sectionHeading('Choose an avatar'),
       const SizedBox(height: 8),
-      FloxTvFocusable(
-        borderRadius: BorderRadius.circular(10),
-        onTap: _pickCustomAvatarFile,
-        builder: (c, f) => Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-          decoration: BoxDecoration(
-            color: f ? const Color(0xFF162032) : const Color(0xFF111520),
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(
-              color: f ? const Color(0xFF38BDF8) : Colors.white24,
-            ),
-          ),
-          child: const Row(
-            children: [
-              Icon(Icons.image_search_rounded, size: 17, color: Colors.white),
-              SizedBox(width: 8),
-              Text(
-                'Choose image or GIF (this device only)',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: FloxTypography.bodyTitleSize,
-                  fontWeight: FontWeight.w700,
-                ),
+      // Category tabs: Characters / Stylized / Icons
+      SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        clipBehavior: Clip.none,
+        child: Row(
+          children: [
+            for (final cat in _AvatarCategory.values) ...[
+              FloxTvFocusable(
+                borderRadius: BorderRadius.circular(18),
+                onTap: () => setState(() => _avatarCategory = cat),
+                builder: (_, focused) {
+                  final selected = _avatarCategory == cat;
+                  return Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 7,
+                    ),
+                    decoration: BoxDecoration(
+                      color: selected
+                          ? const Color(0xFF38BDF8)
+                              .withValues(alpha: focused ? 0.34 : 0.22)
+                          : (focused
+                              ? const Color(0xFF1A2438)
+                              : const Color(0xFF111520)),
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(
+                        color: focused
+                            ? const Color(0xFF38BDF8)
+                            : (selected
+                                ? const Color(0xFF38BDF8)
+                                    .withValues(alpha: 0.72)
+                                : Colors.white12),
+                        width: focused ? 2.2 : 1.0,
+                      ),
+                    ),
+                    child: Text(
+                      cat.label,
+                      style: TextStyle(
+                        color: selected || focused
+                            ? Colors.white
+                            : Colors.white70,
+                        fontSize: FloxTypography.subtitleSize,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  );
+                },
               ),
+              const SizedBox(width: 8),
             ],
-          ),
+          ],
         ),
       ),
       const SizedBox(height: 12),
@@ -2074,73 +2642,80 @@ class _FloxEditProfileScreenState extends State<FloxEditProfileScreen> {
         crossAxisCount: 5,
         shrinkWrap: true,
         physics: const NeverScrollableScrollPhysics(),
-        crossAxisSpacing: 8,
-        mainAxisSpacing: 8,
-        childAspectRatio: 1.12,
+        crossAxisSpacing: 10,
+        mainAxisSpacing: 10,
+        childAspectRatio: 0.88,
         children: [
-          for (final av in kFloxAvatarPresets)
+          for (final av in categoryAvatars)
             FloxTvFocusable(
-              borderRadius: BorderRadius.circular(10),
+              scaleOnFocus: 1.06,
+              borderRadius: BorderRadius.circular(14),
               onTap: () => setState(() {
                 _draft = _draft.copyWith(
                   avatarId: av.id,
                   iconCodePoint: av.icon.codePoint,
                   customAvatarPath: '',
                 );
+                _customUrlCtrl.clear();
+                _customUrlStatus = null;
+                _customUrlError = false;
               }),
-              builder: (c, f) {
+              builder: (_, f) {
                 final selected =
                     _draft.avatarId == av.id && _draft.customAvatarPath.isEmpty;
-                return Container(
+                return AnimatedContainer(
+                  duration: const Duration(milliseconds: 110),
                   padding: const EdgeInsets.all(6),
                   decoration: BoxDecoration(
                     color: f
                         ? const Color(0xFF162032)
                         : (selected
-                            ? Color(_draft.color2Value).withValues(alpha: 0.25)
+                            ? const Color(0xFF38BDF8).withValues(alpha: 0.16)
                             : const Color(0xFF111520)),
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: BorderRadius.circular(14),
                     border: Border.all(
                       color: f || selected
-                          ? Color(_draft.color2Value)
+                          ? const Color(0xFF38BDF8)
                           : Colors.white12,
-                      width: f ? 2.0 : 1.0,
+                      width: f ? 2.4 : (selected ? 1.8 : 1.0),
                     ),
+                    boxShadow: f
+                        ? [
+                            BoxShadow(
+                              color: const Color(0xFF38BDF8)
+                                  .withValues(alpha: 0.3),
+                              blurRadius: 12,
+                            ),
+                          ]
+                        : null,
                   ),
-                  child: Stack(
-                    alignment: Alignment.center,
+                  child: Column(
                     children: [
-                      _FloxAnimatedAvatar(
-                        avatarId: av.id,
-                        color1Value: _draft.color1Value,
-                        color2Value: _draft.color2Value,
-                        iconCodePoint: av.icon.codePoint,
-                        size: 38,
-                      ),
-                      if (av.isIconAvatar)
-                        Positioned(
-                          right: 0,
-                          bottom: 0,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 4,
-                              vertical: 1,
-                            ),
-                            decoration: BoxDecoration(
-                              color: Colors.black87,
-                              borderRadius: BorderRadius.circular(4),
-                              border: Border.all(color: Colors.white24),
-                            ),
-                            child: const Text(
-                              'ICO',
-                              style: TextStyle(
-                                color: Colors.white70,
-                                fontSize: FloxTypography.badge,
-                                fontWeight: FontWeight.w900,
-                              ),
-                            ),
+                      Expanded(
+                        child: AspectRatio(
+                          aspectRatio: 1,
+                          child: _FloxAnimatedAvatar(
+                            avatarId: av.id,
+                            color1Value: _draft.color1Value,
+                            color2Value: _draft.color2Value,
+                            iconCodePoint: av.icon.codePoint,
+                            size: 64,
+                            borderRadius: BorderRadius.circular(10),
                           ),
                         ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        av.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: selected || f ? Colors.white : Colors.white70,
+                          fontSize: 10.5,
+                          fontWeight:
+                              selected || f ? FontWeight.w800 : FontWeight.w600,
+                        ),
+                      ),
                     ],
                   ),
                 );
@@ -2148,6 +2723,128 @@ class _FloxEditProfileScreenState extends State<FloxEditProfileScreen> {
             ),
         ],
       ),
+      const SizedBox(height: 14),
+      _sectionHeading('Custom Avatar URL (Optional)'),
+      const SizedBox(height: 6),
+      Row(
+        children: [
+          Expanded(
+            child: FloxTvDialogTextField(
+              controller: _customUrlCtrl,
+              focusNode: _customUrlFocus,
+              nextFocusNode: _nameFocus,
+              keyboardType: TextInputType.url,
+              textInputAction: TextInputAction.done,
+              hintText: 'https://example.com/avatar.png',
+              prefixIcon: Icons.link_rounded,
+              onSubmittedExtra: _applyCustomAvatarUrl,
+            ),
+          ),
+          const SizedBox(width: 8),
+          FloxTvFocusable(
+            borderRadius: BorderRadius.circular(10),
+            onTap: _applyCustomAvatarUrl,
+            builder: (_, focused) => Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
+              decoration: BoxDecoration(
+                color: focused
+                    ? const Color(0xFF38BDF8)
+                    : const Color(0xFF162032),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: const Color(0xFF38BDF8).withValues(alpha: 0.7),
+                ),
+              ),
+              child: Text(
+                'Apply',
+                style: TextStyle(
+                  color: focused ? const Color(0xFF090B10) : Colors.white,
+                  fontSize: FloxTypography.subtitleSize,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+          ),
+          if (_draft.customAvatarPath.trim().isNotEmpty ||
+              _customUrlCtrl.text.trim().isNotEmpty) ...[
+            const SizedBox(width: 6),
+            FloxTvFocusable(
+              borderRadius: BorderRadius.circular(10),
+              onTap: () {
+                _customUrlCtrl.clear();
+                _applyCustomAvatarUrl('');
+              },
+              builder: (_, focused) => Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 13),
+                decoration: BoxDecoration(
+                  color: focused
+                      ? const Color(0xFF7F1D1D)
+                      : const Color(0xFF141824),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: focused
+                        ? const Color(0xFFFCA5A5)
+                        : Colors.white24,
+                  ),
+                ),
+                child: const Text(
+                  'Clear',
+                  style: TextStyle(
+                    color: Colors.white70,
+                    fontSize: FloxTypography.subtitleSize,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+      if (_customUrlStatus != null) ...[
+        const SizedBox(height: 5),
+        Text(
+          _customUrlStatus!,
+          style: TextStyle(
+            color: _customUrlError
+                ? const Color(0xFFF87171)
+                : const Color(0xFF34D399),
+            fontSize: FloxTypography.badgeSize,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ],
+      if (!kIsWeb) ...[
+        const SizedBox(height: 10),
+        FloxTvFocusable(
+          borderRadius: BorderRadius.circular(10),
+          onTap: _pickCustomAvatarFile,
+          builder: (c, f) => Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: BoxDecoration(
+              color: f ? const Color(0xFF162032) : const Color(0xFF111520),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: f ? const Color(0xFF38BDF8) : Colors.white24,
+              ),
+            ),
+            child: const Row(
+              children: [
+                Icon(Icons.image_search_rounded, size: 17, color: Colors.white),
+                SizedBox(width: 8),
+                Text(
+                  'Choose local image or GIF (this device only)',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: FloxTypography.subtitleSize,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
       const SizedBox(height: 14),
       _sectionHeading('Color & Gradient'),
       const SizedBox(height: 8),
@@ -2627,6 +3324,7 @@ class _ManageModalActionRow extends StatelessWidget {
   final IconData icon;
   final String label;
   final Color? textColor;
+  final bool isDanger;
   final VoidCallback onTap;
 
   const _ManageModalActionRow({
@@ -2634,11 +3332,13 @@ class _ManageModalActionRow extends StatelessWidget {
     required this.icon,
     required this.label,
     this.textColor,
+    this.isDanger = false,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
+    const danger = Color(0xFFEF4444);
     return FloxTvFocusable(
       autofocus: autofocus,
       borderRadius: BorderRadius.circular(10),
@@ -2646,28 +3346,49 @@ class _ManageModalActionRow extends StatelessWidget {
       builder: (_, focused) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
         decoration: BoxDecoration(
-          color: focused ? Colors.white : const Color(0xFF0E131F),
+          color: isDanger
+              ? (focused
+                  ? danger
+                  : danger.withValues(alpha: 0.12))
+              : (focused ? Colors.white : const Color(0xFF0E131F)),
           borderRadius: BorderRadius.circular(10),
           border: Border.all(
-            color: focused ? Colors.white : Colors.white12,
+            color: isDanger
+                ? (focused
+                    ? const Color(0xFFFCA5A5)
+                    : danger.withValues(alpha: 0.55))
+                : (focused ? Colors.white : Colors.white12),
+            width: focused ? 2.0 : 1.0,
           ),
+          boxShadow: (isDanger && focused)
+              ? [
+                  BoxShadow(
+                    color: danger.withValues(alpha: 0.4),
+                    blurRadius: 12,
+                  ),
+                ]
+              : null,
         ),
         child: Row(
           children: [
             Icon(
               icon,
               size: 18,
-              color: focused
-                  ? const Color(0xFF090B10)
-                  : (textColor ?? Colors.white70),
+              color: isDanger
+                  ? (focused ? Colors.white : const Color(0xFFF87171))
+                  : (focused
+                      ? const Color(0xFF090B10)
+                      : (textColor ?? Colors.white70)),
             ),
             const SizedBox(width: 12),
             Text(
               label,
               style: TextStyle(
-                color: focused
-                    ? const Color(0xFF090B10)
-                    : (textColor ?? Colors.white),
+                color: isDanger
+                    ? (focused ? Colors.white : const Color(0xFFF87171))
+                    : (focused
+                        ? const Color(0xFF090B10)
+                        : (textColor ?? Colors.white)),
                 fontSize: FloxTypography.bodyTitleSize,
                 fontWeight: FontWeight.w700,
               ),

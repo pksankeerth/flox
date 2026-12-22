@@ -291,7 +291,7 @@ class FloxProfileStorage {
         ),
       ];
 
-  static Future<List<FloxProfile>> loadProfiles() async {
+  static Future<List<FloxProfile>> loadProfiles({bool allowEmpty = false}) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.reload();
     final raw = prefs.getString(_profilesListKey);
@@ -308,6 +308,11 @@ class FloxProfileStorage {
           .map((e) => FloxProfile.fromJson(e as Map<String, dynamic>))
           .toList();
       if (parsed.isEmpty) {
+        if (allowEmpty) {
+          cachedProfiles = [];
+          profilesListNotifier.value = [];
+          return [];
+        }
         final defaults = defaultProfiles();
         cachedProfiles = defaults;
         await saveProfiles(defaults, triggerCloudSync: false);
@@ -1622,33 +1627,66 @@ class FloxProfileStorage {
     return current;
   }
 
-  /// Deletes a profile locally, records a deletion tombstone so Cloud Vault
-  /// sync does not resurrect it across devices, switches active profile if
-  /// needed, and schedules a cloud push.
+  /// Removes profile-scoped local preference keys for [profileId] without
+  /// touching global app settings or other profiles.
+  static Future<void> clearProfileLocalPrefs(String profileId) async {
+    final trimmed = profileId.trim();
+    if (trimmed.isEmpty) return;
+    final prefs = await SharedPreferences.getInstance();
+    final prefix = 'flox_${trimmed}_';
+    final keysToRemove = prefs
+        .getKeys()
+        .where(
+          (k) =>
+              k.startsWith(prefix) &&
+              k != _profilesListKey &&
+              k != _profileOrderKey &&
+              k != _lastProfileIdKey &&
+              k != _deletedProfilesKey,
+        )
+        .toList();
+    for (final k in keysToRemove) {
+      await prefs.remove(k);
+    }
+  }
+
+  /// Deletes any profile locally (including Admin or the last remaining
+  /// profile), clears its local scoped preferences, records a deletion
+  /// tombstone so Cloud Vault sync does not resurrect it across devices,
+  /// switches active profile cleanly if needed, and schedules a cloud push.
   static Future<bool> deleteProfile(String profileId) async {
-    final profiles = List<FloxProfile>.from(await loadProfiles());
-    if (profiles.length <= 1) return false;
+    final profiles = List<FloxProfile>.from(
+      await loadProfiles(allowEmpty: true),
+    );
     final targetIdx = profiles.indexWhere((p) => p.id == profileId);
     if (targetIdx < 0) return false;
-    final target = profiles[targetIdx];
-    final adminCount =
-        profiles.where((p) => p.role == ProfileRole.admin).length;
-    if (target.role == ProfileRole.admin && adminCount <= 1) {
-      return false;
-    }
 
     profiles.removeAt(targetIdx);
+    await clearProfileLocalPrefs(profileId);
     final tombstones = await loadDeletedProfileTombstones();
     tombstones[profileId] = DateTime.now().toUtc().toIso8601String();
     await _saveDeletedProfileTombstones(tombstones);
 
-    if (activeProfileId == profileId && profiles.isNotEmpty) {
+    final prefs = await SharedPreferences.getInstance();
+    if (profiles.isEmpty) {
+      activeProfileId = '';
+      await prefs.remove(_lastProfileIdKey);
+      cachedProfiles = [];
+      await prefs.setString(_profilesListKey, '[]');
+      await prefs.setStringList(_profileOrderKey, const []);
+      profilesListNotifier.value = [];
+      activeProfileNotifier.value = null;
+      ParentalControlService.instance.syncFromProfile(null);
+      FloxFirebaseVaultService.instance.scheduleBackgroundPush();
+      return true;
+    }
+
+    if (activeProfileId == profileId) {
       final fallback = profiles.firstWhere(
         (p) => p.role == ProfileRole.admin,
         orElse: () => profiles.first,
       );
       activeProfileId = fallback.id;
-      final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_lastProfileIdKey, activeProfileId);
     }
 

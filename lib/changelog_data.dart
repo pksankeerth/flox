@@ -13,6 +13,16 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.6.23',
+      title: 'Illustrated Character Avatars, Category Tabs, Custom URL & Profile Delete',
+      changes: [
+        'Added 26 open-license DiceBear v9 illustrated character avatars (adventurer, lorelei, bottts, avataaars, fun-emoji) with radial gradient backdrops, Image.network caching/preloading, and automatic vector/icon fallback, plus 10 Cinema & Minimal Icon fallbacks',
+        'Upgraded Who\'s Watching? cards to full-bleed rounded-square avatars with smooth D-pad/hover scale and crisp cyan focus rings, and organized the Edit/Create Profile avatar picker into Characters, Stylized, and Icons category tabs',
+        'Added an optional Custom Avatar URL field with Apply/Clear controls, http/https validation, and fallback to the selected illustrated avatar on load error',
+        'Added a clearly styled Delete button for every profile (including Admin and Member) in the Manage Profiles action modal and Edit Profile screen with a D-pad-friendly confirmation dialog, Back escape, local preference cleanup, active-profile switching, and Create Profile redirect when zero profiles remain',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.6.22',
       title: 'Fix OTT Hub Navigation, Compact Back Arrow & D-Pad Focus Traversal',
       changes: [
