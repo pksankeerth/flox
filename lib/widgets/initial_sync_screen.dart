@@ -16,6 +16,12 @@ enum FloxInitialSyncMode {
   needsSync,
 }
 
+typedef FloxProfileSyncGateResult = ({
+  FloxInitialSyncMode mode,
+  List<String>? onlySourceIds,
+  String? playlistLabel,
+});
+
 /// Dedicated full-screen sync gate shown after profile selection and when a
 /// new playlist is added (or its credentials change).
 ///
@@ -34,6 +40,7 @@ class FloxInitialSyncScreen extends StatefulWidget {
   final String? playlistLabel;
   final VoidCallback onDone;
   final VoidCallback? onConfigurePlaylist;
+  final Future<FloxProfileSyncGateResult> Function()? onPrepareProfile;
 
   const FloxInitialSyncScreen({
     super.key,
@@ -42,6 +49,7 @@ class FloxInitialSyncScreen extends StatefulWidget {
     this.playlistLabel,
     required this.onDone,
     this.onConfigurePlaylist,
+    this.onPrepareProfile,
   });
 
   @override
@@ -60,6 +68,11 @@ class _FloxInitialSyncScreenState extends State<FloxInitialSyncScreen> {
   final FocusNode _skipFocus = FocusNode(debugLabel: 'initial_sync_skip_btn');
   final FocusNode _retryFocus = FocusNode(debugLabel: 'initial_sync_retry_btn');
 
+  late FloxInitialSyncMode _mode;
+  List<String>? _onlySourceIds;
+  String? _playlistLabel;
+  bool _preparingProfile = false;
+
   Timer? _autoAdvanceTimer;
   bool _running = false;
   bool _navigated = false;
@@ -69,27 +82,71 @@ class _FloxInitialSyncScreenState extends State<FloxInitialSyncScreen> {
   @override
   void initState() {
     super.initState();
-    _running = widget.mode == FloxInitialSyncMode.needsSync;
+    _mode = widget.mode;
+    _onlySourceIds = widget.onlySourceIds;
+    _playlistLabel = widget.playlistLabel;
+    _preparingProfile = widget.onPrepareProfile != null;
+    _running = !_preparingProfile && _mode == FloxInitialSyncMode.needsSync;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      if (widget.mode == FloxInitialSyncMode.noPlaylist) {
-        if (_primaryFocus.canRequestFocus) {
-          _primaryFocus.requestFocus();
+      if (_preparingProfile) {
+        if (_skipFocus.canRequestFocus) {
+          _skipFocus.requestFocus();
         }
+        unawaited(_runProfilePrepare());
         return;
       }
-      if (_skipFocus.canRequestFocus) {
-        _skipFocus.requestFocus();
-      }
-      if (widget.mode == FloxInitialSyncMode.upToDate) {
-        _autoAdvanceTimer = Timer(
-          const Duration(milliseconds: 1100),
-          _finishToApp,
-        );
-        return;
-      }
-      unawaited(_runInitialSync());
+      _startForCurrentMode();
     });
+  }
+
+  void _startForCurrentMode() {
+    if (!mounted || _navigated) return;
+    if (_mode == FloxInitialSyncMode.noPlaylist) {
+      if (_primaryFocus.canRequestFocus) {
+        _primaryFocus.requestFocus();
+      }
+      return;
+    }
+    if (_skipFocus.canRequestFocus) {
+      _skipFocus.requestFocus();
+    }
+    if (_mode == FloxInitialSyncMode.upToDate) {
+      _autoAdvanceTimer?.cancel();
+      _autoAdvanceTimer = Timer(
+        const Duration(milliseconds: 1100),
+        _finishToApp,
+      );
+      return;
+    }
+    unawaited(_runInitialSync());
+  }
+
+  Future<void> _runProfilePrepare() async {
+    final prep = widget.onPrepareProfile;
+    if (prep == null) return;
+    try {
+      final result = await prep();
+      if (!mounted || _navigated) return;
+      setState(() {
+        _preparingProfile = false;
+        _mode = result.mode;
+        _onlySourceIds = result.onlySourceIds;
+        _playlistLabel = result.playlistLabel;
+        _running = result.mode == FloxInitialSyncMode.needsSync;
+      });
+      _startForCurrentMode();
+    } catch (e) {
+      debugPrint('Profile bootstrap warning: $e');
+      if (!mounted || _navigated) return;
+      setState(() {
+        _preparingProfile = false;
+        _mode = FloxInitialSyncMode.upToDate;
+        _playlistLabel = 'Ready to watch';
+        _running = false;
+      });
+      _startForCurrentMode();
+    }
   }
 
   @override
@@ -159,7 +216,7 @@ class _FloxInitialSyncScreenState extends State<FloxInitialSyncScreen> {
       final res = await FloxIptvDatabase.instance.syncConfiguredSources(
         includeEpg: true,
         force: true,
-        onlySourceIds: widget.onlySourceIds,
+        onlySourceIds: _onlySourceIds,
         isInitialSetup: true,
       );
       if (!mounted || _navigated) return;
@@ -193,20 +250,24 @@ class _FloxInitialSyncScreenState extends State<FloxInitialSyncScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final subtitle = (widget.playlistLabel != null &&
-            widget.playlistLabel!.trim().isNotEmpty)
-        ? widget.playlistLabel!.trim()
-        : (widget.mode == FloxInitialSyncMode.noPlaylist
-            ? 'No active playlist configured yet'
-            : widget.mode == FloxInitialSyncMode.upToDate
-                ? 'Using cached Live TV, Movies, Series & TV Guide'
-                : 'Preparing your Live TV, Movies, Series, and TV Guide cache');
+    final subtitle = (_playlistLabel != null &&
+            _playlistLabel!.trim().isNotEmpty)
+        ? _playlistLabel!.trim()
+        : (_preparingProfile
+            ? 'Loading profile settings & playlists…'
+            : (_mode == FloxInitialSyncMode.noPlaylist
+                ? 'No active playlist configured yet'
+                : _mode == FloxInitialSyncMode.upToDate
+                    ? 'Using cached Live TV, Movies, Series & TV Guide'
+                    : 'Preparing your Live TV, Movies, Series, and TV Guide cache'));
 
-    final heading = switch (widget.mode) {
-      FloxInitialSyncMode.noPlaylist => 'Welcome to OmiaTV',
-      FloxInitialSyncMode.upToDate => 'OmiaTV Ready',
-      FloxInitialSyncMode.needsSync => 'Setting up OmiaTV',
-    };
+    final heading = _preparingProfile
+        ? 'Opening OmiaTV'
+        : switch (_mode) {
+            FloxInitialSyncMode.noPlaylist => 'Welcome to OmiaTV',
+            FloxInitialSyncMode.upToDate => 'OmiaTV Ready',
+            FloxInitialSyncMode.needsSync => 'Setting up OmiaTV',
+          };
 
     return PopScope(
       canPop: false,
@@ -234,7 +295,8 @@ class _FloxInitialSyncScreenState extends State<FloxInitialSyncScreen> {
                     color: _cardDark,
                     borderRadius: BorderRadius.circular(20),
                     border: Border.all(
-                      color: (widget.mode == FloxInitialSyncMode.upToDate
+                      color: (!_preparingProfile &&
+                                  _mode == FloxInitialSyncMode.upToDate
                               ? _accentGreen
                               : _accentCyan)
                           .withValues(alpha: 0.25),
@@ -281,7 +343,46 @@ class _FloxInitialSyncScreenState extends State<FloxInitialSyncScreen> {
                             ),
                           ),
                           const SizedBox(height: 26),
-                          if (widget.mode == FloxInitialSyncMode.noPlaylist) ...[
+                          if (_preparingProfile) ...[
+                            const SizedBox(
+                              width: 36,
+                              height: 36,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 3,
+                                color: _accentCyan,
+                              ),
+                            ),
+                            const SizedBox(height: 20),
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(6),
+                              child: LinearProgressIndicator(
+                                minHeight: 6,
+                                color: _accentCyan,
+                                backgroundColor:
+                                    Colors.white.withValues(alpha: 0.12),
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            const Text(
+                              'Preparing your profile & playlists…',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 14.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            const SizedBox(height: 24),
+                            _SyncActionButton(
+                              focusNode: _skipFocus,
+                              label: 'Skip / Go to App',
+                              icon: Icons.arrow_forward_rounded,
+                              accent: _accentCyan,
+                              filled: true,
+                              onPressed: _finishToApp,
+                            ),
+                          ] else if (_mode ==
+                              FloxInitialSyncMode.noPlaylist) ...[
                             const Icon(
                               Icons.playlist_add_rounded,
                               color: _accentCyan,
@@ -322,7 +423,7 @@ class _FloxInitialSyncScreenState extends State<FloxInitialSyncScreen> {
                                 ),
                               ],
                             ),
-                          ] else if (widget.mode ==
+                          ] else if (_mode ==
                               FloxInitialSyncMode.upToDate) ...[
                             const Icon(
                               Icons.check_circle_outline_rounded,

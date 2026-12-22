@@ -1,11 +1,11 @@
 {
   "app_name": "OmiaTV",
-  "version": "1.6.24",
-  "build_number": "131",
-  "buildNumber": 131,
+  "version": "1.6.25",
+  "build_number": "132",
+  "buildNumber": 132,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.24+131/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.6.24+131/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.24+131/app-release.apk",
-  "notes": "v1.6.24+131: Fixed Watchlist D-pad navigation, initial focus, horizontal filter chip bar, off-screen grid scroll-to-focus, and clean hardware Back exit."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.25+132/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.6.25+132/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.25+132/app-release.apk",
+  "notes": "v1.6.25+132: Immediate zero-delay transition on profile card selection with instant pressed highlight, double-tap guard, and background profile/sync-gate loading inside the Sync Gate screen."
 }

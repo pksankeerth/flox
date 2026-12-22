@@ -13,6 +13,15 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.6.25',
+      title: 'Immediate Profile Selection Transition (Zero Tap Delay)',
+      changes: [
+        'Updated Who\'s Watching? profile selection to set the in-memory active profile synchronously and navigate immediately to the Sync Gate on the tap frame instead of awaiting SharedPreferences reload, backup reads, connection/cache hydration, Watchlist load, or Cloud Vault sync',
+        'Moved heavy profile persistence, adult unlock sync, IPTV cache hydration, and sync-gate evaluation into background bootstrap inside FloxInitialSyncScreen with graceful error fallback and instant Skip support',
+        'Added a _isSelecting double-tap guard and immediate subtle cyan pressed highlight on tapped profile cards to prevent duplicate route pushes and give instant visual feedback',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.6.24',
       title: 'Fix Watchlist D-Pad Navigation, Focus Traversal & Back Exit',
       changes: [

@@ -924,6 +924,8 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
   List<FloxProfile> profiles = [];
   bool isLoading = true;
   bool isOpening = false;
+  bool _isSelecting = false;
+  String? _pressedProfileId;
   bool manageView = false;
   DateTime? _lastProfileBackPress;
 
@@ -1006,62 +1008,54 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
     return result == true;
   }
 
-  Future<void> _openProfile(FloxProfile profile) async {
-    if (isOpening) return;
-    if (profile.isDisabled) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          backgroundColor: const Color(0xFF162032),
-          content: Text('${profile.name} is currently disabled.'),
-        ),
-      );
-      return;
-    }
-
-    final unlocked = await _promptForPin(profile);
-    if (!unlocked) return;
-
-    setState(() => isOpening = true);
+  Future<FloxProfileSyncGateResult> _prepareProfileInBackground(
+    FloxProfile profile,
+    bool allowAdult,
+  ) async {
     await FloxProfileStorage.loadForProfile(profile.id);
-    final allowAdult = profile.hasPin && profile.role != ProfileRole.kid;
     await FloxProfileStorage.setAdultUnlocked(profile.id, allowAdult);
     ParentalControlService.instance.setAdultUnlocked(allowAdult);
     FloxIptvIngestionStore.hydrateFromSources(FloxSettingsStore.iptvSources);
     unawaited(FloxIptvIngestionStore.loadCachedIntoStoreIfNeeded(profile.id));
 
     final gate = FloxIptvDatabase.instance.evaluatePostProfileSyncGate();
-    final FloxInitialSyncMode syncMode;
-    final List<String>? targetIds;
-    final String? playlistLabel;
     switch (gate.mode) {
       case 'no_playlist':
-        syncMode = FloxInitialSyncMode.noPlaylist;
-        targetIds = null;
-        playlistLabel = 'Add a playlist in Settings to start watching Live TV';
-        break;
+        return (
+          mode: FloxInitialSyncMode.noPlaylist,
+          onlySourceIds: null,
+          playlistLabel: 'Add a playlist in Settings to start watching Live TV',
+        );
       case 'up_to_date':
-        syncMode = FloxInitialSyncMode.upToDate;
-        targetIds = null;
-        playlistLabel = gate.targetSources.length == 1
-            ? gate.targetSources.first.name
-            : '${gate.targetSources.length} playlists cached';
-        break;
+        return (
+          mode: FloxInitialSyncMode.upToDate,
+          onlySourceIds: null,
+          playlistLabel: gate.targetSources.length == 1
+              ? gate.targetSources.first.name
+              : '${gate.targetSources.length} playlists cached',
+        );
       default:
-        syncMode = FloxInitialSyncMode.needsSync;
-        targetIds = [for (final p in gate.targetSources) p.id];
-        playlistLabel = gate.targetSources.length == 1
-            ? 'Syncing "${gate.targetSources.first.name}"'
-            : 'Syncing ${gate.targetSources.length} playlists';
-        break;
+        return (
+          mode: FloxInitialSyncMode.needsSync,
+          onlySourceIds: [for (final p in gate.targetSources) p.id],
+          playlistLabel: gate.targetSources.length == 1
+              ? 'Syncing "${gate.targetSources.first.name}"'
+              : 'Syncing ${gate.targetSources.length} playlists',
+        );
     }
+  }
 
-    if (!mounted) return;
+  void _navigateToProfileSyncGate(FloxProfile profile, bool allowAdult) {
+    FloxProfileStorage.setActiveProfileInMemory(
+      profile,
+      allowAdult: allowAdult,
+    );
     Navigator.of(context).pushReplacement(
       MaterialPageRoute(
         builder: (syncCtx) => FloxInitialSyncScreen(
-          mode: syncMode,
-          onlySourceIds: targetIds,
-          playlistLabel: playlistLabel,
+          playlistLabel: 'Welcome, ${profile.name}',
+          onPrepareProfile: () =>
+              _prepareProfileInBackground(profile, allowAdult),
           onDone: () {
             Navigator.of(syncCtx).pushReplacement(
               MaterialPageRoute(builder: (_) => const FloxHomeScreen()),
@@ -1083,6 +1077,50 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
         ),
       ),
     );
+  }
+
+  void _openProfile(FloxProfile profile) {
+    if (_isSelecting || isOpening) return;
+    if (profile.isDisabled) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: const Color(0xFF162032),
+          content: Text('${profile.name} is currently disabled.'),
+        ),
+      );
+      return;
+    }
+
+    if (profile.hasPin) {
+      setState(() {
+        _isSelecting = true;
+        _pressedProfileId = profile.id;
+      });
+      unawaited(
+        _promptForPin(profile).then((unlocked) {
+          if (!mounted) return;
+          if (!unlocked) {
+            setState(() {
+              _isSelecting = false;
+              _pressedProfileId = null;
+            });
+            return;
+          }
+          setState(() => isOpening = true);
+          final allowAdult = profile.role != ProfileRole.kid;
+          _navigateToProfileSyncGate(profile, allowAdult);
+        }),
+      );
+      return;
+    }
+
+    setState(() {
+      _isSelecting = true;
+      isOpening = true;
+      _pressedProfileId = profile.id;
+    });
+    // Navigate immediately on the tap frame — zero awaits before pushReplacement.
+    _navigateToProfileSyncGate(profile, false);
   }
 
   Future<void> _openThreeColumnEditor({FloxProfile? existing, int? index}) async {
@@ -1482,35 +1520,49 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
                         ProfileRole.kid => 'KID',
                       };
 
+                      final isPressed = _pressedProfileId == profile.id;
                       return FloxTvFocusable(
                         autofocus: index == 0,
                         scaleOnFocus: 1.07,
                         borderRadius: BorderRadius.circular(20),
                         onTap: () => _openProfile(profile),
-                        builder: (context, focused) => AnimatedContainer(
-                          duration: const Duration(milliseconds: 150),
-                          width: 190,
-                          height: 266,
-                          padding: const EdgeInsets.all(14),
-                          decoration: BoxDecoration(
-                            color: focused
-                                ? const Color(0xFF162032)
-                                : const Color(0xFF111520),
-                            borderRadius: BorderRadius.circular(20),
-                            border: Border.all(
-                              color: focused ? _accentSky : Colors.white12,
-                              width: focused ? 2.6 : 1.0,
+                        builder: (context, focused) => AnimatedScale(
+                          scale: isPressed ? 0.97 : 1.0,
+                          duration: const Duration(milliseconds: 80),
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 120),
+                            width: 190,
+                            height: 266,
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: isPressed
+                                  ? const Color(0xFF1A2D46)
+                                  : focused
+                                      ? const Color(0xFF162032)
+                                      : const Color(0xFF111520),
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(
+                                color: (focused || isPressed)
+                                    ? _accentSky
+                                    : Colors.white12,
+                                width: isPressed
+                                    ? 3.0
+                                    : focused
+                                        ? 2.6
+                                        : 1.0,
+                              ),
+                              boxShadow: (focused || isPressed)
+                                  ? [
+                                      BoxShadow(
+                                        color: _accentSky.withValues(
+                                          alpha: isPressed ? 0.52 : 0.36,
+                                        ),
+                                        blurRadius: 24,
+                                        spreadRadius: 1,
+                                      ),
+                                    ]
+                                  : [],
                             ),
-                            boxShadow: focused
-                                ? [
-                                    BoxShadow(
-                                      color: _accentSky.withValues(alpha: 0.36),
-                                      blurRadius: 24,
-                                      spreadRadius: 1,
-                                    ),
-                                  ]
-                                : [],
-                          ),
                           child: Opacity(
                             opacity: profile.isDisabled ? 0.45 : 1.0,
                             child: Column(
@@ -1660,6 +1712,7 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
                               ],
                             ),
                           ),
+                        ),
                         ),
                       );
                     }),

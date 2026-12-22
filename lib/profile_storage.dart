@@ -384,6 +384,27 @@ class FloxProfileStorage {
     return fallback;
   }
 
+  static void setActiveProfileInMemory(
+    FloxProfile profile, {
+    bool allowAdult = false,
+  }) {
+    final normalizedId = profile.id.toLowerCase().replaceAll(' ', '_');
+    activeProfileId = normalizedId;
+    if (cachedProfiles.isNotEmpty) {
+      cachedProfiles = cachedProfiles
+          .map(
+            (p) => p.id == profile.id
+                ? p.copyWith(isAdultUnlocked: allowAdult)
+                : (p.isAdultUnlocked ? p.copyWith(isAdultUnlocked: false) : p),
+          )
+          .toList();
+    }
+    final active = profile.copyWith(isAdultUnlocked: allowAdult);
+    activeProfileNotifier.value = active;
+    ParentalControlService.instance.syncFromProfile(active);
+    ParentalControlService.instance.setAdultUnlocked(allowAdult);
+  }
+
   static Future<void> setAdultUnlocked(String profileId, bool unlocked) async {
     final list =
         cachedProfiles.isNotEmpty ? cachedProfiles : await loadProfiles();
