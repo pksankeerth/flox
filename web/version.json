@@ -1,11 +1,11 @@
 {
   "app_name": "OmiaTV",
-  "version": "1.6.23",
-  "build_number": "130",
-  "buildNumber": 130,
+  "version": "1.6.24",
+  "build_number": "131",
+  "buildNumber": 131,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.23+130/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.6.23+130/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.23+130/app-release.apk",
-  "notes": "v1.6.23+130: Added 26 illustrated character avatars with Characters/Stylized/Icons tabs, rounded-square cyan-ring cards, optional Custom Avatar URL, and Delete button with confirmation & safeguards for all profiles."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.24+131/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.6.24+131/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.24+131/app-release.apk",
+  "notes": "v1.6.24+131: Fixed Watchlist D-pad navigation, initial focus, horizontal filter chip bar, off-screen grid scroll-to-focus, and clean hardware Back exit."
 }

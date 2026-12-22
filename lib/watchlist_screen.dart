@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'details_screen.dart';
 import 'flox_typography.dart';
 import 'services/content_rating_service.dart';
+import 'services/flox_nav_shell.dart';
 import 'services/media_taxonomy.dart';
 import 'services/parental_control_service.dart';
 import 'services/watchlist_repository.dart';
@@ -15,11 +16,15 @@ import 'widgets/flox_poster_artwork.dart';
 class FloxWatchlistScreen extends StatefulWidget {
   final VoidCallback? onBackToHome;
   final VoidCallback? onMoveUpToNav;
+  final VoidCallback? onMoveLeftToMenu;
+  final VoidCallback? onBackToMenu;
 
   const FloxWatchlistScreen({
     super.key,
     this.onBackToHome,
     this.onMoveUpToNav,
+    this.onMoveLeftToMenu,
+    this.onBackToMenu,
   });
 
   @override
@@ -41,6 +46,8 @@ class _FloxWatchlistScreenState extends State<FloxWatchlistScreen> {
 
   final ScrollController _scrollController = ScrollController();
 
+  final FocusNode _backButtonNode =
+      FocusNode(debugLabel: 'watchlist_back_btn');
   final FocusNode _allFilterNode = FocusNode(debugLabel: 'watchlist_filter_all');
   final FocusNode _moviesFilterNode =
       FocusNode(debugLabel: 'watchlist_filter_movies');
@@ -69,17 +76,26 @@ class _FloxWatchlistScreenState extends State<FloxWatchlistScreen> {
   @override
   void initState() {
     super.initState();
+    FloxNavShell.instance.registerTopLevelFocusAnchor(
+      isAtFirstItem: _isAtFirstItem,
+      focusFirstItem: _focusFirstItem,
+    );
     if (!FloxWatchlistRepository.instance.isLoaded) {
       unawaited(FloxWatchlistRepository.instance.load());
     } else {
       unawaited(FloxWatchlistRepository.instance.backfillMissingMetadata());
     }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _requestInitialFocus();
+    });
   }
 
   @override
   void dispose() {
+    FloxNavShell.instance.clearTopLevelFocusAnchor(_focusFirstItem);
     _undoTimer?.cancel();
     _scrollController.dispose();
+    _backButtonNode.dispose();
     _allFilterNode.dispose();
     _moviesFilterNode.dispose();
     _seriesFilterNode.dispose();
@@ -118,39 +134,173 @@ class _FloxWatchlistScreenState extends State<FloxWatchlistScreen> {
     }
   }
 
-  void _focusNode(FocusNode node) {
-    if (mounted && node.context != null && node.canRequestFocus) {
-      node.requestFocus();
-    }
+  bool _isHeaderNodeFocused() {
+    return _backButtonNode.hasFocus ||
+        _allFilterNode.hasFocus ||
+        _moviesFilterNode.hasFocus ||
+        _seriesFilterNode.hasFocus ||
+        _soapFilterNode.hasFocus ||
+        _showsFilterNode.hasFocus ||
+        _genreFilterNode.hasFocus ||
+        _sortToggleNode.hasFocus ||
+        _backToHomeNode.hasFocus;
   }
 
-  void _scrollToTopAndFocusFilterBar() {
+  bool _isAtFirstItem() {
+    final nearTop =
+        !_scrollController.hasClients || _scrollController.offset < 120;
+    if (!nearTop) return false;
+    return _isHeaderNodeFocused();
+  }
+
+  void _focusFirstItem() {
+    _scrollToTop();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || FloxNavShell.instance.isMenuOpen) return;
+      _requestInitialFocus();
+    });
+  }
+
+  void _requestInitialFocus() {
+    if (!mounted || FloxNavShell.instance.isMenuOpen) return;
+    if (_tryFocus(_activeFilterNode)) return;
+    if (_tryFocus(_allFilterNode)) return;
+    _tryFocus(_backButtonNode);
+  }
+
+  void _exitWatchlist() {
+    final backCb = widget.onBackToMenu ?? widget.onMoveLeftToMenu;
+    if (backCb != null) {
+      backCb();
+      return;
+    }
+    final nav = Navigator.of(context);
+    if (nav.canPop()) {
+      nav.pop();
+      return;
+    }
+    if (widget.onBackToHome != null) {
+      widget.onBackToHome!();
+      return;
+    }
+    FloxNavShell.instance.openMenuDrawer(
+      context,
+      returnFocusNode: _backButtonNode,
+    );
+  }
+
+  bool _tryFocus(FocusNode? node) {
+    if (!mounted || node == null || node.context == null || !node.canRequestFocus) {
+      return false;
+    }
+    node.requestFocus();
+    final ctx = node.context;
+    if (ctx != null) {
+      Scrollable.ensureVisible(
+        ctx,
+        alignment: 0.35,
+        duration: const Duration(milliseconds: 120),
+        curve: Curves.easeOutCubic,
+      );
+    }
+    return true;
+  }
+
+  void _focusNode(FocusNode node) {
+    _tryFocus(node);
+  }
+
+  void _scrollToTop() {
     if (_scrollController.hasClients && _scrollController.offset > 0) {
       unawaited(
         _scrollController.animateTo(
           0,
-          duration: const Duration(milliseconds: 220),
+          duration: const Duration(milliseconds: 200),
           curve: Curves.easeOutCubic,
         ),
       );
     }
+  }
+
+  void _scrollToTopAndFocusFilterBar() {
+    _scrollToTop();
     _focusNode(_activeFilterNode);
   }
 
-  void _moveDownFromFilterBar(List<FloxWatchlistItem> visibleItems) {
+  void _focusGridItem(
+    int targetIndex,
+    List<FloxWatchlistItem> visibleItems, {
+    required int crossAxisCount,
+    required double gridWidth,
+    required double childAspectRatio,
+    required double crossAxisSpacing,
+    required double mainAxisSpacing,
+  }) {
+    if (targetIndex < 0 || targetIndex >= visibleItems.length) return;
+    final item = visibleItems[targetIndex];
+    final node = _nodeForItem(item);
+    if (_tryFocus(node)) return;
+
+    if (!_scrollController.hasClients) return;
+    final cellWidth =
+        (gridWidth - crossAxisSpacing * (crossAxisCount - 1)) / crossAxisCount;
+    final cellHeight = cellWidth / childAspectRatio;
+    final rowExtent = cellHeight + mainAxisSpacing;
+    final targetRow = targetIndex ~/ crossAxisCount;
+    final rowTop = 10.0 + targetRow * rowExtent;
+    final rowBottom = rowTop + cellHeight;
+    final currentOffset = _scrollController.offset;
+    final viewport = _scrollController.position.viewportDimension;
+    final maxExtent = _scrollController.position.maxScrollExtent;
+
+    double desired = currentOffset;
+    if (rowTop < currentOffset + 12) {
+      desired = (rowTop - 16).clamp(0.0, maxExtent);
+    } else if (rowBottom > currentOffset + viewport - 24) {
+      desired = (rowBottom - viewport + 36).clamp(0.0, maxExtent);
+    } else {
+      desired = rowTop.clamp(0.0, maxExtent);
+    }
+    _scrollController.jumpTo(desired);
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || FloxNavShell.instance.isMenuOpen) return;
+      _tryFocus(_nodeForItem(item));
+    });
+  }
+
+  void _moveDownFromFilterBar(
+    List<FloxWatchlistItem> visibleItems, {
+    required int crossAxisCount,
+    required double gridWidth,
+    required double childAspectRatio,
+    required double crossAxisSpacing,
+    required double mainAxisSpacing,
+  }) {
     if (visibleItems.isEmpty) {
       _focusNode(_backToHomeNode);
     } else {
-      _focusNode(_nodeForItem(visibleItems.first));
+      _focusGridItem(
+        0,
+        visibleItems,
+        crossAxisCount: crossAxisCount,
+        gridWidth: gridWidth,
+        childAspectRatio: childAspectRatio,
+        crossAxisSpacing: crossAxisSpacing,
+        mainAxisSpacing: mainAxisSpacing,
+      );
     }
   }
 
-  void _openDetails(FloxWatchlistItem item, {bool openStreamsOnLoad = false}) {
+  Future<void> _openDetails(
+    FloxWatchlistItem item, {
+    bool openStreamsOnLoad = false,
+  }) async {
     final mediaLabel = item.mediaCategory.cardBadge;
     final meta = item.releaseYear.isNotEmpty
         ? '$mediaLabel • ${item.releaseYear}'
         : mediaLabel;
-    Navigator.of(context).push(
+    await Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => FloxDetailsScreen(
           mediaId: item.tmdbId,
@@ -163,6 +313,13 @@ class _FloxWatchlistScreenState extends State<FloxWatchlistScreen> {
         ),
       ),
     );
+    if (!mounted) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || FloxNavShell.instance.isMenuOpen) return;
+      final savedNode = _cardNodes[item.uniqueKey];
+      if (_tryFocus(savedNode)) return;
+      _requestInitialFocus();
+    });
   }
 
   Future<void> _openPosterActions(
@@ -293,76 +450,104 @@ class _FloxWatchlistScreenState extends State<FloxWatchlistScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: _bg,
-      body: SafeArea(
-        child: ListenableBuilder(
-          listenable: FloxWatchlistRepository.instance,
-          builder: (context, _) {
-            final repo = FloxWatchlistRepository.instance;
-            final rawItems = repo.queryItems(
-              filter: _activeFilter,
-              sort: _sortMode,
-            );
-            final visibleItems = _selectedGenre.isAll
-                ? rawItems
-                : rawItems.where((item) {
-                    final target = _selectedGenre.label.toLowerCase();
-                    return item.genres.any((g) {
-                      final lower = g.toLowerCase();
-                      if (target == 'sci-fi') {
-                        return lower.contains('sci-fi') ||
-                            lower.contains('science fiction');
-                      }
-                      if (target == 'action') {
-                        return lower.contains('action') ||
-                            lower.contains('adventure');
-                      }
-                      return lower.contains(target);
-                    });
-                  }).toList(growable: false);
+      body: FocusScope(
+        autofocus: true,
+        child: FocusTraversalGroup(
+          policy: ReadingOrderTraversalPolicy(),
+          child: SafeArea(
+            child: ListenableBuilder(
+              listenable: FloxWatchlistRepository.instance,
+              builder: (context, _) {
+                final repo = FloxWatchlistRepository.instance;
+                final rawItems = repo.queryItems(
+                  filter: _activeFilter,
+                  sort: _sortMode,
+                );
+                final visibleItems = _selectedGenre.isAll
+                    ? rawItems
+                    : rawItems.where((item) {
+                        final target = _selectedGenre.label.toLowerCase();
+                        return item.genres.any((g) {
+                          final lower = g.toLowerCase();
+                          if (target == 'sci-fi') {
+                            return lower.contains('sci-fi') ||
+                                lower.contains('science fiction');
+                          }
+                          if (target == 'action') {
+                            return lower.contains('action') ||
+                                lower.contains('adventure');
+                          }
+                          return lower.contains(target);
+                        });
+                      }).toList(growable: false);
 
-            return LayoutBuilder(
-              builder: (context, constraints) {
-                final isCompact = constraints.maxWidth < 600;
-                final crossAxisCount =
-                    _crossAxisCountForWidth(constraints.maxWidth);
-                final horizontalPad = isCompact ? 16.0 : 36.0;
-                final topPad = isCompact ? 56.0 : 68.0;
+                return LayoutBuilder(
+                  builder: (context, constraints) {
+                    final isCompact = constraints.maxWidth < 600;
+                    final crossAxisCount =
+                        _crossAxisCountForWidth(constraints.maxWidth);
+                    final horizontalPad = isCompact ? 16.0 : 32.0;
+                    final topPad = isCompact ? 12.0 : 16.0;
+                    final childAspectRatio = crossAxisCount <= 2 ? 0.52 : 0.48;
+                    final crossAxisSpacing = crossAxisCount <= 2 ? 12.0 : 16.0;
+                    const mainAxisSpacing = 18.0;
+                    final gridWidth =
+                        (constraints.maxWidth - horizontalPad * 2 - 12.0)
+                            .clamp(120.0, 4000.0);
 
-                return Stack(
-                  children: [
-                    Padding(
-                      padding: EdgeInsets.fromLTRB(
-                          horizontalPad, topPad, horizontalPad, 16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          _buildHeaderRow(repo, visibleItems),
-                          const SizedBox(height: 18),
-                          Expanded(
-                            child: visibleItems.isEmpty
-                                ? _buildEmptyState()
-                                : _buildPosterGrid(
-                                    visibleItems,
-                                    crossAxisCount: crossAxisCount,
-                                  ),
+                    return Stack(
+                      children: [
+                        Padding(
+                          padding: EdgeInsets.fromLTRB(
+                            horizontalPad,
+                            topPad,
+                            horizontalPad,
+                            16,
                           ),
-                        ],
-                      ),
-                    ),
-                    if (_lastRemovedItem != null)
-                      Positioned(
-                        left: horizontalPad,
-                        right: horizontalPad,
-                        bottom: 24,
-                        child: Center(
-                          child: _buildUndoToast(_lastRemovedItem!),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              _buildHeaderRow(
+                                repo,
+                                visibleItems,
+                                crossAxisCount: crossAxisCount,
+                                gridWidth: gridWidth,
+                                childAspectRatio: childAspectRatio,
+                                crossAxisSpacing: crossAxisSpacing,
+                                mainAxisSpacing: mainAxisSpacing,
+                              ),
+                              const SizedBox(height: 14),
+                              Expanded(
+                                child: visibleItems.isEmpty
+                                    ? _buildEmptyState()
+                                    : _buildPosterGrid(
+                                        visibleItems,
+                                        crossAxisCount: crossAxisCount,
+                                        gridWidth: gridWidth,
+                                        childAspectRatio: childAspectRatio,
+                                        crossAxisSpacing: crossAxisSpacing,
+                                        mainAxisSpacing: mainAxisSpacing,
+                                      ),
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
-                  ],
+                        if (_lastRemovedItem != null)
+                          Positioned(
+                            left: horizontalPad,
+                            right: horizontalPad,
+                            bottom: 24,
+                            child: Center(
+                              child: _buildUndoToast(_lastRemovedItem!),
+                            ),
+                          ),
+                      ],
+                    );
+                  },
                 );
               },
-            );
-          },
+            ),
+          ),
         ),
       ),
     );
@@ -370,97 +555,175 @@ class _FloxWatchlistScreenState extends State<FloxWatchlistScreen> {
 
   Widget _buildHeaderRow(
     FloxWatchlistRepository repo,
-    List<FloxWatchlistItem> visibleItems,
-  ) {
-    return Wrap(
-      spacing: 12,
-      runSpacing: 10,
-      crossAxisAlignment: WrapCrossAlignment.center,
+    List<FloxWatchlistItem> visibleItems, {
+    required int crossAxisCount,
+    required double gridWidth,
+    required double childAspectRatio,
+    required double crossAxisSpacing,
+    required double mainAxisSpacing,
+  }) {
+    void moveDown() => _moveDownFromFilterBar(
+          visibleItems,
+          crossAxisCount: crossAxisCount,
+          gridWidth: gridWidth,
+          childAspectRatio: childAspectRatio,
+          crossAxisSpacing: crossAxisSpacing,
+          mainAxisSpacing: mainAxisSpacing,
+        );
+
+    void focusBackButton() => _focusNode(_backButtonNode);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text(
-          'Watchlist',
-          style: TextStyle(
-            fontSize: FloxTypography.screenTitleSize,
-            fontWeight: FontWeight.w900,
-            color: Colors.white,
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            FloxCompactBackButton(
+              focusNode: _backButtonNode,
+              tooltip: 'Open navigation rail',
+              onPressed: _exitWatchlist,
+              onKeyEvent: (_, event) {
+                if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+                  return KeyEventResult.ignored;
+                }
+                if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
+                  _exitWatchlist();
+                  return KeyEventResult.handled;
+                }
+                if (event.logicalKey == LogicalKeyboardKey.arrowRight ||
+                    event.logicalKey == LogicalKeyboardKey.arrowDown) {
+                  _focusNode(_activeFilterNode);
+                  return KeyEventResult.handled;
+                }
+                if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
+                  return KeyEventResult.handled;
+                }
+                return KeyEventResult.ignored;
+              },
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Watchlist',
+                    style: TextStyle(
+                      fontSize: FloxTypography.screenTitleSize,
+                      fontWeight: FontWeight.w900,
+                      color: Colors.white,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '${visibleItems.length} ${visibleItems.length == 1 ? 'title' : 'titles'} shown • Press OK to open, Hold OK for options',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.white60,
+                      fontSize: FloxTypography.subtitleSize,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          clipBehavior: Clip.none,
+          child: Row(
+            children: [
+              _WatchlistHeaderPill(
+                focusNode: _allFilterNode,
+                autofocus: true,
+                label: 'All (${repo.totalCount})',
+                icon: Icons.bookmarks_rounded,
+                selected: _activeFilter == WatchlistMediaFilter.all,
+                onTap: () => _setFilter(WatchlistMediaFilter.all),
+                onMoveUp: focusBackButton,
+                onMoveDown: moveDown,
+                onMoveLeft: focusBackButton,
+                onMoveRight: () => _focusNode(_moviesFilterNode),
+              ),
+              const SizedBox(width: 10),
+              _WatchlistHeaderPill(
+                focusNode: _moviesFilterNode,
+                label: 'Movies (${repo.moviesCount})',
+                icon: Icons.movie_outlined,
+                selected: _activeFilter == WatchlistMediaFilter.movies,
+                onTap: () => _setFilter(WatchlistMediaFilter.movies),
+                onMoveUp: focusBackButton,
+                onMoveDown: moveDown,
+                onMoveLeft: () => _focusNode(_allFilterNode),
+                onMoveRight: () => _focusNode(_seriesFilterNode),
+              ),
+              const SizedBox(width: 10),
+              _WatchlistHeaderPill(
+                focusNode: _seriesFilterNode,
+                label: 'Series (${repo.seriesCount})',
+                icon: Icons.tv_rounded,
+                selected: _activeFilter == WatchlistMediaFilter.series,
+                onTap: () => _setFilter(WatchlistMediaFilter.series),
+                onMoveUp: focusBackButton,
+                onMoveDown: moveDown,
+                onMoveLeft: () => _focusNode(_moviesFilterNode),
+                onMoveRight: () => _focusNode(_soapFilterNode),
+              ),
+              const SizedBox(width: 10),
+              _WatchlistHeaderPill(
+                focusNode: _soapFilterNode,
+                label: 'Soap (${repo.soapCount})',
+                icon: Icons.auto_stories_rounded,
+                selected: _activeFilter == WatchlistMediaFilter.soap,
+                onTap: () => _setFilter(WatchlistMediaFilter.soap),
+                onMoveUp: focusBackButton,
+                onMoveDown: moveDown,
+                onMoveLeft: () => _focusNode(_seriesFilterNode),
+                onMoveRight: () => _focusNode(_showsFilterNode),
+              ),
+              const SizedBox(width: 10),
+              _WatchlistHeaderPill(
+                focusNode: _showsFilterNode,
+                label: 'Shows (${repo.showsCount})',
+                icon: Icons.live_tv_rounded,
+                selected: _activeFilter == WatchlistMediaFilter.shows,
+                onTap: () => _setFilter(WatchlistMediaFilter.shows),
+                onMoveUp: focusBackButton,
+                onMoveDown: moveDown,
+                onMoveLeft: () => _focusNode(_soapFilterNode),
+                onMoveRight: () => _focusNode(_genreFilterNode),
+              ),
+              const SizedBox(width: 10),
+              _WatchlistHeaderPill(
+                focusNode: _genreFilterNode,
+                label: 'Genre: ${_selectedGenre.label}',
+                icon: Icons.category_rounded,
+                selected: !_selectedGenre.isAll,
+                onTap: _openGenrePicker,
+                onMoveUp: focusBackButton,
+                onMoveDown: moveDown,
+                onMoveLeft: () => _focusNode(_showsFilterNode),
+                onMoveRight: () => _focusNode(_sortToggleNode),
+              ),
+              const SizedBox(width: 10),
+              _WatchlistHeaderPill(
+                focusNode: _sortToggleNode,
+                label: 'Sort: ${_sortMode.label}',
+                icon: Icons.swap_vert_rounded,
+                selected: false,
+                accentColor: _mint,
+                onTap: _openSortPicker,
+                onMoveUp: focusBackButton,
+                onMoveDown: moveDown,
+                onMoveLeft: () => _focusNode(_genreFilterNode),
+                onMoveRight: () {},
+              ),
+            ],
           ),
-        ),
-        const SizedBox(width: 6),
-        _WatchlistHeaderPill(
-          focusNode: _allFilterNode,
-          label: 'All (${repo.totalCount})',
-          icon: Icons.bookmarks_rounded,
-          selected: _activeFilter == WatchlistMediaFilter.all,
-          onTap: () => _setFilter(WatchlistMediaFilter.all),
-          onMoveUp: widget.onMoveUpToNav,
-          onMoveDown: () => _moveDownFromFilterBar(visibleItems),
-          onMoveRight: () => _focusNode(_moviesFilterNode),
-        ),
-        _WatchlistHeaderPill(
-          focusNode: _moviesFilterNode,
-          label: 'Movies (${repo.moviesCount})',
-          icon: Icons.movie_outlined,
-          selected: _activeFilter == WatchlistMediaFilter.movies,
-          onTap: () => _setFilter(WatchlistMediaFilter.movies),
-          onMoveUp: widget.onMoveUpToNav,
-          onMoveDown: () => _moveDownFromFilterBar(visibleItems),
-          onMoveLeft: () => _focusNode(_allFilterNode),
-          onMoveRight: () => _focusNode(_seriesFilterNode),
-        ),
-        _WatchlistHeaderPill(
-          focusNode: _seriesFilterNode,
-          label: 'Series (${repo.seriesCount})',
-          icon: Icons.tv_rounded,
-          selected: _activeFilter == WatchlistMediaFilter.series,
-          onTap: () => _setFilter(WatchlistMediaFilter.series),
-          onMoveUp: widget.onMoveUpToNav,
-          onMoveDown: () => _moveDownFromFilterBar(visibleItems),
-          onMoveLeft: () => _focusNode(_moviesFilterNode),
-          onMoveRight: () => _focusNode(_soapFilterNode),
-        ),
-        _WatchlistHeaderPill(
-          focusNode: _soapFilterNode,
-          label: 'Soap (${repo.soapCount})',
-          icon: Icons.auto_stories_rounded,
-          selected: _activeFilter == WatchlistMediaFilter.soap,
-          onTap: () => _setFilter(WatchlistMediaFilter.soap),
-          onMoveUp: widget.onMoveUpToNav,
-          onMoveDown: () => _moveDownFromFilterBar(visibleItems),
-          onMoveLeft: () => _focusNode(_seriesFilterNode),
-          onMoveRight: () => _focusNode(_showsFilterNode),
-        ),
-        _WatchlistHeaderPill(
-          focusNode: _showsFilterNode,
-          label: 'Shows (${repo.showsCount})',
-          icon: Icons.live_tv_rounded,
-          selected: _activeFilter == WatchlistMediaFilter.shows,
-          onTap: () => _setFilter(WatchlistMediaFilter.shows),
-          onMoveUp: widget.onMoveUpToNav,
-          onMoveDown: () => _moveDownFromFilterBar(visibleItems),
-          onMoveLeft: () => _focusNode(_soapFilterNode),
-          onMoveRight: () => _focusNode(_genreFilterNode),
-        ),
-        _WatchlistHeaderPill(
-          focusNode: _genreFilterNode,
-          label: 'Genre: ${_selectedGenre.label}',
-          icon: Icons.category_rounded,
-          selected: !_selectedGenre.isAll,
-          onTap: _openGenrePicker,
-          onMoveUp: widget.onMoveUpToNav,
-          onMoveDown: () => _moveDownFromFilterBar(visibleItems),
-          onMoveLeft: () => _focusNode(_showsFilterNode),
-          onMoveRight: () => _focusNode(_sortToggleNode),
-        ),
-        _WatchlistHeaderPill(
-          focusNode: _sortToggleNode,
-          label: 'Sort: ${_sortMode.label}',
-          icon: Icons.swap_vert_rounded,
-          selected: false,
-          accentColor: _mint,
-          onTap: _openSortPicker,
-          onMoveUp: widget.onMoveUpToNav,
-          onMoveDown: () => _moveDownFromFilterBar(visibleItems),
-          onMoveLeft: () => _focusNode(_genreFilterNode),
         ),
       ],
     );
@@ -541,15 +804,24 @@ class _FloxWatchlistScreenState extends State<FloxWatchlistScreen> {
             const SizedBox(height: 20),
             Focus(
               focusNode: _backToHomeNode,
-              autofocus: true,
               onKeyEvent: (_, event) {
-                if (event is KeyDownEvent) {
+                if (event is KeyDownEvent || event is KeyRepeatEvent) {
                   if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
                     _scrollToTopAndFocusFilterBar();
                     return KeyEventResult.handled;
                   }
+                  if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
+                    _focusNode(_backButtonNode);
+                    return KeyEventResult.handled;
+                  }
+                  if (event.logicalKey == LogicalKeyboardKey.arrowDown ||
+                      event.logicalKey == LogicalKeyboardKey.arrowRight) {
+                    return KeyEventResult.handled;
+                  }
                   if (isTvSelectKey(event.logicalKey)) {
-                    widget.onBackToHome?.call();
+                    if (event is KeyDownEvent) {
+                      widget.onBackToHome?.call();
+                    }
                     return KeyEventResult.handled;
                   }
                 }
@@ -615,15 +887,30 @@ class _FloxWatchlistScreenState extends State<FloxWatchlistScreen> {
   Widget _buildPosterGrid(
     List<FloxWatchlistItem> visibleItems, {
     required int crossAxisCount,
+    required double gridWidth,
+    required double childAspectRatio,
+    required double crossAxisSpacing,
+    required double mainAxisSpacing,
   }) {
+    void focusAt(int idx) => _focusGridItem(
+          idx,
+          visibleItems,
+          crossAxisCount: crossAxisCount,
+          gridWidth: gridWidth,
+          childAspectRatio: childAspectRatio,
+          crossAxisSpacing: crossAxisSpacing,
+          mainAxisSpacing: mainAxisSpacing,
+        );
+
     return GridView.builder(
       controller: _scrollController,
+      cacheExtent: 600,
       padding: const EdgeInsets.only(top: 10, bottom: 72, left: 6, right: 6),
       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: crossAxisCount,
-        childAspectRatio: crossAxisCount <= 2 ? 0.52 : 0.48,
-        crossAxisSpacing: crossAxisCount <= 2 ? 12 : 16,
-        mainAxisSpacing: 18,
+        childAspectRatio: childAspectRatio,
+        crossAxisSpacing: crossAxisSpacing,
+        mainAxisSpacing: mainAxisSpacing,
       ),
       itemCount: visibleItems.length,
       itemBuilder: (context, index) {
@@ -634,22 +921,21 @@ class _FloxWatchlistScreenState extends State<FloxWatchlistScreen> {
           key: ValueKey<String>(item.uniqueKey),
           item: item,
           focusNode: _nodeForItem(item),
-          onOpenDetails: () => _openDetails(item),
+          onOpenDetails: () => unawaited(_openDetails(item)),
           onOpenActions: () => _openPosterActions(item, index, visibleItems),
           onRemove: () => _removeWithUndo(item, index, visibleItems),
           onMoveUp: row == 0
               ? _scrollToTopAndFocusFilterBar
-              : () => _focusNode(_nodeForItem(visibleItems[index - crossAxisCount])),
+              : () => focusAt(index - crossAxisCount),
           onMoveDown: index + crossAxisCount < visibleItems.length
-              ? () =>
-                  _focusNode(_nodeForItem(visibleItems[index + crossAxisCount]))
-              : null,
+              ? () => focusAt(index + crossAxisCount)
+              : () {},
           onMoveLeft: col > 0
-              ? () => _focusNode(_nodeForItem(visibleItems[index - 1]))
-              : null,
+              ? () => focusAt(index - 1)
+              : () => _focusNode(_backButtonNode),
           onMoveRight: col < crossAxisCount - 1 && index + 1 < visibleItems.length
-              ? () => _focusNode(_nodeForItem(visibleItems[index + 1]))
-              : null,
+              ? () => focusAt(index + 1)
+              : () {},
         );
       },
     );
@@ -723,6 +1009,7 @@ class _FloxWatchlistScreenState extends State<FloxWatchlistScreen> {
 
 class _WatchlistHeaderPill extends StatefulWidget {
   final FocusNode focusNode;
+  final bool autofocus;
   final String label;
   final IconData icon;
   final bool selected;
@@ -735,6 +1022,7 @@ class _WatchlistHeaderPill extends StatefulWidget {
 
   const _WatchlistHeaderPill({
     required this.focusNode,
+    this.autofocus = false,
     required this.label,
     required this.icon,
     required this.selected,
@@ -759,11 +1047,23 @@ class _WatchlistHeaderPillState extends State<_WatchlistHeaderPill> {
     final active = _focused || _hovered;
     return Focus(
       focusNode: widget.focusNode,
+      autofocus: widget.autofocus,
       onFocusChange: (hasFocus) {
-        if (mounted) setState(() => _focused = hasFocus);
+        if (!mounted) return;
+        setState(() => _focused = hasFocus);
+        if (hasFocus) {
+          Scrollable.ensureVisible(
+            context,
+            alignment: 0.35,
+            duration: const Duration(milliseconds: 120),
+            curve: Curves.easeOutCubic,
+          );
+        }
       },
       onKeyEvent: (_, event) {
-        if (event is! KeyDownEvent) return KeyEventResult.ignored;
+        if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+          return KeyEventResult.ignored;
+        }
         if (event.logicalKey == LogicalKeyboardKey.arrowUp &&
             widget.onMoveUp != null) {
           widget.onMoveUp!();
@@ -785,7 +1085,9 @@ class _WatchlistHeaderPillState extends State<_WatchlistHeaderPill> {
           return KeyEventResult.handled;
         }
         if (isTvSelectKey(event.logicalKey)) {
-          widget.onTap();
+          if (event is KeyDownEvent) {
+            widget.onTap();
+          }
           return KeyEventResult.handled;
         }
         return KeyEventResult.ignored;
@@ -942,7 +1244,7 @@ class _WatchlistPosterCardState extends State<_WatchlistPosterCard> {
         }
       },
       onKeyEvent: (_, event) {
-        if (event is KeyDownEvent) {
+        if (event is KeyDownEvent || event is KeyRepeatEvent) {
           if (event.logicalKey == LogicalKeyboardKey.arrowUp &&
               widget.onMoveUp != null) {
             widget.onMoveUp!();
@@ -963,6 +1265,14 @@ class _WatchlistPosterCardState extends State<_WatchlistPosterCard> {
             widget.onMoveRight!();
             return KeyEventResult.handled;
           }
+          if (isTvSelectKey(event.logicalKey)) {
+            if (event is KeyDownEvent) {
+              _startLongPressTimer();
+            }
+            return KeyEventResult.handled;
+          }
+        }
+        if (event is KeyDownEvent) {
           if (isPosterContextMenuKey(event)) {
             widget.onOpenActions();
             return KeyEventResult.handled;
@@ -970,10 +1280,6 @@ class _WatchlistPosterCardState extends State<_WatchlistPosterCard> {
           if (event.logicalKey == LogicalKeyboardKey.delete ||
               event.logicalKey == LogicalKeyboardKey.backspace) {
             widget.onRemove();
-            return KeyEventResult.handled;
-          }
-          if (isTvSelectKey(event.logicalKey)) {
-            _startLongPressTimer();
             return KeyEventResult.handled;
           }
         } else if (event is KeyUpEvent && isTvSelectKey(event.logicalKey)) {

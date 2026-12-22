@@ -1787,13 +1787,12 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
                                                   ? FloxWatchlistScreen(
                                                       onBackToHome: () =>
                                                           _selectMenuIndex(1),
-                                                      onMoveUpToNav: () {
-                                                        if (_homeMenuPillNode
-                                                            .canRequestFocus) {
-                                                          _homeMenuPillNode
-                                                              .requestFocus();
-                                                        }
-                                                      },
+                                                      onMoveUpToNav:
+                                                          _moveUpToTopNav,
+                                                      onMoveLeftToMenu:
+                                                          _openMenuDrawer,
+                                                      onBackToMenu:
+                                                          _openMenuDrawer,
                                                     )
                                                   : FloxSettingsScreen(
                                                       initialCategoryIndex:
@@ -1813,7 +1812,8 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
             ),
             if (!isMenuOpen &&
                 selectedMenuIndex != 2 &&
-                selectedMenuIndex != 4)
+                selectedMenuIndex != 4 &&
+                selectedMenuIndex != 7)
               Positioned(
                 top: MediaQuery.viewPaddingOf(context).top + 10,
                 left: 32,
@@ -1998,7 +1998,8 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
                 selectedMenuIndex != 1 &&
                 selectedMenuIndex != 2 &&
                 selectedMenuIndex != 4 &&
-                selectedMenuIndex != 5)
+                selectedMenuIndex != 5 &&
+                selectedMenuIndex != 7)
               Positioned(
                 top: MediaQuery.viewPaddingOf(context).top + 12,
                 right: 32,

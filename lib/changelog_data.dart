@@ -13,6 +13,16 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.6.24',
+      title: 'Fix Watchlist D-Pad Navigation, Focus Traversal & Back Exit',
+      changes: [
+        'Added a dedicated top-left back arrow button inside Watchlist and hid the conflicting floating Menu pill and greeting overlay on the Watchlist route',
+        'Guaranteed reliable initial D-pad focus via FocusScope and post-frame focus request, plus focus restoration after returning from title details',
+        'Replaced wrapping header chips with a single horizontal filter bar and wired predictable directional traversal (including KeyRepeatEvent and off-screen lazy grid scroll-to-focus) across Back, Filter Chips, and Poster Grid',
+        'Registered Watchlist with the top-level focus anchor so hardware Back exits cleanly from any filter chip or jumps to top from scrolled cards instead of hitting Home\'s stale anchor',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.6.23',
       title: 'Illustrated Character Avatars, Category Tabs, Custom URL & Profile Delete',
       changes: [
