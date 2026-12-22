@@ -181,6 +181,7 @@ class FloxNavShell extends ChangeNotifier {
       nav.pop();
     }
     _isMenuOpen = false;
+    _savedFocusNode = null;
     resetBackStreak();
 
     // Clear any stale pushed sub-routes (e.g. DetailsScreen, SettingsScreen,

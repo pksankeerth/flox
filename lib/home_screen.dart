@@ -1734,6 +1734,7 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
                               ? FloxOttHubScreen(
                                   onMoveUpToNav: _moveUpToTopNav,
                                   onMoveLeftToMenu: _openMenuDrawer,
+                                  onBackToMenu: _openMenuDrawer,
                                   onOpenDiscoverGenre: _openDiscoverWithGenre,
                                 )
                               : selectedMenuIndex == 3
@@ -1810,7 +1811,9 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
                 ),
               ),
             ),
-            if (!isMenuOpen && selectedMenuIndex != 4)
+            if (!isMenuOpen &&
+                selectedMenuIndex != 2 &&
+                selectedMenuIndex != 4)
               Positioned(
                 top: MediaQuery.viewPaddingOf(context).top + 10,
                 left: 32,
@@ -1993,6 +1996,7 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
               ),
             if (!isMenuOpen &&
                 selectedMenuIndex != 1 &&
+                selectedMenuIndex != 2 &&
                 selectedMenuIndex != 4 &&
                 selectedMenuIndex != 5)
               Positioned(

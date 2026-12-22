@@ -1,11 +1,11 @@
 {
   "app_name": "OmiaTV",
-  "version": "1.6.21",
-  "build_number": "128",
-  "buildNumber": 128,
+  "version": "1.6.22",
+  "build_number": "129",
+  "buildNumber": 129,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.21+128/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.6.21+128/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.21+128/app-release.apk",
-  "notes": "v1.6.21+128: Fixed literal $1/$1/ TMDB URL regex bug via replaceAllMapped (plus Details Cast & Crew/poster normalization), fixed Settings -> IPTV stale Movie Details route cleanup, and added Recent Searches Clear button on Search."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.22+129/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.6.22+129/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.6.22+129/app-release.apk",
+  "notes": "v1.6.22+129: Fixed OTT Hub navigation and D-pad focus failure with compact top-left back arrow, reliable initial focus, clean Back exit anchor, and full directional focus traversal across all sections."
 }

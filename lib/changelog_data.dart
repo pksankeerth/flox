@@ -13,6 +13,16 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.6.22',
+      title: 'Fix OTT Hub Navigation, Compact Back Arrow & D-Pad Focus Traversal',
+      changes: [
+        'Added a compact top-left back arrow button inside OTT Hub and hid the conflicting floating Menu pill and greeting overlay on the OTT Hub route',
+        'Guaranteed reliable initial D-pad focus on OTT Hub entry via a dedicated FocusScope and post-frame focus request, plus focus restoration after closing Filter or returning from a provider catalog',
+        'Registered OTT Hub with the top-level focus anchor so hardware Back jumps to top / exits cleanly to the navigation rail instead of hitting Home\'s stale offstage anchor',
+        'Replaced lazy ListView with mounted SingleChildScrollView and wired full directional D-pad traversal across Header, Section Chips, Sports Streaming, Indian OTT, Rest of the World OTT, and Genres',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.6.21',
       title: 'Fix Literal \$1/ TMDB URLs, Settings -> IPTV Routing & Recent Searches Clear',
       changes: [
