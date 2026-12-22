@@ -148,37 +148,84 @@ class FloxTrailerService {
     return dec == null ? null : pickBestTrailerKey(dec);
   }
 
-  /// Extracts a muxed (audio+video) direct stream URL for [videoKey].
-  /// Returns `null` when extraction fails so the UI can fall back to WebView.
+  /// Extracts a direct stream URL for [videoKey] for strict in-app playback.
+  /// Prefers muxed (audio+video <= 1080p); retries with a fresh extractor on
+  /// transient cipher/session failures, and supports [allowVideoOnly] for muted
+  /// background preview behind details artwork.
   Future<String?> resolveDirectStreamUrl(
     String videoKey, {
     Duration timeout = const Duration(seconds: 10),
+    bool allowVideoOnly = false,
   }) async {
-    final cached = _directUrlCache[videoKey];
+    final cacheKey = allowVideoOnly ? '$videoKey#vo' : videoKey;
+    final cached = _directUrlCache[cacheKey];
     if (cached != null &&
         DateTime.now().difference(cached.cachedAt) <
             const Duration(minutes: 20)) {
       return cached.url;
     }
-    final yt = _sharedYt ??= YoutubeExplode();
-    try {
+
+    Future<String?> attempt(YoutubeExplode yt) async {
       final manifest = await yt.videos.streamsClient
           .getManifest(videoKey)
           .timeout(timeout);
       final muxed = manifest.muxed.toList()
         ..sort((a, b) => b.videoResolution.height
             .compareTo(a.videoResolution.height));
-      if (muxed.isEmpty) return null;
-      // Prefer <= 1080p muxed (Fire TV hardware friendly).
-      final preferred = muxed.firstWhere(
-        (s) => s.videoResolution.height <= 1080,
-        orElse: () => muxed.first,
-      );
-      final url = preferred.url.toString();
-      _directUrlCache[videoKey] = (url: url, cachedAt: DateTime.now());
-      return url;
+      if (muxed.isNotEmpty) {
+        final preferred = muxed.firstWhere(
+          (s) => s.videoResolution.height <= 1080,
+          orElse: () => muxed.first,
+        );
+        return preferred.url.toString();
+      }
+      if (allowVideoOnly) {
+        final videoOnly = manifest.videoOnly
+            .where((s) => s.container.name.toLowerCase() == 'mp4')
+            .toList()
+          ..sort((a, b) => b.videoResolution.height
+              .compareTo(a.videoResolution.height));
+        if (videoOnly.isNotEmpty) {
+          final preferred = videoOnly.firstWhere(
+            (s) => s.videoResolution.height <= 720,
+            orElse: () => videoOnly.first,
+          );
+          return preferred.url.toString();
+        }
+      }
+      return null;
+    }
+
+    try {
+      final yt = _sharedYt ??= YoutubeExplode();
+      final url = await attempt(yt);
+      if (url != null && url.isNotEmpty) {
+        _directUrlCache[cacheKey] = (url: url, cachedAt: DateTime.now());
+        return url;
+      }
     } catch (e) {
-      debugPrint('[FloxTrailerService] direct extraction failed: $e');
+      debugPrint('[FloxTrailerService] direct extraction attempt 1 failed: $e');
+      try {
+        _sharedYt?.close();
+      } catch (_) {}
+      _sharedYt = null;
+    }
+
+    // Retry once with a fresh YoutubeExplode instance in case the previous
+    // session had stale player JS / cipher state.
+    final fresh = YoutubeExplode();
+    try {
+      final url = await attempt(fresh);
+      if (url != null && url.isNotEmpty) {
+        _sharedYt = fresh;
+        _directUrlCache[cacheKey] = (url: url, cachedAt: DateTime.now());
+        return url;
+      }
+      fresh.close();
+      return null;
+    } catch (e) {
+      fresh.close();
+      debugPrint('[FloxTrailerService] direct extraction attempt 2 failed: $e');
       return null;
     }
   }

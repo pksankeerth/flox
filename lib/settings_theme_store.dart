@@ -393,10 +393,26 @@ class FloxExtendedSettingsStore {
     'SubDL',
     'Addons',
   ];
+  static String normalizeSkipMode(String? raw) {
+    final lower = (raw ?? '').trim().toLowerCase();
+    if (lower == 'no button' || lower == 'off' || lower == 'none') {
+      return 'No button';
+    }
+    if (lower == 'skip by itself' ||
+        lower == 'auto' ||
+        lower == 'auto-skip' ||
+        lower == 'auto skip') {
+      return 'Skip by itself';
+    }
+    return 'Button';
+  }
+
   static bool saveWatchHistory = true;
-  static String skipIntroMode = 'Ask Button';
-  static String skipRecapMode = 'Ask Button';
-  static String skipCreditsMode = 'Off';
+  static String skipIntroMode = 'Button';
+  static String skipRecapMode = 'Button';
+  static String skipCreditsMode = 'Button';
+  static bool alwaysShowClockWhileWatching = true;
+  static bool playTrailerBehindDetailsArtwork = true;
   static String networkBufferProfile = 'Balanced (12s)';
   static int streamTimeoutSec = 10;
   static bool autoReconnectStream = true;
@@ -862,6 +878,8 @@ class FloxExtendedSettingsStore {
         'skipIntroMode': skipIntroMode,
         'skipRecapMode': skipRecapMode,
         'skipCreditsMode': skipCreditsMode,
+        'alwaysShowClockWhileWatching': alwaysShowClockWhileWatching,
+        'playTrailerBehindDetailsArtwork': playTrailerBehindDetailsArtwork,
         'networkBufferProfile': networkBufferProfile,
         'streamTimeoutSec': streamTimeoutSec,
         'autoReconnectStream': autoReconnectStream,
@@ -1098,9 +1116,12 @@ class FloxExtendedSettingsStore {
       if (list.isNotEmpty) subtitlePriorityOrder = list;
     }
     saveWatchHistory = m['saveWatchHistory'] != false;
-    skipIntroMode = (m['skipIntroMode'] ?? 'Ask Button').toString();
-    skipRecapMode = (m['skipRecapMode'] ?? 'Ask Button').toString();
-    skipCreditsMode = (m['skipCreditsMode'] ?? 'Off').toString();
+    skipIntroMode = normalizeSkipMode(m['skipIntroMode']?.toString());
+    skipRecapMode = normalizeSkipMode(m['skipRecapMode']?.toString());
+    skipCreditsMode = normalizeSkipMode(m['skipCreditsMode']?.toString());
+    alwaysShowClockWhileWatching = m['alwaysShowClockWhileWatching'] != false;
+    playTrailerBehindDetailsArtwork =
+        m['playTrailerBehindDetailsArtwork'] != false;
     networkBufferProfile = (m['networkBufferProfile'] ?? 'Balanced (12s)').toString();
     streamTimeoutSec = (m['streamTimeoutSec'] as int?) ?? 10;
     autoReconnectStream = m['autoReconnectStream'] != false;

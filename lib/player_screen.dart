@@ -12,6 +12,7 @@ import 'playback_provider_service.dart';
 import 'services/content_rating_service.dart';
 import 'services/flox_nav_shell.dart';
 import 'services/parental_control_service.dart';
+import 'services/playback_context_store.dart';
 import 'services/subtitle_autoselect_service.dart';
 import 'services/watchlist_repository.dart';
 import 'settings_screen.dart';
@@ -80,6 +81,13 @@ class FloxPlayerScreen extends StatefulWidget {
   final Duration? initialPosition;
   final List<FloxPlayerEpisodeItem> episodeQueue;
   final int initialQueueIndex;
+  final String initialProviderId;
+  final String initialQuality;
+  final String initialAudioLang;
+  final int initialAudioIndex;
+  final String initialSubtitleLang;
+  final bool? initialSubtitleEnabled;
+  final Map<String, dynamic> initialFilterSnapshot;
 
   // Legacy migration placeholders kept signature-compatible (routed via FloxPlayerService)
   final Object? sharedPlayer;
@@ -125,6 +133,13 @@ class FloxPlayerScreen extends StatefulWidget {
     this.initialPosition,
     this.episodeQueue = const [],
     this.initialQueueIndex = 0,
+    this.initialProviderId = '',
+    this.initialQuality = '',
+    this.initialAudioLang = '',
+    this.initialAudioIndex = -1,
+    this.initialSubtitleLang = '',
+    this.initialSubtitleEnabled,
+    this.initialFilterSnapshot = const {},
     this.sharedPlayer,
     this.sharedVideoController,
     this.initialBufferedUrl,
@@ -173,6 +188,21 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
   int _openGeneration = 0;
   double _volume = 1.0;
   double _preMuteVolume = 1.0;
+
+  // Skip segments state (Recaps, Intros, Credits / Next Episode)
+  String? _activeSkipSegment; // 'recap' | 'intro' | 'credits'
+  int _activeSkipTargetMs = 0;
+  final Set<String> _dismissedSkipSegments = <String>{};
+  final Set<String> _autoSkippedSegments = <String>{};
+  int _lastSkipCheckSec = -1;
+  bool _restoredTracksForStream = false;
+  String _activeProviderId = '';
+  String _activeQuality = '';
+  Map<String, dynamic> _activeFilterSnapshot = const {};
+  String _pendingAudioLang = '';
+  int _pendingAudioIndex = -1;
+  String _pendingSubtitleLang = '';
+  bool? _pendingSubtitleEnabled;
   bool _isMuted = false;
 
   Timer? _osdTimer;
@@ -325,8 +355,16 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
       _ => FloxVideoAspectMode.fit,
     };
 
+    _activeProviderId = widget.initialProviderId;
+    _activeQuality = widget.initialQuality;
+    _activeFilterSnapshot = widget.initialFilterSnapshot;
+    _pendingAudioLang = widget.initialAudioLang;
+    _pendingAudioIndex = widget.initialAudioIndex;
+    _pendingSubtitleLang = widget.initialSubtitleLang;
+    _pendingSubtitleEnabled = widget.initialSubtitleEnabled;
+
     _updateClock();
-    _clockTimer = Timer.periodic(const Duration(seconds: 20), (_) => _updateClock());
+    _clockTimer = Timer.periodic(const Duration(seconds: 30), (_) => _updateClock());
     if (!_isLiveMode) {
       _historyTimer =
           Timer.periodic(const Duration(seconds: 10), (_) => _persistWatchProgress());
@@ -334,6 +372,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
 
     _player.isCompleted.addListener(_onPlayerCompleted);
     _player.errorMessage.addListener(_onPlayerError);
+    _player.position.addListener(_onPositionForSkipSegments);
     if (!FloxWatchlistRepository.instance.isLoaded) {
       unawaited(FloxWatchlistRepository.instance.load());
     }
@@ -429,6 +468,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
     _stopStallWatchdog();
     _player.isCompleted.removeListener(_onPlayerCompleted);
     _player.errorMessage.removeListener(_onPlayerError);
+    _player.position.removeListener(_onPositionForSkipSegments);
     _player.cancelPendingOpens();
     _activeUrl = '';
     _activeChannelEntry = null;
@@ -462,9 +502,147 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
 
   void _updateClock() {
     final now = DateTime.now();
-    final hh = now.hour.toString().padLeft(2, '0');
+    final hour12 = now.hour == 0 ? 12 : (now.hour > 12 ? now.hour - 12 : now.hour);
+    final hh = hour12.toString().padLeft(2, '0');
     final mm = now.minute.toString().padLeft(2, '0');
-    _clockNotifier.value = '$hh:$mm';
+    final suffix = now.hour >= 12 ? 'PM' : 'AM';
+    _clockNotifier.value = '$hh:$mm $suffix';
+  }
+
+  void _onPositionForSkipSegments() {
+    if (!mounted || _isLiveMode || _exiting) return;
+    final posMs = _player.position.value.inMilliseconds;
+    final durMs = _player.duration.value.inMilliseconds;
+    final sec = posMs ~/ 1000;
+    if (sec == _lastSkipCheckSec) return;
+    _lastSkipCheckSec = sec;
+
+    if (!_restoredTracksForStream && posMs > 500) {
+      _restoredTracksForStream = true;
+      unawaited(_restorePreferredTracksIfNeeded());
+    }
+
+    if (!FloxExtendedSettingsStore.playbackSkipIntrosCredits) {
+      if (_activeSkipSegment != null) {
+        setState(() => _activeSkipSegment = null);
+      }
+      return;
+    }
+
+    final isEp2Plus = _isSeriesContent && _activeEpisode >= 2;
+    const recapEndMs = 50000; // ~50s fallback recap window (Ep 2+ only)
+    final introStartMs = isEp2Plus ? recapEndMs : 0;
+    final introEndMs = introStartMs + 85000; // ~85s intro window
+
+    String? nextSegment;
+    int targetMs = 0;
+
+    // 1. Recaps (Episode 2+ only — never on Episode 1 or Movies)
+    if (isEp2Plus &&
+        posMs >= 0 &&
+        posMs < recapEndMs &&
+        (durMs <= 0 || durMs > recapEndMs + 30000)) {
+      final mode = FloxExtendedSettingsStore.skipRecapMode;
+      if (mode == 'Skip by itself' &&
+          !_autoSkippedSegments.contains('recap')) {
+        _autoSkippedSegments.add('recap');
+        unawaited(_player.seekTo(const Duration(milliseconds: recapEndMs)));
+        _player.toastMessage.value = 'Skipped recap';
+        return;
+      }
+      if (mode == 'Button' && !_dismissedSkipSegments.contains('recap')) {
+        nextSegment = 'recap';
+        targetMs = recapEndMs;
+      }
+    }
+    // 2. Intros
+    else if (posMs >= introStartMs &&
+        posMs < introEndMs &&
+        (durMs <= 0 || durMs > introEndMs + 45000)) {
+      final mode = FloxExtendedSettingsStore.skipIntroMode;
+      if (mode == 'Skip by itself' &&
+          !_autoSkippedSegments.contains('intro')) {
+        _autoSkippedSegments.add('intro');
+        unawaited(_player.seekTo(Duration(milliseconds: introEndMs)));
+        _player.toastMessage.value = 'Skipped intro';
+        return;
+      }
+      if (mode == 'Button' && !_dismissedSkipSegments.contains('intro')) {
+        nextSegment = 'intro';
+        targetMs = introEndMs;
+      }
+    }
+    // 3. Credits / Next Episode (strictly hidden on final episode!)
+    else if (_canNextEpisode &&
+        durMs >= 120000 &&
+        (posMs >= durMs - 75000 || (posMs / durMs) >= 0.95)) {
+      final mode = FloxExtendedSettingsStore.skipCreditsMode;
+      if (mode == 'Skip by itself' &&
+          !_autoSkippedSegments.contains('credits')) {
+        _autoSkippedSegments.add('credits');
+        unawaited(_playNextInQueue());
+        return;
+      }
+      if (mode == 'Button' && !_dismissedSkipSegments.contains('credits')) {
+        nextSegment = 'credits';
+        targetMs = durMs;
+      }
+    }
+
+    if (nextSegment != _activeSkipSegment || targetMs != _activeSkipTargetMs) {
+      setState(() {
+        _activeSkipSegment = nextSegment;
+        _activeSkipTargetMs = targetMs;
+      });
+    }
+  }
+
+  Future<void> _restorePreferredTracksIfNeeded() async {
+    try {
+      await _player.refreshTracks();
+      final audioTracks = _player.audioTracks.value;
+      if (audioTracks.isNotEmpty) {
+        FloxAudioTrack? match;
+        final wantLang = _pendingAudioLang.trim().toLowerCase();
+        if (wantLang.isNotEmpty) {
+          match = audioTracks.where((t) {
+            final tl = t.language.trim().toLowerCase();
+            final lbl = t.displayLabel.toLowerCase();
+            return tl == wantLang ||
+                tl.startsWith(wantLang) ||
+                lbl.contains(wantLang);
+          }).firstOrNull;
+        }
+        if (match == null &&
+            _pendingAudioIndex >= 0 &&
+            _pendingAudioIndex < audioTracks.length) {
+          match = audioTracks[_pendingAudioIndex];
+        }
+        if (match != null && !match.selected) {
+          await _player.selectAudioTrack(match.groupIndex, match.trackIndex);
+        }
+      }
+
+      if (_pendingSubtitleEnabled == true &&
+          _pendingSubtitleLang.trim().isNotEmpty) {
+        final wantSub = _pendingSubtitleLang.trim().toLowerCase();
+        final subTracks = _player.subtitleTracks.value;
+        final subMatch = subTracks.where((s) {
+          final sl = s.language.trim().toLowerCase();
+          return sl == wantSub ||
+              sl.startsWith(wantSub) ||
+              s.displayLabel.toLowerCase().contains(wantSub);
+        }).firstOrNull;
+        if (subMatch != null && !subMatch.selected) {
+          await _player.selectSubtitleTrack(
+            subMatch.groupIndex,
+            subMatch.trackIndex,
+          );
+        }
+      }
+    } catch (e) {
+      debugPrint('[PlayerScreen] restore preferred tracks warning: $e');
+    }
   }
 
   FocusNode get _firstUtilityFocusNode {
@@ -740,6 +918,46 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
       positionMs: forceWatched && durMs > 0 ? durMs : posMs,
       durationMs: durMs,
       watched: forceWatched || (durMs > 0 && (posMs / durMs) >= 0.92),
+    );
+
+    final selectedAudio =
+        _player.audioTracks.value.where((t) => t.selected).firstOrNull;
+    final selectedSub =
+        _player.subtitleTracks.value.where((t) => t.selected).firstOrNull;
+    final extSubActive = _player.selectedExternalSubtitleId.value != null &&
+        _player.selectedExternalSubtitleId.value!.isNotEmpty;
+    final audioLang = selectedAudio?.language.trim().isNotEmpty == true
+        ? selectedAudio!.language.trim()
+        : _pendingAudioLang;
+    final audioIdx = selectedAudio?.trackIndex ?? _pendingAudioIndex;
+    final subEnabled = selectedSub != null || extSubActive;
+    final subLang = selectedSub?.language.trim().isNotEmpty == true
+        ? selectedSub!.language.trim()
+        : (extSubActive
+            ? (_pendingSubtitleLang.isNotEmpty ? _pendingSubtitleLang : 'en')
+            : _pendingSubtitleLang);
+
+    unawaited(
+      FloxPlaybackContextStore.instance.saveRecord(
+        FloxPlaybackContextRecord(
+          itemId: _activeHistoryId,
+          parentId: widget.historyParentId,
+          seasonNum: _activeSeason,
+          episodeNum: _activeEpisode,
+          positionMs: forceWatched && durMs > 0 ? durMs : posMs,
+          durationMs: durMs,
+          lastStreamUrl: _activeUrl,
+          lastStreamProviderId: _activeProviderId,
+          lastStreamTitle: _activeSubtitle,
+          lastStreamQuality: _activeQuality,
+          lastAudioTrackLang: audioLang,
+          lastAudioTrackIndex: audioIdx,
+          lastSubtitleLang: subLang,
+          lastSubtitleEnabled: subEnabled,
+          lastFilterSnapshot: _activeFilterSnapshot,
+          updatedAtMs: DateTime.now().millisecondsSinceEpoch,
+        ),
+      ),
     );
   }
 
@@ -1271,9 +1489,39 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
       _triedFallbackUrl = false;
       _resumePromptMs = null;
       _resumePromptResolved = false;
+      _activeSkipSegment = null;
+      _activeSkipTargetMs = 0;
+      _dismissedSkipSegments.clear();
+      _autoSkippedSegments.clear();
+      _lastSkipCheckSec = -1;
+      _restoredTracksForStream = false;
     });
     _scheduleOsdHide();
     _resetWatchdogForNewStream();
+
+    // Carry over series-level provider/quality/audio/subtitle/filter preferences.
+    final seriesPref = widget.historyParentId.isNotEmpty
+        ? await FloxPlaybackContextStore.instance
+            .getSeriesPref(widget.historyParentId)
+        : null;
+    if (seriesPref != null) {
+      if (seriesPref.providerId.isNotEmpty) {
+        _activeProviderId = seriesPref.providerId;
+      }
+      if (seriesPref.quality.isNotEmpty) {
+        _activeQuality = seriesPref.quality;
+      }
+      if (seriesPref.audioLang.isNotEmpty) {
+        _pendingAudioLang = seriesPref.audioLang;
+      }
+      if (seriesPref.subtitleLang.isNotEmpty) {
+        _pendingSubtitleLang = seriesPref.subtitleLang;
+      }
+      _pendingSubtitleEnabled = seriesPref.subtitleEnabled;
+      if (seriesPref.filterSnapshot.isNotEmpty) {
+        _activeFilterSnapshot = seriesPref.filterSnapshot;
+      }
+    }
 
     if (ep.streamUrl.trim().isNotEmpty) {
       setState(() => _activeUrl = ep.streamUrl.trim());
@@ -1322,13 +1570,22 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
       FloxUnifiedStreamCandidate? chosen;
       if (candidates.isNotEmpty) {
         // Prefer closest matching provider / quality from previous episode
+        final wantProv = (_activeProviderId.isNotEmpty
+                ? _activeProviderId
+                : prevSubtitleHint)
+            .toLowerCase();
+        final wantQual = _activeQuality.toLowerCase();
         for (final c in candidates) {
           final prov = c.providerName.toLowerCase();
           final badgeStr = c.qualityBadges.join(' ').toLowerCase();
-          final matchesProv = prov.isNotEmpty && prevSubtitleHint.contains(prov);
-          final matchesQual = (prevSubtitleHint.contains('4k') &&
-                  (badgeStr.contains('4k') || badgeStr.contains('2160'))) ||
-              (prevSubtitleHint.contains('1080') && badgeStr.contains('1080'));
+          final matchesProv = prov.isNotEmpty && wantProv.contains(prov);
+          final matchesQual = (wantQual.contains('4k') ||
+                  wantQual.contains('2160') ||
+                  prevSubtitleHint.contains('4k'))
+              ? (badgeStr.contains('4k') || badgeStr.contains('2160'))
+              : ((wantQual.contains('1080') ||
+                      prevSubtitleHint.contains('1080')) &&
+                  badgeStr.contains('1080'));
           if (c.url.startsWith('http') && (matchesProv || matchesQual)) {
             chosen = c;
             break;
@@ -2549,25 +2806,34 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
                         ),
                       ),
                     )
-                  else
+                  else if (FloxExtendedSettingsStore
+                      .alwaysShowClockWhileWatching)
                     Positioned(
                       top: 18,
                       right: 22,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 10, vertical: 5),
-                        decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.45),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: ValueListenableBuilder<String>(
-                          valueListenable: _clockNotifier,
-                          builder: (_, clockText, __) => Text(
-                            clockText,
-                            style: TextStyle(
-                              color: Colors.white.withValues(alpha: 0.85),
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
+                      child: IgnorePointer(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 11,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.48),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.14),
+                            ),
+                          ),
+                          child: ValueListenableBuilder<String>(
+                            valueListenable: _clockNotifier,
+                            builder: (_, clockText, __) => Text(
+                              clockText,
+                              style: TextStyle(
+                                color: Colors.white.withValues(alpha: 0.90),
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 0.3,
+                              ),
                             ),
                           ),
                         ),
@@ -2691,6 +2957,97 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
                                 label: 'Dismiss',
                                 onPressed: _dismissResumePrompt,
                               ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+
+                  // Skip Recap / Skip Intro / Next Episode Segment Prompt
+                  if (_activeSkipSegment != null &&
+                      _upNextSecondsLeft <= 0 &&
+                      (_activeSkipSegment != 'credits' || _canNextEpisode))
+                    Positioned(
+                      right: 28,
+                      bottom: _showOsd ? 168 : 40,
+                      child: FocusScope(
+                        autofocus: true,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 10,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xEC0E1624),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: _accentCyan.withValues(alpha: 0.85),
+                              width: 1.8,
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.55),
+                                blurRadius: 18,
+                              ),
+                            ],
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              _OsdChipButton(
+                                label: _activeSkipSegment == 'recap'
+                                    ? 'Skip Recap'
+                                    : (_activeSkipSegment == 'intro'
+                                        ? 'Skip Intro'
+                                        : 'Next Episode'),
+                                highlight: true,
+                                autofocus: true,
+                                onPressed: () {
+                                  final seg = _activeSkipSegment;
+                                  final target = _activeSkipTargetMs;
+                                  setState(() {
+                                    if (seg != null) {
+                                      _dismissedSkipSegments.add(seg);
+                                    }
+                                    _activeSkipSegment = null;
+                                  });
+                                  if (seg == 'credits') {
+                                    unawaited(_playNextInQueue());
+                                  } else {
+                                    unawaited(
+                                      _player.seekTo(
+                                        Duration(milliseconds: target),
+                                      ),
+                                    );
+                                  }
+                                },
+                              ),
+                              if (_activeSkipSegment == 'credits') ...[
+                                const SizedBox(width: 8),
+                                _OsdChipButton(
+                                  label: 'Stay',
+                                  onPressed: () {
+                                    setState(() {
+                                      _dismissedSkipSegments.add('credits');
+                                      _activeSkipSegment = null;
+                                    });
+                                  },
+                                ),
+                              ] else ...[
+                                const SizedBox(width: 8),
+                                _OsdChipButton(
+                                  label: 'Dismiss',
+                                  onPressed: () {
+                                    setState(() {
+                                      if (_activeSkipSegment != null) {
+                                        _dismissedSkipSegments
+                                            .add(_activeSkipSegment!);
+                                      }
+                                      _activeSkipSegment = null;
+                                    });
+                                  },
+                                ),
+                              ],
                             ],
                           ),
                         ),

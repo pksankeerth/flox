@@ -2704,8 +2704,8 @@ class _FloxPlaybackPaneState extends State<FloxPlaybackPane> {
           children: [
             _PaneToggleRow(
               icon: Icons.fast_forward_rounded,
-              title: 'Skip Intros & credits',
-              subtitle: 'Automatically offer or skip intro and end credits',
+              title: 'Offer to skip intros, recaps and credits',
+              subtitle: 'Show or auto-skip chapter/heuristic playback segments',
               value: FloxExtendedSettingsStore.playbackSkipIntrosCredits,
               onChanged: (v) {
                 setState(
@@ -2714,6 +2714,122 @@ class _FloxPlaybackPaneState extends State<FloxPlaybackPane> {
                 _saveExtended();
               },
             ),
+            const SizedBox(height: 10),
+            for (final entry in [
+              (
+                label: 'Intros',
+                value: FloxExtendedSettingsStore.skipIntroMode,
+                set: (String v) =>
+                    FloxExtendedSettingsStore.skipIntroMode = v,
+              ),
+              (
+                label: 'Recaps',
+                value: FloxExtendedSettingsStore.skipRecapMode,
+                set: (String v) =>
+                    FloxExtendedSettingsStore.skipRecapMode = v,
+              ),
+              (
+                label: 'Credits',
+                value: FloxExtendedSettingsStore.skipCreditsMode,
+                set: (String v) =>
+                    FloxExtendedSettingsStore.skipCreditsMode = v,
+              ),
+            ]) ...[
+              Opacity(
+                opacity: FloxExtendedSettingsStore.playbackSkipIntrosCredits
+                    ? 1.0
+                    : 0.42,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 5,
+                  ),
+                  child: Row(
+                    children: [
+                      SizedBox(
+                        width: 96,
+                        child: Text(
+                          entry.label,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: FloxTypography.bodyTitleSize,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            for (final opt in const [
+                              'No button',
+                              'Button',
+                              'Skip by itself',
+                            ])
+                              IgnorePointer(
+                                ignoring: !FloxExtendedSettingsStore
+                                    .playbackSkipIntrosCredits,
+                                child: FloxTvFocusable(
+                                  borderRadius: BorderRadius.circular(9),
+                                  onTap: !FloxExtendedSettingsStore
+                                          .playbackSkipIntrosCredits
+                                      ? null
+                                      : () {
+                                          setState(() => entry.set(opt));
+                                          _saveExtended();
+                                        },
+                                  builder: (_, focused) {
+                                    final selected = entry.value == opt;
+                                    return Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 12,
+                                        vertical: 7,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: selected
+                                            ? kFloxTvAccent
+                                                .withValues(alpha: 0.24)
+                                            : (focused
+                                                ? kFloxTvFocusFill
+                                                : const Color(0xFF0E131F)),
+                                        borderRadius: BorderRadius.circular(9),
+                                        border: Border.all(
+                                          color: focused
+                                              ? kFloxTvAccent
+                                              : (selected
+                                                  ? kFloxTvAccent
+                                                      .withValues(alpha: 0.78)
+                                                  : Colors.white12),
+                                          width: focused ? 2.2 : 1.0,
+                                        ),
+                                      ),
+                                      child: Text(
+                                        opt,
+                                        style: TextStyle(
+                                          color: selected || focused
+                                              ? Colors.white
+                                              : Colors.white70,
+                                          fontSize: FloxTypography.subtitleSize,
+                                          fontWeight: selected
+                                              ? FontWeight.w800
+                                              : FontWeight.w600,
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 4),
+            ],
             const SizedBox(height: 6),
             _PaneActionRow(
               icon: Icons.timer_outlined,
@@ -2727,6 +2843,40 @@ class _FloxPlaybackPaneState extends State<FloxPlaybackPane> {
                 onSelected: (v) =>
                     FloxExtendedSettingsStore.playbackTimestampProvider = v,
               ),
+            ),
+          ],
+        ),
+        _groupedCard(
+          heading: 'Clock & Trailers',
+          children: [
+            _PaneToggleRow(
+              icon: Icons.schedule_rounded,
+              title: 'Always show clock while watching',
+              subtitle:
+                  'Time zone: Automatic (${DateTime.now().timeZoneName})',
+              value: FloxExtendedSettingsStore.alwaysShowClockWhileWatching,
+              onChanged: (v) {
+                setState(
+                  () => FloxExtendedSettingsStore
+                      .alwaysShowClockWhileWatching = v,
+                );
+                _saveExtended();
+              },
+            ),
+            const SizedBox(height: 6),
+            _PaneToggleRow(
+              icon: Icons.ondemand_video_rounded,
+              title: 'Play trailer behind details artwork',
+              subtitle:
+                  'Muted in-app preview after ~3.5s behind Movie & Series artwork',
+              value: FloxExtendedSettingsStore.playTrailerBehindDetailsArtwork,
+              onChanged: (v) {
+                setState(
+                  () => FloxExtendedSettingsStore
+                      .playTrailerBehindDetailsArtwork = v,
+                );
+                _saveExtended();
+              },
             ),
           ],
         ),

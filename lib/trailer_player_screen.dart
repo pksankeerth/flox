@@ -2,7 +2,6 @@ import 'dart:async';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'flox_media_engine.dart';
 import 'flox_typography.dart';
@@ -10,7 +9,8 @@ import 'services/flox_nav_shell.dart';
 import 'services/trailer_service.dart';
 import 'widgets/flox_seek_bar.dart';
 
-/// Resolves the best official trailer and plays it inside FLOX.
+/// Resolves the best official trailer and plays it strictly inside OmiaTV
+/// (never handing off to an external app or browser).
 class FloxTrailerLauncher {
   FloxTrailerLauncher._();
 
@@ -80,6 +80,7 @@ class _FloxTrailerPlayerScreenState extends State<FloxTrailerPlayerScreen> {
   bool _resolving = true;
   bool _useWebView = false;
   bool _directStarted = false;
+  String? _errorMessage;
   WebViewController? _webController;
   Timer? _startWatchdog;
 
@@ -160,14 +161,14 @@ class _FloxTrailerPlayerScreenState extends State<FloxTrailerPlayerScreen> {
       _directStarted = false;
     }
     if (kIsWeb) {
-      // webview_flutter has no web implementation registered here; last resort.
-      unawaited(
-        launchUrl(
-          Uri.parse(FloxTrailerService.embedUrl(widget.videoKey)),
-          mode: LaunchMode.platformDefault,
-        ),
-      );
-      Navigator.of(context).maybePop();
+      // Never launch an external app/tab for trailers; show inline message if
+      // in-app Web video stream is unavailable due to browser CORS restrictions.
+      setState(() {
+        _resolving = false;
+        _useWebView = false;
+        _errorMessage =
+            'Trailer stream could not be played in-app on Web. Try opening on Android / Fire TV for direct playback.';
+      });
       return;
     }
     final embed = FloxTrailerService.embedUrl(widget.videoKey);
@@ -177,15 +178,24 @@ class _FloxTrailerPlayerScreenState extends State<FloxTrailerPlayerScreen> {
         'iframe{border:0;width:100%;height:100%}</style></head><body>'
         '<iframe src="$embed" allow="autoplay; encrypted-media; fullscreen" '
         'allowfullscreen></iframe></body></html>';
-    final controller = WebViewController()
-      ..setJavaScriptMode(JavaScriptMode.unrestricted)
-      ..setBackgroundColor(Colors.black)
-      ..loadHtmlString(html, baseUrl: 'https://www.youtube-nocookie.com');
-    setState(() {
-      _webController = controller;
-      _useWebView = true;
-      _resolving = false;
-    });
+    try {
+      final controller = WebViewController()
+        ..setJavaScriptMode(JavaScriptMode.unrestricted)
+        ..setBackgroundColor(Colors.black)
+        ..loadHtmlString(html, baseUrl: 'https://www.youtube-nocookie.com');
+      setState(() {
+        _webController = controller;
+        _useWebView = true;
+        _resolving = false;
+        _errorMessage = null;
+      });
+    } catch (e) {
+      setState(() {
+        _resolving = false;
+        _useWebView = false;
+        _errorMessage = 'Trailer could not be loaded in-app.';
+      });
+    }
   }
 
   void _togglePlay() {
@@ -268,7 +278,40 @@ class _FloxTrailerPlayerScreenState extends State<FloxTrailerPlayerScreen> {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              if (_useWebView && _webController != null)
+              if (_errorMessage != null)
+                Center(
+                  child: Container(
+                    constraints: const BoxConstraints(maxWidth: 460),
+                    padding: const EdgeInsets.all(24),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF111622),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: Colors.white12),
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.videocam_off_rounded,
+                          color: _accent,
+                          size: 36,
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          _errorMessage!,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: FloxTypography.bodyTitleSize,
+                            fontWeight: FontWeight.w700,
+                            height: 1.4,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              else if (_useWebView && _webController != null)
                 WebViewWidget(controller: _webController!)
               else
                 Focus(

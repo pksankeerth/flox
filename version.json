@@ -1,11 +1,11 @@
 {
   "app_name": "OmiaTV",
-  "version": "1.7.1",
-  "build_number": "134",
-  "buildNumber": 134,
+  "version": "1.7.2",
+  "build_number": "135",
+  "buildNumber": 135,
   "package_name": "flox",
-  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.7.1+134/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.7.1+134/app-release.apk",
-  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.7.1+134/app-release.apk",
-  "notes": "v1.7.1+134: Fixed washed-out profile avatars, removed splash→profiles spinner, hardened Profile Delete and Cloud Vault tombstones, unified D-pad reordering, fixed modal button contrast, and wired Cloudflare Worker CI deploy."
+  "apkUrl": "https://github.com/pksankeerth/flox/releases/download/v1.7.2+135/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.7.2+135/app-release.apk",
+  "downloadUrl": "https://github.com/pksankeerth/flox/releases/download/v1.7.2+135/app-release.apk",
+  "notes": "v1.7.2+135: Full Continue Watching resume context, Settings → Playback skip controls (Intros/Recaps/Credits), always-on automatic local playback clock, and strictly in-app trailers with muted Details backdrop preview."
 }

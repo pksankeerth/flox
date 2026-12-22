@@ -13,6 +13,17 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.7.2',
+      title: 'Continue Watching, Skip Controls, Always-On Clock & In-App Trailers',
+      changes: [
+        'Added per-profile FloxPlaybackContextStore persisting full playback resume context (position, duration, lastStreamUrl, provider, quality, audio/subtitle language & index, filter snapshot) plus series-level carryover preferences for seamless Next Episode playback',
+        'Updated Movie & Series Details to replace Start Watching with Continue Watching (showing remaining time) when progress is 10s–95%, resuming directly with saved stream/audio/subtitle context and supporting direct episode resume',
+        'Added Settings → Playback controls for Offer to skip intros, recaps and credits (master toggle), segmented Intros / Recaps / Credits options (No button | Button | Skip by itself, default Button), Always show clock while watching (default ON, automatic local time zone), and Play trailer behind details artwork (default ON)',
+        'Wired player Skip Recap (Ep 2+ only), Skip Intro, Credits / Next Episode (hidden on final episode), saved track restoration, and crisp 12-hour top-right always-on playback clock',
+        'Removed external url_launcher trailer handoffs completely, hardened trailer direct stream extraction with fresh-session retry and muted-preview video-only fallback, added in-app Web error fallback, and added delayed muted background trailer preview behind Details artwork with immediate disposal on exit/playback',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.7.1',
       title: 'Profiles Polish (Avatars, Delete, Reorder, Contrast) & Cloudflare CI Deploy',
       changes: [

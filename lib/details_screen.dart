@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:video_player/video_player.dart';
 import 'player_screen.dart';
 import 'addons_screen.dart';
 import 'flox_media_engine.dart';
@@ -17,8 +18,11 @@ import 'playback_provider_service.dart';
 import 'profile_storage.dart';
 import 'services/flox_nav_shell.dart';
 import 'services/parental_control_service.dart';
+import 'services/playback_context_store.dart';
+import 'services/trailer_service.dart';
 import 'services/watchlist_repository.dart';
 import 'settings_screen.dart';
+import 'settings_theme_store.dart';
 import 'tv_focus.dart';
 import 'trailer_player_screen.dart';
 import 'widgets/flox_poster_artwork.dart';
@@ -452,6 +456,12 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
   List<String> castList = [];
   bool _isSynopsisExpanded = false;
   bool _trailerPlaying = false;
+  FloxPlaybackContextRecord? _resumeRecord;
+  Timer? _bgTrailerTimer;
+  VideoPlayerController? _bgTrailerCtrl;
+  bool _bgTrailerReady = false;
+  bool _bgTrailerMuted = true;
+  bool _bgTrailerStopped = false;
   List<CastCreditEntry> castAndDirectorCards = [];
   List<StudioEntry> studioEntries = [];
   List<WatchProviderEntry> watchProviders = [];
@@ -547,6 +557,8 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
       unawaited(FloxWatchlistRepository.instance.load());
     }
     _initProfileAndContent();
+    unawaited(_loadResumeContext());
+    _scheduleBackgroundTrailer();
     if (widget.openStreamsOnLoad) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) openChooseSourceScreen();
@@ -708,8 +720,202 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
     );
   }
 
+  Future<void> _loadResumeContext() async {
+    final normalizedType =
+        FloxPlaybackProviderService.normalizeMediaType(widget.mediaType);
+    FloxPlaybackContextRecord? rec;
+    if (normalizedType == 'series') {
+      rec = await FloxPlaybackContextStore.instance
+          .getLatestForSeries(widget.mediaId);
+    } else {
+      rec = await FloxPlaybackContextStore.instance.getRecord(widget.mediaId);
+    }
+    if (!mounted) return;
+    if (rec != null && rec.isResumable) {
+      setState(() => _resumeRecord = rec);
+    }
+  }
+
+  void _scheduleBackgroundTrailer() {
+    _bgTrailerTimer?.cancel();
+    if (kIsWeb ||
+        !FloxExtendedSettingsStore.playTrailerBehindDetailsArtwork ||
+        _bgTrailerStopped) {
+      return;
+    }
+    _bgTrailerTimer = Timer(const Duration(milliseconds: 3500), () {
+      if (!mounted || _bgTrailerStopped) return;
+      unawaited(_startBackgroundTrailer());
+    });
+  }
+
+  Future<void> _startBackgroundTrailer() async {
+    if (!mounted ||
+        kIsWeb ||
+        _bgTrailerStopped ||
+        !FloxExtendedSettingsStore.playTrailerBehindDetailsArtwork ||
+        _bgTrailerCtrl != null) {
+      return;
+    }
+    try {
+      final isTv =
+          FloxPlaybackProviderService.normalizeMediaType(widget.mediaType) ==
+              'series';
+      final key = await FloxTrailerService.instance.resolveTrailerKey(
+        mediaId: widget.mediaId,
+        isTv: isTv,
+        knownYoutubeId: trailerYoutubeId,
+      );
+      if (key == null || key.isEmpty || !mounted || _bgTrailerStopped) return;
+      final url = await FloxTrailerService.instance.resolveDirectStreamUrl(
+        key,
+        timeout: const Duration(seconds: 9),
+        allowVideoOnly: true,
+      );
+      if (url == null || url.isEmpty || !mounted || _bgTrailerStopped) return;
+
+      final ctrl = VideoPlayerController.networkUrl(
+        Uri.parse(url),
+        httpHeaders: const {
+          'User-Agent':
+              'Mozilla/5.0 (Linux; Android 11; AFTMM) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36',
+        },
+        videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
+      );
+      _bgTrailerCtrl = ctrl;
+      await ctrl.initialize().timeout(const Duration(seconds: 10));
+      if (!mounted || _bgTrailerStopped || _bgTrailerCtrl != ctrl) {
+        await ctrl.dispose();
+        return;
+      }
+      await ctrl.setLooping(true);
+      await ctrl.setVolume(_bgTrailerMuted ? 0.0 : 0.9);
+      await ctrl.play();
+      if (!mounted || _bgTrailerStopped) return;
+      setState(() => _bgTrailerReady = true);
+    } catch (_) {
+      // Fail silently to the static backdrop artwork on auto-preview errors.
+      await _stopBackgroundTrailer(preventRestart: false);
+    }
+  }
+
+  Future<void> _stopBackgroundTrailer({bool preventRestart = true}) async {
+    _bgTrailerTimer?.cancel();
+    _bgTrailerTimer = null;
+    if (preventRestart) _bgTrailerStopped = true;
+    final ctrl = _bgTrailerCtrl;
+    _bgTrailerCtrl = null;
+    if (mounted && _bgTrailerReady) {
+      setState(() => _bgTrailerReady = false);
+    } else {
+      _bgTrailerReady = false;
+    }
+    if (ctrl != null) {
+      try {
+        await ctrl.pause();
+      } catch (_) {}
+      try {
+        await ctrl.dispose();
+      } catch (_) {}
+    }
+  }
+
+  Future<void> _launchContinueWatching({
+    FloxPlaybackContextRecord? record,
+    EpisodeEntry? targetEpisode,
+  }) async {
+    await _stopBackgroundTrailer();
+    if (!mounted) return;
+    final normalizedType =
+        FloxPlaybackProviderService.normalizeMediaType(widget.mediaType);
+    final rec = record ?? _resumeRecord;
+    final startPos = (rec != null && rec.isResumable)
+        ? Duration(milliseconds: rec.positionMs)
+        : null;
+
+    if (rec != null &&
+        rec.lastStreamUrl.trim().startsWith('http') &&
+        rec.isResumable) {
+      final epSuffix = targetEpisode != null
+          ? ' • S${targetEpisode.season}E${targetEpisode.episode}: ${targetEpisode.title}'
+          : (rec.seasonNum > 0
+              ? ' • S${rec.seasonNum}E${rec.episodeNum}'
+              : '');
+      final epQueue = <FloxPlayerEpisodeItem>[];
+      int initEpIdx = 0;
+      if (normalizedType == 'series' && episodesBySeason.isNotEmpty) {
+        final sortedSeasons = episodesBySeason.keys.toList()..sort();
+        for (final sNum in sortedSeasons) {
+          final eps = List<EpisodeEntry>.from(episodesBySeason[sNum] ?? const [])
+            ..sort((a, b) => a.episode.compareTo(b.episode));
+          for (final ep in eps) {
+            if ((targetEpisode != null &&
+                    ep.season == targetEpisode.season &&
+                    ep.episode == targetEpisode.episode) ||
+                (targetEpisode == null &&
+                    ep.season == rec.seasonNum &&
+                    ep.episode == rec.episodeNum)) {
+              initEpIdx = epQueue.length;
+            }
+            epQueue.add(
+              FloxPlayerEpisodeItem(
+                historyId: ep.id,
+                title: '$title • S${ep.season}E${ep.episode}: ${ep.title}',
+                streamUrl: '',
+                seasonNum: ep.season,
+                episodeNum: ep.episode,
+              ),
+            );
+          }
+        }
+      }
+      await Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => FloxPlayerScreen(
+            title: '$title$epSuffix',
+            subtitle: rec.lastStreamTitle.isNotEmpty
+                ? rec.lastStreamTitle
+                : rec.lastStreamProviderId,
+            streamUrl: rec.lastStreamUrl,
+            mediaId: targetEpisode?.id ??
+                (rec.itemId.isNotEmpty ? rec.itemId : widget.mediaId),
+            imdbId: _resolvedImdbId ?? '',
+            mediaType: normalizedType,
+            historyId: targetEpisode?.id ?? rec.itemId,
+            historyParentId: widget.mediaId,
+            seasonNumber: targetEpisode?.season ?? rec.seasonNum,
+            episodeNumber: targetEpisode?.episode ?? rec.episodeNum,
+            posterUrl: backdropUrl,
+            initialPosition: startPos,
+            episodeQueue: epQueue,
+            initialQueueIndex: initEpIdx,
+            initialProviderId: rec.lastStreamProviderId,
+            initialQuality: rec.lastStreamQuality,
+            initialAudioLang: rec.lastAudioTrackLang,
+            initialAudioIndex: rec.lastAudioTrackIndex,
+            initialSubtitleLang: rec.lastSubtitleLang,
+            initialSubtitleEnabled: rec.lastSubtitleEnabled,
+            initialFilterSnapshot: rec.lastFilterSnapshot,
+          ),
+        ),
+      );
+      if (mounted) unawaited(_loadResumeContext());
+      return;
+    }
+
+    await _handleSmartPlayback(preferred: pinnedStream);
+    if (mounted) unawaited(_loadResumeContext());
+  }
+
   @override
   void dispose() {
+    _bgTrailerTimer?.cancel();
+    _bgTrailerStopped = true;
+    final bgCtrl = _bgTrailerCtrl;
+    _bgTrailerCtrl = null;
+    if (bgCtrl != null) {
+      unawaited(bgCtrl.dispose());
+    }
     FloxWatchlistRepository.instance.removeListener(_syncWatchlistState);
     _streamsNotifier.dispose();
     _streamsLoadingNotifier.dispose();
@@ -1926,6 +2132,8 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
 
   Future<void> playTrailer() async {
     if (!mounted) return;
+    await _stopBackgroundTrailer();
+    if (!mounted) return;
     final isTv =
         FloxPlaybackProviderService.normalizeMediaType(widget.mediaType) ==
             'series';
@@ -2450,6 +2658,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
   }
 
   Future<void> playInFloxPlayer(ResolvedStreamOption stream) async {
+    await _stopBackgroundTrailer();
     var resolved = await _resolveDebridStreamIfNeeded(stream);
     if (resolved == null || !mounted) return;
 
@@ -2553,11 +2762,19 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
           externalSubtitles: fetchedExternalSubtitles,
           episodeQueue: epQueue,
           initialQueueIndex: initEpIdx,
+          initialProviderId: resolved.providerName,
+          initialQuality: resolved.qualityBadges.join(' '),
+          initialFilterSnapshot: {
+            'provider': resolved.providerName,
+            'quality': resolved.qualityBadges,
+          },
           httpHeaders: resolved.httpHeaders,
           guideSummary: subSummary,
         ),
       ),
-    );
+    ).then((_) {
+      if (mounted) unawaited(_loadResumeContext());
+    });
   }
 
   void showPlayerChoiceSheet(ResolvedStreamOption stream) {
@@ -4663,6 +4880,28 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                 ),
               ),
             ),
+          if (_bgTrailerReady && _bgTrailerCtrl != null)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: AnimatedOpacity(
+                  opacity: _bgTrailerReady ? 0.52 : 0.0,
+                  duration: const Duration(milliseconds: 450),
+                  child: FittedBox(
+                    fit: BoxFit.cover,
+                    clipBehavior: Clip.hardEdge,
+                    child: SizedBox(
+                      width: _bgTrailerCtrl!.value.size.width > 0
+                          ? _bgTrailerCtrl!.value.size.width
+                          : 1280,
+                      height: _bgTrailerCtrl!.value.size.height > 0
+                          ? _bgTrailerCtrl!.value.size.height
+                          : 720,
+                      child: VideoPlayer(_bgTrailerCtrl!),
+                    ),
+                  ),
+                ),
+              ),
+            ),
           Column(
             children: [
               SafeArea(
@@ -5060,23 +5299,56 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                                           ),
                                         ),
                                         onPressed: () {
-                                          _handleSmartPlayback(
-                                            preferred: pinnedStream,
-                                          );
+                                          if (_resumeRecord != null &&
+                                              _resumeRecord!.isResumable) {
+                                            unawaited(
+                                              _launchContinueWatching(
+                                                record: _resumeRecord,
+                                              ),
+                                            );
+                                          } else {
+                                            _handleSmartPlayback(
+                                              preferred: pinnedStream,
+                                            );
+                                          }
                                         },
                                         icon: const Icon(
                                           Icons.play_arrow_rounded,
                                           size: 22,
                                         ),
-                                        label: const Text(
-                                          'Start Watching',
-                                          style: TextStyle(
+                                        label: Text(
+                                          (_resumeRecord != null &&
+                                                  _resumeRecord!.isResumable)
+                                              ? 'Continue Watching${_resumeRecord!.remainingTimeLabel.isNotEmpty ? ' • ${_resumeRecord!.remainingTimeLabel}' : ''}'
+                                              : 'Start Watching',
+                                          style: const TextStyle(
                                             fontSize:
                                                 FloxTypography.sectionHeaderSize,
                                             fontWeight: FontWeight.w800,
                                           ),
                                         ),
                                       ),
+                                      if (_bgTrailerReady &&
+                                          _bgTrailerCtrl != null)
+                                        _ExpandingActionPill(
+                                          icon: _bgTrailerMuted
+                                              ? Icons.volume_off_rounded
+                                              : Icons.volume_up_rounded,
+                                          label: _bgTrailerMuted
+                                              ? 'Unmute Preview'
+                                              : 'Mute Preview',
+                                          onTap: () {
+                                            setState(() {
+                                              _bgTrailerMuted =
+                                                  !_bgTrailerMuted;
+                                            });
+                                            unawaited(
+                                              _bgTrailerCtrl?.setVolume(
+                                                _bgTrailerMuted ? 0.0 : 0.9,
+                                              ),
+                                            );
+                                          },
+                                        ),
                                       _ExpandingActionPill(
                                         icon: isInWatchlist
                                             ? Icons.bookmark_added_rounded
@@ -5367,6 +5639,17 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                             focusNode: index == 0 ? firstNode : null,
                             onTap: () async {
                             setState(() => selectedEpisode = ep);
+                            final epRec = await FloxPlaybackContextStore
+                                .instance
+                                .getRecord(ep.id);
+                            if (!mounted) return;
+                            if (epRec != null && epRec.isResumable) {
+                              await _launchContinueWatching(
+                                record: epRec,
+                                targetEpisode: ep,
+                              );
+                              return;
+                            }
                             await queryInstalledStreamAddons();
                             if (!mounted) return;
                             await _handleSmartPlayback();
