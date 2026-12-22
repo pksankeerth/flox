@@ -60,15 +60,14 @@ class FloxVersionService {
   FloxVersionService._();
   static final FloxVersionService instance = FloxVersionService._();
 
-  static const String appVersion = '1.7.3';
-  static const String appBuildNumber = '136';
+  static const String appVersion = '1.7.4';
+  static const String appBuildNumber = '137';
   static const String publicReleasesRepo = 'pksankeerth/flox';
   static const String downloadShortCode = '1699207';
   static const String downloadShortUrl = 'aftv.news/1699207';
   static const String directLatestApkUrl =
       'https://github.com/$publicReleasesRepo/releases/latest/download/app-release.apk';
-  static const String defaultReleaseApkUrl =
-      'https://github.com/$publicReleasesRepo/releases/download/v$appVersion%2B$appBuildNumber/app-release.apk';
+  static const String defaultReleaseApkUrl = directLatestApkUrl;
 
   /// Normalizes literal `+` inside a GitHub Releases `/download/vX.Y.Z+N/`
   /// path segment to `%2B` so URLs match GitHub's published asset URLs.
@@ -175,7 +174,7 @@ class FloxVersionService {
     try {
       // 1. Primary source: GitHub Releases API `releases/latest`.
       //    Always pick the exact published `.apk` asset `browser_download_url`
-      //    (never guess or overwrite with an unbuilt `version.json` tag URL).
+      //    so tag mismatches or `+` / `%2B` encoding never cause a 404.
       try {
         final ghUri = Uri.parse(
           'https://api.github.com/repos/$publicReleasesRepo/releases/latest?t=$ts',

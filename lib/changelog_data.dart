@@ -13,6 +13,14 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.7.4',
+      title: 'Prevent Release Tag / APK Download URL 404 Mismatch',
+      changes: [
+        'Pointed defaultReleaseApkUrl to releases/latest/download/app-release.apk so no fallback ever hardcodes a potentially mismatched version tag URL',
+        'Confirmed checkForOtaUpdate() queries GitHub Releases API releases/latest first and uses the exact .apk asset browser_download_url (falling back to version.json only if the API call fails)',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.7.3',
       title: 'Fix Recurring HTTP 404 in In-App Updater',
       changes: [
