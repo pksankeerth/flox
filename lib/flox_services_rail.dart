@@ -2926,6 +2926,9 @@ class FloxServiceCatalogScreen extends StatefulWidget {
   final FloxStreamingServiceSpec? service;
   final FloxGenrePreset? genre;
   final FloxGenrePreset? filterGenre;
+  final int? studioId;
+  final String? studioName;
+  final bool studioIsNetwork;
   final String? originCountry;
   final bool initialIsTv;
 
@@ -2933,6 +2936,9 @@ class FloxServiceCatalogScreen extends StatefulWidget {
     this.service,
     this.genre,
     this.filterGenre,
+    this.studioId,
+    this.studioName,
+    this.studioIsNetwork = false,
     this.originCountry,
     this.initialIsTv = false,
   });
@@ -2957,6 +2963,21 @@ class FloxServiceCatalogScreen extends StatefulWidget {
   }) =>
       FloxServiceCatalogScreen._(
         genre: genre,
+        originCountry: originCountry,
+        initialIsTv: initialIsTv,
+      );
+
+  factory FloxServiceCatalogScreen.forStudio({
+    int? studioId,
+    required String studioName,
+    bool isNetwork = false,
+    String? originCountry,
+    bool initialIsTv = false,
+  }) =>
+      FloxServiceCatalogScreen._(
+        studioId: studioId,
+        studioName: studioName,
+        studioIsNetwork: isNetwork,
         originCountry: originCountry,
         initialIsTv: initialIsTv,
       );
@@ -3051,8 +3072,13 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
   String get _genreLabel => _effectiveGenreOption.label;
 
   String get _headerTitle {
-    final base = widget.service?.name ?? widget.genre?.name ?? 'Catalog';
+    final base = widget.studioName ??
+        widget.service?.name ??
+        widget.genre?.name ??
+        'Catalog';
     final tags = <String>[
+      if (widget.studioName != null)
+        widget.studioIsNetwork ? 'Network' : 'Studio',
       if (widget.genre == null && !_selectedGenreOption.isAll)
         _selectedGenreOption.label,
       if (_selectedCountry.isNotEmpty) _selectedCountry,
@@ -3066,7 +3092,9 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
       const Color(0xFF38BDF8);
 
   String get _cacheKey {
-    final providerId = widget.service?.id ?? widget.genre?.id ?? 'generic';
+    final providerId = widget.studioName != null
+        ? 'studio_${widget.studioIsNetwork ? 'net' : 'co'}_${widget.studioId ?? widget.studioName!.toLowerCase()}'
+        : (widget.service?.id ?? widget.genre?.id ?? 'generic');
     final providerIds = widget.service?.providerQueryForRegion(_activeRegion) ?? '';
     return FloxOttCatalogRepository.buildCacheKey(
       providerId: '${providerId}_$providerIds',
@@ -3085,6 +3113,9 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.service?.id != widget.service?.id ||
         oldWidget.genre?.id != widget.genre?.id ||
+        oldWidget.studioId != widget.studioId ||
+        oldWidget.studioName != widget.studioName ||
+        oldWidget.studioIsNetwork != widget.studioIsNetwork ||
         oldWidget.filterGenre?.id != widget.filterGenre?.id ||
         oldWidget.originCountry != widget.originCountry) {
       _tabCache.clear();
@@ -3437,7 +3468,9 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
     // revisiting a platform never flashes a blank screen.
     if (reset) {
       final cachedPage = FloxOttCatalogRepository.instance.getCached(
-        providerId: widget.service?.id ?? widget.genre?.id ?? 'generic',
+        providerId: widget.studioName != null
+            ? 'studio_${widget.studioIsNetwork ? 'net' : 'co'}_${widget.studioId ?? widget.studioName!.toLowerCase()}'
+            : (widget.service?.id ?? widget.genre?.id ?? 'generic'),
         watchRegion: _activeRegion,
         mediaType: _selectedCategory.storageKey,
         sortMode: _sortMode,
@@ -3488,6 +3521,44 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
     }
 
     try {
+      int? resolvedStudioId = widget.studioId;
+      if (widget.studioName != null && resolvedStudioId == null) {
+        final searchUri = Uri.https(
+          'api.themoviedb.org',
+          '/3/search/company',
+          {
+            'query': widget.studioName!.trim(),
+            'page': '1',
+            if (!apiKey.startsWith('eyJ')) 'api_key': apiKey,
+          },
+        );
+        final searchHeaders = apiKey.startsWith('eyJ')
+            ? <String, String>{'Authorization': 'Bearer $apiKey'}
+            : const <String, String>{};
+        final searchRes = await FloxIptvIngestionService.resilientGet(
+          searchUri.toString(),
+          extraHeaders: searchHeaders,
+          timeout: const Duration(seconds: 6),
+        );
+        if (searchRes.statusCode == 200) {
+          final dec =
+              jsonDecode(utf8.decode(searchRes.bodyBytes, allowMalformed: true));
+          final results = (dec is Map ? dec['results'] as List? : null) ?? const [];
+          if (results.isNotEmpty && results.first is Map) {
+            resolvedStudioId = (results.first['id'] as num?)?.toInt();
+          }
+        }
+      }
+      if (!mounted || targetKey != _cacheKey) return;
+      if (widget.studioName != null && resolvedStudioId == null) {
+        setState(() {
+          _isLoading = false;
+          _isLoadingMore = false;
+          _errorText = 'No TMDB studio catalog found for "${widget.studioName}".';
+        });
+        return;
+      }
+
       final activeGenre = _effectiveGenreOption;
       final includeAdult =
           _allowRestricted && activeGenre.includeAdult;
@@ -3545,6 +3616,17 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
           originCountry: _selectedCountry,
           providerOverride: providerQuery,
           withWatchMonetizationTypes: monetizationTypes,
+          withCompanies: (widget.studioName != null &&
+                  resolvedStudioId != null &&
+                  (!widget.studioIsNetwork || !isTv))
+              ? '$resolvedStudioId'
+              : null,
+          withNetworks: (widget.studioName != null &&
+                  resolvedStudioId != null &&
+                  widget.studioIsNetwork &&
+                  isTv)
+              ? '$resolvedStudioId'
+              : null,
           minVoteAverage: _selectedRating.minVoteAverage,
           exactYear: _selectedYear.exactYear,
           releaseGte: _selectedYear.gteDate,
@@ -3604,7 +3686,8 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
         String? monetizationTypes,
       }) async {
         if (_selectedCategory == FloxMediaCategory.all &&
-            !activeGenre.forceTv) {
+            !activeGenre.forceTv &&
+            !(widget.studioName != null && widget.studioIsNetwork)) {
           final pair = await Future.wait([
             fetchDiscoverForType(
               isTv: false,
@@ -3642,7 +3725,11 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
                 : tvRes.totalPages,
           );
         } else {
-          final isTv = _selectedCategory.isTv || activeGenre.forceTv;
+          final isTv = _selectedCategory.isTv ||
+              activeGenre.forceTv ||
+              (widget.studioName != null &&
+                  widget.studioIsNetwork &&
+                  _selectedCategory == FloxMediaCategory.all);
           return fetchDiscoverForType(
             isTv: isTv,
             region: region,

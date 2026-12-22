@@ -253,6 +253,7 @@ class FloxExtendedSettingsStore {
 
   static String appearanceThemeMode = 'Dark Cinema';
   static String themeTextBrightness = 'Standard';
+  static int appFontSize = 10;
   static String themeLaunchAnimation = 'FLOX Pulse';
   static String screenLayoutDensity = 'Balanced';
   static String layoutHome = 'Hero + Rails';
@@ -342,6 +343,7 @@ class FloxExtendedSettingsStore {
     tokenFeedbackWhileLoading = 'Shimmer';
     appearanceThemeMode = 'Dark Cinema';
     themeTextBrightness = 'Standard';
+    appFontSize = 10;
     themeLaunchAnimation = 'FLOX Pulse';
     screenLayoutDensity = 'Balanced';
     layoutHome = 'Hero + Rails';
@@ -816,6 +818,7 @@ class FloxExtendedSettingsStore {
         'tokenFeedbackWhileLoading': tokenFeedbackWhileLoading,
         'appearanceThemeMode': appearanceThemeMode,
         'themeTextBrightness': themeTextBrightness,
+        'appFontSize': appFontSize,
         'themeLaunchAnimation': themeLaunchAnimation,
         'screenLayoutDensity': screenLayoutDensity,
         'layoutHome': layoutHome,
@@ -1036,6 +1039,7 @@ class FloxExtendedSettingsStore {
 
     appearanceThemeMode = (m['appearanceThemeMode'] ?? 'Dark Cinema').toString();
     themeTextBrightness = (m['themeTextBrightness'] ?? 'Standard').toString();
+    appFontSize = ((m['appFontSize'] as num?)?.toInt() ?? 10).clamp(8, 12);
     themeLaunchAnimation =
         (m['themeLaunchAnimation'] ?? 'FLOX Pulse').toString();
     screenLayoutDensity = (m['screenLayoutDensity'] ?? 'Balanced').toString();

@@ -2235,6 +2235,23 @@ class _FloxAppearancePaneState extends State<FloxAppearancePane> {
         ),
         const SizedBox(height: 6),
         _PaneActionRow(
+          icon: Icons.format_size_rounded,
+          title: 'Font Size',
+          subtitle: 'Global UI text scale (8–12, default 10)',
+          trailingValue: '${FloxExtendedSettingsStore.appFontSize}',
+          onTap: () => _pickStringChoice(
+            title: 'Font Size',
+            current: '${FloxExtendedSettingsStore.appFontSize}',
+            choices: const ['8', '9', '10', '11', '12'],
+            onSelected: (v) {
+              FloxExtendedSettingsStore.appFontSize =
+                  (int.tryParse(v) ?? 10).clamp(8, 12);
+              FloxExtendedSettingsStore.notifyChanged();
+            },
+          ),
+        ),
+        const SizedBox(height: 6),
+        _PaneActionRow(
           icon: Icons.bolt_rounded,
           title: 'Launch Animation',
           subtitle: 'Startup entrance effect',

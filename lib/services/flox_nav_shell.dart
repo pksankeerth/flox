@@ -135,10 +135,7 @@ class FloxNavShell extends ChangeNotifier {
   }
 
   void pulseBottomHint() {
-    if (!_shellVisible ||
-        isFullScreenVideo ||
-        _isExitDialogOpen ||
-        _isModalPopupOpen) {
+    if (!_shellVisible || _isExitDialogOpen || _isModalPopupOpen) {
       return;
     }
     hintPulseNotifier.value = hintPulseNotifier.value + 1;
@@ -613,10 +610,11 @@ class FloxBottomHintBar extends StatefulWidget {
 }
 
 class _FloxBottomHintBarState extends State<FloxBottomHintBar> {
-  static const Duration _autoHideDuration = Duration(seconds: 4);
+  static const Duration _autoHideDuration = Duration(milliseconds: 3500);
 
   bool _visible = false;
   bool _collapsed = true;
+  bool _wasFullScreen = false;
   Timer? _hideTimer;
 
   @override
@@ -626,7 +624,8 @@ class _FloxBottomHintBarState extends State<FloxBottomHintBar> {
     FloxNavShell.instance.addListener(_onShellChanged);
     HardwareKeyboard.instance.addHandler(_onHardwareKey);
     GestureBinding.instance.pointerRouter.addGlobalRoute(_onPointerRoute);
-    if (FloxNavShell.instance.shellVisible) {
+    _wasFullScreen = FloxNavShell.instance.isFullScreenVideo;
+    if (FloxNavShell.instance.shellVisible && !_wasFullScreen) {
       _showTemporarily();
     }
   }
@@ -655,11 +654,18 @@ class _FloxBottomHintBarState extends State<FloxBottomHintBar> {
   void _onShellChanged() {
     final shell = FloxNavShell.instance;
     final blocked = !shell.shellVisible ||
-        shell.isFullScreenVideo ||
         shell.isExitDialogOpen ||
         shell.isModalPopupOpen;
     if (blocked && _visible) {
       _hideNow();
+      return;
+    }
+    if (shell.isFullScreenVideo != _wasFullScreen) {
+      _wasFullScreen = shell.isFullScreenVideo;
+      if (_wasFullScreen) {
+        // Hide smoothly during uninterrupted playback; reappear briefly on key/controls.
+        _hideNow();
+      }
     }
   }
 
@@ -667,7 +673,6 @@ class _FloxBottomHintBarState extends State<FloxBottomHintBar> {
     if (event is! KeyDownEvent) return false;
     final shell = FloxNavShell.instance;
     if (!shell.shellVisible ||
-        shell.isFullScreenVideo ||
         shell.isExitDialogOpen ||
         shell.isModalPopupOpen) {
       return false;
@@ -696,7 +701,6 @@ class _FloxBottomHintBarState extends State<FloxBottomHintBar> {
     if (!mounted) return;
     final shell = FloxNavShell.instance;
     if (!shell.shellVisible ||
-        shell.isFullScreenVideo ||
         shell.isExitDialogOpen ||
         shell.isModalPopupOpen) {
       return;
@@ -733,13 +737,15 @@ class _FloxBottomHintBarState extends State<FloxBottomHintBar> {
       builder: (_, _) {
         final shell = FloxNavShell.instance;
         final canShow = shell.shellVisible &&
-            !shell.isFullScreenVideo &&
             !shell.isExitDialogOpen &&
             !shell.isModalPopupOpen;
         final isShown = canShow && _visible;
 
         final String hintText;
-        if (shell.isMenuOpen) {
+        if (shell.isFullScreenVideo) {
+          hintText =
+              'Back: Exit Player  •  OK / Up / Down: Controls  •  Left / Right: Seek';
+        } else if (shell.isMenuOpen) {
           hintText =
               'OK: Open Screen  •  Right / Back: Return to Poster  •  3× Back: Exit';
         } else if (shell.isSubScreen) {

@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'player_screen.dart';
 import 'addons_screen.dart';
 import 'flox_media_engine.dart';
+import 'flox_services_rail.dart';
 import 'flox_typography.dart';
 import 'iptv_ingestion.dart';
 import 'iptv_service.dart';
@@ -179,6 +180,31 @@ class ResolvedStreamOption {
     return 0;
   }
 
+  static final RegExp _kSubtitleMarkerRegex = RegExp(
+    r'\b(SUB|SUBS|SUBBED|ESUB|ESUBS|MSUB|MSUBS|MULTISUB|MULTI[- ]?SUB|CC|SDH|CAPTIONS?|SOFTSUB|SOFT[- ]?SUB|HARDSUB|HC|SRT|VTT)\b',
+    caseSensitive: false,
+  );
+
+  static final RegExp _kEnglishSubMarkerRegex = RegExp(
+    r'\b(ENG|ENGLISH|EN)\b',
+    caseSensitive: false,
+  );
+
+  bool get hasSubtitlesOrCc {
+    final text = '$title $description ${qualityBadges.join(' ')}';
+    return _kSubtitleMarkerRegex.hasMatch(text);
+  }
+
+  bool get hasEnglishSubtitlesOrCc {
+    if (!hasSubtitlesOrCc) return false;
+    final text = '$title $description ${qualityBadges.join(' ')}';
+    if (detectedLanguages.contains('English') ||
+        _kEnglishSubMarkerRegex.hasMatch(text)) {
+      return true;
+    }
+    return false;
+  }
+
   ResolvedStreamOption copyWith({
     String? url,
     String? fallbackUrl,
@@ -320,10 +346,14 @@ class ReviewSnippetEntry {
 }
 
 class StudioEntry {
+  final int? tmdbId;
+  final bool isNetwork;
   final String name;
   final String? logoUrl;
 
   const StudioEntry({
+    this.tmdbId,
+    this.isNetwork = false,
     required this.name,
     this.logoUrl,
   });
@@ -972,7 +1002,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
       final companies = (detail['production_companies'] as List?) ?? [];
       final parsedStudios = <StudioEntry>[];
       final seenStudioNames = <String>{};
-      void addStudioMap(dynamic raw) {
+      void addStudioMap(dynamic raw, {required bool isNetwork}) {
         if (raw is! Map) return;
         final cName = (raw['name'] ?? '').toString().trim();
         if (cName.isEmpty) return;
@@ -984,6 +1014,8 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
             : '';
         parsedStudios.add(
           StudioEntry(
+            tmdbId: (raw['id'] as num?)?.toInt(),
+            isNetwork: isNetwork,
             name: cName,
             logoUrl: normLogo.isNotEmpty ? normLogo : null,
           ),
@@ -991,10 +1023,10 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
       }
 
       for (final n in networks.take(4)) {
-        addStudioMap(n);
+        addStudioMap(n, isNetwork: true);
       }
       for (final c in companies.take(6)) {
-        addStudioMap(c);
+        addStudioMap(c, isNetwork: false);
       }
 
       final credits = (detail['credits'] as Map?) ?? {};
@@ -3659,10 +3691,14 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                 return _TvFocusableCard(
                   focusNode: index == 0 ? firstNode : null,
                   onTap: () {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        backgroundColor: _tvFocusFill,
-                        content: Text('${st.name} • $title'),
+                    Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => FloxServiceCatalogScreen.forStudio(
+                          studioId: st.tmdbId,
+                          studioName: st.name,
+                          isNetwork: st.isNetwork,
+                          initialIsTv: st.isNetwork || isSeries,
+                        ),
                       ),
                     );
                   },
@@ -5973,10 +6009,17 @@ class _FloxChooseSourceScreenState extends State<FloxChooseSourceScreen> {
     'Hindi',
   ];
 
+  static const List<String> subtitleOptions = [
+    'All',
+    'English CC / Subs',
+    'Has Subtitles / CC',
+  ];
+
   String selectedSourceName = 'All';
   _DebrifySortMode selectedSort = _DebrifySortMode.addonOrder;
   _DebrifyQualityFilter selectedQualityFilter = _DebrifyQualityFilter.all;
   String selectedLanguageFilter = 'All';
+  String selectedSubtitleFilter = 'All';
   bool exactTitleOnly = false;
   bool showDiagnostics = false;
 
@@ -6026,6 +6069,7 @@ class _FloxChooseSourceScreenState extends State<FloxChooseSourceScreen> {
       selectedSourceName != 'All' ||
       selectedQualityFilter != _DebrifyQualityFilter.all ||
       selectedLanguageFilter != 'All' ||
+      selectedSubtitleFilter != 'All' ||
       exactTitleOnly;
 
   void _resetAllFilters() {
@@ -6033,6 +6077,7 @@ class _FloxChooseSourceScreenState extends State<FloxChooseSourceScreen> {
       selectedSourceName = 'All';
       selectedQualityFilter = _DebrifyQualityFilter.all;
       selectedLanguageFilter = 'All';
+      selectedSubtitleFilter = 'All';
       exactTitleOnly = false;
     });
   }
@@ -6072,6 +6117,17 @@ class _FloxChooseSourceScreenState extends State<FloxChooseSourceScreen> {
   bool _matchesLanguageFilter(ResolvedStreamOption stream) {
     if (selectedLanguageFilter == 'All') return true;
     return stream.detectedLanguages.contains(selectedLanguageFilter);
+  }
+
+  bool _matchesSubtitleFilter(ResolvedStreamOption stream) {
+    switch (selectedSubtitleFilter) {
+      case 'English CC / Subs':
+        return stream.hasEnglishSubtitlesOrCc;
+      case 'Has Subtitles / CC':
+        return stream.hasSubtitlesOrCc;
+      default:
+        return true;
+    }
   }
 
   List<ResolvedStreamOption> _applySort(List<ResolvedStreamOption> input) {
@@ -6302,6 +6358,34 @@ class _FloxChooseSourceScreenState extends State<FloxChooseSourceScreen> {
                                 selected: selectedLanguageFilter == lang,
                                 onTap: () {
                                   setState(() => selectedLanguageFilter = lang);
+                                  setDlgState(() {});
+                                },
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 16),
+                        const Text(
+                          'SUBTITLES / CC (Base: English)',
+                          style: TextStyle(
+                            color: Colors.white54,
+                            fontSize: FloxTypography.badgeSize,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 1.0,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            for (final subOpt in subtitleOptions)
+                              _FilterChipFocusable(
+                                label: subOpt,
+                                selected: selectedSubtitleFilter == subOpt,
+                                onTap: () {
+                                  setState(
+                                    () => selectedSubtitleFilter = subOpt,
+                                  );
                                   setDlgState(() {});
                                 },
                               ),
@@ -6741,7 +6825,8 @@ class _FloxChooseSourceScreenState extends State<FloxChooseSourceScreen> {
         }
         return _matchesTitleFilter(s) &&
             _matchesQualityFilter(s) &&
-            _matchesLanguageFilter(s);
+            _matchesLanguageFilter(s) &&
+            _matchesSubtitleFilter(s);
       }).toList();
 
       final visibleStreams = _applySort(filteredStreams);
@@ -6755,6 +6840,8 @@ class _FloxChooseSourceScreenState extends State<FloxChooseSourceScreen> {
         if (selectedQualityFilter != _DebrifyQualityFilter.all)
           selectedQualityFilter.label,
         if (selectedLanguageFilter != 'All') selectedLanguageFilter,
+        if (selectedSubtitleFilter != 'All')
+          selectedSubtitleFilter == 'English CC / Subs' ? 'EN CC' : 'CC/Subs',
         if (exactTitleOnly) 'Exact',
       ];
       final filterLabel = filterSummaryParts.isEmpty

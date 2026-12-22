@@ -140,7 +140,10 @@ class _FloxAppState extends State<FloxApp> {
 
   @override
   Widget build(BuildContext context) {
-    final effectiveScale = _baseTextScale * (kIsWeb ? _webZoom : 1.0);
+    final fontSizeRatio =
+        FloxExtendedSettingsStore.appFontSize.clamp(8, 12) / 10.0;
+    final effectiveScale =
+        _baseTextScale * fontSizeRatio * (kIsWeb ? _webZoom : 1.0);
     final effectiveIconSize = _baseIconSize * (kIsWeb ? _webZoom : 1.0);
 
     return ValueListenableBuilder<int>(

@@ -149,6 +149,8 @@ class FloxOttCatalogRepository {
     String? originCountry,
     String? providerOverride,
     String? withWatchMonetizationTypes,
+    String? withCompanies,
+    String? withNetworks,
     double? minVoteAverage,
     int? exactYear,
     String? releaseGte,
@@ -191,6 +193,12 @@ class FloxOttCatalogRepository {
     }
     if (withoutGenres != null && withoutGenres.trim().isNotEmpty) {
       qp['without_genres'] = withoutGenres.trim();
+    }
+    if (withCompanies != null && withCompanies.trim().isNotEmpty) {
+      qp['with_companies'] = withCompanies.trim();
+    }
+    if (withNetworks != null && withNetworks.trim().isNotEmpty) {
+      qp['with_networks'] = withNetworks.trim();
     }
     final normOrigin = (originCountry ?? '').trim().toUpperCase();
     if (normOrigin.isNotEmpty && normOrigin != 'ALL') {

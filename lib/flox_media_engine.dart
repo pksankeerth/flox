@@ -67,20 +67,159 @@ class FloxAudioTrack {
     required this.selected,
   });
 
+  static const Map<String, String> _kIsoLanguageNames = {
+    'en': 'English',
+    'eng': 'English',
+    'hi': 'Hindi',
+    'hin': 'Hindi',
+    'te': 'Telugu',
+    'tel': 'Telugu',
+    'ta': 'Tamil',
+    'tam': 'Tamil',
+    'kn': 'Kannada',
+    'kan': 'Kannada',
+    'ml': 'Malayalam',
+    'mal': 'Malayalam',
+    'ko': 'Korean',
+    'kor': 'Korean',
+    'ja': 'Japanese',
+    'jpn': 'Japanese',
+    'es': 'Spanish',
+    'spa': 'Spanish',
+    'fr': 'French',
+    'fra': 'French',
+    'fre': 'French',
+    'de': 'German',
+    'deu': 'German',
+    'ger': 'German',
+    'it': 'Italian',
+    'ita': 'Italian',
+    'pt': 'Portuguese',
+    'por': 'Portuguese',
+    'ru': 'Russian',
+    'rus': 'Russian',
+    'zh': 'Chinese',
+    'zho': 'Chinese',
+    'chi': 'Chinese',
+    'ar': 'Arabic',
+    'ara': 'Arabic',
+    'bn': 'Bengali',
+    'ben': 'Bengali',
+    'mr': 'Marathi',
+    'mar': 'Marathi',
+    'pa': 'Punjabi',
+    'pan': 'Punjabi',
+    'gu': 'Gujarati',
+    'guj': 'Gujarati',
+    'ur': 'Urdu',
+    'urd': 'Urdu',
+    'tr': 'Turkish',
+    'tur': 'Turkish',
+    'th': 'Thai',
+    'tha': 'Thai',
+    'vi': 'Vietnamese',
+    'vie': 'Vietnamese',
+    'id': 'Indonesian',
+    'ind': 'Indonesian',
+    'pl': 'Polish',
+    'pol': 'Polish',
+    'nl': 'Dutch',
+    'nld': 'Dutch',
+    'dut': 'Dutch',
+    'sv': 'Swedish',
+    'swe': 'Swedish',
+    'da': 'Danish',
+    'dan': 'Danish',
+    'no': 'Norwegian',
+    'nor': 'Norwegian',
+    'fi': 'Finnish',
+    'fin': 'Finnish',
+    'cs': 'Czech',
+    'ces': 'Czech',
+    'cze': 'Czech',
+    'hu': 'Hungarian',
+    'hun': 'Hungarian',
+    'ro': 'Romanian',
+    'ron': 'Romanian',
+    'rum': 'Romanian',
+    'el': 'Greek',
+    'ell': 'Greek',
+    'gre': 'Greek',
+    'he': 'Hebrew',
+    'heb': 'Hebrew',
+    'uk': 'Ukrainian',
+    'ukr': 'Ukrainian',
+    'fa': 'Persian',
+    'fas': 'Persian',
+    'per': 'Persian',
+    'fil': 'Filipino',
+    'tgl': 'Filipino',
+  };
+
+  static bool _isUnknownOrRawAudioLabel(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return true;
+    final lower = trimmed.toLowerCase();
+    if (lower == 'und' ||
+        lower == 'unknown' ||
+        lower == 'zxx' ||
+        lower == 'mul' ||
+        lower == 'none' ||
+        lower == 'n/a') {
+      return true;
+    }
+    if (lower.startsWith('audio/') ||
+        RegExp(r'^und\s*[-•]', caseSensitive: false).hasMatch(trimmed) ||
+        RegExp(r'^[a-z]{2,3}\s*[-•]\s*audio/', caseSensitive: false)
+            .hasMatch(trimmed)) {
+      return true;
+    }
+    return false;
+  }
+
+  static String _formatChannelLayout(int count) {
+    if (count >= 8) return '7.1 Surround';
+    if (count == 6 || count == 5) return '5.1 Surround';
+    if (count == 2) return 'Stereo';
+    if (count == 1) return 'Mono';
+    if (count > 0) return '${count}ch';
+    return '';
+  }
+
   String get displayLabel {
-    final parts = <String>[];
-    if (label.isNotEmpty) {
-      parts.add(label);
-    } else if (language.isNotEmpty) {
-      parts.add(language.toUpperCase());
+    final normLang = language.trim().toLowerCase();
+    final mappedLang = _kIsoLanguageNames[normLang] ??
+        (normLang.length >= 2 && _kIsoLanguageNames.containsKey(normLang.split(RegExp(r'[-_]')).first)
+            ? _kIsoLanguageNames[normLang.split(RegExp(r'[-_]')).first]
+            : null);
+
+    final String primary;
+    if (!_isUnknownOrRawAudioLabel(label)) {
+      final cleanLabel = label
+          .replaceAll(RegExp(r'\s*-\s*AUDIO/[^\s•]+', caseSensitive: false), '')
+          .replaceAll(RegExp(r'^AUDIO/[^\s•]+\s*', caseSensitive: false), '')
+          .trim();
+      final mappedLabelLang = _kIsoLanguageNames[cleanLabel.toLowerCase()];
+      primary = mappedLabelLang ??
+          (cleanLabel.isNotEmpty
+              ? cleanLabel
+              : (mappedLang ?? 'Track ${trackIndex + 1} (Unknown Language)'));
+    } else if (mappedLang != null) {
+      primary = mappedLang;
+    } else if (normLang.isNotEmpty &&
+        normLang != 'und' &&
+        normLang != 'unknown' &&
+        normLang != 'zxx' &&
+        normLang != 'none') {
+      primary = normLang.toUpperCase();
     } else {
-      parts.add('Track ${trackIndex + 1}');
+      primary = 'Track ${trackIndex + 1} (Unknown Language)';
     }
-    if (codecs.isNotEmpty) {
-      parts.add(codecs.toUpperCase());
-    }
-    if (channelCount > 0) {
-      parts.add(channelCount >= 6 ? '5.1' : '${channelCount}ch');
+
+    final parts = <String>[primary];
+    final layout = _formatChannelLayout(channelCount);
+    if (layout.isNotEmpty) {
+      parts.add(layout);
     }
     return parts.join(' • ');
   }

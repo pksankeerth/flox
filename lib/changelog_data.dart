@@ -13,6 +13,17 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.7.0',
+      title: 'Audio Track Labels, Auto-Hide Hint Bar, Studio Browse, Font Size & CC Filter',
+      changes: [
+        'Formatted player audio track picker labels with human-readable ISO language names, clean channel layouts (7.1 Surround, 5.1 Surround, Stereo, Mono), and clear Unknown Language fallbacks instead of raw UND/AUDIO/EAC3 strings while keeping Auto (HDMI Passthrough / PCM) first',
+        'Updated the bottom remote key-hint bar to hide automatically during uninterrupted playback and reappear only briefly (~3.5s) on D-pad/media key presses or control activity',
+        'Made Studios & networks badges on title Details clickable and D-pad focusable, opening a filtered TMDB Studio/Network catalog screen with Back navigation (and /search/company fallback when ID is absent)',
+        'Added a persisted Font Size selector (8, 9, 10 default, 11, 12) in Settings → Appearance scaling UI text globally across OmiaTV',
+        'Added a Subtitles / CC (Base: English) filter section inside the Filter streams dialog (All, English CC / Subs, Has Subtitles / CC) with regex-based stream marker detection',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.6.25',
       title: 'Immediate Profile Selection Transition (Zero Tap Delay)',
       changes: [
