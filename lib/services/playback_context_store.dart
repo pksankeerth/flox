@@ -220,8 +220,12 @@ class FloxPlaybackContextStore {
     if (items.length > 250) {
       final entries = items.entries.toList()
         ..sort((a, b) {
-          final ta = (a.value is Map ? a.value['updatedAtMs'] : 0) as int? ?? 0;
-          final tb = (b.value is Map ? b.value['updatedAtMs'] : 0) as int? ?? 0;
+          final ta = a.value is Map
+              ? ((a.value as Map)['updatedAtMs'] as num?)?.toInt() ?? 0
+              : 0;
+          final tb = b.value is Map
+              ? ((b.value as Map)['updatedAtMs'] as num?)?.toInt() ?? 0
+              : 0;
           return tb.compareTo(ta);
         });
       items

@@ -13,6 +13,15 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.7.5',
+      title: 'Fix CI Build Errors & Add Structured Hierarchical IPTV Categories',
+      changes: [
+        'Fixed CI build/analyze compile error in Details screen (nullable _bgTrailerCtrl?.setVolume inside unawaited()), removed unnecessary resolved! assertion, tightened playback context map cast, and removed redundant AnimatedOpacity(1.0) wrapper in Profiles',
+        'Preserved provider category order in IPTV VOD Movies & Series sync/queries (respecting parental controls for 18+/ADULT categories with a lock icon when unlocked)',
+        'Added 2-level collapsible/expandable PREFIX | SUBCATEGORY sidebar grouping in IPTV Movies & Series with prefix-group querying across both SQLite and in-memory modes and full Fire TV D-pad traversal',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.7.4',
       title: 'Prevent Release Tag / APK Download URL 404 Mismatch',
       changes: [

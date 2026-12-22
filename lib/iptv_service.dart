@@ -3222,8 +3222,9 @@ class FloxIptvDatabase {
         map[gl] = (map[gl] ?? 0) + 1;
       }
       final groups = [
-        for (final e in map.entries) FloxGroupCount(name: disp[e.key]!, count: e.value),
-      ]..sort((a, b) => b.count.compareTo(a.count));
+        for (final e in map.entries)
+          FloxGroupCount(name: disp[e.key]!, count: e.value),
+      ];
       if (!ParentalControlService.instance.isAdultUnlocked) {
         return groups
             .where((g) => !ParentalControlService.instance.isAdultIptvText(g.name))
@@ -3233,11 +3234,11 @@ class FloxIptvDatabase {
     }
 
     final rows = await db.rawQuery('''
-      SELECT group_name, COUNT(*) AS cnt
+      SELECT group_name, COUNT(*) AS cnt, MIN(sort_index) AS first_order
       FROM $table
       WHERE is_hidden = 0
       GROUP BY group_lower
-      ORDER BY cnt DESC
+      ORDER BY first_order ASC, cnt DESC
     ''');
     final groups = rows
         .map((r) => FloxGroupCount(
@@ -3403,8 +3404,20 @@ class FloxIptvDatabase {
         list = list.where((r) => _memFavorites.containsKey(r['id'])).toList();
       }
       if (group != 'All' && group.isNotEmpty) {
-        final gl = group.toLowerCase();
-        list = list.where((r) => (r['group_lower'] ?? '') == gl).toList();
+        if (group.startsWith('__PREFIX__:')) {
+          final pref = group.substring('__PREFIX__:'.length).trim().toLowerCase();
+          list = list.where((r) {
+            final gl = (r['group_lower'] ?? '').toString().trim();
+            return gl == pref ||
+                gl.startsWith('$pref|') ||
+                gl.startsWith('$pref |') ||
+                gl.startsWith('$pref -') ||
+                gl.startsWith('$pref:');
+          }).toList();
+        } else {
+          final gl = group.toLowerCase();
+          list = list.where((r) => (r['group_lower'] ?? '') == gl).toList();
+        }
       }
       if (normGenre.isNotEmpty && normGenre != 'all') {
         list = list
@@ -3500,8 +3513,20 @@ class FloxIptvDatabase {
     }
 
     if (group.isNotEmpty && group != 'All') {
-      whereParts.add('group_lower = ?');
-      args.add(group.toLowerCase());
+      if (group.startsWith('__PREFIX__:')) {
+        final pref = group.substring('__PREFIX__:'.length).trim().toLowerCase();
+        whereParts.add(
+          '(group_lower = ? OR group_lower LIKE ? OR group_lower LIKE ? OR group_lower LIKE ? OR group_lower LIKE ?)',
+        );
+        args.add(pref);
+        args.add('$pref|%');
+        args.add('$pref |%');
+        args.add('$pref -%');
+        args.add('$pref:%');
+      } else {
+        whereParts.add('group_lower = ?');
+        args.add(group.toLowerCase());
+      }
     }
 
     if (normGenre.isNotEmpty && normGenre != 'all') {

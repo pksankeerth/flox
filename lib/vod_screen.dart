@@ -110,6 +110,8 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
   int _loadSeq = 0;
 
   List<FloxGroupCount> _groups = const [];
+  List<_VodSidebarEntry> _sidebarEntries = const [];
+  final Set<String> _expandedPrefixes = <String>{};
   List<String> _genreOptions = const [];
   List<FloxVodItem> _items = const [];
   int _totalCount = 0;
@@ -128,7 +130,104 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
     canRequestFocus: false,
   );
 
-  int get _sidebarCount => 5 + _groups.length;
+  int get _sidebarCount => 5 + _sidebarEntries.length;
+
+  static ({String prefix, String subLabel, bool hasPipe}) _parseCategoryName(
+    String raw,
+  ) {
+    final clean = raw.trim();
+    final pipeIdx = clean.indexOf('|');
+    if (pipeIdx > 0 && pipeIdx < clean.length - 1) {
+      final pref = clean.substring(0, pipeIdx).trim();
+      final sub = clean.substring(pipeIdx + 1).trim();
+      if (pref.isNotEmpty && sub.isNotEmpty) {
+        return (prefix: pref, subLabel: sub, hasPipe: true);
+      }
+    }
+    return (prefix: clean, subLabel: clean, hasPipe: false);
+  }
+
+  static bool _isAdultCategory(String name) {
+    final upper = name.toUpperCase();
+    return upper.contains('(18+)') ||
+        upper.contains('18+') ||
+        upper.contains('ADULT') ||
+        upper.contains('XXX') ||
+        ParentalControlService.instance.isAdultIptvText(name);
+  }
+
+  void _rebuildSidebarEntries() {
+    final order = <String>[];
+    final grouped = <String, List<({FloxGroupCount group, String subLabel})>>{};
+    final displayPrefix = <String, String>{};
+
+    for (final g in _groups) {
+      final parsed = _parseCategoryName(g.name);
+      final key = parsed.prefix.toLowerCase();
+      if (!grouped.containsKey(key)) {
+        order.add(key);
+        grouped[key] = [];
+        displayPrefix[key] = parsed.prefix;
+      }
+      grouped[key]!.add((group: g, subLabel: parsed.subLabel));
+    }
+
+    final out = <_VodSidebarEntry>[];
+    for (final key in order) {
+      final children = grouped[key]!;
+      final prefLabel = displayPrefix[key]!;
+      final totalCnt = children.fold<int>(0, (sum, c) => sum + c.group.count);
+      final isAdult = children.any((c) => _isAdultCategory(c.group.name)) ||
+          _isAdultCategory(prefLabel);
+      final isGroup = children.length > 1 ||
+          children.first.group.name.contains('|');
+
+      if (!isGroup) {
+        final single = children.first.group;
+        out.add(
+          _VodSidebarEntry(
+            label: single.name,
+            groupQuery: single.name,
+            count: single.count,
+            isAdult: isAdult,
+            isPrefixGroup: false,
+            isChild: false,
+            prefixKey: key,
+          ),
+        );
+      } else {
+        final expanded = _expandedPrefixes.contains(key);
+        out.add(
+          _VodSidebarEntry(
+            label: prefLabel,
+            groupQuery: '__PREFIX__:$prefLabel',
+            count: totalCnt,
+            isAdult: isAdult,
+            isPrefixGroup: true,
+            isExpanded: expanded,
+            isChild: false,
+            prefixKey: key,
+          ),
+        );
+        if (expanded) {
+          for (final child in children) {
+            out.add(
+              _VodSidebarEntry(
+                label: child.subLabel,
+                groupQuery: child.group.name,
+                count: child.group.count,
+                isAdult: _isAdultCategory(child.group.name),
+                isPrefixGroup: false,
+                isChild: true,
+                prefixKey: key,
+              ),
+            );
+          }
+        }
+      }
+    }
+    _sidebarEntries = out;
+  }
 
   @override
   void initState() {
@@ -209,6 +308,7 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
       _groups = results[0] as List<FloxGroupCount>;
       _favoriteIds = results[1] as Set<String>;
       _genreOptions = results[2] as List<String>;
+      _rebuildSidebarEntries();
       final maxSide = math.max(0, _sidebarCount - 1);
       if (_selectedSidebarIndex > maxSide) _selectedSidebarIndex = 1;
       if (_focusedSidebarIndex > maxSide) _focusedSidebarIndex = _selectedSidebarIndex;
@@ -323,6 +423,8 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
       _zone = _BrowserZone.sidebar;
       _searchQuery = '';
       _searchCtrl.clear();
+      _expandedPrefixes.clear();
+      _sidebarEntries = const [];
       _appRailOpen = false;
     });
     if (_sidebarScroll.hasClients) {
@@ -358,26 +460,57 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
       return;
     }
     setState(() {
-      _selectedSidebarIndex = index;
-      _focusedSidebarIndex = index;
-      _focusedGridIndex = 0;
       if (index == 1) {
+        _selectedSidebarIndex = index;
+        _focusedSidebarIndex = index;
+        _focusedGridIndex = 0;
         _filterMode = 'all';
         _selectedGroup = 'All';
       } else if (index == 2) {
+        _selectedSidebarIndex = index;
+        _focusedSidebarIndex = index;
+        _focusedGridIndex = 0;
         _filterMode = 'recent';
         _selectedGroup = 'All';
       } else if (index == 3) {
+        _selectedSidebarIndex = index;
+        _focusedSidebarIndex = index;
+        _focusedGridIndex = 0;
         _filterMode = 'favorites';
         _selectedGroup = 'All';
       } else if (index == 4) {
+        _selectedSidebarIndex = index;
+        _focusedSidebarIndex = index;
+        _focusedGridIndex = 0;
         _filterMode = 'hidden';
         _selectedGroup = 'All';
       } else {
-        final groupIdx = index - 5;
-        if (groupIdx >= 0 && groupIdx < _groups.length) {
-          _selectedGroup = _groups[groupIdx].name;
-          _filterMode = 'all';
+        final entryIdx = index - 5;
+        if (entryIdx >= 0 && entryIdx < _sidebarEntries.length) {
+          final entry = _sidebarEntries[entryIdx];
+          if (entry.isPrefixGroup) {
+            if (_expandedPrefixes.contains(entry.prefixKey)) {
+              _expandedPrefixes.remove(entry.prefixKey);
+            } else {
+              _expandedPrefixes.add(entry.prefixKey);
+            }
+            _rebuildSidebarEntries();
+            final newPos = _sidebarEntries.indexWhere(
+              (e) => e.isPrefixGroup && e.prefixKey == entry.prefixKey,
+            );
+            final newSideIdx = newPos >= 0 ? (5 + newPos) : index;
+            _selectedSidebarIndex = newSideIdx;
+            _focusedSidebarIndex = newSideIdx;
+            _selectedGroup = entry.groupQuery;
+            _filterMode = 'all';
+            _focusedGridIndex = 0;
+          } else {
+            _selectedSidebarIndex = index;
+            _focusedSidebarIndex = index;
+            _selectedGroup = entry.groupQuery;
+            _filterMode = 'all';
+            _focusedGridIndex = 0;
+          }
         }
       }
     });
@@ -462,9 +595,10 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
   }
 
   Future<void> _showCategoryContextMenu(int sidebarIndex) async {
-    final groupIdx = sidebarIndex - 5;
-    if (groupIdx < 0 || groupIdx >= _groups.length) return;
-    final group = _groups[groupIdx];
+    final entryIdx = sidebarIndex - 5;
+    if (entryIdx < 0 || entryIdx >= _sidebarEntries.length) return;
+    final entry = _sidebarEntries[entryIdx];
+    final group = FloxGroupCount(name: entry.groupQuery, count: entry.count);
     await showFloxDialogWithFocusRestore<void>(
       context: context,
       returnFocusNode: _rootFocus,
@@ -1166,6 +1300,9 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
                   IconData icon;
                   String label;
                   String? countText;
+                  bool indent = false;
+                  bool isAdultLocked = false;
+                  IconData? trailingIcon;
                   if (idx == 0) {
                     icon = Icons.search;
                     label = 'Search';
@@ -1185,16 +1322,32 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
                     icon = Icons.visibility_off_outlined;
                     label = 'Hidden';
                   } else {
-                    final g = _groups[idx - 5];
-                    icon = Icons.folder_outlined;
-                    label = g.name;
-                    countText = '${g.count}';
+                    final entry = _sidebarEntries[idx - 5];
+                    icon = entry.isPrefixGroup
+                        ? (entry.isExpanded
+                            ? Icons.folder_open_rounded
+                            : Icons.folder_outlined)
+                        : (entry.isChild
+                            ? Icons.subdirectory_arrow_right_rounded
+                            : Icons.folder_outlined);
+                    label = entry.label;
+                    countText = '${entry.count}';
+                    indent = entry.isChild;
+                    isAdultLocked = entry.isAdult;
+                    trailingIcon = entry.isPrefixGroup
+                        ? (entry.isExpanded
+                            ? Icons.keyboard_arrow_down_rounded
+                            : Icons.keyboard_arrow_right_rounded)
+                        : null;
                   }
 
                   final row = _BrowserSidebarRow(
                     icon: icon,
                     label: label,
                     countText: countText,
+                    indent: indent,
+                    isAdultLocked: isAdultLocked,
+                    trailingIcon: trailingIcon,
                     selected: isSelected,
                     focused: isFocused,
                     onTap: () {
@@ -1681,10 +1834,35 @@ class _VodFilterChip extends StatelessWidget {
   }
 }
 
+class _VodSidebarEntry {
+  final String label;
+  final String groupQuery;
+  final int count;
+  final bool isAdult;
+  final bool isPrefixGroup;
+  final bool isExpanded;
+  final bool isChild;
+  final String prefixKey;
+
+  const _VodSidebarEntry({
+    required this.label,
+    required this.groupQuery,
+    required this.count,
+    this.isAdult = false,
+    this.isPrefixGroup = false,
+    this.isExpanded = false,
+    this.isChild = false,
+    this.prefixKey = '',
+  });
+}
+
 class _BrowserSidebarRow extends StatelessWidget {
   final IconData icon;
   final String label;
   final String? countText;
+  final bool indent;
+  final bool isAdultLocked;
+  final IconData? trailingIcon;
   final bool selected;
   final bool focused;
   final VoidCallback onTap;
@@ -1694,6 +1872,9 @@ class _BrowserSidebarRow extends StatelessWidget {
     required this.icon,
     required this.label,
     this.countText,
+    this.indent = false,
+    this.isAdultLocked = false,
+    this.trailingIcon,
     required this.selected,
     required this.focused,
     required this.onTap,
@@ -1704,7 +1885,7 @@ class _BrowserSidebarRow extends StatelessWidget {
   Widget build(BuildContext context) {
     const cyan = Color(0xFF00E5FF);
     return Padding(
-      padding: const EdgeInsets.only(bottom: 4),
+      padding: EdgeInsets.only(bottom: 4, left: indent ? 14 : 0),
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
@@ -1771,6 +1952,16 @@ class _BrowserSidebarRow extends StatelessWidget {
                     ),
                   ),
                 ],
+                if (isAdultLocked) ...[
+                  const Padding(
+                    padding: EdgeInsets.only(right: 4),
+                    child: Icon(
+                      Icons.lock_outline_rounded,
+                      size: 13,
+                      color: Color(0xFFFBBF24),
+                    ),
+                  ),
+                ],
                 if (countText != null)
                   Text(
                     countText!,
@@ -1780,6 +1971,14 @@ class _BrowserSidebarRow extends StatelessWidget {
                       fontWeight: FontWeight.w700,
                     ),
                   ),
+                if (trailingIcon != null) ...[
+                  const SizedBox(width: 4),
+                  Icon(
+                    trailingIcon,
+                    size: 16,
+                    color: focused || selected ? cyan : Colors.white54,
+                  ),
+                ],
               ],
             ),
           ),

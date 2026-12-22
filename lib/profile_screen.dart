@@ -537,13 +537,7 @@ class _FloxAnimatedAvatarState extends State<_FloxAnimatedAvatar>
         gaplessPlayback: true,
         filterQuality: FilterQuality.medium,
         frameBuilder: (_, child, frame, wasSyncLoaded) {
-          if (wasSyncLoaded || frame != null) {
-            return AnimatedOpacity(
-              opacity: 1.0,
-              duration: const Duration(milliseconds: 160),
-              child: child,
-            );
-          }
+          if (wasSyncLoaded || frame != null) return child;
           return _buildPresetFallback(preset, c1, c2);
         },
         errorBuilder: (_, __, ___) => _buildPresetFallback(preset, c1, c2),

@@ -2748,7 +2748,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
         builder: (context) => FloxPlayerScreen(
           title: '$title$epSuffix',
           subtitle:
-              '${resolved!.addonName} • ${resolved.qualityBadges.join(' • ')}',
+              '${resolved.addonName} • ${resolved.qualityBadges.join(' • ')}',
           streamUrl: resolved.url,
           fallbackStreamUrl: resolved.fallbackUrl,
           fallbackHttpHeaders: resolved.httpHeaders,
@@ -5342,11 +5342,14 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                                               _bgTrailerMuted =
                                                   !_bgTrailerMuted;
                                             });
-                                            unawaited(
-                                              _bgTrailerCtrl?.setVolume(
-                                                _bgTrailerMuted ? 0.0 : 0.9,
-                                              ),
-                                            );
+                                            final bgCtrl = _bgTrailerCtrl;
+                                            if (bgCtrl != null) {
+                                              unawaited(
+                                                bgCtrl.setVolume(
+                                                  _bgTrailerMuted ? 0.0 : 0.9,
+                                                ),
+                                              );
+                                            }
                                           },
                                         ),
                                       _ExpandingActionPill(
