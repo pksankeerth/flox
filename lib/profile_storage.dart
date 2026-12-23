@@ -414,6 +414,32 @@ class FloxProfileStorage {
     await saveProfiles(updated);
   }
 
+  static bool verifyProfilePin(FloxProfile profile, String enteredPin) {
+    final clean = enteredPin.trim();
+    if (clean.isEmpty) return false;
+    final raw = (profile.pin ?? '').trim();
+    if (raw.isNotEmpty && clean == raw) return true;
+    final hash = (profile.pinHash ?? '').trim();
+    final salt = (profile.pinSalt ?? '').trim();
+    if (hash.isNotEmpty && salt.isNotEmpty) {
+      return computeSaltedPinHash(clean, salt) == hash;
+    }
+    return false;
+  }
+
+  static Future<void> setProfileMaxRating(
+    String profileId,
+    String maxRating,
+  ) async {
+    final list =
+        cachedProfiles.isNotEmpty ? cachedProfiles : await loadProfiles();
+    final normalized = maxRating.trim().toUpperCase();
+    final updated = list
+        .map((p) => p.id == profileId ? p.copyWith(maxRating: normalized) : p)
+        .toList();
+    await saveProfiles(updated);
+  }
+
   static Future<void> loadForProfile(String profileId) async {
     final normalizedId = profileId.toLowerCase().replaceAll(' ', '_');
     final prefs = await SharedPreferences.getInstance();

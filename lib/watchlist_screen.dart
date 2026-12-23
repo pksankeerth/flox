@@ -12,6 +12,7 @@ import 'tv_focus.dart';
 import 'widgets/flox_filter_box_dialog.dart';
 import 'widgets/flox_poster_action_menu.dart';
 import 'widgets/flox_poster_artwork.dart';
+import 'widgets/flox_quick_filter_chips.dart';
 
 class FloxWatchlistScreen extends StatefulWidget {
   final VoidCallback? onBackToHome;
@@ -60,6 +61,10 @@ class _FloxWatchlistScreenState extends State<FloxWatchlistScreen> {
   final FocusNode _genreFilterNode =
       FocusNode(debugLabel: 'watchlist_filter_genre');
   final FocusNode _sortToggleNode = FocusNode(debugLabel: 'watchlist_sort');
+  final FocusNode _ratingsFilterNode =
+      FocusNode(debugLabel: 'watchlist_ratings');
+  final FocusNode _fontSizeFilterNode =
+      FocusNode(debugLabel: 'watchlist_font_size');
   final FocusNode _backToHomeNode =
       FocusNode(debugLabel: 'watchlist_back_to_home');
   final FocusNode _undoButtonNode = FocusNode(debugLabel: 'watchlist_undo');
@@ -103,6 +108,8 @@ class _FloxWatchlistScreenState extends State<FloxWatchlistScreen> {
     _showsFilterNode.dispose();
     _genreFilterNode.dispose();
     _sortToggleNode.dispose();
+    _ratingsFilterNode.dispose();
+    _fontSizeFilterNode.dispose();
     _backToHomeNode.dispose();
     _undoButtonNode.dispose();
     for (final node in _cardNodes.values) {
@@ -720,7 +727,29 @@ class _FloxWatchlistScreenState extends State<FloxWatchlistScreen> {
                 onMoveUp: focusBackButton,
                 onMoveDown: moveDown,
                 onMoveLeft: () => _focusNode(_genreFilterNode),
-                onMoveRight: () {},
+                onMoveRight: () => _focusNode(_ratingsFilterNode),
+              ),
+              const SizedBox(width: 10),
+              FloxRatingsFilterChip(
+                focusNode: _ratingsFilterNode,
+                height: 36,
+                borderRadius: BorderRadius.circular(14),
+                onMoveUp: focusBackButton,
+                onMoveDown: moveDown,
+                onMoveLeft: () => _focusNode(_sortToggleNode),
+                onMoveRight: () => _focusNode(_fontSizeFilterNode),
+                onChanged: () {
+                  if (mounted) setState(() {});
+                },
+              ),
+              const SizedBox(width: 10),
+              FloxFontSizeFilterChip(
+                focusNode: _fontSizeFilterNode,
+                height: 36,
+                borderRadius: BorderRadius.circular(14),
+                onMoveUp: focusBackButton,
+                onMoveDown: moveDown,
+                onMoveLeft: () => _focusNode(_ratingsFilterNode),
               ),
             ],
           ),

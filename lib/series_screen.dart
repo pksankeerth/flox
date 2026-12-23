@@ -9,6 +9,7 @@ import 'profile_storage.dart';
 import 'services/parental_control_service.dart';
 import 'tv_focus.dart';
 import 'widgets/flox_poster_artwork.dart';
+import 'widgets/flox_quick_filter_chips.dart';
 
 class SeriesCatalogEntry {
   final String id;
@@ -597,6 +598,17 @@ class _FloxSeriesScreenState extends State<FloxSeriesScreen> {
                           ),
                         ),
                       ),
+                      const Spacer(),
+                      FloxRatingsFilterChip(
+                        height: 36,
+                        onChanged: () {
+                          if (mounted) {
+                            _loadSeriesForFilter(selectedFilter);
+                          }
+                        },
+                      ),
+                      const SizedBox(width: 8),
+                      const FloxFontSizeFilterChip(height: 36),
                     ],
                   ),
                   const SizedBox(height: 16),

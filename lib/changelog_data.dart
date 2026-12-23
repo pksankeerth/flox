@@ -13,6 +13,15 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.7.8',
+      title: '2-Level IPTV Category Sidebar, Global Font Filter & Consistent Rating Dropdown',
+      changes: [
+        'Preserved exact provider category order from get_vod_categories and get_series_categories in IPTV Movies & Series and synced 2-level collapsible PREFIX | SUBCATEGORY sidebar with live parental-control updates',
+        'Exposed the global Font Size selector (8–12) as a compact, D-pad focusable quick filter chip across Home, OTT Hub, Movies, Series, IPTV, Watchlist, and Search with live text scaling',
+        'Replaced hardcoded Rated <= PG-13 pills with a standardized, PIN-aware Ratings & Maturity filter dropdown across OTT Hub, Home, Movies, Series, IPTV, Watchlist, and Search',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.7.7',
       title: 'Discover Source Consistency, Global Pill & D-Pad/Ratings Fix',
       changes: [

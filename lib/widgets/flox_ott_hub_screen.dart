@@ -8,6 +8,7 @@ import '../services/flox_nav_shell.dart';
 import '../services/parental_control_service.dart';
 import '../tv_focus.dart';
 import 'flox_filter_box_dialog.dart';
+import 'flox_quick_filter_chips.dart';
 
 /// Dedicated OTT Hub screen sitting directly below Home in the navigation rail.
 /// Houses Indian OTT, Rest of the World OTT, Sports Streaming, and Genre browse
@@ -38,6 +39,10 @@ class _FloxOttHubScreenState extends State<FloxOttHubScreen> {
   final ScrollController _scrollController = ScrollController();
 
   final FocusNode _backButtonNode = FocusNode(debugLabel: 'ott_hub_back_btn');
+  final FocusNode _ratingsButtonNode =
+      FocusNode(debugLabel: 'ott_hub_ratings_btn');
+  final FocusNode _fontSizeButtonNode =
+      FocusNode(debugLabel: 'ott_hub_font_btn');
   final FocusNode _filterButtonNode =
       FocusNode(debugLabel: 'ott_hub_filter_btn');
   final List<FocusNode> _sectionChipNodes = List<FocusNode>.generate(
@@ -84,6 +89,8 @@ class _FloxOttHubScreenState extends State<FloxOttHubScreen> {
     FloxProfileStorage.activeProfileNotifier.removeListener(_onParentalChanged);
     _scrollController.dispose();
     _backButtonNode.dispose();
+    _ratingsButtonNode.dispose();
+    _fontSizeButtonNode.dispose();
     _filterButtonNode.dispose();
     for (final node in _sectionChipNodes) {
       node.dispose();
@@ -406,7 +413,6 @@ class _FloxOttHubScreenState extends State<FloxOttHubScreen> {
     final indianList = _indianServices;
     final worldList = _worldServices;
     final genresList = _visibleGenres;
-    final maxRating = ParentalControlService.instance.effectiveMaxRating;
 
     return FocusScope(
       autofocus: true,
@@ -437,7 +443,7 @@ class _FloxOttHubScreenState extends State<FloxOttHubScreen> {
                           return KeyEventResult.handled;
                         }
                         if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
-                          _tryFocus(_filterButtonNode);
+                          _tryFocus(_ratingsButtonNode);
                           return KeyEventResult.handled;
                         }
                         if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
@@ -477,29 +483,25 @@ class _FloxOttHubScreenState extends State<FloxOttHubScreen> {
                         ],
                       ),
                     ),
-                    if (maxRating.isNotEmpty)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 5,
-                        ),
-                        margin: const EdgeInsets.only(right: 10),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF162032),
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(
-                            color: _accent.withValues(alpha: 0.45),
-                          ),
-                        ),
-                        child: Text(
-                          'Rated <= $maxRating',
-                          style: const TextStyle(
-                            color: _accent,
-                            fontSize: FloxTypography.badge,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                      ),
+                    FloxRatingsFilterChip(
+                      focusNode: _ratingsButtonNode,
+                      height: 34,
+                      borderRadius: BorderRadius.circular(12),
+                      onMoveLeft: () => _tryFocus(_backButtonNode),
+                      onMoveRight: () => _tryFocus(_fontSizeButtonNode),
+                      onMoveDown: () => _tryFocus(_activeSectionChipNode),
+                      onChanged: _onParentalChanged,
+                    ),
+                    const SizedBox(width: 8),
+                    FloxFontSizeFilterChip(
+                      focusNode: _fontSizeButtonNode,
+                      height: 34,
+                      borderRadius: BorderRadius.circular(12),
+                      onMoveLeft: () => _tryFocus(_ratingsButtonNode),
+                      onMoveRight: () => _tryFocus(_filterButtonNode),
+                      onMoveDown: () => _tryFocus(_activeSectionChipNode),
+                    ),
+                    const SizedBox(width: 8),
                     FloxTvFocusable(
                       focusNode: _filterButtonNode,
                       borderRadius: BorderRadius.circular(12),
@@ -510,7 +512,7 @@ class _FloxOttHubScreenState extends State<FloxOttHubScreen> {
                           return KeyEventResult.ignored;
                         }
                         if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
-                          _tryFocus(_backButtonNode);
+                          _tryFocus(_fontSizeButtonNode);
                           return KeyEventResult.handled;
                         }
                         if (event.logicalKey == LogicalKeyboardKey.arrowDown) {

@@ -35,6 +35,7 @@ import 'tv_focus.dart';
 import 'watchlist_screen.dart';
 import 'widgets/flox_filter_box_dialog.dart';
 import 'widgets/flox_ott_hub_screen.dart';
+import 'widgets/flox_quick_filter_chips.dart';
 import 'widgets/flox_poster_action_menu.dart';
 import 'widgets/flox_poster_artwork.dart';
 
@@ -207,6 +208,10 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
       FocusNode(debugLabel: 'home_reorder_pill');
   final FocusNode _homeCategoryPillNode =
       FocusNode(debugLabel: 'home_category_pill');
+  final FocusNode _homeRatingsPillNode =
+      FocusNode(debugLabel: 'home_ratings_pill');
+  final FocusNode _homeFontSizePillNode =
+      FocusNode(debugLabel: 'home_font_size_pill');
   final FocusNode _homeChangelogPillNode =
       FocusNode(debugLabel: 'home_changelog_pill');
   final FocusNode _updateBannerPrimaryNode =
@@ -354,6 +359,8 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
     _homeSettingsPillNode.dispose();
     _homeReorderPillNode.dispose();
     _homeCategoryPillNode.dispose();
+    _homeRatingsPillNode.dispose();
+    _homeFontSizePillNode.dispose();
     _homeChangelogPillNode.dispose();
     _updateBannerPrimaryNode.dispose();
     _heroPlayNode.dispose();
@@ -1904,6 +1911,37 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
                                   onTap: _openHomeCategoryDialog,
                                   onMoveLeft: () =>
                                       _focusTopBarNode(_homeReorderPillNode),
+                                  onMoveRight: () =>
+                                      _focusTopBarNode(_homeRatingsPillNode),
+                                  onMoveDown: _moveDownFromTopNav,
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              FocusTraversalOrder(
+                                order: const NumericFocusOrder(4),
+                                child: FloxRatingsFilterChip(
+                                  focusNode: _homeRatingsPillNode,
+                                  height: 36,
+                                  onMoveLeft: () =>
+                                      _focusTopBarNode(_homeCategoryPillNode),
+                                  onMoveRight: () =>
+                                      _focusTopBarNode(_homeFontSizePillNode),
+                                  onMoveDown: _moveDownFromTopNav,
+                                  onChanged: () {
+                                    if (mounted) {
+                                      setState(_applyFilteredCatalogsToState);
+                                    }
+                                  },
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              FocusTraversalOrder(
+                                order: const NumericFocusOrder(5),
+                                child: FloxFontSizeFilterChip(
+                                  focusNode: _homeFontSizePillNode,
+                                  height: 36,
+                                  onMoveLeft: () =>
+                                      _focusTopBarNode(_homeRatingsPillNode),
                                   onMoveRight: kIsWeb
                                       ? () => _focusTopBarNode(
                                           _homeChangelogPillNode)
@@ -1914,7 +1952,7 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
                               if (kIsWeb) ...[
                                 const SizedBox(width: 12),
                                 FocusTraversalOrder(
-                                  order: const NumericFocusOrder(4),
+                                  order: const NumericFocusOrder(6),
                                   child: ValueListenableBuilder<
                                       FloxAppVersionInfo>(
                                     valueListenable: FloxVersionService
@@ -1931,7 +1969,7 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
                                             event.logicalKey ==
                                                 LogicalKeyboardKey.arrowLeft) {
                                           _focusTopBarNode(
-                                              _homeCategoryPillNode);
+                                              _homeFontSizePillNode);
                                           return KeyEventResult.handled;
                                         }
                                         if (event is KeyDownEvent &&

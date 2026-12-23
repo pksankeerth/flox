@@ -17,6 +17,7 @@ import 'widgets/flox_catchup_screen.dart';
 import 'widgets/flox_channel_action_row.dart';
 import 'widgets/flox_filter_box_dialog.dart';
 import 'widgets/flox_iptv_app_rail.dart';
+import 'widgets/flox_quick_filter_chips.dart';
 import 'widgets/flox_search_bar.dart';
 import 'widgets/live_clock_widget.dart';
 
@@ -1228,6 +1229,14 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
                     unawaited(_reloadGroupsAndChannels(resetScroll: true));
                   },
                 ),
+                const SizedBox(width: 8),
+                FloxRatingsFilterChip(
+                  height: 32,
+                  onChanged: () =>
+                      unawaited(_reloadGroupsAndChannels(resetScroll: true)),
+                ),
+                const SizedBox(width: 8),
+                const FloxFontSizeFilterChip(height: 32),
               ],
             ),
           ),

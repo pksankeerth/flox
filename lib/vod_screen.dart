@@ -9,10 +9,12 @@ import 'player_screen.dart';
 import 'services/flox_nav_shell.dart';
 import 'services/parental_control_service.dart';
 import 'settings_screen.dart';
+import 'settings_theme_store.dart';
 import 'tv_focus.dart';
 import 'widgets/flox_catchup_screen.dart';
 import 'widgets/flox_iptv_app_rail.dart';
 import 'widgets/flox_poster_artwork.dart';
+import 'widgets/flox_quick_filter_chips.dart';
 
 enum _BrowserZone { filters, sidebar, grid }
 
@@ -42,7 +44,7 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
   static const int _gridColumns = 5;
   static const double _sidebarRowHeight = 42.0;
   static const double _categoriesHeaderHeight = 26.0;
-  static const int _filterChipCount = 7; // Sort, Genre, Year, Rating, Language, Reset, Search
+  static const int _filterChipCount = 9; // Sort, Genre, Year, Rating, Language, Reset, Search, Ratings, Text
 
   static const List<({String id, String label})> _sortOptions = [
     (id: 'recent', label: 'Recently added'),
@@ -238,12 +240,16 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
     _searchFocusNode.addListener(_onSearchFocusChanged);
     _gridScroll.addListener(_onGridScroll);
     FloxIptvDatabase.instance.revision.addListener(_onDbChanged);
+    ParentalControlService.instance.isAdultUnlockedNotifier
+        .addListener(_onParentalChanged);
     _loadInitial();
     _requestRootFocus();
   }
 
   @override
   void dispose() {
+    ParentalControlService.instance.isAdultUnlockedNotifier
+        .removeListener(_onParentalChanged);
     FloxIptvDatabase.instance.revision.removeListener(_onDbChanged);
     _rootFocus.removeListener(_onRootFocusChanged);
     _searchFocusNode.removeListener(_onSearchFocusChanged);
@@ -277,6 +283,11 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
   void _onDbChanged() {
     if (!mounted) return;
     _reloadItems(resetOffset: true);
+  }
+
+  void _onParentalChanged() {
+    if (!mounted) return;
+    _loadInitial();
   }
 
   void _onGridScroll() {
@@ -862,6 +873,22 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
         break;
       case 6: // Search
         _enterSearchEditing();
+        break;
+      case 7: // Ratings (PIN-based)
+        await FloxRatingsFilterChip.openPicker(
+          context,
+          returnFocusNode: _rootFocus,
+          onChanged: () {
+            if (mounted) _loadInitial();
+          },
+        );
+        break;
+      case 8: // Font Size
+        await FloxFontSizeFilterChip.openPicker(
+          context,
+          returnFocusNode: _rootFocus,
+        );
+        if (mounted) setState(() {});
         break;
     }
     if (mounted && !_isEditingSearch) {
@@ -1465,6 +1492,18 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
         label: _searchQuery.isNotEmpty ? 'Search: $_searchQuery' : 'Search',
         active: _searchQuery.isNotEmpty || _showSearchBar,
         icon: Icons.search,
+      ),
+      (
+        label: FloxRatingsFilterChip.currentLabel(),
+        active: ParentalControlService.instance.isAdultUnlocked,
+        icon: ParentalControlService.instance.isAdultUnlocked
+            ? Icons.lock_open_rounded
+            : Icons.lock_outline_rounded,
+      ),
+      (
+        label: 'Text: ${FloxExtendedSettingsStore.appFontSize}',
+        active: FloxExtendedSettingsStore.appFontSize != 10,
+        icon: Icons.format_size_rounded,
       ),
     ];
 

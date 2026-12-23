@@ -140,15 +140,15 @@ class _FloxAppState extends State<FloxApp> {
 
   @override
   Widget build(BuildContext context) {
-    final fontSizeRatio =
-        FloxExtendedSettingsStore.appFontSize.clamp(8, 12) / 10.0;
-    final effectiveScale =
-        _baseTextScale * fontSizeRatio * (kIsWeb ? _webZoom : 1.0);
-    final effectiveIconSize = _baseIconSize * (kIsWeb ? _webZoom : 1.0);
-
     return ValueListenableBuilder<int>(
       valueListenable: FloxExtendedSettingsStore.revision,
-      builder: (context, _, __) => Listener(
+      builder: (context, _, __) {
+        final fontSizeRatio =
+            FloxExtendedSettingsStore.appFontSize.clamp(8, 12) / 10.0;
+        final effectiveScale =
+            _baseTextScale * fontSizeRatio * (kIsWeb ? _webZoom : 1.0);
+        final effectiveIconSize = _baseIconSize * (kIsWeb ? _webZoom : 1.0);
+        return Listener(
         onPointerSignal: (event) {
           if (!kIsWeb || event is! PointerScrollEvent) return;
           if (HardwareKeyboard.instance.isControlPressed) {
@@ -243,10 +243,11 @@ class _FloxAppState extends State<FloxApp> {
                 ),
               );
             },
-            home: const FloxSplashScreen(),
+          home: const FloxSplashScreen(),
           ),
         ),
-      ),
+      );
+      },
     );
   }
 }

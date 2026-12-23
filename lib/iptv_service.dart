@@ -419,6 +419,11 @@ List<Map<String, Object?>> _parseXtreamLiveSqlRowsIsolate(Map<String, Object> ar
   final liveExt = (args['liveExt'] ?? 'ts').toString();
   final customHeader = (args['customHeader'] ?? '').toString();
   final startOrder = (args['startOrder'] as int?) ?? 0;
+  final catOrder = <String, int>{};
+  var cIdx = 0;
+  for (final k in catMap.keys) {
+    catOrder[k] = cIdx++;
+  }
 
   final rows = <Map<String, Object?>>[];
   for (int i = 0; i < list.length; i++) {
@@ -562,6 +567,11 @@ List<Map<String, Object?>> _parseXtreamVodSqlRowsIsolate(Map<String, Object> arg
   final password = (args['password'] ?? '').toString();
   final customHeader = (args['customHeader'] ?? '').toString();
   final startOrder = (args['startOrder'] as int?) ?? 0;
+  final catOrder = <String, int>{};
+  var cIdx = 0;
+  for (final k in catMap.keys) {
+    catOrder[k] = cIdx++;
+  }
 
   final rows = <Map<String, Object?>>[];
   for (int i = 0; i < list.length; i++) {
@@ -617,6 +627,7 @@ List<Map<String, Object?>> _parseXtreamVodSqlRowsIsolate(Map<String, Object> arg
       'media_class': mediaClass,
       'is_hidden': 0,
       'sort_index': startOrder + i,
+      'cat_order': catOrder[cid] ?? 999999,
     });
   }
   return rows;
@@ -632,6 +643,11 @@ List<Map<String, Object?>> _parseXtreamSeriesSqlRowsIsolate(Map<String, Object> 
   final password = (args['password'] ?? '').toString();
   final customHeader = (args['customHeader'] ?? '').toString();
   final startOrder = (args['startOrder'] as int?) ?? 0;
+  final catOrder = <String, int>{};
+  var cIdx = 0;
+  for (final k in catMap.keys) {
+    catOrder[k] = cIdx++;
+  }
 
   final rows = <Map<String, Object?>>[];
   for (int i = 0; i < list.length; i++) {
@@ -689,6 +705,7 @@ List<Map<String, Object?>> _parseXtreamSeriesSqlRowsIsolate(Map<String, Object> 
       'media_class': mediaClass,
       'is_hidden': 0,
       'sort_index': startOrder + i,
+      'cat_order': catOrder[cid] ?? 999999,
     });
   }
   return rows;
@@ -852,7 +869,7 @@ class FloxIptvDatabase {
   static final FloxIptvDatabase instance = FloxIptvDatabase._();
 
   static const String _dbName = 'flox_iptv.db';
-  static const int _dbVersion = 4;
+  static const int _dbVersion = 5;
   static const int _batchChunkSize = 2000;
   static const int _vodHarvestChunkSize = 400;
   static const String _vodHarvestCacheKey = 'flox_vod_harvest_cache_v1';
@@ -1189,7 +1206,8 @@ class FloxIptvDatabase {
             tmdb_id TEXT NOT NULL DEFAULT '',
             media_class TEXT NOT NULL DEFAULT 'Movies',
             is_hidden INTEGER NOT NULL DEFAULT 0,
-            sort_index INTEGER NOT NULL DEFAULT 0
+            sort_index INTEGER NOT NULL DEFAULT 0,
+            cat_order INTEGER NOT NULL DEFAULT 999999
           )
         ''');
         await db.execute(
@@ -1223,7 +1241,8 @@ class FloxIptvDatabase {
             tmdb_id TEXT NOT NULL DEFAULT '',
             media_class TEXT NOT NULL DEFAULT 'Series',
             is_hidden INTEGER NOT NULL DEFAULT 0,
-            sort_index INTEGER NOT NULL DEFAULT 0
+            sort_index INTEGER NOT NULL DEFAULT 0,
+            cat_order INTEGER NOT NULL DEFAULT 999999
           )
         ''');
         await db.execute(
@@ -1303,6 +1322,9 @@ class FloxIptvDatabase {
         if (oldVersion < 4) {
           await _upgradeToV4(db);
         }
+        if (oldVersion < 5) {
+          await _upgradeToV5(db);
+        }
       },
     );
   }
@@ -1325,6 +1347,18 @@ class FloxIptvDatabase {
     const alters = <String>[
       'ALTER TABLE live_channels ADD COLUMN tv_archive INTEGER NOT NULL DEFAULT 0',
       'ALTER TABLE live_channels ADD COLUMN tv_archive_duration INTEGER NOT NULL DEFAULT 0',
+    ];
+    for (final sql in alters) {
+      try {
+        await db.execute(sql);
+      } catch (_) {}
+    }
+  }
+
+  Future<void> _upgradeToV5(DatabaseExecutor db) async {
+    const alters = <String>[
+      'ALTER TABLE vod_movies ADD COLUMN cat_order INTEGER NOT NULL DEFAULT 999999',
+      'ALTER TABLE vod_series ADD COLUMN cat_order INTEGER NOT NULL DEFAULT 999999',
     ];
     for (final sql in alters) {
       try {
@@ -3214,16 +3248,30 @@ class FloxIptvDatabase {
       final src = kind == 'series' ? _memSeries : _memMovies;
       final map = <String, int>{};
       final disp = <String, String>{};
+      final catOrd = <String, int>{};
+      final firstOrd = <String, int>{};
       for (final r in src) {
         if (((r['is_hidden'] as num?)?.toInt() ?? 0) == 1) continue;
         final g = (r['group_name'] ?? 'VOD').toString();
         final gl = g.toLowerCase();
         disp[gl] = g;
         map[gl] = (map[gl] ?? 0) + 1;
+        final co = (r['cat_order'] as num?)?.toInt() ?? 999999;
+        if (!catOrd.containsKey(gl) || co < catOrd[gl]!) catOrd[gl] = co;
+        final so = (r['sort_index'] as num?)?.toInt() ?? 999999;
+        if (!firstOrd.containsKey(gl) || so < firstOrd[gl]!) firstOrd[gl] = so;
       }
+      final keys = map.keys.toList()
+        ..sort((a, b) {
+          final cCmp = (catOrd[a] ?? 999999).compareTo(catOrd[b] ?? 999999);
+          if (cCmp != 0) return cCmp;
+          final sCmp = (firstOrd[a] ?? 999999).compareTo(firstOrd[b] ?? 999999);
+          if (sCmp != 0) return sCmp;
+          return (map[b] ?? 0).compareTo(map[a] ?? 0);
+        });
       final groups = [
-        for (final e in map.entries)
-          FloxGroupCount(name: disp[e.key]!, count: e.value),
+        for (final k in keys)
+          FloxGroupCount(name: disp[k]!, count: map[k]!),
       ];
       if (!ParentalControlService.instance.isAdultUnlocked) {
         return groups
@@ -3234,11 +3282,11 @@ class FloxIptvDatabase {
     }
 
     final rows = await db.rawQuery('''
-      SELECT group_name, COUNT(*) AS cnt, MIN(sort_index) AS first_order
+      SELECT group_name, COUNT(*) AS cnt, MIN(cat_order) AS cat_ord, MIN(sort_index) AS first_order
       FROM $table
       WHERE is_hidden = 0
       GROUP BY group_lower
-      ORDER BY first_order ASC, cnt DESC
+      ORDER BY cat_ord ASC, first_order ASC, cnt DESC
     ''');
     final groups = rows
         .map((r) => FloxGroupCount(

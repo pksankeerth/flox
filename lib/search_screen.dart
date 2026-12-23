@@ -20,6 +20,7 @@ import 'settings_screen.dart';
 import 'tv_focus.dart';
 import 'vod_screen.dart';
 import 'widgets/flox_poster_action_menu.dart';
+import 'widgets/flox_quick_filter_chips.dart';
 import 'widgets/flox_search_bar.dart';
 
 enum FloxSearchBucket {
@@ -1525,34 +1526,53 @@ class _FloxSearchScreenState extends State<FloxSearchScreen>
                         policy: OrderedTraversalPolicy(),
                         child: SizedBox(
                           height: 40,
-                          child: ListView.separated(
-                            scrollDirection: Axis.horizontal,
-                            itemCount: _sourceTabs.length,
-                            separatorBuilder: (_, _) =>
-                                const SizedBox(width: 8),
-                            itemBuilder: (context, idx) {
-                              final tab = _sourceTabs[idx];
-                              final count = _countForBucket(tab.bucket);
-                              final label = _query.trim().isEmpty
-                                  ? tab.label
-                                  : '${tab.label} ($count)';
-                              return _SearchPillButton(
-                                focusNode:
-                                    idx == 0 ? _resultsAnchorFocus : null,
-                                label: label,
-                                selected: _selectedBucket == tab.bucket,
-                                onArrowLeft: idx == 0
-                                    ? () {
-                                        if (_keyboardAnchorFocus
-                                            .canRequestFocus) {
-                                          _keyboardAnchorFocus.requestFocus();
-                                        }
-                                      }
-                                    : null,
-                                onTap: () => setState(
-                                    () => _selectedBucket = tab.bucket),
-                              );
-                            },
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: ListView.separated(
+                                  scrollDirection: Axis.horizontal,
+                                  itemCount: _sourceTabs.length,
+                                  separatorBuilder: (_, _) =>
+                                      const SizedBox(width: 8),
+                                  itemBuilder: (context, idx) {
+                                    final tab = _sourceTabs[idx];
+                                    final count = _countForBucket(tab.bucket);
+                                    final label = _query.trim().isEmpty
+                                        ? tab.label
+                                        : '${tab.label} ($count)';
+                                    return _SearchPillButton(
+                                      focusNode: idx == 0
+                                          ? _resultsAnchorFocus
+                                          : null,
+                                      label: label,
+                                      selected: _selectedBucket == tab.bucket,
+                                      onArrowLeft: idx == 0
+                                          ? () {
+                                              if (_keyboardAnchorFocus
+                                                  .canRequestFocus) {
+                                                _keyboardAnchorFocus
+                                                    .requestFocus();
+                                              }
+                                            }
+                                          : null,
+                                      onTap: () => setState(
+                                          () => _selectedBucket = tab.bucket),
+                                    );
+                                  },
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              FloxRatingsFilterChip(
+                                height: 36,
+                                onChanged: () {
+                                  if (mounted && _query.trim().isNotEmpty) {
+                                    _triggerFederatedSearch(_query);
+                                  }
+                                },
+                              ),
+                              const SizedBox(width: 8),
+                              const FloxFontSizeFilterChip(height: 36),
+                            ],
                           ),
                         ),
                       ),
