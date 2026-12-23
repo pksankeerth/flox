@@ -1750,6 +1750,7 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
                                         'discover_${_discoverInitialGenreId ?? 'default'}',
                                       ),
                                       initialGenreId: _discoverInitialGenreId,
+                                      onBackToHome: () => _selectMenuIndex(1),
                                     )
                                   : selectedMenuIndex == 4
                                       ? FloxIptvScreen(

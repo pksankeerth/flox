@@ -3067,128 +3067,6 @@ class _FloxEditProfileScreenState extends State<FloxEditProfileScreen> {
         ],
       ),
       const SizedBox(height: 14),
-      _sectionHeading('Custom Avatar URL (Optional)'),
-      const SizedBox(height: 6),
-      Row(
-        children: [
-          Expanded(
-            child: FloxTvDialogTextField(
-              controller: _customUrlCtrl,
-              focusNode: _customUrlFocus,
-              nextFocusNode: _nameFocus,
-              keyboardType: TextInputType.url,
-              textInputAction: TextInputAction.done,
-              hintText: 'https://example.com/avatar.png',
-              prefixIcon: Icons.link_rounded,
-              onSubmittedExtra: _applyCustomAvatarUrl,
-            ),
-          ),
-          const SizedBox(width: 8),
-          FloxTvFocusable(
-            borderRadius: BorderRadius.circular(10),
-            onTap: _applyCustomAvatarUrl,
-            builder: (_, focused) => Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
-              decoration: BoxDecoration(
-                color: focused
-                    ? const Color(0xFF38BDF8)
-                    : const Color(0xFF162032),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(
-                  color: const Color(0xFF38BDF8).withValues(alpha: 0.7),
-                ),
-              ),
-              child: Text(
-                'Apply',
-                style: TextStyle(
-                  color: focused ? const Color(0xFF090B10) : Colors.white,
-                  fontSize: FloxTypography.subtitleSize,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-            ),
-          ),
-          if (_draft.customAvatarPath.trim().isNotEmpty ||
-              _customUrlCtrl.text.trim().isNotEmpty) ...[
-            const SizedBox(width: 6),
-            FloxTvFocusable(
-              borderRadius: BorderRadius.circular(10),
-              onTap: () {
-                _customUrlCtrl.clear();
-                _applyCustomAvatarUrl('');
-              },
-              builder: (_, focused) => Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 13),
-                decoration: BoxDecoration(
-                  color: focused
-                      ? const Color(0xFF7F1D1D)
-                      : const Color(0xFF141824),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(
-                    color: focused
-                        ? const Color(0xFFFCA5A5)
-                        : Colors.white24,
-                  ),
-                ),
-                child: const Text(
-                  'Clear',
-                  style: TextStyle(
-                    color: Colors.white70,
-                    fontSize: FloxTypography.subtitleSize,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ],
-      ),
-      if (_customUrlStatus != null) ...[
-        const SizedBox(height: 5),
-        Text(
-          _customUrlStatus!,
-          style: TextStyle(
-            color: _customUrlError
-                ? const Color(0xFFF87171)
-                : const Color(0xFF34D399),
-            fontSize: FloxTypography.badgeSize,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-      ],
-      if (!kIsWeb) ...[
-        const SizedBox(height: 10),
-        FloxTvFocusable(
-          borderRadius: BorderRadius.circular(10),
-          onTap: _pickCustomAvatarFile,
-          builder: (c, f) => Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            decoration: BoxDecoration(
-              color: f ? const Color(0xFF162032) : const Color(0xFF111520),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(
-                color: f ? const Color(0xFF38BDF8) : Colors.white24,
-              ),
-            ),
-            child: const Row(
-              children: [
-                Icon(Icons.image_search_rounded, size: 17, color: Colors.white),
-                SizedBox(width: 8),
-                Text(
-                  'Choose local image or GIF (this device only)',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: FloxTypography.subtitleSize,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ],
-      const SizedBox(height: 14),
       _sectionHeading('Color & Gradient'),
       const SizedBox(height: 8),
       Wrap(
@@ -3315,6 +3193,128 @@ class _FloxEditProfileScreenState extends State<FloxEditProfileScreen> {
           },
         ),
         const SizedBox(height: 6),
+      ],
+      const SizedBox(height: 14),
+      _sectionHeading('Custom Avatar URL (Optional)'),
+      const SizedBox(height: 6),
+      Row(
+        children: [
+          Expanded(
+            child: FloxTvDialogTextField(
+              controller: _customUrlCtrl,
+              focusNode: _customUrlFocus,
+              nextFocusNode: _saveFocus,
+              keyboardType: TextInputType.url,
+              textInputAction: TextInputAction.done,
+              hintText: 'https://example.com/avatar.png',
+              prefixIcon: Icons.link_rounded,
+              onSubmittedExtra: _applyCustomAvatarUrl,
+            ),
+          ),
+          const SizedBox(width: 8),
+          FloxTvFocusable(
+            borderRadius: BorderRadius.circular(10),
+            onTap: _applyCustomAvatarUrl,
+            builder: (_, focused) => Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
+              decoration: BoxDecoration(
+                color: focused
+                    ? const Color(0xFF38BDF8)
+                    : const Color(0xFF162032),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: const Color(0xFF38BDF8).withValues(alpha: 0.7),
+                ),
+              ),
+              child: Text(
+                'Apply',
+                style: TextStyle(
+                  color: focused ? const Color(0xFF090B10) : Colors.white,
+                  fontSize: FloxTypography.subtitleSize,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+          ),
+          if (_draft.customAvatarPath.trim().isNotEmpty ||
+              _customUrlCtrl.text.trim().isNotEmpty) ...[
+            const SizedBox(width: 6),
+            FloxTvFocusable(
+              borderRadius: BorderRadius.circular(10),
+              onTap: () {
+                _customUrlCtrl.clear();
+                _applyCustomAvatarUrl('');
+              },
+              builder: (_, focused) => Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 13),
+                decoration: BoxDecoration(
+                  color: focused
+                      ? const Color(0xFF7F1D1D)
+                      : const Color(0xFF141824),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: focused
+                        ? const Color(0xFFFCA5A5)
+                        : Colors.white24,
+                  ),
+                ),
+                child: const Text(
+                  'Clear',
+                  style: TextStyle(
+                    color: Colors.white70,
+                    fontSize: FloxTypography.subtitleSize,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+      if (_customUrlStatus != null) ...[
+        const SizedBox(height: 5),
+        Text(
+          _customUrlStatus!,
+          style: TextStyle(
+            color: _customUrlError
+                ? const Color(0xFFF87171)
+                : const Color(0xFF34D399),
+            fontSize: FloxTypography.badgeSize,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ],
+      if (!kIsWeb) ...[
+        const SizedBox(height: 10),
+        FloxTvFocusable(
+          borderRadius: BorderRadius.circular(10),
+          onTap: _pickCustomAvatarFile,
+          builder: (c, f) => Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: BoxDecoration(
+              color: f ? const Color(0xFF162032) : const Color(0xFF111520),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: f ? const Color(0xFF38BDF8) : Colors.white24,
+              ),
+            ),
+            child: const Row(
+              children: [
+                Icon(Icons.image_search_rounded, size: 17, color: Colors.white),
+                SizedBox(width: 8),
+                Text(
+                  'Choose local image or GIF (this device only)',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: FloxTypography.subtitleSize,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ],
     ];
   }

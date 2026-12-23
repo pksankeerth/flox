@@ -1,11 +1,11 @@
 {
   "app_name": "OmiaTV",
-  "version": "1.7.10",
-  "build_number": "143",
-  "buildNumber": 143,
+  "version": "1.7.11",
+  "build_number": "144",
+  "buildNumber": 144,
   "package_name": "flox",
   "apkUrl": "https://github.com/pksankeerth/flox/releases/latest/download/app-release.apk",
   "apk_url": "https://github.com/pksankeerth/flox/releases/latest/download/app-release.apk",
   "downloadUrl": "https://github.com/pksankeerth/flox/releases/latest/download/app-release.apk",
-  "notes": "v1.7.10+143: Fix GitHub Pages web build --base-href / for tv.omiahub.com."
+  "notes": "v1.7.11+144: Discover Back & font chip, standardized ratings, wired IPTV drawer Multi-view/Recordings, reordered Avatar URL, and 2-level IPTV category parser."
 }

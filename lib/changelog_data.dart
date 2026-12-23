@@ -13,6 +13,17 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.7.11',
+      title: 'Discover Navigation & Font Chip, Standardized Ratings, IPTV 2-Level Parser & Drawer Actions',
+      changes: [
+        'Added explicit Back button and Menu pill clearance on Discover, added Text Size filter chip, and enriched missing first-batch poster ratings',
+        'Wired Multi-view and Recordings actions in the IPTV navigation rail so neither item fails silently',
+        'Moved Custom Avatar URL (Optional) after Role in Edit Profile',
+        'Standardized Ratings & Maturity options (including Unrated / NR) and Minimum Rating options (All, 9+ down to 4+)',
+        'Fixed IPTV 2-level category parser to strip redundant VOD prefixes and split mixed delimiters (|, -, :) into real region/language groups',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.7.10',
       title: 'Fix Web Custom Domain Base Href (tv.omiahub.com)',
       changes: [

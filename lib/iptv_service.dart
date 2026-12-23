@@ -3454,13 +3454,16 @@ class FloxIptvDatabase {
       if (group != 'All' && group.isNotEmpty) {
         if (group.startsWith('__PREFIX__:')) {
           final pref = group.substring('__PREFIX__:'.length).trim().toLowerCase();
+          final vodPrefixRx = RegExp(r'^vod\s*(?:\||:|—|–|-|/)\s*');
           list = list.where((r) {
-            final gl = (r['group_lower'] ?? '').toString().trim();
+            final rawGl = (r['group_lower'] ?? '').toString().trim();
+            final gl = rawGl.replaceFirst(vodPrefixRx, '').trim();
             return gl == pref ||
                 gl.startsWith('$pref|') ||
                 gl.startsWith('$pref |') ||
                 gl.startsWith('$pref -') ||
-                gl.startsWith('$pref:');
+                gl.startsWith('$pref:') ||
+                gl.startsWith('$pref :');
           }).toList();
         } else {
           final gl = group.toLowerCase();
@@ -3564,13 +3567,18 @@ class FloxIptvDatabase {
       if (group.startsWith('__PREFIX__:')) {
         final pref = group.substring('__PREFIX__:'.length).trim().toLowerCase();
         whereParts.add(
-          '(group_lower = ? OR group_lower LIKE ? OR group_lower LIKE ? OR group_lower LIKE ? OR group_lower LIKE ?)',
+          '(group_lower = ? OR group_lower LIKE ? OR group_lower LIKE ? OR group_lower LIKE ? OR group_lower LIKE ? OR group_lower LIKE ? OR group_lower LIKE ? OR group_lower LIKE ? OR group_lower LIKE ? OR group_lower LIKE ?)',
         );
         args.add(pref);
         args.add('$pref|%');
         args.add('$pref |%');
         args.add('$pref -%');
         args.add('$pref:%');
+        args.add('$pref :%');
+        args.add('vod | $pref%');
+        args.add('vod|$pref%');
+        args.add('vod - $pref%');
+        args.add('vod: $pref%');
       } else {
         whereParts.add('group_lower = ?');
         args.add(group.toLowerCase());

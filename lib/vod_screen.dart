@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'flox_media_engine.dart';
+import 'flox_multiview_screen.dart';
 import 'flox_typography.dart';
 import 'iptv_service.dart';
 import 'player_screen.dart';
@@ -16,6 +17,7 @@ import 'widgets/flox_catchup_screen.dart';
 import 'widgets/flox_iptv_app_rail.dart';
 import 'widgets/flox_poster_artwork.dart';
 import 'widgets/flox_quick_filter_chips.dart';
+import 'widgets/flox_recordings_screen.dart';
 
 enum _BrowserZone { filters, sidebar, grid }
 
@@ -71,10 +73,12 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
 
   static const List<({double value, String label})> _ratingOptions = [
     (value: 0.0, label: 'All'),
+    (value: 9.0, label: '9+'),
     (value: 8.0, label: '8+'),
     (value: 7.0, label: '7+'),
     (value: 6.0, label: '6+'),
     (value: 5.0, label: '5+'),
+    (value: 4.0, label: '4+'),
   ];
 
   static const List<String> _languageOptions = [
@@ -136,19 +140,34 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
 
   int get _sidebarCount => 5 + _sidebarEntries.length;
 
-  static ({String prefix, String subLabel, bool hasPipe}) _parseCategoryName(
+  static ({String prefix, String subLabel, bool hasDelimiter}) _parseCategoryName(
     String raw,
   ) {
-    final clean = raw.trim();
-    final pipeIdx = clean.indexOf('|');
-    if (pipeIdx > 0 && pipeIdx < clean.length - 1) {
-      final pref = clean.substring(0, pipeIdx).trim();
-      final sub = clean.substring(pipeIdx + 1).trim();
+    var clean = raw.trim();
+    // Strip redundant leading "VOD | ", "VOD - ", "VOD: ", "VOD / " prefix
+    // so top-level groups become real regions/languages instead of one giant VOD folder.
+    final vodPrefixRx = RegExp(
+      r'^VOD\s*(?:\||:|—|–|-|/)\s*',
+      caseSensitive: false,
+    );
+    clean = clean.replaceFirst(vodPrefixRx, '').trim();
+    if (clean.isEmpty) {
+      clean = raw.trim();
+    }
+    // Split on mixed delimiters ("|", " - ", ":") while preserving hyphenated
+    // tokens like "MULTI-LANG" or "SCI-FI".
+    final delimMatch =
+        RegExp(r'\s*\|\s*|\s+[-–—]\s+|\s*:\s*').firstMatch(clean);
+    if (delimMatch != null &&
+        delimMatch.start > 0 &&
+        delimMatch.end < clean.length) {
+      final pref = clean.substring(0, delimMatch.start).trim();
+      final sub = clean.substring(delimMatch.end).trim();
       if (pref.isNotEmpty && sub.isNotEmpty) {
-        return (prefix: pref, subLabel: sub, hasPipe: true);
+        return (prefix: pref, subLabel: sub, hasDelimiter: true);
       }
     }
-    return (prefix: clean, subLabel: clean, hasPipe: false);
+    return (prefix: clean, subLabel: clean, hasDelimiter: false);
   }
 
   static bool _isAdultCategory(String name) {
@@ -162,7 +181,8 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
 
   void _rebuildSidebarEntries() {
     final order = <String>[];
-    final grouped = <String, List<({FloxGroupCount group, String subLabel})>>{};
+    final grouped = <String,
+        List<({FloxGroupCount group, String subLabel, bool hasDelimiter})>>{};
     final displayPrefix = <String, String>{};
 
     for (final g in _groups) {
@@ -173,7 +193,11 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
         grouped[key] = [];
         displayPrefix[key] = parsed.prefix;
       }
-      grouped[key]!.add((group: g, subLabel: parsed.subLabel));
+      grouped[key]!.add((
+        group: g,
+        subLabel: parsed.subLabel,
+        hasDelimiter: parsed.hasDelimiter,
+      ));
     }
 
     final out = <_VodSidebarEntry>[];
@@ -183,14 +207,13 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
       final totalCnt = children.fold<int>(0, (sum, c) => sum + c.group.count);
       final isAdult = children.any((c) => _isAdultCategory(c.group.name)) ||
           _isAdultCategory(prefLabel);
-      final isGroup = children.length > 1 ||
-          children.first.group.name.contains('|');
+      final isGroup = children.length > 1 || children.first.hasDelimiter;
 
       if (!isGroup) {
         final single = children.first.group;
         out.add(
           _VodSidebarEntry(
-            label: single.name,
+            label: prefLabel,
             groupQuery: single.name,
             count: single.count,
             isAdult: isAdult,
@@ -1206,7 +1229,22 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
                           _switchKind('series');
                         }
                       },
-                      onMultiView: () => _closeAppRail(),
+                      onMultiView: () async {
+                        setState(() => _appRailOpen = false);
+                        final res = await FloxIptvDatabase.instance
+                            .queryLiveChannels();
+                        if (!context.mounted) return;
+                        await Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => FloxMultiviewScreen(
+                              initialPrimary: res.channels.firstOrNull,
+                              availableChannels: res.channels,
+                              sourceLabel: 'OmiaTV LIVE',
+                            ),
+                          ),
+                        );
+                        if (mounted) _requestRootFocus();
+                      },
                       onPlaylists: () {
                         setState(() => _appRailOpen = false);
                         Navigator.of(context)
@@ -1231,7 +1269,18 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
                               if (mounted) _requestRootFocus();
                             });
                       },
-                      onRecordings: () => _closeAppRail(),
+                      onRecordings: () {
+                        setState(() => _appRailOpen = false);
+                        Navigator.of(context)
+                            .push(
+                              MaterialPageRoute(
+                                builder: (_) => const FloxRecordingsScreen(),
+                              ),
+                            )
+                            .then((_) {
+                              if (mounted) _requestRootFocus();
+                            });
+                      },
                       onSettings: () {
                         setState(() => _appRailOpen = false);
                         Navigator.of(context)

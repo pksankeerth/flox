@@ -18,6 +18,7 @@ import 'widgets/flox_channel_action_row.dart';
 import 'widgets/flox_filter_box_dialog.dart';
 import 'widgets/flox_iptv_app_rail.dart';
 import 'widgets/flox_quick_filter_chips.dart';
+import 'widgets/flox_recordings_screen.dart';
 import 'widgets/flox_search_bar.dart';
 import 'widgets/live_clock_widget.dart';
 
@@ -876,7 +877,14 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
                         ),
                       );
                     },
-                    onRecordings: () => _closeAppRail(restoreFocus: true),
+                    onRecordings: () {
+                      _closeAppRail(restoreFocus: false);
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => const FloxRecordingsScreen(),
+                        ),
+                      );
+                    },
                     onSettings: () {
                       _closeAppRail(restoreFocus: false);
                       Navigator.of(context).push(

@@ -24,6 +24,7 @@ import 'tv_focus.dart';
 import 'widgets/flox_filter_box_dialog.dart';
 import 'widgets/flox_poster_action_menu.dart';
 import 'widgets/flox_poster_artwork.dart';
+import 'widgets/flox_quick_filter_chips.dart';
 
 Map<String, dynamic> _decodeTmdbPayloadInIsolate(Uint8List bodyBytes) {
   try {
@@ -243,6 +244,29 @@ class _DiscoverTitleItem {
     required this.backdropUrl,
   });
 
+  _DiscoverTitleItem copyWithRating({
+    String? rating,
+    double? voteAverage,
+  }) {
+    return _DiscoverTitleItem(
+      tmdbId: tmdbId,
+      imdbId: imdbId,
+      mediaType: mediaType,
+      canonicalTitle: canonicalTitle,
+      originalTitle: originalTitle,
+      originalLanguage: originalLanguage,
+      releaseDate: releaseDate,
+      releaseYear: releaseYear,
+      rating: rating ?? this.rating,
+      voteAverage: voteAverage ?? this.voteAverage,
+      maturityRating: maturityRating,
+      adult: adult,
+      synopsis: synopsis,
+      posterUrl: posterUrl,
+      backdropUrl: backdropUrl,
+    );
+  }
+
   bool get hasDistinctOriginalTitle {
     final normOrig = originalTitle.trim().toLowerCase();
     final normCanon = canonicalTitle.trim().toLowerCase();
@@ -266,10 +290,12 @@ class _DiscoverTitleItem {
 
 class FloxDiscoverScreen extends StatefulWidget {
   final String? initialGenreId;
+  final VoidCallback? onBackToHome;
 
   const FloxDiscoverScreen({
     super.key,
     this.initialGenreId,
+    this.onBackToHome,
   });
 
   @override
@@ -332,6 +358,7 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
 
   static const List<_DiscoverScoreOption> _scoreOptions = [
     _DiscoverScoreOption(id: 'all', label: 'All'),
+    _DiscoverScoreOption(id: '4+', label: '★ 4+', minVoteAverage: 4.0),
     _DiscoverScoreOption(id: '5+', label: '★ 5+', minVoteAverage: 5.0),
     _DiscoverScoreOption(id: '6+', label: '★ 6+', minVoteAverage: 6.0),
     _DiscoverScoreOption(id: '7+', label: '★ 7+', minVoteAverage: 7.0),
@@ -454,6 +481,8 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
 
   // Session cache for TV content ratings (tmdbId -> normalized tier)
   static final Map<String, _MaturityTier> _tvCertCache = {};
+  // Session cache for missing poster ratings (id -> rating/voteAverage)
+  static final Map<String, ({String rating, double vote})> _ratingCache = {};
 
   static const String _tmdbDefaultSourceKey = '__tmdb_default__';
   static const String _allProvidersKey = '__all_providers__';
@@ -499,6 +528,8 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
   ModalRoute<void>? _subscribedRoute;
   final ValueNotifier<int> _probeTick = ValueNotifier<int>(0);
 
+  final FocusNode _backButtonNode =
+      FocusNode(debugLabel: 'discover_back_button');
   final FocusNode _firstFilterNode =
       FocusNode(debugLabel: 'discover_first_filter');
   final FocusNode _allPillFocus = FocusNode(debugLabel: 'discover_all_pill');
@@ -672,6 +703,7 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
     _playableRefreshTimer?.cancel();
     _activeClient?.close();
     _probeTick.dispose();
+    _backButtonNode.dispose();
     _firstFilterNode.dispose();
     _allPillFocus.dispose();
     _playablePillFocus.dispose();
@@ -1442,6 +1474,120 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
     return (items: parsed, totalPages: totalPages, totalResults: totalResults);
   }
 
+  Future<void> _enrichMissingRatings(
+    List<_DiscoverTitleItem> items, {
+    required int seq,
+  }) async {
+    final toFetch = <_DiscoverTitleItem>[];
+    final cachedUpdates = <String, ({String rating, double vote})>{};
+
+    for (final item in items.take(28)) {
+      final hasRating = item.rating.trim().isNotEmpty &&
+          item.rating.trim() != '0' &&
+          item.rating.trim() != '0.0';
+      if (hasRating || item.voteAverage > 0) continue;
+
+      final imdb = item.imdbId.trim().startsWith('tt')
+          ? item.imdbId.trim()
+          : (item.tmdbId.trim().startsWith('tt') ? item.tmdbId.trim() : '');
+      if (imdb.isEmpty) continue;
+
+      final cacheKey = '${item.mediaType}:$imdb';
+      final cached = _ratingCache[cacheKey];
+      if (cached != null) {
+        if (cached.vote > 0) {
+          cachedUpdates['${item.mediaType}:${item.tmdbId}'] = cached;
+        }
+      } else {
+        toFetch.add(item);
+      }
+    }
+
+    if (cachedUpdates.isNotEmpty && mounted && seq == _activeQueryToken) {
+      setState(() {
+        _results = _results.map((r) {
+          final hit = cachedUpdates['${r.mediaType}:${r.tmdbId}'];
+          if (hit == null) return r;
+          return r.copyWithRating(rating: hit.rating, voteAverage: hit.vote);
+        }).toList();
+      });
+    }
+
+    if (toFetch.isEmpty) return;
+
+    final client = FloxIptvIngestionService.createClient(
+      connectionTimeout: const Duration(seconds: 6),
+    );
+    try {
+      for (var i = 0; i < toFetch.length; i += 4) {
+        if (!mounted || seq != _activeQueryToken) return;
+        final batch = toFetch.sublist(i, math.min(i + 4, toFetch.length));
+        final batchUpdates = <String, ({String rating, double vote})>{};
+
+        await Future.wait(batch.map((item) async {
+          final imdb = item.imdbId.trim().startsWith('tt')
+              ? item.imdbId.trim()
+              : item.tmdbId.trim();
+          final metaType = item.mediaType == 'series' ? 'series' : 'movie';
+          final cacheKey = '${item.mediaType}:$imdb';
+          try {
+            final uri = Uri.https(
+              'v3-cinemeta.strem.io',
+              '/meta/$metaType/${Uri.encodeComponent(imdb)}.json',
+            );
+            final res = await client
+                .get(uri)
+                .timeout(const Duration(seconds: 5));
+            if (res.statusCode == 200) {
+              final decoded = jsonDecode(utf8.decode(res.bodyBytes));
+              if (decoded is Map) {
+                final meta = decoded['meta'];
+                if (meta is Map) {
+                  final rawRating = (meta['imdbRating'] ??
+                          meta['rating'] ??
+                          meta['vote_average'] ??
+                          '')
+                      .toString()
+                      .replaceAll('/10', '')
+                      .trim();
+                  final vote = double.tryParse(rawRating) ?? 0.0;
+                  if (vote > 0) {
+                    final formatted = vote.toStringAsFixed(1);
+                    final entry = (rating: formatted, vote: vote);
+                    _ratingCache[cacheKey] = entry;
+                    batchUpdates['${item.mediaType}:${item.tmdbId}'] = entry;
+                    return;
+                  }
+                }
+              }
+            }
+          } catch (_) {}
+          _ratingCache[cacheKey] = (rating: '', vote: 0.0);
+        }));
+
+        if (batchUpdates.isNotEmpty && mounted && seq == _activeQueryToken) {
+          setState(() {
+            _results = _results.map((r) {
+              final hit = batchUpdates['${r.mediaType}:${r.tmdbId}'];
+              if (hit == null) return r;
+              return r.copyWithRating(rating: hit.rating, voteAverage: hit.vote);
+            }).toList();
+          });
+        }
+      }
+    } finally {
+      client.close();
+    }
+  }
+
+  void _handleDiscoverBack() {
+    if (Navigator.of(context).canPop()) {
+      Navigator.of(context).pop();
+    } else {
+      widget.onBackToHome?.call();
+    }
+  }
+
   Future<void> _executeDiscoverQuery({
     required int page,
     required bool append,
@@ -2080,6 +2226,7 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
 
   void _probeVisibleItems(List<_DiscoverTitleItem> items,
       {bool forceRefresh = false}) {
+    unawaited(_enrichMissingRatings(items, seq: _activeQueryToken));
     for (final item in items.take(40)) {
       unawaited(
         DiscoverStreamProbeService.instance.probeTitle(
@@ -2220,40 +2367,73 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        // Row 1: Menu + Welcome clearance header, followed by wrapping filter pills
+                        // Row 1: Menu + Back + Welcome clearance header, followed by wrapping filter pills
                         RepaintBoundary(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Row(
-                                crossAxisAlignment: CrossAxisAlignment.center,
-                                children: [
-                                  const SizedBox(width: 118),
-                                  const Text(
-                                    'Discover',
-                                    style: TextStyle(
-                                      color: Colors.white,
-                                      fontSize: FloxTypography.screenTitleSize,
-                                      fontWeight: FontWeight.w900,
-                                    ),
-                                  ),
-                                  if (_isLoading) ...[
-                                    const SizedBox(width: 10),
-                                    const SizedBox(
-                                      width: 15,
-                                      height: 15,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                        color: _accentCyan,
+                              ConstrainedBox(
+                                constraints:
+                                    const BoxConstraints(minHeight: 42),
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.center,
+                                  children: [
+                                    SizedBox(
+                                      width: math.max(
+                                        0.0,
+                                        144.0 - horizontalPad,
                                       ),
                                     ),
+                                    FloxCompactBackButton(
+                                      focusNode: _backButtonNode,
+                                      tooltip: 'Back to Home',
+                                      onPressed: _handleDiscoverBack,
+                                      onKeyEvent: (_, event) {
+                                        if (event is! KeyDownEvent &&
+                                            event is! KeyRepeatEvent) {
+                                          return KeyEventResult.ignored;
+                                        }
+                                        if (event.logicalKey ==
+                                            LogicalKeyboardKey.arrowLeft) {
+                                          FloxNavShell.instance
+                                              .openMenuDrawer(context);
+                                          return KeyEventResult.handled;
+                                        }
+                                        if (event.logicalKey ==
+                                            LogicalKeyboardKey.arrowDown) {
+                                          _firstFilterNode.requestFocus();
+                                          return KeyEventResult.handled;
+                                        }
+                                        return KeyEventResult.ignored;
+                                      },
+                                    ),
+                                    const SizedBox(width: 12),
+                                    const Text(
+                                      'Discover',
+                                      style: TextStyle(
+                                        color: Colors.white,
+                                        fontSize: FloxTypography.screenTitleSize,
+                                        fontWeight: FontWeight.w900,
+                                      ),
+                                    ),
+                                    if (_isLoading) ...[
+                                      const SizedBox(width: 10),
+                                      const SizedBox(
+                                        width: 15,
+                                        height: 15,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                          color: _accentCyan,
+                                        ),
+                                      ),
+                                    ],
+                                    const Spacer(),
+                                    // Reserve top-right clearance for HomeScreen's Welcome greeting overlay
+                                    const SizedBox(width: 220),
                                   ],
-                                  const Spacer(),
-                                  // Reserve top-right clearance for HomeScreen's Welcome greeting overlay
-                                  const SizedBox(width: 220),
-                                ],
+                                ),
                               ),
-                              const SizedBox(height: 10),
+                              const SizedBox(height: 14),
                               FocusTraversalGroup(
                                 policy: OrderedTraversalPolicy(),
                                 child: Wrap(
@@ -2897,6 +3077,11 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
                                       selected: _hasActiveFilters,
                                       compact: true,
                                       onTap: _resetFilters,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    FloxFontSizeFilterChip(
+                                      height: 34,
+                                      borderRadius: BorderRadius.circular(10),
                                     ),
                                   ],
                                 ),

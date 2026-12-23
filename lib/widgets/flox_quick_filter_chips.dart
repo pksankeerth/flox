@@ -186,6 +186,9 @@ class FloxRatingsFilterChip extends StatelessWidget {
     if (profile?.role == ProfileRole.kid) {
       return 'Ratings: <= ${maxR.isEmpty ? 'PG' : maxR}';
     }
+    if (maxR == 'NR') {
+      return 'Ratings: Unrated / NR';
+    }
     if (unlocked) {
       return maxR.isEmpty ? 'Ratings: All (18+)' : 'Ratings: <= $maxR';
     }
@@ -366,6 +369,11 @@ class FloxRatingsFilterChip extends StatelessWidget {
               value: 'G',
               label: '<= G / TV-G (Kids)',
               subtitle: 'All-ages & U-rated titles only',
+            ),
+            const FloxFilterBoxOption<String>(
+              value: 'NR',
+              label: 'Unrated / NR',
+              subtitle: 'Include unrated / not-rated titles',
             ),
             if (unlocked && profile.hasPin)
               const FloxFilterBoxOption<String>(
