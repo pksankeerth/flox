@@ -13,6 +13,13 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.7.10',
+      title: 'Fix Web Custom Domain Base Href (tv.omiahub.com)',
+      changes: [
+        'Updated GitHub Pages Flutter web build --base-href from /flox/ to / so tv.omiahub.com loads version.json and web assets from the root',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.7.9',
       title: 'Unified Watchlist & Continue Watching, Clear/Delete Controls & UI Consistency',
       changes: [

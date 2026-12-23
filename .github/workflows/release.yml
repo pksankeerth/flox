@@ -138,7 +138,7 @@ jobs:
         run: flutter pub get
 
       - name: Build Flutter Web for GitHub Pages
-        run: flutter build web --release --no-pub --base-href "/flox/"
+        run: flutter build web --release --no-pub --base-href "/"
 
       - name: Sync version.json into Web build
         run: cp -f web/version.json build/web/version.json
