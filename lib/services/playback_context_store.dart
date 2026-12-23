@@ -291,4 +291,55 @@ class FloxPlaybackContextStore {
     if (raw is! Map) return null;
     return FloxSeriesPlaybackPref.fromJson(Map<String, dynamic>.from(raw));
   }
+
+  Future<List<FloxPlaybackContextRecord>> getAllRecords() async {
+    final data = await _ensureLoaded();
+    final items = data['items'];
+    if (items is! Map) return const [];
+    final list = <FloxPlaybackContextRecord>[];
+    for (final raw in items.values) {
+      if (raw is! Map) continue;
+      final rec =
+          FloxPlaybackContextRecord.fromJson(Map<String, dynamic>.from(raw));
+      if (rec.itemId.trim().isEmpty) continue;
+      list.add(rec);
+    }
+    list.sort((a, b) => b.updatedAtMs.compareTo(a.updatedAtMs));
+    return list;
+  }
+
+  Future<void> removeRecord(String itemId, {String parentId = ''}) async {
+    final id = itemId.trim();
+    final pid = parentId.trim();
+    if (id.isEmpty && pid.isEmpty) return;
+    final data = await _ensureLoaded();
+    final items = (data['items'] is Map)
+        ? Map<String, dynamic>.from(data['items'] as Map)
+        : <String, dynamic>{};
+    var changed = false;
+    if (id.isNotEmpty && items.remove(id) != null) {
+      changed = true;
+    }
+    if (pid.isNotEmpty) {
+      final before = items.length;
+      items.removeWhere((k, v) {
+        if (k == pid) return true;
+        if (v is Map && (v['parentId'] ?? '').toString().trim() == pid) {
+          return true;
+        }
+        return false;
+      });
+      if (items.length != before) changed = true;
+    }
+    if (!changed) return;
+    data['items'] = items;
+    await _persist(data);
+  }
+
+  Future<void> clearAllRecords() async {
+    final data = await _ensureLoaded();
+    data['items'] = <String, dynamic>{};
+    data['seriesPrefs'] = <String, dynamic>{};
+    await _persist(data);
+  }
 }

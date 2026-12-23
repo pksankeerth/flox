@@ -942,6 +942,7 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
   DateTime? _lastProfileBackPress;
 
   final FocusNode _manageBackNode = FocusNode(debugLabel: 'manage_back');
+  final FocusNode _manageCreateNode = FocusNode(debugLabel: 'manage_create');
   final Map<String, FocusNode> _rowNodes = <String, FocusNode>{};
   final Map<String, FocusNode> _upNodes = <String, FocusNode>{};
   final Map<String, FocusNode> _downNodes = <String, FocusNode>{};
@@ -966,6 +967,7 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
   @override
   void dispose() {
     _manageBackNode.dispose();
+    _manageCreateNode.dispose();
     for (final map in [_rowNodes, _upNodes, _downNodes]) {
       for (final n in map.values) {
         n.dispose();
@@ -2032,11 +2034,14 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
                                       return KeyEventResult.handled;
                                     }
                                     if (event.logicalKey ==
-                                            LogicalKeyboardKey.arrowDown &&
-                                        index + 1 < profiles.length) {
-                                      _focusNodeSafe(
-                                        _rowNodeFor(profiles[index + 1].id),
-                                      );
+                                        LogicalKeyboardKey.arrowDown) {
+                                      if (index + 1 < profiles.length) {
+                                        _focusNodeSafe(
+                                          _rowNodeFor(profiles[index + 1].id),
+                                        );
+                                      } else {
+                                        _focusNodeSafe(_manageCreateNode);
+                                      }
                                       return KeyEventResult.handled;
                                     }
                                     return KeyEventResult.ignored;
@@ -2136,6 +2141,8 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
                                       LogicalKeyboardKey.arrowRight) {
                                     if (canMoveDown) {
                                       _focusNodeSafe(_downNodeFor(p.id));
+                                    } else {
+                                      _focusNodeSafe(_manageCreateNode);
                                     }
                                     return KeyEventResult.handled;
                                   }
@@ -2157,6 +2164,8 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
                                     if (index + 1 < profiles.length) {
                                       final nextId = profiles[index + 1].id;
                                       _focusNodeSafe(_upNodeFor(nextId));
+                                    } else {
+                                      _focusNodeSafe(_manageCreateNode);
                                     }
                                     return KeyEventResult.handled;
                                   }
@@ -2214,6 +2223,11 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
                                     return KeyEventResult.handled;
                                   }
                                   if (event.logicalKey ==
+                                      LogicalKeyboardKey.arrowRight) {
+                                    _focusNodeSafe(_manageCreateNode);
+                                    return KeyEventResult.handled;
+                                  }
+                                  if (event.logicalKey ==
                                       LogicalKeyboardKey.arrowUp) {
                                     if (index > 0) {
                                       _focusNodeSafe(
@@ -2236,6 +2250,7 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
                                         return KeyEventResult.handled;
                                       }
                                     }
+                                    _focusNodeSafe(_manageCreateNode);
                                     return KeyEventResult.handled;
                                   }
                                   return KeyEventResult.ignored;
@@ -2281,8 +2296,33 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
           right: 32,
           bottom: 24,
           child: FloxTvFocusable(
+            focusNode: _manageCreateNode,
             borderRadius: BorderRadius.circular(24),
             onTap: () => _openThreeColumnEditor(),
+            onKeyEvent: (_, event) {
+              if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+                return KeyEventResult.ignored;
+              }
+              if (event.logicalKey == LogicalKeyboardKey.arrowUp ||
+                  event.logicalKey == LogicalKeyboardKey.arrowLeft) {
+                if (profiles.isNotEmpty) {
+                  final last = profiles.last;
+                  if (profiles.length > 1) {
+                    _focusNodeSafe(_upNodeFor(last.id));
+                  } else {
+                    _focusNodeSafe(_rowNodeFor(last.id));
+                  }
+                } else {
+                  _focusNodeSafe(_manageBackNode);
+                }
+                return KeyEventResult.handled;
+              }
+              if (event.logicalKey == LogicalKeyboardKey.arrowDown ||
+                  event.logicalKey == LogicalKeyboardKey.arrowRight) {
+                return KeyEventResult.handled;
+              }
+              return KeyEventResult.ignored;
+            },
             builder: (_, focused) => Container(
               padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
               decoration: BoxDecoration(

@@ -13,6 +13,16 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.7.9',
+      title: 'Unified Watchlist & Continue Watching, Clear/Delete Controls & UI Consistency',
+      changes: [
+        'Unified Watchlist and Continue Watching inside the Watchlist screen with the same 2:3 poster card structure, D-pad action menu, per-item Delete/Remove, and Clear confirmation dialog',
+        'Fixed VOD/IPTV Add to Watchlist persistence so saved titles immediately appear in Watchlist, and standardized Add to Watchlist / In Watchlist labels across Details, VOD, and poster menus',
+        'Aligned the Home hero action button row on a single horizontal line and standardized Season pill focus and spacing on Details',
+        'Improved Audio Track picker labels (e.g. English • 5.1) when language/channel metadata is available, and wired 2-way D-pad traversal between Sort and Create Profile on Profiles',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.7.8',
       title: '2-Level IPTV Category Sidebar, Global Font Filter & Consistent Rating Dropdown',
       changes: [

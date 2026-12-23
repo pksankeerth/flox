@@ -8,6 +8,7 @@ import 'iptv_service.dart';
 import 'player_screen.dart';
 import 'services/flox_nav_shell.dart';
 import 'services/parental_control_service.dart';
+import 'services/watchlist_repository.dart';
 import 'settings_screen.dart';
 import 'settings_theme_store.dart';
 import 'tv_focus.dart';
@@ -2242,11 +2243,44 @@ class _FloxVodDetailsScreenState extends State<FloxVodDetailsScreen> {
   FloxWatchHistoryItem? _itemHistory;
   Map<String, FloxWatchHistoryItem> _episodeHistory = const {};
   bool _isFavorite = false;
+  bool _inWatchlist = false;
+
+  String get _watchlistId {
+    final tmdb = widget.item.tmdbId.trim();
+    if (tmdb.isNotEmpty) return tmdb;
+    return widget.item.id.trim();
+  }
+
+  String get _watchlistMediaType =>
+      FloxWatchlistItem.normalizeMediaType(widget.item.kind);
 
   @override
   void initState() {
     super.initState();
+    _inWatchlist = _watchlistId.isNotEmpty &&
+        FloxWatchlistRepository.instance
+            .contains(_watchlistId, _watchlistMediaType);
+    FloxWatchlistRepository.instance.addListener(_syncWatchlistState);
+    if (!FloxWatchlistRepository.instance.isLoaded) {
+      unawaited(FloxWatchlistRepository.instance.load());
+    }
     _loadDetails();
+  }
+
+  @override
+  void dispose() {
+    FloxWatchlistRepository.instance.removeListener(_syncWatchlistState);
+    super.dispose();
+  }
+
+  void _syncWatchlistState() {
+    if (!mounted) return;
+    final id = _watchlistId;
+    final next = id.isNotEmpty &&
+        FloxWatchlistRepository.instance.contains(id, _watchlistMediaType);
+    if (next != _inWatchlist) {
+      setState(() => _inWatchlist = next);
+    }
   }
 
   Future<void> _loadDetails() async {
@@ -2256,6 +2290,9 @@ class _FloxVodDetailsScreenState extends State<FloxVodDetailsScreen> {
     if (!mounted) return;
     setState(() {
       _isFavorite = favs.contains(widget.item.id);
+      _inWatchlist = _watchlistId.isNotEmpty &&
+          FloxWatchlistRepository.instance
+              .contains(_watchlistId, _watchlistMediaType);
       _itemHistory = hist;
     });
 
@@ -2432,18 +2469,64 @@ class _FloxVodDetailsScreenState extends State<FloxVodDetailsScreen> {
                         const SizedBox(width: 8),
                         Expanded(
                           child: _DetailsActionButton(
-                            icon: _isFavorite ? Icons.star : Icons.star_border,
-                            label: _isFavorite ? 'Saved' : 'Favorite',
-                            highlight: _isFavorite,
+                            icon: _inWatchlist
+                                ? Icons.bookmark_added_rounded
+                                : Icons.bookmark_add_outlined,
+                            label: _inWatchlist
+                                ? 'In Watchlist'
+                                : 'Add to Watchlist',
+                            highlight: _inWatchlist,
                             onPressed: () async {
-                              await FloxIptvDatabase.instance.toggleFavorite(
-                                itemId: item.id,
-                                kind: item.kind,
-                                name: item.name,
-                                groupName: item.group,
-                                logo: item.posterUrl,
+                              final id = _watchlistId;
+                              if (id.isEmpty) return;
+                              final yearMatch = RegExp(r'\b(19|20)\d{2}\b')
+                                  .firstMatch(item.releaseDate);
+                              final genres = item.genre
+                                  .split(RegExp(r'[,/|]'))
+                                  .map((e) => e.trim())
+                                  .where((e) => e.isNotEmpty)
+                                  .take(3)
+                                  .toList();
+                              final added = await FloxWatchlistRepository
+                                  .instance
+                                  .toggleItem(
+                                FloxWatchlistItem(
+                                  tmdbId: id,
+                                  mediaType: _watchlistMediaType,
+                                  title: item.name,
+                                  posterPath: item.posterUrl.isNotEmpty
+                                      ? item.posterUrl
+                                      : item.backdropUrl,
+                                  releaseYear: yearMatch?.group(0) ?? '',
+                                  addedAt: DateTime.now().toUtc(),
+                                  voteAverage: item.rating,
+                                  genres: genres,
+                                ),
                               );
-                              await _loadDetails();
+                              if (_isFavorite != added) {
+                                await FloxIptvDatabase.instance.toggleFavorite(
+                                  itemId: item.id,
+                                  kind: item.kind,
+                                  name: item.name,
+                                  groupName: item.group,
+                                  logo: item.posterUrl,
+                                );
+                              }
+                              if (!context.mounted) return;
+                              setState(() {
+                                _inWatchlist = added;
+                                _isFavorite = added;
+                              });
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  backgroundColor: const Color(0xFF1E293B),
+                                  content: Text(
+                                    added
+                                        ? 'Added "${item.name}" to Watchlist'
+                                        : 'Removed "${item.name}" from Watchlist',
+                                  ),
+                                ),
+                              );
                             },
                           ),
                         ),

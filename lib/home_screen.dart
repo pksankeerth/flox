@@ -2494,63 +2494,68 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
                                   color: Colors.white.withValues(alpha: 0.74),
                                 ),
                               ),
-                              const SizedBox(height: 18),
-                              Wrap(
-                                spacing: 10,
-                                runSpacing: 10,
-                                children: [
-                                  _HeroActionPill(
-                                    focusNode: _heroPlayNode,
-                                    autofocus: true,
-                                    icon: currentHero.mediaType == 'sports'
-                                        ? Icons.sports_rounded
-                                        : Icons.play_arrow_rounded,
-                                    label: currentHero.mediaType == 'sports'
-                                        ? 'Open Sports Hub'
-                                        : 'Details & Play',
-                                    isPrimary: true,
-                                    onMoveUp: _moveUpToTopNav,
-                                    onMoveDown: _moveDownFromHeroActions,
-                                    onMoveLeft: _openMenuDrawer,
-                                    onFocused: _scrollHomeToTop,
-                                    onTap: () {
-                                      if (currentHero.mediaType == 'sports') {
-                                        _selectMenuIndex(5);
-                                      } else {
-                                        openDetails(currentHero);
-                                      }
-                                    },
-                                  ),
-                                  if (currentHero.mediaType != 'sports') ...[
+                              const SizedBox(height: 12),
+                              SingleChildScrollView(
+                                scrollDirection: Axis.horizontal,
+                                clipBehavior: Clip.none,
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
                                     _HeroActionPill(
-                                      focusNode: _heroStreamsNode,
-                                      icon: Icons.layers_rounded,
-                                      label: 'Streams',
+                                      focusNode: _heroPlayNode,
+                                      autofocus: true,
+                                      icon: currentHero.mediaType == 'sports'
+                                          ? Icons.sports_rounded
+                                          : Icons.play_arrow_rounded,
+                                      label: currentHero.mediaType == 'sports'
+                                          ? 'Open Sports Hub'
+                                          : 'Details & Play',
+                                      isPrimary: true,
                                       onMoveUp: _moveUpToTopNav,
                                       onMoveDown: _moveDownFromHeroActions,
+                                      onMoveLeft: _openMenuDrawer,
                                       onFocused: _scrollHomeToTop,
-                                      onTap: () =>
-                                          openStreamsSelector(currentHero),
-                                    ),
-                                    _HeroActionPill(
-                                      focusNode: _heroTrailerNode,
-                                      icon: Icons.smart_display_rounded,
-                                      label: 'Trailer',
-                                      onMoveUp: _moveUpToTopNav,
-                                      onMoveDown: _moveDownFromHeroActions,
-                                      onMoveRight: () {
-                                        if (_homeSettingsPillNode
-                                            .canRequestFocus) {
-                                          _scrollHomeToTop();
-                                          _homeSettingsPillNode.requestFocus();
+                                      onTap: () {
+                                        if (currentHero.mediaType == 'sports') {
+                                          _selectMenuIndex(5);
+                                        } else {
+                                          openDetails(currentHero);
                                         }
                                       },
-                                      onFocused: _scrollHomeToTop,
-                                      onTap: () =>
-                                          launchHeroTrailer(currentHero),
                                     ),
+                                    if (currentHero.mediaType != 'sports') ...[
+                                      const SizedBox(width: 10),
+                                      _HeroActionPill(
+                                        focusNode: _heroStreamsNode,
+                                        icon: Icons.layers_rounded,
+                                        label: 'Streams',
+                                        onMoveUp: _moveUpToTopNav,
+                                        onMoveDown: _moveDownFromHeroActions,
+                                        onFocused: _scrollHomeToTop,
+                                        onTap: () =>
+                                            openStreamsSelector(currentHero),
+                                      ),
+                                      const SizedBox(width: 10),
+                                      _HeroActionPill(
+                                        focusNode: _heroTrailerNode,
+                                        icon: Icons.smart_display_rounded,
+                                        label: 'Trailer',
+                                        onMoveUp: _moveUpToTopNav,
+                                        onMoveDown: _moveDownFromHeroActions,
+                                        onMoveRight: () {
+                                          if (_homeSettingsPillNode
+                                              .canRequestFocus) {
+                                            _scrollHomeToTop();
+                                            _homeSettingsPillNode.requestFocus();
+                                          }
+                                        },
+                                        onFocused: _scrollHomeToTop,
+                                        onTap: () =>
+                                            launchHeroTrailer(currentHero),
+                                      ),
+                                    ],
                                   ],
-                                ],
+                                ),
                               ),
                             ],
                           ),

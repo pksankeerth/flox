@@ -3,16 +3,45 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'details_screen.dart';
 import 'flox_typography.dart';
+import 'iptv_service.dart';
 import 'services/content_rating_service.dart';
 import 'services/flox_nav_shell.dart';
 import 'services/media_taxonomy.dart';
 import 'services/parental_control_service.dart';
+import 'services/playback_context_store.dart';
 import 'services/watchlist_repository.dart';
 import 'tv_focus.dart';
 import 'widgets/flox_filter_box_dialog.dart';
 import 'widgets/flox_poster_action_menu.dart';
 import 'widgets/flox_poster_artwork.dart';
 import 'widgets/flox_quick_filter_chips.dart';
+
+enum _WatchlistSection { watchlist, continueWatching }
+
+class _ContinueWatchingEntry {
+  final FloxWatchlistItem item;
+  final FloxWatchHistoryItem history;
+
+  const _ContinueWatchingEntry({
+    required this.item,
+    required this.history,
+  });
+
+  double get progress => history.watched ? 1.0 : history.progress;
+
+  String get statusLabel {
+    if (history.watched) return 'WATCHED';
+    if (history.seasonNum > 0 && history.episodeNum > 0) {
+      return 'S${history.seasonNum.toString().padLeft(2, '0')} E${history.episodeNum.toString().padLeft(2, '0')}';
+    }
+    if (history.durationMs > 0 && history.positionMs > 0) {
+      final remMin = ((history.durationMs - history.positionMs) ~/ 60000)
+          .clamp(1, 999);
+      return '${remMin}m left';
+    }
+    return '';
+  }
+}
 
 class FloxWatchlistScreen extends StatefulWidget {
   final VoidCallback? onBackToHome;
@@ -49,6 +78,12 @@ class _FloxWatchlistScreenState extends State<FloxWatchlistScreen> {
 
   final FocusNode _backButtonNode =
       FocusNode(debugLabel: 'watchlist_back_btn');
+  final FocusNode _watchlistTabNode =
+      FocusNode(debugLabel: 'watchlist_tab_saved');
+  final FocusNode _continueTabNode =
+      FocusNode(debugLabel: 'watchlist_tab_continue');
+  final FocusNode _clearButtonNode =
+      FocusNode(debugLabel: 'watchlist_clear_btn');
   final FocusNode _allFilterNode = FocusNode(debugLabel: 'watchlist_filter_all');
   final FocusNode _moviesFilterNode =
       FocusNode(debugLabel: 'watchlist_filter_movies');
@@ -71,10 +106,12 @@ class _FloxWatchlistScreenState extends State<FloxWatchlistScreen> {
 
   final Map<String, FocusNode> _cardNodes = <String, FocusNode>{};
 
+  _WatchlistSection _activeSection = _WatchlistSection.watchlist;
   WatchlistMediaFilter _activeFilter = WatchlistMediaFilter.all;
   WatchlistSortMode _sortMode = WatchlistSortMode.recentlyAdded;
   FloxGenreOption _selectedGenre = FloxGenres.all;
 
+  List<_ContinueWatchingEntry> _continueEntries = const [];
   FloxWatchlistItem? _lastRemovedItem;
   Timer? _undoTimer;
 
@@ -85,6 +122,8 @@ class _FloxWatchlistScreenState extends State<FloxWatchlistScreen> {
       isAtFirstItem: _isAtFirstItem,
       focusFirstItem: _focusFirstItem,
     );
+    FloxIptvDatabase.instance.revision.addListener(_onHistoryRevision);
+    unawaited(_loadContinueWatching());
     if (!FloxWatchlistRepository.instance.isLoaded) {
       unawaited(FloxWatchlistRepository.instance.load());
     } else {
@@ -95,12 +134,67 @@ class _FloxWatchlistScreenState extends State<FloxWatchlistScreen> {
     });
   }
 
+  void _onHistoryRevision() {
+    unawaited(_loadContinueWatching());
+  }
+
+  Future<void> _loadContinueWatching() async {
+    try {
+      final raw = await FloxIptvDatabase.instance.getContinueWatchingItems(
+        limit: 120,
+      );
+      final seenKeys = <String>{};
+      final entries = <_ContinueWatchingEntry>[];
+      for (final h in raw) {
+        final isSeries = h.kind.contains('series') ||
+            h.parentId.trim().isNotEmpty ||
+            (h.seasonNum > 0 && h.episodeNum > 0);
+        final rawId = h.parentId.trim().isNotEmpty
+            ? h.parentId.trim()
+            : h.itemId.split(':').first.trim();
+        if (rawId.isEmpty) continue;
+        final mediaType = isSeries ? 'series' : 'movie';
+        final dedupKey = '${mediaType}_$rawId';
+        if (!seenKeys.add(dedupKey)) continue;
+
+        final cleanTitle = h.title
+            .replaceFirst(
+              RegExp(r'\s*[-•]\s*S\d+E\d+.*$', caseSensitive: false),
+              '',
+            )
+            .trim();
+        entries.add(
+          _ContinueWatchingEntry(
+            history: h,
+            item: FloxWatchlistItem(
+              tmdbId: rawId,
+              mediaType: mediaType,
+              title: cleanTitle.isNotEmpty ? cleanTitle : h.title,
+              posterPath: h.poster,
+              releaseYear: '',
+              addedAt: DateTime.fromMillisecondsSinceEpoch(
+                h.updatedAt,
+                isUtc: true,
+              ),
+            ),
+          ),
+        );
+      }
+      if (!mounted) return;
+      setState(() => _continueEntries = entries);
+    } catch (_) {}
+  }
+
   @override
   void dispose() {
+    FloxIptvDatabase.instance.revision.removeListener(_onHistoryRevision);
     FloxNavShell.instance.clearTopLevelFocusAnchor(_focusFirstItem);
     _undoTimer?.cancel();
     _scrollController.dispose();
     _backButtonNode.dispose();
+    _watchlistTabNode.dispose();
+    _continueTabNode.dispose();
+    _clearButtonNode.dispose();
     _allFilterNode.dispose();
     _moviesFilterNode.dispose();
     _seriesFilterNode.dispose();
@@ -143,6 +237,9 @@ class _FloxWatchlistScreenState extends State<FloxWatchlistScreen> {
 
   bool _isHeaderNodeFocused() {
     return _backButtonNode.hasFocus ||
+        _watchlistTabNode.hasFocus ||
+        _continueTabNode.hasFocus ||
+        _clearButtonNode.hasFocus ||
         _allFilterNode.hasFocus ||
         _moviesFilterNode.hasFocus ||
         _seriesFilterNode.hasFocus ||
@@ -150,6 +247,8 @@ class _FloxWatchlistScreenState extends State<FloxWatchlistScreen> {
         _showsFilterNode.hasFocus ||
         _genreFilterNode.hasFocus ||
         _sortToggleNode.hasFocus ||
+        _ratingsFilterNode.hasFocus ||
+        _fontSizeFilterNode.hasFocus ||
         _backToHomeNode.hasFocus;
   }
 
@@ -334,14 +433,155 @@ class _FloxWatchlistScreenState extends State<FloxWatchlistScreen> {
     int indexInVisibleList,
     List<FloxWatchlistItem> currentVisibleItems,
   ) async {
+    final isContinueTab = _activeSection == _WatchlistSection.continueWatching;
+    final continueEntry = isContinueTab
+        ? _continueEntries
+            .where((e) => e.item.uniqueKey == item.uniqueKey)
+            .firstOrNull
+        : null;
     await showFloxPosterActionModal(
       context: context,
       item: item,
       onOpenDetails: () => _openDetails(item),
       onPlay: () => _openDetails(item, openStreamsOnLoad: true),
-      onRemoveFromWatchlist: () =>
-          _removeWithUndo(item, indexInVisibleList, currentVisibleItems),
+      onRemoveFromWatchlist: isContinueTab
+          ? null
+          : () => _removeWithUndo(item, indexInVisibleList, currentVisibleItems),
+      onRemoveFromContinueWatching: continueEntry == null
+          ? null
+          : () => _removeContinueItem(
+                continueEntry,
+                indexInVisibleList,
+                currentVisibleItems,
+              ),
     );
+  }
+
+  Future<void> _removeContinueItem(
+    _ContinueWatchingEntry entry,
+    int indexInVisibleList,
+    List<FloxWatchlistItem> currentVisibleItems,
+  ) async {
+    final wasFocused = _cardNodes[entry.item.uniqueKey]?.hasFocus ?? false;
+    final remaining = currentVisibleItems
+        .where((e) => e.uniqueKey != entry.item.uniqueKey)
+        .toList(growable: false);
+
+    final pid = entry.history.parentId.trim().isNotEmpty
+        ? entry.history.parentId.trim()
+        : entry.item.tmdbId.trim();
+    await FloxIptvDatabase.instance.removeWatchHistoryItem(
+      entry.history.itemId,
+      parentId: pid,
+    );
+    await FloxPlaybackContextStore.instance.removeRecord(
+      entry.history.itemId,
+      parentId: pid,
+    );
+    await _loadContinueWatching();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor: const Color(0xFF1E293B),
+        content: Text(
+          'Removed "${entry.item.title}" from Continue Watching',
+        ),
+      ),
+    );
+
+    if (wasFocused) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        if (remaining.isEmpty) {
+          if (_backToHomeNode.context != null &&
+              _backToHomeNode.canRequestFocus) {
+            _focusNode(_backToHomeNode);
+          } else {
+            _focusNode(_activeFilterNode);
+          }
+          return;
+        }
+        final nextIndex = indexInVisibleList < remaining.length
+            ? indexInVisibleList
+            : remaining.length - 1;
+        _focusNode(_nodeForItem(remaining[nextIndex]));
+      });
+    }
+  }
+
+  Future<void> _confirmAndClearSection() async {
+    final isContinue = _activeSection == _WatchlistSection.continueWatching;
+    final count = isContinue
+        ? _continueEntries.length
+        : FloxWatchlistRepository.instance.totalCount;
+    if (count == 0) return;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      barrierColor: Colors.black.withValues(alpha: 0.72),
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF0E1A26),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(color: _accent.withValues(alpha: 0.45)),
+        ),
+        title: Text(
+          isContinue ? 'Clear Continue Watching?' : 'Clear Watchlist?',
+          style: const TextStyle(
+            color: Colors.white,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        content: Text(
+          isContinue
+              ? 'Remove all $count items from Continue Watching? You can watch them again anytime.'
+              : 'Remove all $count saved titles from your Watchlist?',
+          style: const TextStyle(color: Colors.white70, fontSize: 13.5),
+        ),
+        actions: [
+          TextButton(
+            autofocus: true,
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text(
+              'Cancel',
+              style: TextStyle(color: Colors.white70),
+            ),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFEF4444),
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Clear All'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    if (isContinue) {
+      await FloxIptvDatabase.instance.clearContinueWatching();
+      await FloxPlaybackContextStore.instance.clearAllRecords();
+      await _loadContinueWatching();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          backgroundColor: Color(0xFF1E293B),
+          content: Text('Cleared Continue Watching'),
+        ),
+      );
+    } else {
+      await FloxWatchlistRepository.instance.clearAll();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          backgroundColor: Color(0xFF1E293B),
+          content: Text('Cleared Watchlist'),
+        ),
+      );
+    }
+    _focusNode(_activeFilterNode);
   }
 
   Future<void> _removeWithUndo(
@@ -411,6 +651,40 @@ class _FloxWatchlistScreenState extends State<FloxWatchlistScreen> {
     });
   }
 
+  void _setSection(_WatchlistSection section) {
+    if (_activeSection == section) return;
+    setState(() {
+      _activeSection = section;
+    });
+  }
+
+  List<_ContinueWatchingEntry> _filteredContinueEntries() {
+    return _continueEntries.where((entry) {
+      final item = entry.item;
+      if (!ParentalControlService.instance.isAdultUnlocked &&
+          ParentalControlService.instance.isAdultLabel(item.title)) {
+        return false;
+      }
+      switch (_activeFilter) {
+        case WatchlistMediaFilter.all:
+          break;
+        case WatchlistMediaFilter.movies:
+          if (item.mediaCategory != FloxMediaCategory.movies) return false;
+        case WatchlistMediaFilter.series:
+          if (item.mediaCategory != FloxMediaCategory.series) return false;
+        case WatchlistMediaFilter.soap:
+          if (item.mediaCategory != FloxMediaCategory.soap) return false;
+        case WatchlistMediaFilter.shows:
+          if (item.mediaCategory != FloxMediaCategory.shows) return false;
+      }
+      if (!_selectedGenre.isAll) {
+        final target = _selectedGenre.label.toLowerCase();
+        return item.genres.any((g) => g.toLowerCase().contains(target));
+      }
+      return true;
+    }).toList(growable: false);
+  }
+
   Future<void> _openGenrePicker() async {
     final allowed = FloxGenres.allowed(
       adultUnlocked: ParentalControlService.instance.isAdultUnlocked,
@@ -466,11 +740,21 @@ class _FloxWatchlistScreenState extends State<FloxWatchlistScreen> {
               listenable: FloxWatchlistRepository.instance,
               builder: (context, _) {
                 final repo = FloxWatchlistRepository.instance;
-                final rawItems = repo.queryItems(
-                  filter: _activeFilter,
-                  sort: _sortMode,
-                );
-                final visibleItems = _selectedGenre.isAll
+                final isContinueTab =
+                    _activeSection == _WatchlistSection.continueWatching;
+                final continueFiltered = isContinueTab
+                    ? _filteredContinueEntries()
+                    : const <_ContinueWatchingEntry>[];
+                final continueByKey = <String, _ContinueWatchingEntry>{
+                  for (final e in continueFiltered) e.item.uniqueKey: e,
+                };
+                final rawItems = isContinueTab
+                    ? continueFiltered.map((e) => e.item).toList(growable: false)
+                    : repo.queryItems(
+                        filter: _activeFilter,
+                        sort: _sortMode,
+                      );
+                final visibleItems = (isContinueTab || _selectedGenre.isAll)
                     ? rawItems
                     : rawItems.where((item) {
                         final target = _selectedGenre.label.toLowerCase();
@@ -529,6 +813,7 @@ class _FloxWatchlistScreenState extends State<FloxWatchlistScreen> {
                                     ? _buildEmptyState()
                                     : _buildPosterGrid(
                                         visibleItems,
+                                        continueByKey: continueByKey,
                                         crossAxisCount: crossAxisCount,
                                         gridWidth: gridWidth,
                                         childAspectRatio: childAspectRatio,
@@ -598,8 +883,11 @@ class _FloxWatchlistScreenState extends State<FloxWatchlistScreen> {
                   _exitWatchlist();
                   return KeyEventResult.handled;
                 }
-                if (event.logicalKey == LogicalKeyboardKey.arrowRight ||
-                    event.logicalKey == LogicalKeyboardKey.arrowDown) {
+                if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
+                  _focusNode(_watchlistTabNode);
+                  return KeyEventResult.handled;
+                }
+                if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
                   _focusNode(_activeFilterNode);
                   return KeyEventResult.handled;
                 }
@@ -614,9 +902,11 @@ class _FloxWatchlistScreenState extends State<FloxWatchlistScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
-                    'Watchlist',
-                    style: TextStyle(
+                  Text(
+                    _activeSection == _WatchlistSection.continueWatching
+                        ? 'Continue Watching'
+                        : 'Watchlist',
+                    style: const TextStyle(
                       fontSize: FloxTypography.screenTitleSize,
                       fontWeight: FontWeight.w900,
                       color: Colors.white,
@@ -624,7 +914,7 @@ class _FloxWatchlistScreenState extends State<FloxWatchlistScreen> {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    '${visibleItems.length} ${visibleItems.length == 1 ? 'title' : 'titles'} shown • Press OK to open, Hold OK for options',
+                    '${visibleItems.length} ${visibleItems.length == 1 ? 'title' : 'titles'} shown • Press OK to open, Hold OK for options, Del to remove',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
@@ -636,6 +926,51 @@ class _FloxWatchlistScreenState extends State<FloxWatchlistScreen> {
                 ],
               ),
             ),
+            const SizedBox(width: 12),
+            _WatchlistHeaderPill(
+              focusNode: _watchlistTabNode,
+              label: 'Watchlist (${repo.totalCount})',
+              icon: Icons.bookmarks_rounded,
+              selected: _activeSection == _WatchlistSection.watchlist,
+              onTap: () => _setSection(_WatchlistSection.watchlist),
+              onMoveUp: () {},
+              onMoveDown: () => _focusNode(_activeFilterNode),
+              onMoveLeft: focusBackButton,
+              onMoveRight: () => _focusNode(_continueTabNode),
+            ),
+            const SizedBox(width: 8),
+            _WatchlistHeaderPill(
+              focusNode: _continueTabNode,
+              label: 'Continue Watching (${_continueEntries.length})',
+              icon: Icons.play_circle_outline_rounded,
+              selected: _activeSection == _WatchlistSection.continueWatching,
+              onTap: () => _setSection(_WatchlistSection.continueWatching),
+              onMoveUp: () {},
+              onMoveDown: () => _focusNode(_activeFilterNode),
+              onMoveLeft: () => _focusNode(_watchlistTabNode),
+              onMoveRight: () {
+                if (_clearButtonNode.canRequestFocus) {
+                  _focusNode(_clearButtonNode);
+                }
+              },
+            ),
+            if ((_activeSection == _WatchlistSection.continueWatching &&
+                    _continueEntries.isNotEmpty) ||
+                (_activeSection == _WatchlistSection.watchlist &&
+                    repo.totalCount > 0)) ...[
+              const SizedBox(width: 8),
+              _WatchlistHeaderPill(
+                focusNode: _clearButtonNode,
+                label: 'Clear',
+                icon: Icons.delete_sweep_rounded,
+                selected: false,
+                accentColor: const Color(0xFFF87171),
+                onTap: _confirmAndClearSection,
+                onMoveUp: () {},
+                onMoveDown: () => _focusNode(_activeFilterNode),
+                onMoveLeft: () => _focusNode(_continueTabNode),
+              ),
+            ],
           ],
         ),
         const SizedBox(height: 12),
@@ -759,29 +1094,36 @@ class _FloxWatchlistScreenState extends State<FloxWatchlistScreen> {
   }
 
   Widget _buildEmptyState() {
+    final isContinue = _activeSection == _WatchlistSection.continueWatching;
     final String heading;
     final String subtitle;
-    switch (_activeFilter) {
-      case WatchlistMediaFilter.all:
-        heading = 'Your Watchlist is empty';
-        subtitle =
-            'Save movies, series, soaps, and shows from Details to build your personal Fire TV queue.';
-      case WatchlistMediaFilter.movies:
-        heading = 'No saved movies yet';
-        subtitle =
-            'Add movies to your Watchlist or switch filters to view saved series, soaps, and shows.';
-      case WatchlistMediaFilter.series:
-        heading = 'No saved series yet';
-        subtitle =
-            'Add scripted series to your Watchlist or switch filters to view other categories.';
-      case WatchlistMediaFilter.soap:
-        heading = 'No saved soap serials yet';
-        subtitle =
-            'Add daily serials or telenovelas to your Watchlist or switch filters.';
-      case WatchlistMediaFilter.shows:
-        heading = 'No saved reality or talk shows yet';
-        subtitle =
-            'Add reality competitions or talk shows to your Watchlist or switch filters.';
+    if (isContinue) {
+      heading = 'No Continue Watching items';
+      subtitle =
+          'Start watching any movie, series, soap, or show and your progress will appear here.';
+    } else {
+      switch (_activeFilter) {
+        case WatchlistMediaFilter.all:
+          heading = 'Your Watchlist is empty';
+          subtitle =
+              'Save movies, series, soaps, and shows from Details to build your personal Fire TV queue.';
+        case WatchlistMediaFilter.movies:
+          heading = 'No saved movies yet';
+          subtitle =
+              'Add movies to your Watchlist or switch filters to view saved series, soaps, and shows.';
+        case WatchlistMediaFilter.series:
+          heading = 'No saved series yet';
+          subtitle =
+              'Add scripted series to your Watchlist or switch filters to view other categories.';
+        case WatchlistMediaFilter.soap:
+          heading = 'No saved soap serials yet';
+          subtitle =
+              'Add daily serials or telenovelas to your Watchlist or switch filters.';
+        case WatchlistMediaFilter.shows:
+          heading = 'No saved reality or talk shows yet';
+          subtitle =
+              'Add reality competitions or talk shows to your Watchlist or switch filters.';
+      }
     }
 
     return Center(
@@ -915,6 +1257,7 @@ class _FloxWatchlistScreenState extends State<FloxWatchlistScreen> {
 
   Widget _buildPosterGrid(
     List<FloxWatchlistItem> visibleItems, {
+    required Map<String, _ContinueWatchingEntry> continueByKey,
     required int crossAxisCount,
     required double gridWidth,
     required double childAspectRatio,
@@ -944,15 +1287,28 @@ class _FloxWatchlistScreenState extends State<FloxWatchlistScreen> {
       itemCount: visibleItems.length,
       itemBuilder: (context, index) {
         final item = visibleItems[index];
+        final continueEntry = continueByKey[item.uniqueKey];
         final row = index ~/ crossAxisCount;
         final col = index % crossAxisCount;
         return _WatchlistPosterCard(
-          key: ValueKey<String>(item.uniqueKey),
+          key: ValueKey<String>(
+            '${_activeSection.name}_${item.uniqueKey}',
+          ),
           item: item,
+          progress: continueEntry?.progress,
+          statusLabel: continueEntry?.statusLabel ?? '',
           focusNode: _nodeForItem(item),
           onOpenDetails: () => unawaited(_openDetails(item)),
           onOpenActions: () => _openPosterActions(item, index, visibleItems),
-          onRemove: () => _removeWithUndo(item, index, visibleItems),
+          onRemove: () {
+            if (continueEntry != null) {
+              unawaited(
+                _removeContinueItem(continueEntry, index, visibleItems),
+              );
+            } else {
+              unawaited(_removeWithUndo(item, index, visibleItems));
+            }
+          },
           onMoveUp: row == 0
               ? _scrollToTopAndFocusFilterBar
               : () => focusAt(index - crossAxisCount),
@@ -1185,6 +1541,8 @@ class _WatchlistHeaderPillState extends State<_WatchlistHeaderPill> {
 
 class _WatchlistPosterCard extends StatefulWidget {
   final FloxWatchlistItem item;
+  final double? progress;
+  final String statusLabel;
   final FocusNode focusNode;
   final VoidCallback onOpenDetails;
   final VoidCallback onOpenActions;
@@ -1197,6 +1555,8 @@ class _WatchlistPosterCard extends StatefulWidget {
   const _WatchlistPosterCard({
     super.key,
     required this.item,
+    this.progress,
+    this.statusLabel = '',
     required this.focusNode,
     required this.onOpenDetails,
     required this.onOpenActions,
@@ -1428,7 +1788,7 @@ class _WatchlistPosterCardState extends State<_WatchlistPosterCard> {
                             if (widget.item.voteAverage.isNotEmpty)
                               Positioned(
                                 right: 7,
-                                bottom: 7,
+                                bottom: widget.progress != null ? 11 : 7,
                                 child: Container(
                                   padding: const EdgeInsets.symmetric(
                                     horizontal: 6,
@@ -1460,6 +1820,47 @@ class _WatchlistPosterCardState extends State<_WatchlistPosterCard> {
                                         ),
                                       ),
                                     ],
+                                  ),
+                                ),
+                              ),
+                            if (widget.statusLabel.isNotEmpty)
+                              Positioned(
+                                left: 7,
+                                bottom: widget.progress != null ? 11 : 7,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 2.5,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: Colors.black.withValues(alpha: 0.80),
+                                    borderRadius: BorderRadius.circular(5),
+                                    border: Border.all(
+                                      color: _mint.withValues(alpha: 0.65),
+                                    ),
+                                  ),
+                                  child: Text(
+                                    widget.statusLabel,
+                                    style: const TextStyle(
+                                      color: _mint,
+                                      fontSize: 9.5,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            if (widget.progress != null && widget.progress! > 0)
+                              Positioned(
+                                left: 0,
+                                right: 0,
+                                bottom: 0,
+                                child: LinearProgressIndicator(
+                                  value: widget.progress!.clamp(0.0, 1.0),
+                                  minHeight: 4,
+                                  backgroundColor:
+                                      Colors.white.withValues(alpha: 0.18),
+                                  valueColor: const AlwaysStoppedAnimation<Color>(
+                                    _accent,
                                   ),
                                 ),
                               ),

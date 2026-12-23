@@ -165,7 +165,16 @@ class FloxAudioTrack {
         lower == 'zxx' ||
         lower == 'mul' ||
         lower == 'none' ||
-        lower == 'n/a') {
+        lower == 'n/a' ||
+        lower.contains('unknown language')) {
+      return true;
+    }
+    if (RegExp(r'^(track|audio|stream)\s*#?\d+$', caseSensitive: false)
+            .hasMatch(trimmed) ||
+        RegExp(
+          r'^(aac|ac3|eac3|ec-3|dts|dts-hd|truehd|atmos|mp3|opus|vorbis|flac|pcm|stereo|mono|5\.1|7\.1)$',
+          caseSensitive: false,
+        ).hasMatch(trimmed)) {
       return true;
     }
     if (lower.startsWith('audio/') ||
@@ -177,21 +186,42 @@ class FloxAudioTrack {
     return false;
   }
 
-  static String _formatChannelLayout(int count) {
-    if (count >= 8) return '7.1 Surround';
-    if (count == 6 || count == 5) return '5.1 Surround';
+  static String _formatChannelLayout(int count, {String hint = ''}) {
+    if (count >= 8) return '7.1';
+    if (count == 6 || count == 5) return '5.1';
     if (count == 2) return 'Stereo';
     if (count == 1) return 'Mono';
     if (count > 0) return '${count}ch';
+    final lower = hint.toLowerCase();
+    if (lower.contains('7.1')) return '7.1';
+    if (lower.contains('5.1')) return '5.1';
     return '';
   }
 
+  String? _resolveKnownLanguage(String rawLang) {
+    final norm = rawLang.trim().toLowerCase();
+    if (norm.isEmpty ||
+        norm == 'und' ||
+        norm == 'unknown' ||
+        norm == 'zxx' ||
+        norm == 'mul' ||
+        norm == 'none') {
+      return null;
+    }
+    final direct = _kIsoLanguageNames[norm];
+    if (direct != null) return direct;
+    final base = norm.split(RegExp(r'[-_]')).first;
+    final fromBase = _kIsoLanguageNames[base];
+    if (fromBase != null) return fromBase;
+    for (final name in _kIsoLanguageNames.values) {
+      if (name.toLowerCase() == norm) return name;
+    }
+    return null;
+  }
+
   String get displayLabel {
-    final normLang = language.trim().toLowerCase();
-    final mappedLang = _kIsoLanguageNames[normLang] ??
-        (normLang.length >= 2 && _kIsoLanguageNames.containsKey(normLang.split(RegExp(r'[-_]')).first)
-            ? _kIsoLanguageNames[normLang.split(RegExp(r'[-_]')).first]
-            : null);
+    final mappedLang = _resolveKnownLanguage(language) ??
+        _resolveKnownLanguage(id);
 
     final String primary;
     if (!_isUnknownOrRawAudioLabel(label)) {
@@ -199,26 +229,35 @@ class FloxAudioTrack {
           .replaceAll(RegExp(r'\s*-\s*AUDIO/[^\s•]+', caseSensitive: false), '')
           .replaceAll(RegExp(r'^AUDIO/[^\s•]+\s*', caseSensitive: false), '')
           .trim();
-      final mappedLabelLang = _kIsoLanguageNames[cleanLabel.toLowerCase()];
+      final mappedLabelLang = _resolveKnownLanguage(cleanLabel);
       primary = mappedLabelLang ??
           (cleanLabel.isNotEmpty
               ? cleanLabel
-              : (mappedLang ?? 'Track ${trackIndex + 1} (Unknown Language)'));
+              : (mappedLang ?? 'Audio Track ${trackIndex + 1}'));
     } else if (mappedLang != null) {
       primary = mappedLang;
-    } else if (normLang.isNotEmpty &&
-        normLang != 'und' &&
-        normLang != 'unknown' &&
-        normLang != 'zxx' &&
-        normLang != 'none') {
-      primary = normLang.toUpperCase();
     } else {
-      primary = 'Track ${trackIndex + 1} (Unknown Language)';
+      final normLang = language.trim();
+      final lowerLang = normLang.toLowerCase();
+      if (normLang.isNotEmpty &&
+          lowerLang != 'und' &&
+          lowerLang != 'unknown' &&
+          lowerLang != 'zxx' &&
+          lowerLang != 'none') {
+        primary = normLang.length <= 3
+            ? normLang.toUpperCase()
+            : '${normLang[0].toUpperCase()}${normLang.substring(1)}';
+      } else {
+        primary = 'Audio Track ${trackIndex + 1}';
+      }
     }
 
     final parts = <String>[primary];
-    final layout = _formatChannelLayout(channelCount);
-    if (layout.isNotEmpty) {
+    final layout = _formatChannelLayout(
+      channelCount,
+      hint: '$label $codecs',
+    );
+    if (layout.isNotEmpty && !primary.toLowerCase().contains(layout.toLowerCase())) {
       parts.add(layout);
     }
     return parts.join(' • ');

@@ -4097,6 +4097,77 @@ class FloxIptvDatabase {
     };
   }
 
+  Future<List<FloxWatchHistoryItem>> getContinueWatchingItems({
+    int limit = 100,
+  }) async {
+    final db = await _getDb();
+    if (db == null) {
+      final list = _memHistory.values
+          .where((m) => (m['kind'] ?? '').toString() != 'live')
+          .map(FloxWatchHistoryItem.fromMap)
+          .toList()
+        ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+      return list.take(limit).toList(growable: false);
+    }
+    final rows = await db.query(
+      'watch_history',
+      where: "kind != 'live'",
+      orderBy: 'updated_at DESC',
+      limit: limit,
+    );
+    return rows.map(FloxWatchHistoryItem.fromMap).toList(growable: false);
+  }
+
+  Future<void> removeWatchHistoryItem(
+    String itemId, {
+    String parentId = '',
+  }) async {
+    final id = itemId.trim();
+    final pid = parentId.trim();
+    if (id.isEmpty && pid.isEmpty) return;
+    final db = await _getDb();
+    if (db == null) {
+      _memHistory.removeWhere((k, m) {
+        if (id.isNotEmpty && k == id) return true;
+        if (pid.isNotEmpty &&
+            ((m['parent_id'] ?? '').toString().trim() == pid || k == pid)) {
+          return true;
+        }
+        return false;
+      });
+      revision.value++;
+      return;
+    }
+    if (pid.isNotEmpty) {
+      await db.delete(
+        'watch_history',
+        where: 'item_id = ? OR parent_id = ? OR item_id = ?',
+        whereArgs: [id, pid, pid],
+      );
+    } else {
+      await db.delete(
+        'watch_history',
+        where: 'item_id = ?',
+        whereArgs: [id],
+      );
+    }
+    revision.value++;
+  }
+
+  Future<void> clearContinueWatching() async {
+    final db = await _getDb();
+    if (db == null) {
+      _memHistory.removeWhere((_, m) => (m['kind'] ?? '').toString() != 'live');
+      revision.value++;
+      return;
+    }
+    await db.delete(
+      'watch_history',
+      where: "kind != 'live'",
+    );
+    revision.value++;
+  }
+
   // ---------------------------------------------------------------------------
   // My Media (Emby / Jellyfin / Silo / WebDAV) SQLite persistence
   // ---------------------------------------------------------------------------

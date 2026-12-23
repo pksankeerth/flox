@@ -32,6 +32,7 @@ Future<void> showFloxPosterActionModal({
   VoidCallback? onPlay,
   Future<void> Function()? onRemoveFromWatchlist,
   Future<void> Function()? onAddToWatchlist,
+  Future<void> Function()? onRemoveFromContinueWatching,
 }) async {
   if (!FloxWatchlistRepository.instance.isLoaded) {
     await FloxWatchlistRepository.instance.load();
@@ -92,6 +93,12 @@ Future<void> showFloxPosterActionModal({
           }
         }
       },
+      onRemoveFromContinueWatching: onRemoveFromContinueWatching == null
+          ? null
+          : () async {
+              Navigator.of(dialogCtx).pop();
+              await onRemoveFromContinueWatching();
+            },
     ),
   );
 }
@@ -145,6 +152,7 @@ class _FloxPosterActionDialog extends StatefulWidget {
   final VoidCallback onOpenDetails;
   final VoidCallback? onPlay;
   final Future<void> Function() onToggleWatchlist;
+  final Future<void> Function()? onRemoveFromContinueWatching;
 
   const _FloxPosterActionDialog({
     required this.item,
@@ -152,6 +160,7 @@ class _FloxPosterActionDialog extends StatefulWidget {
     required this.onOpenDetails,
     required this.onToggleWatchlist,
     this.onPlay,
+    this.onRemoveFromContinueWatching,
   });
 
   @override
@@ -243,12 +252,21 @@ class _FloxPosterActionDialogState extends State<_FloxPosterActionDialog> {
 
     addAction(
       icon: widget.inWatchlist
-          ? Icons.bookmark_remove_rounded
+          ? Icons.bookmark_added_rounded
           : Icons.bookmark_add_rounded,
-      label: widget.inWatchlist ? 'Remove from Watchlist' : 'Add to Watchlist',
-      accentColor: widget.inWatchlist ? _danger : _mint,
+      label: widget.inWatchlist ? 'In Watchlist' : 'Add to Watchlist',
+      accentColor: widget.inWatchlist ? _accent : _mint,
       onActivate: () => unawaited(widget.onToggleWatchlist()),
     );
+
+    if (widget.onRemoveFromContinueWatching != null) {
+      addAction(
+        icon: Icons.delete_outline_rounded,
+        label: 'Remove from Continue Watching',
+        accentColor: _danger,
+        onActivate: () => unawaited(widget.onRemoveFromContinueWatching!()),
+      );
+    }
 
     addAction(
       icon: Icons.close_rounded,

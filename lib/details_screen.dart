@@ -5278,10 +5278,10 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                                       ),
                                     ),
                                   ),
-                                  const SizedBox(height: 20),
+                                  const SizedBox(height: 14),
                                   Wrap(
-                                    spacing: 12,
-                                    runSpacing: 12,
+                                    spacing: 10,
+                                    runSpacing: 10,
                                     crossAxisAlignment:
                                         WrapCrossAlignment.center,
                                     children: [
@@ -5359,7 +5359,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                                             : Icons.bookmark_add_outlined,
                                         label: isInWatchlist
                                             ? 'In Watchlist'
-                                            : 'Watchlist',
+                                            : 'Add to Watchlist',
                                         onTap: () async {
                                           final id = _watchlistId;
                                           if (id.isEmpty) return;
@@ -5578,7 +5578,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                         const SizedBox(width: 16),
                         Expanded(
                           child: SizedBox(
-                            height: 36,
+                            height: 38,
                             child: ListView.separated(
                               scrollDirection: Axis.horizontal,
                               itemCount: seasonNumbers.length,
@@ -5587,18 +5587,8 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                               itemBuilder: (context, idx) {
                                 final sNum = seasonNumbers[idx];
                                 final active = sNum == selectedSeason;
-                                return ChoiceChip(
-                                  label: Text('Season $sNum'),
-                                  selected: active,
-                                  selectedColor: const Color(0xFFF43F5E),
-                                  backgroundColor: const Color(0xFF141824),
-                                  labelStyle: TextStyle(
-                                    color:
-                                        active ? Colors.white : Colors.white70,
-                                    fontWeight: FontWeight.w700,
-                                    fontSize: FloxTypography.bodyTitleSize,
-                                  ),
-                                  onSelected: (_) {
+                                return _TvFocusableCard(
+                                  onTap: () {
                                     setState(() {
                                       selectedSeason = sNum;
                                       final list = episodesBySeason[sNum];
@@ -5610,6 +5600,39 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                                     unawaited(_fetchTmdbSeasonEpisodes(sNum));
                                     queryInstalledStreamAddons();
                                   },
+                                  builder: (context, focused) => Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 14,
+                                      vertical: 8,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: active
+                                          ? const Color(0xFFF43F5E)
+                                          : (focused
+                                              ? _tvFocusFill
+                                              : const Color(0xFF141824)),
+                                      borderRadius: BorderRadius.circular(20),
+                                      border: Border.all(
+                                        color: focused
+                                            ? _tvAccent
+                                            : (active
+                                                ? const Color(0xFFF43F5E)
+                                                : Colors.white24),
+                                        width: focused ? 2 : 1,
+                                      ),
+                                    ),
+                                    alignment: Alignment.center,
+                                    child: Text(
+                                      'Season $sNum',
+                                      style: TextStyle(
+                                        color: active || focused
+                                            ? Colors.white
+                                            : Colors.white70,
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: FloxTypography.bodyTitleSize,
+                                      ),
+                                    ),
+                                  ),
                                 );
                               },
                             ),
