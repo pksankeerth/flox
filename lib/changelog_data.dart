@@ -13,6 +13,16 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.7.7',
+      title: 'Discover Source Consistency, Global Pill & D-Pad/Ratings Fix',
+      changes: [
+        'Unified Discover toolbar and action strip buttons across TMDB, Cinemeta, and all addon sources so controls remain in consistent positions',
+        'Added Global toggle pill next to Playable on Discover with full Fire TV D-pad focus and high-contrast selected state',
+        'Fixed double-click D-pad navigation in the Discover poster grid by preventing the card overflow button from stealing focus (1 click = 1 poster move)',
+        'Added a clean timeout to Discover stream probing so posters never get stuck on Checking..., and displayed rating badges consistently across poster cards',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.7.6',
       title: 'Fix CI Dart Analyzer Errors Across Details, Profile & VOD Screens',
       changes: [

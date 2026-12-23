@@ -1073,8 +1073,17 @@ class StremioAddonsCatalogService {
           (raw['releaseInfo'] ?? raw['year'] ?? '').toString().trim();
       final yearMatch = RegExp(r'\b(19|20)\d{2}\b').firstMatch(releaseInfo);
       final year = yearMatch?.group(0) ?? '';
-      final ratingStr = (raw['imdbRating'] ?? '').toString().trim();
-      final voteAvg = double.tryParse(ratingStr) ?? 0.0;
+      final rawRating = raw['imdbRating'] ??
+          raw['rating'] ??
+          raw['vote_average'] ??
+          raw['imdb_rating'] ??
+          '';
+      final cleanedRating =
+          rawRating.toString().replaceAll('/10', '').trim();
+      final parsedVote = double.tryParse(cleanedRating);
+      final voteAvg =
+          (parsedVote != null && parsedVote > 0) ? parsedVote : 0.0;
+      final ratingStr = voteAvg > 0 ? voteAvg.toStringAsFixed(1) : '';
       final poster = (raw['poster'] ?? '').toString().trim();
       final background = (raw['background'] ?? poster).toString().trim();
       final desc = (raw['description'] ?? '').toString().trim();

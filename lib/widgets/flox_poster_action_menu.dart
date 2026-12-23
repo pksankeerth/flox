@@ -108,26 +108,29 @@ class FloxPosterOverflowButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
-        child: Tooltip(
-          message: tooltip,
-          child: Container(
-            width: 28,
-            height: 28,
-            decoration: BoxDecoration(
-              color: Colors.black.withValues(alpha: 0.68),
-              shape: BoxShape.circle,
-              border: Border.all(color: Colors.white24),
-            ),
-            alignment: Alignment.center,
-            child: const Icon(
-              Icons.more_vert_rounded,
-              color: Colors.white,
-              size: 16,
+    return ExcludeFocus(
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          canRequestFocus: false,
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(14),
+          child: Tooltip(
+            message: tooltip,
+            child: Container(
+              width: 28,
+              height: 28,
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.68),
+                shape: BoxShape.circle,
+                border: Border.all(color: Colors.white24),
+              ),
+              alignment: Alignment.center,
+              child: const Icon(
+                Icons.more_vert_rounded,
+                color: Colors.white,
+                size: 16,
+              ),
             ),
           ),
         ),

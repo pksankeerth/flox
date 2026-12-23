@@ -77,7 +77,7 @@ class DiscoverStreamProbeService extends ChangeNotifier {
   static final DiscoverStreamProbeService instance =
       DiscoverStreamProbeService._();
 
-  static const int _maxConcurrentProbes = 3;
+  static const int _maxConcurrentProbes = 6;
 
   final Map<String, DiscoverStreamProbeResult> _cache = {};
   final Map<String, Completer<DiscoverStreamProbeResult>> _inFlight = {};
@@ -184,7 +184,8 @@ class DiscoverStreamProbeService extends ChangeNotifier {
 
   Future<void> _runJob(_ProbeJob job) async {
     try {
-      final result = await _executeProbe(job);
+      final result =
+          await _executeProbe(job).timeout(const Duration(seconds: 8));
       _cache[job.cacheKey] = result;
       if (!job.completer.isCompleted) {
         job.completer.complete(result);
@@ -224,7 +225,7 @@ class DiscoverStreamProbeService extends ChangeNotifier {
           title: job.canonicalTitle,
           mediaType: job.mediaType,
           releaseYear: job.releaseYear,
-        );
+        ).timeout(const Duration(seconds: 4), onTimeout: () => null);
 
     final multiFuture =
         FloxPlaybackProviderService.discoverUnifiedMultiSourceStreams(
@@ -235,7 +236,7 @@ class DiscoverStreamProbeService extends ChangeNotifier {
       releaseYear: job.releaseYear,
       season: job.mediaType == 'series' ? 1 : null,
       episode: job.mediaType == 'series' ? 1 : null,
-    ).timeout(const Duration(seconds: 16), onTimeout: () => const []);
+    ).timeout(const Duration(seconds: 7), onTimeout: () => const []);
 
     final iptvVodFuture = _probeIptvSqliteVod(
       canonicalTitle: job.canonicalTitle,

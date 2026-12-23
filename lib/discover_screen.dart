@@ -219,6 +219,7 @@ class _DiscoverTitleItem {
   final String releaseYear;
   final String rating;
   final double voteAverage;
+  final String maturityRating;
   final bool adult;
   final String synopsis;
   final String posterUrl;
@@ -235,6 +236,7 @@ class _DiscoverTitleItem {
     required this.releaseYear,
     required this.rating,
     required this.voteAverage,
+    this.maturityRating = '',
     required this.adult,
     required this.synopsis,
     required this.posterUrl,
@@ -502,8 +504,12 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
   final FocusNode _allPillFocus = FocusNode(debugLabel: 'discover_all_pill');
   final FocusNode _playablePillFocus =
       FocusNode(debugLabel: 'discover_playable_pill');
+  final FocusNode _randomPillFocus =
+      FocusNode(debugLabel: 'discover_random_pill');
   final FocusNode _refreshPillFocus =
       FocusNode(debugLabel: 'discover_refresh_pill');
+  final FocusNode _resetPillFocus =
+      FocusNode(debugLabel: 'discover_reset_pill');
   final FocusNode _freshGlobalPillFocus =
       FocusNode(debugLabel: 'discover_fresh_global_pill');
   final ScrollController _mainScrollCtrl = ScrollController();
@@ -513,7 +519,11 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
   bool get _hasActiveFilters => _isStremioMode
       ? (_selectedStremioGenre != 'All' ||
           _selectedStremioSort != 'default' ||
-          _playableNowOnly)
+          _selectedYear.id != 'all' ||
+          _selectedScore.id != 'all' ||
+          _selectedMaturity != null ||
+          _playableNowOnly ||
+          _freshGlobalMode)
       : (_selectedCategory != FloxMediaCategory.all ||
           _selectedGenre.id != 'all' ||
           _selectedProvider != null ||
@@ -665,7 +675,9 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
     _firstFilterNode.dispose();
     _allPillFocus.dispose();
     _playablePillFocus.dispose();
+    _randomPillFocus.dispose();
     _refreshPillFocus.dispose();
+    _resetPillFocus.dispose();
     _freshGlobalPillFocus.dispose();
     _mainScrollCtrl.dispose();
     super.dispose();
@@ -1011,6 +1023,7 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
     _selectedStremioSort = 'default';
     _stremioShuffleOnNextLoad = false;
     _playableNowOnly = false;
+    _freshGlobalMode = false;
     _playableAutoDeepenCount = 0;
   }
 
@@ -1510,6 +1523,35 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
                   title: m.name,
                   genres: m.genres,
                 ))
+            .where((m) {
+              if (_selectedScore.minVoteAverage != null &&
+                  m.voteAverage < _selectedScore.minVoteAverage!) {
+                return false;
+              }
+              if (_selectedYear.id != 'all') {
+                final yr = int.tryParse(m.releaseYear);
+                if (yr == null) return false;
+                if (_selectedYear.exactYear != null &&
+                    yr != _selectedYear.exactYear) {
+                  return false;
+                }
+                if (_selectedYear.gteDate != null) {
+                  final minYr =
+                      int.tryParse(_selectedYear.gteDate!.substring(0, 4));
+                  if (minYr != null && yr < minYr) return false;
+                }
+                if (_selectedYear.lteDate != null) {
+                  final maxYr =
+                      int.tryParse(_selectedYear.lteDate!.substring(0, 4));
+                  if (maxYr != null && yr > maxYr) return false;
+                }
+              }
+              if (_selectedMaturity != null) {
+                if (_selectedMaturity!.includeAdult && !m.adult) return false;
+                if (!_selectedMaturity!.includeAdult && m.adult) return false;
+              }
+              return true;
+            })
             .map((m) {
           return _DiscoverTitleItem(
             tmdbId: m.tmdbId,
@@ -1536,6 +1578,10 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
           parsed.sort((a, b) => b.voteAverage.compareTo(a.voteAverage));
         } else if (_selectedStremioSort == 'rating_asc') {
           parsed.sort((a, b) => a.voteAverage.compareTo(b.voteAverage));
+        } else if (_freshGlobalMode || _selectedStremioSort == 'latest') {
+          parsed.sort((a, b) => b.releaseDate.compareTo(a.releaseDate));
+        } else if (_selectedStremioSort == 'classic') {
+          parsed.sort((a, b) => a.releaseDate.compareTo(b.releaseDate));
         }
 
         final combined = append ? [..._results, ...parsed] : parsed;
@@ -1730,7 +1776,10 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
         }).toList();
       }
 
-      if (_selectedGenre.id == 'adult') {
+      if (_stremioShuffleOnNextLoad && !append && parsed.length > 1) {
+        parsed.shuffle();
+        _stremioShuffleOnNextLoad = false;
+      } else if (_selectedGenre.id == 'adult') {
         parsed.sort((a, b) {
           if (a.adult != b.adult) return a.adult ? -1 : 1;
           return b.voteAverage.compareTo(a.voteAverage);
@@ -1869,6 +1918,7 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
             releaseYear: ry,
             rating: ratingStr,
             voteAverage: voteAvg,
+            maturityRating: cert,
             adult: false,
             synopsis: (raw['description'] ?? '').toString().trim(),
             posterUrl: poster,
@@ -2240,7 +2290,7 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
                                       equals: (a, b) => a == b,
                                       onSelected: _selectSourceByKey,
                                     ),
-                                    if (_isStremioMode) ...[
+                                    if (_isStremioMode)
                                       _DiscoverDropdownPill<String>(
                                         onFocusGained: _scrollToTopIfNeeded,
                                         icon: Icons.category_rounded,
@@ -2264,117 +2314,8 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
                                         currentValue: _selectedStremioType,
                                         equals: (a, b) => a == b,
                                         onSelected: _selectStremioType,
-                                      ),
-                                      Builder(
-                                        builder: (context) {
-                                          final catalogOpts =
-                                              _stremioCatalogOptions(
-                                            _selectedStremioSource!,
-                                            _selectedStremioType,
-                                          );
-                                          if (catalogOpts.isEmpty) {
-                                            return const SizedBox.shrink();
-                                          }
-                                          final activeCatalog =
-                                              (_selectedStremioCatalog != null &&
-                                                      catalogOpts.any((c) =>
-                                                          c.id ==
-                                                          _selectedStremioCatalog!
-                                                              .id))
-                                                  ? _selectedStremioCatalog!
-                                                  : catalogOpts.first;
-                                          return _DiscoverDropdownPill<
-                                              StremioAddonCatalogSpec>(
-                                            onFocusGained: _scrollToTopIfNeeded,
-                                            icon: Icons.view_list_rounded,
-                                            label: 'Catalog',
-                                            valueLabel: activeCatalog.name,
-                                            active: true,
-                                            options: [
-                                              for (final c in catalogOpts)
-                                                _DiscoverDropdownOption<
-                                                    StremioAddonCatalogSpec>(
-                                                  value: c,
-                                                  label: c.name,
-                                                ),
-                                            ],
-                                            currentValue: activeCatalog,
-                                            equals: (a, b) =>
-                                                a.id == b.id && a.type == b.type,
-                                            onSelected: _selectStremioCatalog,
-                                          );
-                                        },
-                                      ),
-                                      Builder(
-                                        builder: (context) {
-                                          final genreOpts =
-                                              _stremioGenreOptions(
-                                            _selectedStremioSource!,
-                                            _selectedStremioCatalog,
-                                            _selectedStremioType,
-                                          );
-                                          if (genreOpts.isEmpty) {
-                                            return const SizedBox.shrink();
-                                          }
-                                          return _DiscoverDropdownPill<String>(
-                                            onFocusGained: _scrollToTopIfNeeded,
-                                            label: 'Genre',
-                                            valueLabel: _selectedStremioGenre,
-                                            active:
-                                                _selectedStremioGenre != 'All',
-                                            options: [
-                                              const _DiscoverDropdownOption<
-                                                  String>(
-                                                value: 'All',
-                                                label: 'All',
-                                              ),
-                                              for (final g in genreOpts)
-                                                _DiscoverDropdownOption<String>(
-                                                  value: g,
-                                                  label: g,
-                                                ),
-                                            ],
-                                            currentValue: _selectedStremioGenre,
-                                            equals: (a, b) => a == b,
-                                            onSelected: (g) {
-                                              setState(() =>
-                                                  _selectedStremioGenre = g);
-                                              _scheduleQuery(immediate: true);
-                                            },
-                                          );
-                                        },
-                                      ),
-                                      _DiscoverDropdownPill<String>(
-                                        onFocusGained: _scrollToTopIfNeeded,
-                                        label: 'Sort',
-                                        valueLabel:
-                                            switch (_selectedStremioSort) {
-                                          'rating_desc' => 'Rating High→Low',
-                                          'rating_asc' => 'Rating Low→High',
-                                          _ => 'Default',
-                                        },
-                                        active:
-                                            _selectedStremioSort != 'default',
-                                        options: const [
-                                          _DiscoverDropdownOption(
-                                              value: 'default',
-                                              label: 'Default'),
-                                          _DiscoverDropdownOption(
-                                              value: 'rating_desc',
-                                              label: 'Rating High → Low'),
-                                          _DiscoverDropdownOption(
-                                              value: 'rating_asc',
-                                              label: 'Rating Low → High'),
-                                        ],
-                                        currentValue: _selectedStremioSort,
-                                        equals: (a, b) => a == b,
-                                        onSelected: (s) {
-                                          setState(
-                                              () => _selectedStremioSort = s);
-                                          _scheduleQuery(immediate: true);
-                                        },
-                                      ),
-                                    ] else ...[
+                                      )
+                                    else
                                       _DiscoverDropdownPill<FloxMediaCategory>(
                                         onFocusGained: _scrollToTopIfNeeded,
                                         icon: switch (_selectedCategory) {
@@ -2419,6 +2360,138 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
                                         equals: (a, b) => a == b,
                                         onSelected: _selectCategory,
                                       ),
+                                    if (_isStremioMode)
+                                      Builder(
+                                        builder: (context) {
+                                          final catalogOpts =
+                                              _stremioCatalogOptions(
+                                            _selectedStremioSource!,
+                                            _selectedStremioType,
+                                          );
+                                          final activeCatalog =
+                                              (_selectedStremioCatalog != null &&
+                                                      catalogOpts.any((c) =>
+                                                          c.id ==
+                                                          _selectedStremioCatalog!
+                                                              .id))
+                                                  ? _selectedStremioCatalog!
+                                                  : (catalogOpts.isNotEmpty
+                                                      ? catalogOpts.first
+                                                      : const StremioAddonCatalogSpec(
+                                                          id: 'default',
+                                                          type: 'movie',
+                                                          name: 'Default',
+                                                        ));
+                                          return _DiscoverDropdownPill<
+                                              StremioAddonCatalogSpec>(
+                                            onFocusGained: _scrollToTopIfNeeded,
+                                            icon: Icons.view_list_rounded,
+                                            label: 'Catalog',
+                                            valueLabel: activeCatalog.name,
+                                            active: catalogOpts.isNotEmpty,
+                                            options: catalogOpts.isEmpty
+                                                ? [
+                                                    _DiscoverDropdownOption<
+                                                        StremioAddonCatalogSpec>(
+                                                      value: activeCatalog,
+                                                      label: 'Default',
+                                                    ),
+                                                  ]
+                                                : [
+                                                    for (final c in catalogOpts)
+                                                      _DiscoverDropdownOption<
+                                                          StremioAddonCatalogSpec>(
+                                                        value: c,
+                                                        label: c.name,
+                                                      ),
+                                                  ],
+                                            currentValue: activeCatalog,
+                                            equals: (a, b) =>
+                                                a.id == b.id && a.type == b.type,
+                                            onSelected: (c) {
+                                              if (catalogOpts.isNotEmpty) {
+                                                _selectStremioCatalog(c);
+                                              }
+                                            },
+                                          );
+                                        },
+                                      )
+                                    else
+                                      _DiscoverDropdownPill<String>(
+                                        onFocusGained: _scrollToTopIfNeeded,
+                                        icon: Icons.view_list_rounded,
+                                        label: 'Catalog',
+                                        valueLabel: switch (_selectedSort.id) {
+                                          'top_rated' => 'Top Rated',
+                                          'latest' => 'Latest',
+                                          'classic' => 'Classic',
+                                          _ => 'Discover',
+                                        },
+                                        active:
+                                            _selectedSort.id != 'popularity',
+                                        options: const [
+                                          _DiscoverDropdownOption(
+                                              value: 'popularity',
+                                              label: 'Discover'),
+                                          _DiscoverDropdownOption(
+                                              value: 'top_rated',
+                                              label: 'Top Rated'),
+                                          _DiscoverDropdownOption(
+                                              value: 'latest',
+                                              label: 'Latest'),
+                                          _DiscoverDropdownOption(
+                                              value: 'classic',
+                                              label: 'Classic'),
+                                        ],
+                                        currentValue: _selectedSort.id,
+                                        equals: (a, b) => a == b,
+                                        onSelected: (id) {
+                                          final match = _sortOptions
+                                              .where((s) => s.id == id)
+                                              .firstOrNull;
+                                          if (match != null) {
+                                            _selectSort(match);
+                                          }
+                                        },
+                                      ),
+                                    if (_isStremioMode)
+                                      Builder(
+                                        builder: (context) {
+                                          final genreOpts =
+                                              _stremioGenreOptions(
+                                            _selectedStremioSource!,
+                                            _selectedStremioCatalog,
+                                            _selectedStremioType,
+                                          );
+                                          return _DiscoverDropdownPill<String>(
+                                            onFocusGained: _scrollToTopIfNeeded,
+                                            label: 'Genre',
+                                            valueLabel: _selectedStremioGenre,
+                                            active:
+                                                _selectedStremioGenre != 'All',
+                                            options: [
+                                              const _DiscoverDropdownOption<
+                                                  String>(
+                                                value: 'All',
+                                                label: 'All',
+                                              ),
+                                              for (final g in genreOpts)
+                                                _DiscoverDropdownOption<String>(
+                                                  value: g,
+                                                  label: g,
+                                                ),
+                                            ],
+                                            currentValue: _selectedStremioGenre,
+                                            equals: (a, b) => a == b,
+                                            onSelected: (g) {
+                                              setState(() =>
+                                                  _selectedStremioGenre = g);
+                                              _scheduleQuery(immediate: true);
+                                            },
+                                          );
+                                        },
+                                      )
+                                    else
                                       _DiscoverDropdownPill<FloxGenreOption>(
                                         onFocusGained: _scrollToTopIfNeeded,
                                         label: 'Genre',
@@ -2444,149 +2517,185 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
                                         equals: (a, b) => a.id == b.id,
                                         onSelected: _selectGenre,
                                       ),
-                                      _DiscoverDropdownPill<String>(
-                                        onFocusGained: _scrollToTopIfNeeded,
-                                        label: 'OTT',
-                                        valueLabel: _selectedProvider?.name ??
-                                            'All Providers',
-                                        active: _selectedProvider != null,
-                                        options: [
-                                          const _DiscoverDropdownOption<String>(
-                                            value: _allProvidersKey,
-                                            label: 'All Providers',
+                                    _DiscoverDropdownPill<String>(
+                                      onFocusGained: _scrollToTopIfNeeded,
+                                      label: 'OTT',
+                                      valueLabel: _selectedProvider?.name ??
+                                          'All Providers',
+                                      active: _selectedProvider != null,
+                                      options: [
+                                        const _DiscoverDropdownOption<String>(
+                                          value: _allProvidersKey,
+                                          label: 'All Providers',
+                                        ),
+                                        for (final svc in _ottProviders)
+                                          _DiscoverDropdownOption<String>(
+                                            value: svc.id,
+                                            label: svc.name,
                                           ),
-                                          for (final svc in _ottProviders)
-                                            _DiscoverDropdownOption<String>(
-                                              value: svc.id,
-                                              label: svc.name,
-                                            ),
-                                        ],
-                                        currentValue: _selectedProvider?.id ??
-                                            _allProvidersKey,
-                                        equals: (a, b) => a == b,
-                                        onSelected: (id) {
-                                          if (id == _allProvidersKey) {
-                                            _selectProvider(null);
-                                          } else {
-                                            final svc = _ottProviders
-                                                .where((s) => s.id == id)
-                                                .firstOrNull;
-                                            if (svc != null) {
-                                              _selectProvider(svc);
-                                            }
+                                      ],
+                                      currentValue: _selectedProvider?.id ??
+                                          _allProvidersKey,
+                                      equals: (a, b) => a == b,
+                                      onSelected: (id) {
+                                        if (id == _allProvidersKey) {
+                                          _selectProvider(null);
+                                        } else {
+                                          final svc = _ottProviders
+                                              .where((s) => s.id == id)
+                                              .firstOrNull;
+                                          if (svc != null) {
+                                            _selectProvider(svc);
                                           }
-                                        },
-                                      ),
-                                      _DiscoverDropdownPill<
-                                          _DiscoverLanguageOption>(
-                                        onFocusGained: _scrollToTopIfNeeded,
-                                        label: 'Lang',
-                                        valueLabel: _selectedLanguage.label,
-                                        active: _selectedLanguage.code != 'all',
-                                        options: [
-                                          for (final lang in _languageOptions)
-                                            _DiscoverDropdownOption(
-                                              value: lang,
-                                              label: lang.label,
-                                            ),
-                                        ],
-                                        currentValue: _selectedLanguage,
-                                        equals: (a, b) => a.code == b.code,
-                                        onSelected: _selectLanguage,
-                                      ),
-                                      _DiscoverDropdownPill<
-                                          _DiscoverYearOption>(
-                                        onFocusGained: _scrollToTopIfNeeded,
-                                        label: 'Year',
-                                        valueLabel: _selectedYear.label,
-                                        active: _selectedYear.id != 'all',
-                                        options: [
-                                          for (final yr in _yearOptions)
-                                            _DiscoverDropdownOption(
-                                              value: yr,
-                                              label: yr.label,
-                                            ),
-                                        ],
-                                        currentValue: _selectedYear,
-                                        equals: (a, b) => a.id == b.id,
-                                        onSelected: _selectYear,
-                                      ),
-                                      _DiscoverDropdownPill<
-                                          _DiscoverScoreOption>(
-                                        onFocusGained: _scrollToTopIfNeeded,
-                                        label: 'Score',
-                                        valueLabel: _selectedScore.label,
-                                        active: _selectedScore.id != 'all',
-                                        options: [
-                                          for (final s in _scoreOptions)
-                                            _DiscoverDropdownOption(
-                                              value: s,
-                                              label: s.label,
-                                            ),
-                                        ],
-                                        currentValue: _selectedScore,
-                                        equals: (a, b) => a.id == b.id,
-                                        onSelected: (s) {
-                                          if (s.id == 'all') {
-                                            setState(() => _selectedScore =
-                                                _scoreOptions.first);
-                                            _scheduleQuery();
-                                          } else {
-                                            _selectScore(s);
-                                          }
-                                        },
-                                      ),
-                                      _DiscoverDropdownPill<String>(
-                                        onFocusGained: _scrollToTopIfNeeded,
-                                        label: 'Maturity',
-                                        valueLabel: _selectedMaturity?.label ??
-                                            'All',
-                                        active: _selectedMaturity != null,
-                                        options: [
-                                          const _DiscoverDropdownOption<String>(
-                                            value: _allMaturityKey,
-                                            label: 'All',
+                                        }
+                                      },
+                                    ),
+                                    _DiscoverDropdownPill<
+                                        _DiscoverLanguageOption>(
+                                      onFocusGained: _scrollToTopIfNeeded,
+                                      label: 'Lang',
+                                      valueLabel: _selectedLanguage.label,
+                                      active: _selectedLanguage.code != 'all',
+                                      options: [
+                                        for (final lang in _languageOptions)
+                                          _DiscoverDropdownOption(
+                                            value: lang,
+                                            label: lang.label,
                                           ),
-                                          for (final m in _maturityOptions
-                                              .where((m) =>
-                                                  ParentalControlService
-                                                      .instance
-                                                      .isAdultUnlocked ||
-                                                  (!m.includeAdult &&
-                                                      !ParentalControlService
-                                                          .instance
-                                                          .isAdultLabel(
-                                                              m.label))))
-                                            _DiscoverDropdownOption<String>(
-                                              value: m.id,
-                                              label: m.label,
-                                            ),
-                                        ],
-                                        currentValue: _selectedMaturity?.id ??
-                                            _allMaturityKey,
-                                        equals: (a, b) => a == b,
-                                        onSelected: (id) {
-                                          final picked = id == _allMaturityKey
-                                              ? null
-                                              : _maturityOptions
-                                                  .where((m) => m.id == id)
-                                                  .firstOrNull;
-                                          setState(
-                                              () => _selectedMaturity = picked);
+                                      ],
+                                      currentValue: _selectedLanguage,
+                                      equals: (a, b) => a.code == b.code,
+                                      onSelected: _selectLanguage,
+                                    ),
+                                    _DiscoverDropdownPill<_DiscoverYearOption>(
+                                      onFocusGained: _scrollToTopIfNeeded,
+                                      label: 'Year',
+                                      valueLabel: _selectedYear.label,
+                                      active: _selectedYear.id != 'all',
+                                      options: [
+                                        for (final yr in _yearOptions)
+                                          _DiscoverDropdownOption(
+                                            value: yr,
+                                            label: yr.label,
+                                          ),
+                                      ],
+                                      currentValue: _selectedYear,
+                                      equals: (a, b) => a.id == b.id,
+                                      onSelected: _selectYear,
+                                    ),
+                                    _DiscoverDropdownPill<_DiscoverScoreOption>(
+                                      onFocusGained: _scrollToTopIfNeeded,
+                                      label: 'Score',
+                                      valueLabel: _selectedScore.label,
+                                      active: _selectedScore.id != 'all',
+                                      options: [
+                                        for (final s in _scoreOptions)
+                                          _DiscoverDropdownOption(
+                                            value: s,
+                                            label: s.label,
+                                          ),
+                                      ],
+                                      currentValue: _selectedScore,
+                                      equals: (a, b) => a.id == b.id,
+                                      onSelected: (s) {
+                                        if (s.id == 'all') {
+                                          setState(() => _selectedScore =
+                                              _scoreOptions.first);
                                           _scheduleQuery();
-                                        },
-                                      ),
-                                      _DiscoverFilterPill(
+                                        } else {
+                                          _selectScore(s);
+                                        }
+                                      },
+                                    ),
+                                    _DiscoverDropdownPill<String>(
+                                      onFocusGained: _scrollToTopIfNeeded,
+                                      label: 'Maturity',
+                                      valueLabel:
+                                          _selectedMaturity?.label ?? 'All',
+                                      active: _selectedMaturity != null,
+                                      options: [
+                                        const _DiscoverDropdownOption<String>(
+                                          value: _allMaturityKey,
+                                          label: 'All',
+                                        ),
+                                        for (final m in _maturityOptions.where(
+                                            (m) =>
+                                                ParentalControlService.instance
+                                                    .isAdultUnlocked ||
+                                                (!m.includeAdult &&
+                                                    !ParentalControlService
+                                                        .instance
+                                                        .isAdultLabel(
+                                                            m.label))))
+                                          _DiscoverDropdownOption<String>(
+                                            value: m.id,
+                                            label: m.label,
+                                          ),
+                                      ],
+                                      currentValue: _selectedMaturity?.id ??
+                                          _allMaturityKey,
+                                      equals: (a, b) => a == b,
+                                      onSelected: (id) {
+                                        final picked = id == _allMaturityKey
+                                            ? null
+                                            : _maturityOptions
+                                                .where((m) => m.id == id)
+                                                .firstOrNull;
+                                        setState(
+                                            () => _selectedMaturity = picked);
+                                        _scheduleQuery();
+                                      },
+                                    ),
+                                    _DiscoverFilterPill(
+                                      onFocusGained: _scrollToTopIfNeeded,
+                                      icon: Icons.public_rounded,
+                                      label: _selectedCountry.code == 'ALL'
+                                          ? 'Country: All'
+                                          : 'Country: ${_selectedCountry.name}',
+                                      selected: _selectedCountry.code != 'ALL',
+                                      compact: true,
+                                      onTap: _openCountryPickerDialog,
+                                    ),
+                                    if (_isStremioMode)
+                                      _DiscoverDropdownPill<String>(
                                         onFocusGained: _scrollToTopIfNeeded,
-                                        icon: Icons.public_rounded,
-                                        label: _selectedCountry.code == 'ALL'
-                                            ? 'Country: All'
-                                            : 'Country: ${_selectedCountry.name}',
-                                        selected:
-                                            _selectedCountry.code != 'ALL',
-                                        compact: true,
-                                        onTap: _openCountryPickerDialog,
-                                      ),
+                                        label: 'Sort',
+                                        valueLabel:
+                                            switch (_selectedStremioSort) {
+                                          'rating_desc' => 'Rating High→Low',
+                                          'rating_asc' => 'Rating Low→High',
+                                          'latest' => 'Latest',
+                                          'classic' => 'Classic',
+                                          _ => 'Default',
+                                        },
+                                        active:
+                                            _selectedStremioSort != 'default',
+                                        options: const [
+                                          _DiscoverDropdownOption(
+                                              value: 'default',
+                                              label: 'Default'),
+                                          _DiscoverDropdownOption(
+                                              value: 'rating_desc',
+                                              label: 'Rating High → Low'),
+                                          _DiscoverDropdownOption(
+                                              value: 'rating_asc',
+                                              label: 'Rating Low → High'),
+                                          _DiscoverDropdownOption(
+                                              value: 'latest',
+                                              label: 'Latest'),
+                                          _DiscoverDropdownOption(
+                                              value: 'classic',
+                                              label: 'Classic'),
+                                        ],
+                                        currentValue: _selectedStremioSort,
+                                        equals: (a, b) => a == b,
+                                        onSelected: (s) {
+                                          setState(
+                                              () => _selectedStremioSort = s);
+                                          _scheduleQuery(immediate: true);
+                                        },
+                                      )
+                                    else
                                       _DiscoverDropdownPill<
                                           _DiscoverSortOption>(
                                         onFocusGained: _scrollToTopIfNeeded,
@@ -2605,7 +2714,6 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
                                         equals: (a, b) => a.id == b.id,
                                         onSelected: _selectSort,
                                       ),
-                                    ],
                                   ],
                                 ),
                               ),
@@ -2708,49 +2816,53 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
                                         }
                                       },
                                     ),
-                                    if (!_isStremioMode) ...[
-                                      const SizedBox(width: 8),
-                                      _DiscoverFilterPill(
-                                        focusNode: _freshGlobalPillFocus,
-                                        onFocusGained: _scrollToTopIfNeeded,
-                                        icon: Icons.public_rounded,
-                                        label: 'Fresh Global',
-                                        selected: _freshGlobalMode,
-                                        compact: true,
-                                        onTap: () {
-                                          setState(() {
-                                            _freshGlobalMode = !_freshGlobalMode;
-                                          });
-                                          unawaited(
-                                            _executeDiscoverQuery(
-                                              page: 1,
-                                              append: false,
-                                            ),
-                                          );
-                                        },
-                                      ),
-                                    ] else ...[
-                                      const SizedBox(width: 8),
-                                      _DiscoverFilterPill(
-                                        onFocusGained: _scrollToTopIfNeeded,
-                                        icon: Icons.shuffle_rounded,
-                                        label: 'Random',
-                                        selected: false,
-                                        compact: true,
-                                        onTap: () {
-                                          setState(() {
-                                            _stremioShuffleOnNextLoad = true;
-                                          });
-                                          unawaited(
-                                            _executeDiscoverQuery(
-                                              page: 1,
-                                              append: false,
-                                              forceRefresh: true,
-                                            ),
-                                          );
-                                        },
-                                      ),
-                                    ],
+                                    const SizedBox(width: 8),
+                                    _DiscoverFilterPill(
+                                      focusNode: _freshGlobalPillFocus,
+                                      onFocusGained: _scrollToTopIfNeeded,
+                                      icon: Icons.public_rounded,
+                                      label: 'Global',
+                                      selected: _freshGlobalMode,
+                                      compact: true,
+                                      onTap: () {
+                                        setState(() {
+                                          _freshGlobalMode = !_freshGlobalMode;
+                                        });
+                                        unawaited(
+                                          _executeDiscoverQuery(
+                                            page: 1,
+                                            append: false,
+                                          ),
+                                        );
+                                      },
+                                    ),
+                                    const SizedBox(width: 8),
+                                    _DiscoverFilterPill(
+                                      focusNode: _randomPillFocus,
+                                      onFocusGained: _scrollToTopIfNeeded,
+                                      icon: Icons.shuffle_rounded,
+                                      label: 'Random',
+                                      selected: false,
+                                      compact: true,
+                                      onTap: () {
+                                        setState(() {
+                                          _stremioShuffleOnNextLoad = true;
+                                        });
+                                        final nextPage = (!_isStremioMode &&
+                                                _totalPages > 1)
+                                            ? (math.Random().nextInt(
+                                                    math.min(_totalPages, 15)) +
+                                                1)
+                                            : 1;
+                                        unawaited(
+                                          _executeDiscoverQuery(
+                                            page: nextPage,
+                                            append: false,
+                                            forceRefresh: true,
+                                          ),
+                                        );
+                                      },
+                                    ),
                                     const SizedBox(width: 8),
                                     _DiscoverFilterPill(
                                       focusNode: _refreshPillFocus,
@@ -2776,17 +2888,16 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
                                         );
                                       },
                                     ),
-                                    if (_hasActiveFilters) ...[
-                                      const SizedBox(width: 8),
-                                      _DiscoverFilterPill(
-                                        onFocusGained: _scrollToTopIfNeeded,
-                                        icon: Icons.restart_alt_rounded,
-                                        label: 'Reset',
-                                        selected: false,
-                                        compact: true,
-                                        onTap: _resetFilters,
-                                      ),
-                                    ],
+                                    const SizedBox(width: 8),
+                                    _DiscoverFilterPill(
+                                      focusNode: _resetPillFocus,
+                                      onFocusGained: _scrollToTopIfNeeded,
+                                      icon: Icons.restart_alt_rounded,
+                                      label: 'Reset',
+                                      selected: _hasActiveFilters,
+                                      compact: true,
+                                      onTap: _resetFilters,
+                                    ),
                                   ],
                                 ),
                               ),
@@ -2999,6 +3110,33 @@ class _DiscoverPosterCardState extends State<_DiscoverPosterCard> {
   Timer? _longPressTimer;
   Timer? _focusProbeTimer;
   bool _longPressTriggered = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _ensureProbedIfMissing();
+  }
+
+  @override
+  void didUpdateWidget(covariant _DiscoverPosterCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.item.tmdbId != widget.item.tmdbId ||
+        oldWidget.item.mediaType != widget.item.mediaType) {
+      _ensureProbedIfMissing();
+    }
+  }
+
+  void _ensureProbedIfMissing() {
+    final probe = DiscoverStreamProbeService.instance
+        .getCached(widget.item.mediaType, widget.item.tmdbId);
+    if (probe == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          widget.onFocused();
+        }
+      });
+    }
+  }
 
   @override
   void dispose() {
@@ -3272,34 +3410,81 @@ class _DiscoverPosterCardState extends State<_DiscoverPosterCard> {
                             ),
                           ),
                         const SizedBox(height: 3),
-                        Row(
-                          children: [
-                            if (item.releaseYear.isNotEmpty)
-                              Text(
-                                item.releaseYear,
-                                style: const TextStyle(
-                                  color: Colors.white70,
-                                  fontSize: 10.5,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            if (item.releaseYear.isNotEmpty &&
-                                item.rating.isNotEmpty)
-                              const Text(
-                                ' • ',
-                                style: TextStyle(
-                                    color: Colors.white38, fontSize: 10.5),
-                              ),
-                            if (item.rating.isNotEmpty)
-                              Text(
-                                '★ ${item.rating}',
-                                style: const TextStyle(
-                                  color: Color(0xFFFBBF24),
-                                  fontSize: 10.5,
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                          ],
+                        Builder(
+                          builder: (context) {
+                            final rawRating = item.rating.trim();
+                            final effectiveRating = (rawRating.isNotEmpty &&
+                                    rawRating != '0' &&
+                                    rawRating != '0.0' &&
+                                    rawRating.toUpperCase() != 'N/A')
+                                ? rawRating
+                                : (item.voteAverage > 0
+                                    ? item.voteAverage.toStringAsFixed(1)
+                                    : '');
+                            final maturity = item.maturityRating.trim().isNotEmpty
+                                ? item.maturityRating.trim()
+                                : (item.adult ? '18+' : '');
+                            return Row(
+                              children: [
+                                if (item.releaseYear.isNotEmpty)
+                                  Text(
+                                    item.releaseYear,
+                                    style: const TextStyle(
+                                      color: Colors.white70,
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                if (item.releaseYear.isNotEmpty &&
+                                    effectiveRating.isNotEmpty)
+                                  const SizedBox(width: 6),
+                                if (effectiveRating.isNotEmpty)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 5, vertical: 1),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0x2EFBBF24),
+                                      borderRadius: BorderRadius.circular(4),
+                                      border: Border.all(
+                                        color: const Color(0x66FBBF24),
+                                        width: 0.8,
+                                      ),
+                                    ),
+                                    child: Text(
+                                      '★ $effectiveRating',
+                                      style: const TextStyle(
+                                        color: Color(0xFFFBBF24),
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ),
+                                if (maturity.isNotEmpty) ...[
+                                  const SizedBox(width: 5),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 4, vertical: 1),
+                                    decoration: BoxDecoration(
+                                      color: Colors.white10,
+                                      borderRadius: BorderRadius.circular(4),
+                                      border: Border.all(
+                                        color: Colors.white24,
+                                        width: 0.8,
+                                      ),
+                                    ),
+                                    child: Text(
+                                      maturity,
+                                      style: const TextStyle(
+                                        color: Colors.white70,
+                                        fontSize: 9.5,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            );
+                          },
                         ),
                       ],
                     ),
@@ -3765,9 +3950,9 @@ class _DiscoverFilterPillState extends State<_DiscoverFilterPill> {
             ),
             decoration: BoxDecoration(
               color: _focused
-                  ? const Color(0xFF1A2639)
+                  ? const Color(0xFF1A2E44)
                   : widget.selected
-                      ? const Color(0xFF192739)
+                      ? const Color(0xFF0E3A4A)
                       : (_hovered
                           ? const Color(0xFF172030)
                           : const Color(0xEB141923)),
@@ -3776,9 +3961,9 @@ class _DiscoverFilterPillState extends State<_DiscoverFilterPill> {
                 color: _focused
                     ? const Color(0xFF00E5FF)
                     : widget.selected
-                        ? const Color(0xFF00E5FF).withValues(alpha: 0.8)
+                        ? const Color(0xFF00E5FF)
                         : (highlighted ? Colors.white54 : Colors.white24),
-                width: _focused ? 2.5 : 1.4,
+                width: _focused ? 2.6 : (widget.selected ? 1.8 : 1.4),
               ),
             ),
             child: Row(
@@ -3796,8 +3981,10 @@ class _DiscoverFilterPillState extends State<_DiscoverFilterPill> {
                 ],
                 Text(
                   widget.label,
-                  style: const TextStyle(
-                    color: Colors.white,
+                  style: TextStyle(
+                    color: widget.selected && !_focused
+                        ? const Color(0xFFE0F7FA)
+                        : Colors.white,
                     fontSize: 12.5,
                     fontWeight: FontWeight.w800,
                   ),
