@@ -2743,15 +2743,16 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
       }
     }
 
+    final activeResolved = resolved;
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (context) => FloxPlayerScreen(
           title: '$title$epSuffix',
           subtitle:
-              '${resolved.addonName} • ${resolved.qualityBadges.join(' • ')}',
-          streamUrl: resolved.url,
-          fallbackStreamUrl: resolved.fallbackUrl,
-          fallbackHttpHeaders: resolved.httpHeaders,
+              '${activeResolved.addonName} • ${activeResolved.qualityBadges.join(' • ')}',
+          streamUrl: activeResolved.url,
+          fallbackStreamUrl: activeResolved.fallbackUrl,
+          fallbackHttpHeaders: activeResolved.httpHeaders,
           sources: playerSources,
           mediaId: targetId,
           imdbId: _resolvedImdbId ?? '',
@@ -2762,13 +2763,13 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
           externalSubtitles: fetchedExternalSubtitles,
           episodeQueue: epQueue,
           initialQueueIndex: initEpIdx,
-          initialProviderId: resolved.providerName,
-          initialQuality: resolved.qualityBadges.join(' '),
+          initialProviderId: activeResolved.providerName,
+          initialQuality: activeResolved.qualityBadges.join(' '),
           initialFilterSnapshot: {
-            'provider': resolved.providerName,
-            'quality': resolved.qualityBadges,
+            'provider': activeResolved.providerName,
+            'quality': activeResolved.qualityBadges,
           },
-          httpHeaders: resolved.httpHeaders,
+          httpHeaders: activeResolved.httpHeaders,
           guideSummary: subSummary,
         ),
       ),

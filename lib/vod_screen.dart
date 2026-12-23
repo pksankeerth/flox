@@ -7,6 +7,7 @@ import 'flox_typography.dart';
 import 'iptv_service.dart';
 import 'player_screen.dart';
 import 'services/flox_nav_shell.dart';
+import 'services/parental_control_service.dart';
 import 'settings_screen.dart';
 import 'tv_focus.dart';
 import 'widgets/flox_catchup_screen.dart';

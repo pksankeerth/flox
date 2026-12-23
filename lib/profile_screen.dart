@@ -1199,14 +1199,12 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
           if (i == index) saved else profiles[i],
       ];
       await _persistProfiles(next);
-      _precacheAvatars(next);
     } else {
       final next = [...profiles, saved];
       if (next.length == 1) {
         FloxProfileStorage.activeProfileId = saved.id;
       }
       await _persistProfiles(next);
-      _precacheAvatars(next);
     }
   }
 

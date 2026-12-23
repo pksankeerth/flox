@@ -13,6 +13,15 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.7.6',
+      title: 'Fix CI Dart Analyzer Errors Across Details, Profile & VOD Screens',
+      changes: [
+        'Promoted resolved stream option to a non-null local variable before entering FloxPlayerScreen route builder in Details screen',
+        'Removed dangling _precacheAvatars calls in Profile selection screen',
+        'Imported ParentalControlService in IPTV VOD screen to resolve adult category filtering',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.7.5',
       title: 'Fix CI Build Errors & Add Structured Hierarchical IPTV Categories',
       changes: [
