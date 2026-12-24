@@ -1730,6 +1730,7 @@ class _WatchlistPosterCard extends StatefulWidget {
   final VoidCallback? onMoveDown;
   final VoidCallback? onMoveLeft;
   final VoidCallback? onMoveRight;
+  final bool autofocus;
 
   const _WatchlistPosterCard({
     super.key,
@@ -1744,6 +1745,7 @@ class _WatchlistPosterCard extends StatefulWidget {
     this.onMoveDown,
     this.onMoveLeft,
     this.onMoveRight,
+    this.autofocus = false,
   });
 
   @override
@@ -1795,6 +1797,7 @@ class _WatchlistPosterCardState extends State<_WatchlistPosterCard> {
 
     return Focus(
       focusNode: widget.focusNode,
+      autofocus: widget.autofocus,
       descendantsAreFocusable: false,
       onFocusChange: (hasFocus) {
         if (!mounted) return;

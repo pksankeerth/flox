@@ -13,6 +13,13 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.7.14',
+      title: 'Fix Watchlist Poster Card Initial Focus Compile Error',
+      changes: [
+        'Added missing autofocus named parameter to _WatchlistPosterCard and forwarded it to its underlying Focus widget for first-poster initial focus',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.7.13',
       title: 'Wave 6D: Unified Genres & Ratings (PIN/Non-PIN), Audio Track Labels, Stream Sorting & SportsHub',
       changes: [

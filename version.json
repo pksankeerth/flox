@@ -1,11 +1,11 @@
 {
   "app_name": "OmiaTV",
-  "version": "1.7.13",
-  "build_number": "146",
-  "buildNumber": 146,
+  "version": "1.7.14",
+  "build_number": "147",
+  "buildNumber": 147,
   "package_name": "flox",
   "apkUrl": "https://github.com/pksankeerth/flox/releases/latest/download/app-release.apk",
   "apk_url": "https://github.com/pksankeerth/flox/releases/latest/download/app-release.apk",
   "downloadUrl": "https://github.com/pksankeerth/flox/releases/latest/download/app-release.apk",
-  "notes": "v1.7.13+146: Wave 6D — Unified canonical Genre & Ratings/Maturity filters (PIN/Non-PIN), human-readable Audio Track labels, faster stream aggregation with EasyNews++/FlixStreams fixes, Sources sorted by stream count descending, zero-stream guidance, SportsHub full sport/league filters, uniform Home top-bar pills, and first-poster grid focus."
+  "notes": "v1.7.14+147: Hotfix — Added missing autofocus parameter to _WatchlistPosterCard and forwarded it to its Focus widget."
 }
