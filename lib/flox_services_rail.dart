@@ -3488,7 +3488,7 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
   Future<void> _pickRatingFilter() async {
     final chosen = await showFloxFilterBoxDialog<FloxRatingFilterOption>(
       context: context,
-      title: 'Filter by Rating',
+      title: 'Filter by Score',
       currentValue: _selectedRating,
       equals: (a, b) => a.id == b.id,
       columns: 2,
@@ -3768,6 +3768,7 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
               ? '$resolvedStudioId'
               : null,
           minVoteAverage: _selectedRating.minVoteAverage,
+          unratedOnly: _selectedRating.isUnrated,
           exactYear: _selectedYear.exactYear,
           releaseGte: _selectedYear.gteDate,
           releaseLte: _selectedYear.lteDate,
@@ -4134,6 +4135,12 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
           .toString()
           .trim();
       final year = release.length >= 4 ? release.substring(0, 4) : '';
+      final voteVal = rawMap['vote_average'] is num
+          ? (rawMap['vote_average'] as num).toDouble()
+          : (double.tryParse('${rawMap['vote_average']}') ?? 0.0);
+      if (_selectedRating.isUnrated && voteVal > 0) {
+        continue;
+      }
       final vote = rawMap['vote_average'] is num
           ? (rawMap['vote_average'] as num).toStringAsFixed(1)
           : '';
@@ -4602,7 +4609,7 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
                               onTap: _pickGenreFilter,
                             ),
                           _ServiceDropdownPill(
-                            label: 'Rating: ${_selectedRating.label}',
+                            label: 'Score: ${_selectedRating.label}',
                             active: !_selectedRating.isAll,
                             accentColor: _accentColor,
                             onTap: _pickRatingFilter,

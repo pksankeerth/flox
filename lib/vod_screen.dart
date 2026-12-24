@@ -866,16 +866,16 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
           await _reloadItems(resetOffset: true);
         }
         break;
-      case 3: // Rating — unified minimum rating options
+      case 3: // Score — unified canonical score options
         final chosen = await showFloxTvPickerModal<double>(
           context: context,
-          title: 'Filter by Rating',
+          title: 'Filter by Score',
           currentValue: _minRating,
           returnFocusNode: _rootFocus,
           options: [
             for (final r in FloxDiscoverFilters.ratings)
               FloxTvOption<double>(
-                value: r.minVoteAverage ?? 0.0,
+                value: r.isUnrated ? -1.0 : (r.minVoteAverage ?? 0.0),
                 label: r.label,
               ),
           ],
@@ -1521,7 +1521,7 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
     final hasNonDefaultFilter = _sortBy != 'recent' ||
         _selectedGenre != 'All' ||
         _selectedYear != 'All' ||
-        _minRating > 0 ||
+        _minRating != 0 ||
         _selectedLanguage != 'All' ||
         _selectedGroup != 'All' ||
         _filterMode != 'all' ||
@@ -1540,8 +1540,12 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
         icon: Icons.calendar_today_outlined,
       ),
       (
-        label: _minRating > 0 ? '★ ${_minRating.toInt()}+' : 'All Ratings',
-        active: _minRating > 0,
+        label: _minRating < 0
+            ? 'Score: Unrated / No Score'
+            : (_minRating > 0
+                ? 'Score: ★ ${_minRating.toInt()}+'
+                : 'Score: All Scores'),
+        active: _minRating != 0,
         icon: Icons.star_outline,
       ),
       (

@@ -152,6 +152,7 @@ class FloxOttCatalogRepository {
     String? withCompanies,
     String? withNetworks,
     double? minVoteAverage,
+    bool unratedOnly = false,
     int? exactYear,
     String? releaseGte,
     String? releaseLte,
@@ -208,7 +209,12 @@ class FloxOttCatalogRepository {
     if (normLang.isNotEmpty && normLang != 'all') {
       qp['with_original_language'] = normLang;
     }
-    if (minVoteAverage != null && minVoteAverage > 0) {
+    if (unratedOnly) {
+      qp.remove('vote_count.gte');
+      qp.remove('vote_average.gte');
+      qp['vote_count.lte'] = '0';
+      qp['vote_average.lte'] = '0';
+    } else if (minVoteAverage != null && minVoteAverage > 0) {
       qp['vote_average.gte'] = minVoteAverage.toStringAsFixed(1);
       qp['vote_count.gte'] = '10';
     }

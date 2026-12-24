@@ -1240,7 +1240,12 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
       }
 
       // Score
-      if (_selectedScore.minVoteAverage != null) {
+      if (_selectedScore.isUnrated) {
+        qp.remove('vote_count.gte');
+        qp.remove('vote_average.gte');
+        qp['vote_count.lte'] = '0';
+        qp['vote_average.lte'] = '0';
+      } else if (_selectedScore.minVoteAverage != null) {
         qp['vote_average.gte'] = '${_selectedScore.minVoteAverage}';
         qp['vote_count.gte'] = qp['vote_count.gte'] ?? '15';
       }
@@ -1647,6 +1652,9 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
                   genres: m.genres,
                 ))
             .where((m) {
+              if (_selectedScore.isUnrated && m.voteAverage > 0) {
+                return false;
+              }
               if (_selectedScore.minVoteAverage != null &&
                   m.voteAverage < _selectedScore.minVoteAverage!) {
                 return false;
@@ -1897,6 +1905,9 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
         }
       }
 
+      if (_selectedScore.isUnrated) {
+        parsed = parsed.where((item) => item.voteAverage <= 0).toList();
+      }
       if (!ParentalControlService.instance.isAdultUnlocked) {
         parsed = parsed.where((item) {
           if (item.adult) return false;
@@ -2825,8 +2836,8 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
                                     ),
                                     _DiscoverDropdownPill<FloxRatingFilterOption>(
                                       onFocusGained: _scrollToTopIfNeeded,
-                                      label: 'Rating',
-                                      modalTitle: 'Filter by Rating',
+                                      label: 'Score',
+                                      modalTitle: 'Filter by Score',
                                       valueLabel: _selectedScore.label,
                                       active: _selectedScore.id != 'all',
                                       options: [

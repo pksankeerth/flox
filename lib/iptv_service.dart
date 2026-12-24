@@ -3484,7 +3484,12 @@ class FloxIptvDatabase {
             .where((r) => _matchesYearFilter((r['release_date'] ?? '').toString(), year))
             .toList();
       }
-      if (minRating > 0) {
+      if (minRating < 0) {
+        list = list
+            .where((r) =>
+                (double.tryParse((r['rating'] ?? '').toString()) ?? 0.0) <= 0.0)
+            .toList();
+      } else if (minRating > 0) {
         list = list
             .where((r) =>
                 (double.tryParse((r['rating'] ?? '').toString()) ?? 0.0) >= minRating)
@@ -3618,7 +3623,11 @@ class FloxIptvDatabase {
       }
     }
 
-    if (minRating > 0) {
+    if (minRating < 0) {
+      whereParts.add(
+        "(rating IS NULL OR TRIM(rating) = '' OR CAST(NULLIF(rating, '') AS REAL) <= 0)",
+      );
+    } else if (minRating > 0) {
       whereParts.add("CAST(NULLIF(rating, '') AS REAL) >= ?");
       args.add(minRating);
     }

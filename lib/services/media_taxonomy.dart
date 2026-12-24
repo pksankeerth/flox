@@ -724,19 +724,140 @@ class FloxYearFilterOption {
   bool get isAll => id == 'all';
 }
 
-/// Shared TMDB Score/Rating filter option used across Discover and OTT Catalogs.
+/// Shared TMDB Score filter option used across Discover, OTT, and VOD Catalogs.
 class FloxRatingFilterOption {
   final String id;
   final String label;
   final double? minVoteAverage;
+  final bool isUnrated;
 
   const FloxRatingFilterOption({
     required this.id,
     required this.label,
     this.minVoteAverage,
+    this.isUnrated = false,
   });
 
   bool get isAll => id == 'all';
+}
+
+/// Shared canonical Content / Maturity Rating option used uniformly across
+/// every screen (`Filter by Rating` modal and active profile controls).
+class FloxMaturityRatingOption {
+  final String code;
+  final String label;
+  final String subtitle;
+  final bool pinLocked;
+  final bool kidSafe;
+
+  const FloxMaturityRatingOption({
+    required this.code,
+    required this.label,
+    required this.subtitle,
+    this.pinLocked = false,
+    this.kidSafe = false,
+  });
+}
+
+/// Canonical real-world Content / Maturity Rating tiers shared across the app.
+class FloxMaturityRatings {
+  FloxMaturityRatings._();
+
+  static const FloxMaturityRatingOption unrestricted =
+      FloxMaturityRatingOption(
+    code: 'UNRESTRICTED',
+    label: 'All / Unrestricted (18+)',
+    subtitle: 'Show all titles including 18+',
+    pinLocked: true,
+  );
+
+  static const List<FloxMaturityRatingOption> options = [
+    unrestricted,
+    FloxMaturityRatingOption(
+      code: 'G',
+      label: 'U / G / TV-G',
+      subtitle: 'All Ages',
+      kidSafe: true,
+    ),
+    FloxMaturityRatingOption(
+      code: 'TV-Y7',
+      label: 'TV-Y / TV-Y7',
+      subtitle: 'Kids',
+      kidSafe: true,
+    ),
+    FloxMaturityRatingOption(
+      code: 'PG',
+      label: 'U/A 7+ / PG / TV-PG',
+      subtitle: 'Parental guidance suggested',
+      kidSafe: true,
+    ),
+    FloxMaturityRatingOption(
+      code: 'PG-13',
+      label: 'U/A 13+ / PG-13 / TV-14',
+      subtitle: 'Teen 13+ & family content',
+    ),
+    FloxMaturityRatingOption(
+      code: 'UA16+',
+      label: 'U/A 16+',
+      subtitle: 'Older teen 16+ content',
+    ),
+    FloxMaturityRatingOption(
+      code: 'R',
+      label: 'R / TV-MA (17+)',
+      subtitle: 'Mature 17+ / R-rated content',
+      pinLocked: true,
+    ),
+    FloxMaturityRatingOption(
+      code: 'NC-17',
+      label: 'A / NC-17 (18+)',
+      subtitle: 'Adults only 18+ content',
+      pinLocked: true,
+    ),
+    FloxMaturityRatingOption(
+      code: 'NR',
+      label: 'Unrated / NR',
+      subtitle: 'Include unrated / not-rated titles',
+    ),
+  ];
+
+  static String normalizeCode(String? raw) {
+    final norm = (raw ?? '').trim().toUpperCase().replaceAll(RegExp(r'\s+'), '');
+    if (norm.isEmpty || norm == 'UNRESTRICTED' || norm == 'NONE' || norm == 'ALL') {
+      return 'UNRESTRICTED';
+    }
+    return switch (norm) {
+      'U' || 'G' || 'TV-G' || 'TVG' => 'G',
+      'TV-Y' || 'TVY' || 'TV-Y7' || 'TVY7' || 'TV-Y7-FV' || 'TVY7FV' => 'TV-Y7',
+      'PG' || 'TV-PG' || 'TVPG' || 'UA7+' || 'U/A7+' || '7+' => 'PG',
+      'PG-13' ||
+      'PG13' ||
+      'TV-14' ||
+      'TV14' ||
+      'UA' ||
+      'U/A' ||
+      'UA13+' ||
+      'U/A13+' ||
+      '13+' ||
+      '12A' ||
+      '12' =>
+        'PG-13',
+      'UA16+' || 'U/A16+' || '15' || '16+' => 'UA16+',
+      'R' || 'TV-MA' || 'TVMA' || 'MA' => 'R',
+      'A' || 'NC-17' || 'NC17' || '18+' || 'X' || 'XXX' || 'ADULT' => 'NC-17',
+      'NR' || 'UNRATED' || 'NOTRATED' => 'NR',
+      _ => norm,
+    };
+  }
+
+  static FloxMaturityRatingOption byCode(String? raw) {
+    final code = normalizeCode(raw);
+    for (final opt in options) {
+      if (opt.code == code) return opt;
+    }
+    return unrestricted;
+  }
+
+  static String displayLabelFor(String? raw) => byCode(raw).label;
 }
 
 /// Shared TMDB Filter catalog so Discover and OTT Platform screens stay in sync.
@@ -797,9 +918,11 @@ class FloxDiscoverFilters {
   ];
 
   static const FloxRatingFilterOption allRatings =
-      FloxRatingFilterOption(id: 'all', label: 'All Ratings');
+      FloxRatingFilterOption(id: 'all', label: 'All Scores');
 
-  /// Canonical minimum rating options shared across all catalog screens.
+  static const FloxRatingFilterOption allScores = allRatings;
+
+  /// Canonical star score options shared across all catalog screens.
   static const List<FloxRatingFilterOption> ratings = [
     allRatings,
     FloxRatingFilterOption(id: '9+', label: '★ 9+', minVoteAverage: 9.0),
@@ -808,5 +931,13 @@ class FloxDiscoverFilters {
     FloxRatingFilterOption(id: '6+', label: '★ 6+', minVoteAverage: 6.0),
     FloxRatingFilterOption(id: '5+', label: '★ 5+', minVoteAverage: 5.0),
     FloxRatingFilterOption(id: '4+', label: '★ 4+', minVoteAverage: 4.0),
+    FloxRatingFilterOption(id: '3+', label: '★ 3+', minVoteAverage: 3.0),
+    FloxRatingFilterOption(id: '2+', label: '★ 2+', minVoteAverage: 2.0),
+    FloxRatingFilterOption(id: '1+', label: '★ 1+', minVoteAverage: 1.0),
+    FloxRatingFilterOption(
+      id: 'unrated',
+      label: 'Unrated / No Score',
+      isUnrated: true,
+    ),
   ];
 }

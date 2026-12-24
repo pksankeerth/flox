@@ -181,15 +181,16 @@ class FloxRatingsFilterChip extends StatelessWidget {
     final maxR = ParentalControlService.instance.effectiveMaxRating;
 
     if (profile?.role == ProfileRole.kid) {
-      return 'Ratings: <= ${maxR.isEmpty ? 'PG' : maxR}';
+      return 'Ratings: ${FloxMaturityRatings.displayLabelFor(maxR.isEmpty ? 'PG' : maxR)}';
     }
     if (maxR == 'NR') {
       return 'Ratings: Unrated / NR';
     }
-    if (unlocked) {
-      return maxR.isEmpty ? 'Ratings: All (18+)' : 'Ratings: <= $maxR';
+    if (unlocked && maxR.isEmpty) {
+      return 'Ratings: All / Unrestricted (18+)';
     }
-    return maxR.isEmpty ? 'Ratings: <= PG-13' : 'Ratings: <= $maxR';
+    final fallback = maxR.isEmpty ? 'PG-13' : maxR;
+    return 'Ratings: <= ${FloxMaturityRatings.displayLabelFor(fallback)}';
   }
 
   /// Shared helper indicating whether mature tiers (`18+`, `R / TV-MA (17+)`)
@@ -371,77 +372,42 @@ class FloxRatingsFilterChip extends StatelessWidget {
     final maxR = ParentalControlService.instance.effectiveMaxRating;
 
     final currentVal = unlocked
-        ? (maxR.isEmpty ? 'UNRESTRICTED' : maxR)
-        : (maxR.isEmpty ? 'PG-13' : maxR);
+        ? FloxMaturityRatings.normalizeCode(maxR)
+        : FloxMaturityRatings.normalizeCode(maxR.isEmpty ? 'PG-13' : maxR);
 
     final options = isKid
-        ? const <FloxFilterBoxOption<String>>[
-            FloxFilterBoxOption<String>(
-              value: 'PG',
-              label: '<= PG / TV-PG (Kids)',
-              subtitle: 'Family & kids titles up to PG',
-            ),
-            FloxFilterBoxOption<String>(
-              value: 'G',
-              label: '<= G / TV-G (All Ages)',
-              subtitle: 'All-ages & U-rated titles only',
-            ),
+        ? <FloxFilterBoxOption<String>>[
+            for (final opt in FloxMaturityRatings.options)
+              if (opt.kidSafe)
+                FloxFilterBoxOption<String>(
+                  value: opt.code,
+                  label: opt.label,
+                  subtitle: opt.subtitle,
+                ),
           ]
         : <FloxFilterBoxOption<String>>[
-            FloxFilterBoxOption<String>(
-              value: 'UNRESTRICTED',
-              label: 'All / Unrestricted (18+)',
-              subtitle: unlocked
-                  ? 'Show all titles including 18+'
-                  : 'PIN required to unlock',
-              trailingIcon: profile.hasPin
-                  ? (unlocked
-                      ? Icons.lock_open_rounded
-                      : Icons.lock_outline_rounded)
-                  : null,
-              trailingColor: unlocked
-                  ? const Color(0xFF34D399)
-                  : const Color(0xFFFBBF24),
-            ),
-            FloxFilterBoxOption<String>(
-              value: 'R',
-              label: '<= R / TV-MA (17+)',
-              subtitle: unlocked
-                  ? 'Mature 17+ / R-rated content'
-                  : 'PIN required to unlock',
-              trailingIcon: profile.hasPin
-                  ? (unlocked
-                      ? Icons.lock_open_rounded
-                      : Icons.lock_outline_rounded)
-                  : null,
-              trailingColor: unlocked
-                  ? const Color(0xFF34D399)
-                  : const Color(0xFFFBBF24),
-            ),
-            const FloxFilterBoxOption<String>(
-              value: 'PG-13',
-              label: '<= PG-13 / TV-14',
-              subtitle: 'Teen 13+ & family content',
-            ),
-            const FloxFilterBoxOption<String>(
-              value: 'PG',
-              label: '<= PG / TV-PG',
-              subtitle: 'Parental guidance suggested',
-            ),
-            const FloxFilterBoxOption<String>(
-              value: 'G',
-              label: '<= G / TV-G',
-              subtitle: 'All-ages & U-rated titles only',
-            ),
-            const FloxFilterBoxOption<String>(
-              value: 'NR',
-              label: 'Unrated / NR',
-              subtitle: 'Include unrated / not-rated titles',
-            ),
+            for (final opt in FloxMaturityRatings.options)
+              FloxFilterBoxOption<String>(
+                value: opt.code,
+                label: opt.label,
+                subtitle: opt.pinLocked && !unlocked && profile.hasPin
+                    ? 'PIN required to unlock'
+                    : opt.subtitle,
+                trailingIcon: opt.pinLocked && profile.hasPin
+                    ? (unlocked
+                        ? Icons.lock_open_rounded
+                        : Icons.lock_outline_rounded)
+                    : null,
+                trailingColor: opt.pinLocked && profile.hasPin
+                    ? (unlocked
+                        ? const Color(0xFF34D399)
+                        : const Color(0xFFFBBF24))
+                    : null,
+              ),
             if (unlocked && profile.hasPin)
               const FloxFilterBoxOption<String>(
                 value: 'LOCK',
-                label: 'Lock Adult Content (<= PG-13)',
+                label: 'Lock Adult Content (<= U/A 13+ / PG-13 / TV-14)',
                 subtitle: 'Re-lock 17+/18+ titles for this session',
                 trailingIcon: Icons.lock_outline_rounded,
                 trailingColor: Color(0xFFFBBF24),
@@ -450,7 +416,7 @@ class FloxRatingsFilterChip extends StatelessWidget {
 
     final picked = await showFloxFilterBoxDialog<String>(
       context: context,
-      title: 'Ratings & Maturity',
+      title: 'Filter by Rating',
       currentValue: currentVal,
       returnFocusNode: returnFocusNode,
       options: options,
@@ -463,14 +429,13 @@ class FloxRatingsFilterChip extends StatelessWidget {
       return;
     }
 
-    if ((picked == 'UNRESTRICTED' || picked == 'R') &&
-        !unlocked &&
-        profile.hasPin) {
+    final chosenOpt = FloxMaturityRatings.byCode(picked);
+    if (chosenOpt.pinLocked && !unlocked && profile.hasPin) {
       final didUnlock = await _promptPinAndUnlock(context, profile);
       if (!didUnlock || !context.mounted) return;
     }
 
-    final nextRating = picked == 'UNRESTRICTED' ? '' : picked;
+    final nextRating = chosenOpt.code == 'UNRESTRICTED' ? '' : chosenOpt.code;
     await FloxProfileStorage.setProfileMaxRating(profile.id, nextRating);
     onChanged?.call();
   }

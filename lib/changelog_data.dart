@@ -13,6 +13,15 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.7.19',
+      title: 'Full Star Score Scale, 9-Tier Maturity Ratings & Uniform Filter Headers',
+      changes: [
+        'Expanded the canonical star score filter across Discover, Provider/OTT catalogs, and IPTV Movies/Series to include All Scores, ★ 9+ down to ★ 1+, and Unrated / No Score (with backend query and client filtering support), and standardized the modal header to Filter by Score',
+        'Unified all 9 real-world content/maturity ratings (All / Unrestricted (18+), U / G / TV-G, TV-Y / TV-Y7, U/A 7+ / PG / TV-PG, U/A 13+ / PG-13 / TV-14, U/A 16+, R / TV-MA (17+), A / NC-17 (18+), and Unrated / NR) in a single shared canonical catalog and standardized the modal header to Filter by Rating everywhere',
+        'Updated ParentalControlService ranking and TMDB certification mapping for all 9 tiers, keeping restricted tiers (All / Unrestricted (18+), R / TV-MA (17+), A / NC-17 (18+)) and Adult (18+) / Erotic genres PIN-locked on protected profiles while keeping Kid profiles restricted to kid-safe tiers',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.7.18',
       title: 'Restore Adult (18+) & Erotic Genres, Uniform PIN Gating & Filter Titles',
       changes: [
