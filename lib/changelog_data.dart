@@ -13,6 +13,13 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.7.15',
+      title: 'Fix CI Analyzer Warning in Discover Maturity Option',
+      changes: [
+        'Removed unused optional includeAdult constructor parameter on _DiscoverMaturityOption to resolve unused_element_parameter warning in CI analyze',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.7.14',
       title: 'Fix Watchlist Poster Card Initial Focus Compile Error',
       changes: [

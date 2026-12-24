@@ -1,11 +1,11 @@
 {
   "app_name": "OmiaTV",
-  "version": "1.7.14",
-  "build_number": "147",
-  "buildNumber": 147,
+  "version": "1.7.15",
+  "build_number": "148",
+  "buildNumber": 148,
   "package_name": "flox",
   "apkUrl": "https://github.com/pksankeerth/flox/releases/latest/download/app-release.apk",
   "apk_url": "https://github.com/pksankeerth/flox/releases/latest/download/app-release.apk",
   "downloadUrl": "https://github.com/pksankeerth/flox/releases/latest/download/app-release.apk",
-  "notes": "v1.7.14+147: Hotfix — Added missing autofocus parameter to _WatchlistPosterCard and forwarded it to its Focus widget."
+  "notes": "v1.7.15+148: Fix CI unused_element_parameter warning on _DiscoverMaturityOption."
 }

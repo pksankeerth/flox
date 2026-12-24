@@ -154,13 +154,13 @@ class _DiscoverMaturityOption {
   final String id;
   final String label;
   final _MaturityTier tier;
-  final bool includeAdult;
+
+  bool get includeAdult => false;
 
   const _DiscoverMaturityOption({
     required this.id,
     required this.label,
     required this.tier,
-    this.includeAdult = false,
   });
 
   List<(String country, String certQuery)> get movieRegionQueries {
