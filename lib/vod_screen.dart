@@ -7,6 +7,7 @@ import 'flox_multiview_screen.dart';
 import 'flox_typography.dart';
 import 'iptv_service.dart';
 import 'player_screen.dart';
+import 'profile_storage.dart';
 import 'services/flox_nav_shell.dart';
 import 'services/media_taxonomy.dart';
 import 'services/parental_control_service.dart';
@@ -806,24 +807,42 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
           await _reloadItems(resetOffset: true);
         }
         break;
-      case 1: // Genre — unified canonical alphabetical list
-        final allowedGenres = FloxGenres.allowed(
-          adultUnlocked: ParentalControlService.instance.isAdultUnlocked,
-        ).where((g) => g.isAll || !ParentalControlService.instance.isGenreBlocked(g.label));
+      case 1: // Genre — unified canonical alphabetical list (with PIN padlock)
+        final visibleGenres = FloxGenres.visibleForProfile(
+          isKid: ParentalControlService.instance.isKidProfile,
+          explicitBlockedGenres: ParentalControlService.instance.blockedGenres,
+        );
         final chosen = await showFloxTvPickerModal<String>(
           context: context,
           title: 'Filter by Genre',
           currentValue: _selectedGenre,
           returnFocusNode: _rootFocus,
           options: [
-            for (final g in allowedGenres)
+            for (final g in visibleGenres)
               FloxTvOption<String>(
                 value: g.isAll ? 'All' : g.label,
                 label: g.label,
+                subtitle: FloxRatingsFilterChip.isGenreLocked(g)
+                    ? 'PIN required to unlock'
+                    : null,
+                trailingIcon: FloxRatingsFilterChip.isGenreLocked(g)
+                    ? Icons.lock_outline_rounded
+                    : null,
+                trailingColor: FloxRatingsFilterChip.isGenreLocked(g)
+                    ? const Color(0xFFFBBF24)
+                    : null,
               ),
           ],
         );
         if (chosen != null && chosen != _selectedGenre && mounted) {
+          if (chosen != 'All' &&
+              FloxRatingsFilterChip.isGenreNameLocked(chosen)) {
+            final ok = await FloxRatingsFilterChip.ensureGenreUnlocked(
+              context,
+              chosen,
+            );
+            if (!ok || !mounted) break;
+          }
           setState(() => _selectedGenre = chosen);
           await _reloadItems(resetOffset: true);
         }
@@ -850,7 +869,7 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
       case 3: // Rating — unified minimum rating options
         final chosen = await showFloxTvPickerModal<double>(
           context: context,
-          title: 'Minimum Rating',
+          title: 'Filter by Rating',
           currentValue: _minRating,
           returnFocusNode: _rootFocus,
           options: [
@@ -896,7 +915,13 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
           context,
           returnFocusNode: _rootFocus,
           onChanged: () {
-            if (mounted) _loadInitial();
+            if (!mounted) return;
+            if (!ParentalControlService.instance.isAdultUnlocked &&
+                _selectedGenre != 'All' &&
+                ParentalControlService.instance.isAdultLabel(_selectedGenre)) {
+              setState(() => _selectedGenre = 'All');
+            }
+            _loadInitial();
           },
         );
         break;
@@ -1538,10 +1563,12 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
       ),
       (
         label: FloxRatingsFilterChip.currentLabel(),
-        active: ParentalControlService.instance.isAdultUnlocked,
-        icon: ParentalControlService.instance.isAdultUnlocked
-            ? Icons.lock_open_rounded
-            : Icons.lock_outline_rounded,
+        active: ParentalControlService.instance.effectiveMaxRating.isNotEmpty,
+        icon: FloxRatingsFilterChip.isMatureTierLocked()
+            ? Icons.lock_outline_rounded
+            : ((FloxProfileStorage.activeProfileNotifier.value?.hasPin == true)
+                ? Icons.lock_open_rounded
+                : Icons.shield_outlined),
       ),
       (
         label: 'Text: ${FloxExtendedSettingsStore.appFontSize}',

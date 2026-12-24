@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../flox_typography.dart';
 import '../profile_storage.dart';
+import '../services/media_taxonomy.dart';
 import '../services/parental_control_service.dart';
 import '../settings_theme_store.dart';
 import '../tv_focus.dart';
@@ -197,6 +198,35 @@ class FloxRatingsFilterChip extends StatelessWidget {
     final profile = FloxProfileStorage.activeProfileNotifier.value;
     if (profile?.role == ProfileRole.kid) return true;
     return !ParentalControlService.instance.isAdultUnlocked;
+  }
+
+  /// Shared helper indicating whether a canonical [FloxGenreOption] should be
+  /// shown with a padlock icon and require PIN unlock before selection.
+  static bool isGenreLocked(FloxGenreOption genre) =>
+      genre.includeAdult && isMatureTierLocked();
+
+  /// Shared helper indicating whether a raw/canonical genre label should be
+  /// shown with a padlock icon and require PIN unlock before selection.
+  static bool isGenreNameLocked(String label) =>
+      ParentalControlService.instance.isAdultLabel(label) &&
+      isMatureTierLocked();
+
+  /// Uniform PIN-gate check for selecting an adult/erotic genre on any screen.
+  /// Returns `true` if allowed (non-adult genre, non-PIN adult profile, or
+  /// PIN successfully verified), or `false` if cancelled / Kid profile.
+  static Future<bool> ensureGenreUnlocked(
+    BuildContext context,
+    String genreLabel, {
+    FloxProfile? profile,
+  }) async {
+    if (!ParentalControlService.instance.isAdultLabel(genreLabel)) {
+      return true;
+    }
+    return promptUnlockWithPin(
+      context,
+      profile: profile,
+      reason: 'Enter profile PIN to unlock $genreLabel genre & 18+ content.',
+    );
   }
 
   /// Shared padlock/PIN prompt helper used uniformly across Home, Discover,

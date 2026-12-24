@@ -80,7 +80,10 @@ class FloxProfile {
     this.updatedAt = '',
   });
 
-  bool get hasPin => pin != null && pin!.trim().isNotEmpty;
+  bool get hasPin =>
+      (pin != null && pin!.trim().isNotEmpty) ||
+      ((pinHash != null && pinHash!.trim().isNotEmpty) &&
+          (pinSalt != null && pinSalt!.trim().isNotEmpty));
 
   /// Non-Kid adult profiles without a PIN have all tiers unlocked; PIN-protected
   /// profiles require PIN unlock before accessing 17+/18+ or unrestricted content.
@@ -1845,7 +1848,9 @@ class FloxProfileStorage {
         final map = Map<String, dynamic>.from(raw);
         var p = FloxProfile.fromJson(map);
         if (_isProfileTombstoned(p, tombstones)) continue;
-        if (p.hasPin && (p.pinHash == null || p.pinHash!.isEmpty)) {
+        if (p.pin != null &&
+            p.pin!.trim().isNotEmpty &&
+            (p.pinHash == null || p.pinHash!.isEmpty)) {
           final salt = (p.pinSalt != null && p.pinSalt!.isNotEmpty)
               ? p.pinSalt!
               : generatePinSalt(p.id);

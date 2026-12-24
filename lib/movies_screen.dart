@@ -52,6 +52,7 @@ class _FloxMoviesScreenState extends State<FloxMoviesScreen> {
 
   static const List<String> _restrictedFilters = [
     'Adult',
+    'Adult (18+)',
     'Erotic',
   ];
 
@@ -63,18 +64,11 @@ class _FloxMoviesScreenState extends State<FloxMoviesScreen> {
 
   bool get _canAccessRestricted => ParentalControlService.instance.isAdultUnlocked;
 
-  bool get _needsPinToUnlockRestricted {
-    final p = _activeProfile;
-    if (p == null || p.role == ProfileRole.kid) return false;
-    return p.hasPin && !ParentalControlService.instance.isAdultUnlocked;
-  }
-
   List<String> get visibleFilters {
-    final genres = FloxGenres.allowed(
-      adultUnlocked: ParentalControlService.instance.isAdultUnlocked,
-    )
-        .where((g) => !g.isAll && !ParentalControlService.instance.isGenreBlocked(g.label))
-        .map((g) => g.label);
+    final genres = FloxGenres.visibleForProfile(
+      isKid: ParentalControlService.instance.isKidProfile,
+      explicitBlockedGenres: ParentalControlService.instance.blockedGenres,
+    ).where((g) => !g.isAll).map((g) => g.label);
     return [..._catalogPresets, ...genres];
   }
 
@@ -307,6 +301,7 @@ class _FloxMoviesScreenState extends State<FloxMoviesScreen> {
         final cinemetaGenre = switch (filter) {
           'Kids' => 'Family',
           'Reality' => 'Reality-TV',
+          'Adult (18+)' => 'Adult',
           _ => filter,
         };
         uri = Uri.https(
@@ -494,9 +489,13 @@ class _FloxMoviesScreenState extends State<FloxMoviesScreen> {
                       FloxRatingsFilterChip(
                         height: 36,
                         onChanged: () {
-                          if (mounted) {
-                            _loadMoviesForFilter(selectedFilter);
-                          }
+                          if (!mounted) return;
+                          final next = (!ParentalControlService
+                                      .instance.isAdultUnlocked &&
+                                  _restrictedFilters.contains(selectedFilter))
+                              ? 'Popular'
+                              : selectedFilter;
+                          _loadMoviesForFilter(next);
                         },
                       ),
                       const SizedBox(width: 8),
@@ -516,8 +515,7 @@ class _FloxMoviesScreenState extends State<FloxMoviesScreen> {
                         final label = currentFilters[index];
                         final active = selectedFilter == label;
                         final needsLockIcon =
-                            _restrictedFilters.contains(label) &&
-                                _needsPinToUnlockRestricted;
+                            FloxRatingsFilterChip.isGenreNameLocked(label);
 
                         return FloxTvFocusable(
                           borderRadius: BorderRadius.circular(20),

@@ -22,6 +22,7 @@ import 'sports_match_detail_screen.dart';
 import 'tv_focus.dart';
 import 'widgets/flox_filter_box_dialog.dart';
 import 'widgets/flox_poster_artwork.dart';
+import 'widgets/flox_quick_filter_chips.dart';
 
 /// Definition of a streaming service / channel shown in the FLOX Services rail
 /// and backed by TMDB Watch Provider discovery.
@@ -409,6 +410,14 @@ class FloxWatchProviderCatalog {
       accentColor: Color(0xFFF43F5E),
     ),
     FloxGenrePreset(
+      id: 'adult',
+      name: 'Adult (18+)',
+      tmdbMovieGenreId: 0,
+      tmdbTvGenreId: 0,
+      icon: Icons.explicit_rounded,
+      accentColor: Color(0xFFEF4444),
+    ),
+    FloxGenrePreset(
       id: 'adventure',
       name: 'Adventure',
       tmdbMovieGenreId: 12,
@@ -455,6 +464,14 @@ class FloxWatchProviderCatalog {
       tmdbTvGenreId: 18,
       icon: Icons.theater_comedy_rounded,
       accentColor: Color(0xFFA855F7),
+    ),
+    FloxGenrePreset(
+      id: 'erotic',
+      name: 'Erotic',
+      tmdbMovieGenreId: 10749,
+      tmdbTvGenreId: 10749,
+      icon: Icons.whatshot_rounded,
+      accentColor: Color(0xFFE11D48),
     ),
     FloxGenrePreset(
       id: 'family',
@@ -2591,7 +2608,13 @@ class _FloxGenresRailSectionState extends State<FloxGenresRailSection> {
   }
 
   List<FloxGenrePreset> _orderedGenres() {
-    final base = FloxWatchProviderCatalog.genres;
+    final isKid = ParentalControlService.instance.isKidProfile;
+    final base = FloxWatchProviderCatalog.genres.where((g) {
+      if (isKid && ParentalControlService.instance.isAdultLabel(g.name)) {
+        return false;
+      }
+      return !ParentalControlService.instance.isProfileBlockedGenre(g.name);
+    }).toList(growable: false);
     final savedIds = FloxHomeLayoutStore.instance.genreOrder;
     if (savedIds.isEmpty) return base;
     final byId = {for (final g in base) g.id: g};
@@ -2631,7 +2654,11 @@ class _FloxGenresRailSectionState extends State<FloxGenresRailSection> {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: FloxHomeLayoutStore.instance,
+      listenable: Listenable.merge([
+        FloxHomeLayoutStore.instance,
+        ParentalControlService.instance.isAdultUnlockedNotifier,
+        FloxProfileStorage.activeProfileNotifier,
+      ]),
       builder: (context, _) {
         final genres = _orderedGenres();
         final isMovingAny = _movingGenreId != null;
@@ -2776,11 +2803,22 @@ class _FloxGenresRailSectionState extends State<FloxGenresRailSection> {
                           }
                           return KeyEventResult.ignored;
                         },
-                        onTap: () {
+                        onTap: () async {
                           if (isMovingThis) {
                             setState(() => _movingGenreId = null);
                             return;
                           }
+                          if (FloxRatingsFilterChip.isGenreNameLocked(
+                            genre.name,
+                          )) {
+                            final ok =
+                                await FloxRatingsFilterChip.ensureGenreUnlocked(
+                              context,
+                              genre.name,
+                            );
+                            if (!ok || !context.mounted) return;
+                          }
+                          if (!context.mounted) return;
                           Navigator.of(context).push(
                             MaterialPageRoute(
                               builder: (_) =>
@@ -2856,22 +2894,59 @@ class _FloxGenresRailSectionState extends State<FloxGenresRailSection> {
                                           mainAxisAlignment:
                                               MainAxisAlignment.spaceBetween,
                                           children: [
-                                            Container(
-                                              padding: const EdgeInsets.all(6),
-                                              decoration: BoxDecoration(
-                                                color: const Color(0xCC090B10),
-                                                borderRadius:
-                                                    BorderRadius.circular(8),
-                                                border: Border.all(
-                                                  color: genre.accentColor
-                                                      .withValues(alpha: 0.65),
+                                            Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Container(
+                                                  padding:
+                                                      const EdgeInsets.all(6),
+                                                  decoration: BoxDecoration(
+                                                    color:
+                                                        const Color(0xCC090B10),
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                            8),
+                                                    border: Border.all(
+                                                      color: genre.accentColor
+                                                          .withValues(
+                                                              alpha: 0.65),
+                                                    ),
+                                                  ),
+                                                  child: Icon(
+                                                    genre.icon,
+                                                    size: 16,
+                                                    color: genre.accentColor,
+                                                  ),
                                                 ),
-                                              ),
-                                              child: Icon(
-                                                genre.icon,
-                                                size: 16,
-                                                color: genre.accentColor,
-                                              ),
+                                                if (FloxRatingsFilterChip
+                                                    .isGenreNameLocked(
+                                                        genre.name)) ...[
+                                                  const SizedBox(width: 6),
+                                                  Container(
+                                                    padding:
+                                                        const EdgeInsets.all(4),
+                                                    decoration: BoxDecoration(
+                                                      color: const Color(
+                                                          0xCC090B10),
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                              6),
+                                                      border: Border.all(
+                                                        color: const Color(
+                                                                0xFFFBBF24)
+                                                            .withValues(
+                                                                alpha: 0.7),
+                                                      ),
+                                                    ),
+                                                    child: const Icon(
+                                                      Icons
+                                                          .lock_outline_rounded,
+                                                      size: 12,
+                                                      color: Color(0xFFFBBF24),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ],
                                             ),
                                             Text(
                                               genre.name,
@@ -3363,9 +3438,10 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
   }
 
   Future<void> _pickGenreFilter() async {
-    final allowedGenres = FloxGenres.allowed(
-      adultUnlocked: ParentalControlService.instance.isAdultUnlocked,
-    ).where((g) => g.isAll || !ParentalControlService.instance.isGenreBlocked(g.label));
+    final visibleGenres = FloxGenres.visibleForProfile(
+      isKid: ParentalControlService.instance.isKidProfile,
+      explicitBlockedGenres: ParentalControlService.instance.blockedGenres,
+    );
     final chosen = await showFloxFilterBoxDialog<FloxGenreOption>(
       context: context,
       title: 'Filter by Genre',
@@ -3373,12 +3449,32 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
       equals: (a, b) => a.id == b.id,
       columns: 2,
       options: [
-        for (final g in allowedGenres)
-          FloxFilterBoxOption(value: g, label: g.label),
+        for (final g in visibleGenres)
+          FloxFilterBoxOption(
+            value: g,
+            label: g.label,
+            subtitle: FloxRatingsFilterChip.isGenreLocked(g)
+                ? 'PIN required to unlock'
+                : null,
+            trailingIcon: FloxRatingsFilterChip.isGenreLocked(g)
+                ? Icons.lock_outline_rounded
+                : null,
+            trailingColor: FloxRatingsFilterChip.isGenreLocked(g)
+                ? const Color(0xFFFBBF24)
+                : null,
+          ),
       ],
     );
     if (!mounted || chosen == null || chosen.id == _selectedGenreOption.id) {
       return;
+    }
+    if (FloxRatingsFilterChip.isGenreLocked(chosen)) {
+      final ok = await FloxRatingsFilterChip.ensureGenreUnlocked(
+        context,
+        chosen.label,
+      );
+      if (!ok || !mounted) return;
+      _allowRestricted = ParentalControlService.instance.isAdultUnlocked;
     }
     setState(() {
       _selectedGenreOption = chosen;
@@ -3603,6 +3699,7 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
       }
 
       final activeGenre = _effectiveGenreOption;
+      _allowRestricted = ParentalControlService.instance.isAdultUnlocked;
       final includeAdult =
           _allowRestricted && activeGenre.includeAdult;
 

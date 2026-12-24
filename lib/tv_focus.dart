@@ -308,12 +308,16 @@ class FloxTvOption<T> {
   final String label;
   final String? subtitle;
   final Color? labelColor;
+  final IconData? trailingIcon;
+  final Color? trailingColor;
 
   const FloxTvOption({
     required this.value,
     required this.label,
     this.subtitle,
     this.labelColor,
+    this.trailingIcon,
+    this.trailingColor,
   });
 }
 
@@ -336,6 +340,8 @@ Future<T?> showFloxTvPickerModal<T>({
           label: opt.label,
           subtitle: opt.subtitle,
           labelColor: opt.labelColor,
+          trailingIcon: opt.trailingIcon,
+          trailingColor: opt.trailingColor,
         ),
     ],
   );

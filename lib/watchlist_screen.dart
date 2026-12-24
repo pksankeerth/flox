@@ -864,24 +864,41 @@ class _FloxWatchlistScreenState extends State<FloxWatchlistScreen> {
   }
 
   Future<void> _openGenrePicker() async {
-    final allowed = FloxGenres.allowed(
-      adultUnlocked: ParentalControlService.instance.isAdultUnlocked,
+    final visible = FloxGenres.visibleForProfile(
+      isKid: ParentalControlService.instance.isKidProfile,
+      explicitBlockedGenres: ParentalControlService.instance.blockedGenres,
     );
     final chosen = await showFloxFilterBoxDialog<FloxGenreOption>(
       context: context,
-      title: 'Select Genre',
+      title: 'Filter by Genre',
       currentValue: _selectedGenre,
       returnFocusNode: _genreFilterNode,
       equals: (a, b) => a.id == b.id,
       options: [
-        for (final g in allowed)
+        for (final g in visible)
           FloxFilterBoxOption<FloxGenreOption>(
             value: g,
             label: g.label,
+            subtitle: FloxRatingsFilterChip.isGenreLocked(g)
+                ? 'PIN required to unlock'
+                : null,
+            trailingIcon: FloxRatingsFilterChip.isGenreLocked(g)
+                ? Icons.lock_outline_rounded
+                : null,
+            trailingColor: FloxRatingsFilterChip.isGenreLocked(g)
+                ? const Color(0xFFFBBF24)
+                : null,
           ),
       ],
     );
     if (chosen != null && chosen.id != _selectedGenre.id && mounted) {
+      if (FloxRatingsFilterChip.isGenreLocked(chosen)) {
+        final ok = await FloxRatingsFilterChip.ensureGenreUnlocked(
+          context,
+          chosen.label,
+        );
+        if (!ok || !mounted) return;
+      }
       setState(() => _selectedGenre = chosen);
     }
   }

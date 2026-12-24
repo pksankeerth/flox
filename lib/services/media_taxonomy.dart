@@ -443,6 +443,13 @@ class FloxGenres {
       tvGenreQuery: '10759',
     ),
     FloxGenreOption(
+      id: 'adult',
+      label: 'Adult (18+)',
+      movieGenreQuery: '',
+      tvGenreQuery: '',
+      includeAdult: true,
+    ),
+    FloxGenreOption(
       id: 'adventure',
       label: 'Adventure',
       movieGenreQuery: '12',
@@ -477,6 +484,13 @@ class FloxGenres {
       label: 'Drama',
       movieGenreQuery: '18',
       tvGenreQuery: '18',
+    ),
+    FloxGenreOption(
+      id: 'erotic',
+      label: 'Erotic',
+      movieGenreQuery: '10749',
+      tvGenreQuery: '10749',
+      includeAdult: true,
     ),
     FloxGenreOption(
       id: 'family',
@@ -560,11 +574,24 @@ class FloxGenres {
     ),
   ];
 
+  static final RegExp _eroticTagRegex = RegExp(
+    r'\b(?:erotic|erotica|softcore|hardcore)\b',
+    caseSensitive: false,
+  );
+
+  static final RegExp _adultTagRegex = RegExp(
+    r'(?:\b18\+(?=$|[^a-zA-Z0-9])|\b(?:adult|xxx|nc-17|nc17|x-rated|nsfw|porn)\b)',
+    caseSensitive: false,
+  );
+
   /// Maps provider-specific genre strings (e.g. "Science Fiction",
-  /// "Sci-Fi & Fantasy", "Action & Adventure", "Musical") onto canonical labels.
+  /// "Sci-Fi & Fantasy", "Action & Adventure", "Musical", "18+", "XXX",
+  /// "NC-17", "Erotic") onto canonical labels.
   static String? canonicalLabelFor(String raw) {
     final norm = raw.trim().toLowerCase();
     if (norm.isEmpty || norm == 'all' || norm == 'all genres') return null;
+    if (_eroticTagRegex.hasMatch(norm)) return 'Erotic';
+    if (_adultTagRegex.hasMatch(norm)) return 'Adult (18+)';
     if (norm.contains('action')) return 'Action';
     if (norm.contains('adventure')) return 'Adventure';
     if (norm.contains('anime') || norm.contains('animation')) return 'Animation';
@@ -595,12 +622,23 @@ class FloxGenres {
     if (norm.isEmpty || norm == 'all' || norm == 'all genres') return const [];
     return switch (norm) {
       'action' => const ['action'],
+      'adult' || 'adult (18+)' || '18+' || 'xxx' || 'nc-17' || 'nc17' => const [
+          'adult',
+          '18+',
+          'xxx',
+          'nc-17',
+          'nc17',
+          'x-rated',
+          'nsfw',
+          'porn',
+        ],
       'adventure' => const ['adventure'],
       'animation' => const ['animation', 'anime', 'animated'],
       'comedy' => const ['comedy', 'sitcom'],
       'crime' => const ['crime', 'noir', 'gangster'],
       'documentary' => const ['documentary', 'docu', 'biography'],
       'drama' => const ['drama', 'soap', 'telenovela'],
+      'erotic' => const ['erotic', 'erotica', 'softcore', 'hardcore'],
       'family' => const ['family'],
       'fantasy' => const ['fantasy'],
       'history' => const ['history', 'historical', 'period'],
@@ -621,6 +659,28 @@ class FloxGenres {
   static List<FloxGenreOption> allowed({required bool adultUnlocked}) {
     if (adultUnlocked) return options;
     return options.where((g) => !g.includeAdult).toList(growable: false);
+  }
+
+  /// Canonical genres visible in pickers/bars for the active profile.
+  /// - Kid profiles hide `Adult (18+)` and `Erotic` completely.
+  /// - Non-Kid profiles (including PIN-locked sessions) keep `Adult (18+)` and
+  ///   `Erotic` visible so callers can display a padlock icon and prompt PIN.
+  /// - Explicitly configured `blockedGenres` are still hidden.
+  static List<FloxGenreOption> visibleForProfile({
+    required bool isKid,
+    Set<String> explicitBlockedGenres = const {},
+  }) {
+    return options.where((g) {
+      if (g.isAll) return true;
+      if (isKid && g.includeAdult) return false;
+      if (explicitBlockedGenres.isNotEmpty) {
+        final lower = g.label.toLowerCase();
+        for (final b in explicitBlockedGenres) {
+          if (lower == b || lower.contains(b)) return false;
+        }
+      }
+      return true;
+    }).toList(growable: false);
   }
 
   static FloxGenreOption byId(String? id) {

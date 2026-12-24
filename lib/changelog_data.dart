@@ -13,6 +13,15 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.7.18',
+      title: 'Restore Adult (18+) & Erotic Genres, Uniform PIN Gating & Filter Titles',
+      changes: [
+        'Restored Adult (18+) and Erotic to the shared canonical genre list across Home, Discover, OTT Hub, provider catalogs, IPTV Movies/Series, Movies, Series, Search, and Watchlist, mapping provider 18+, XXX, NC-17, adult, and erotic tags cleanly onto those labels',
+        'Enforced uniform PIN-profile gating on every screen via shared helpers: non-PIN adult and PIN-unlocked sessions keep All / Unrestricted (18+), <= R / TV-MA (17+), Adult (18+), and Erotic unlocked; PIN-protected locked profiles default to their max unlocked tier (e.g. <= PG-13 / TV-14) and display a padlock icon requiring PIN verification before unlocking',
+        'Standardized filter modal titles to Filter by Genre and Filter by Rating across Discover, Watchlist, and IPTV Movies/Series',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.7.17',
       title: 'OmiaTV About & Release Notes Sync (Wave 6C + 6D + 6E)',
       changes: [

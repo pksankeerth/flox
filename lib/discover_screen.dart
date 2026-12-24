@@ -529,6 +529,8 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
     DiscoverStreamProbeService.instance.addListener(_onProbeUpdated);
     ParentalControlService.instance.isAdultUnlockedNotifier
         .addListener(_onParentalChanged);
+    FloxProfileStorage.activeProfileNotifier
+        .addListener(_onActiveProfileChanged);
     unawaited(FloxWatchProviderCatalog.ensureProviderLogosLoaded());
     _mainScrollCtrl.addListener(_onMainScroll);
     final rawInitialGenre = widget.initialGenreId?.trim();
@@ -612,6 +614,8 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
     DiscoverStreamProbeService.instance.removeListener(_onProbeUpdated);
     ParentalControlService.instance.isAdultUnlockedNotifier
         .removeListener(_onParentalChanged);
+    FloxProfileStorage.activeProfileNotifier
+        .removeListener(_onActiveProfileChanged);
     _debounceTimer?.cancel();
     _playableRefreshTimer?.cancel();
     _activeClient?.close();
@@ -627,6 +631,11 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
     _freshGlobalPillFocus.dispose();
     _mainScrollCtrl.dispose();
     super.dispose();
+  }
+
+  void _onActiveProfileChanged() {
+    if (!mounted) return;
+    _onParentalChanged();
   }
 
   void _onParentalChanged() {
@@ -761,6 +770,7 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
   ) {
     if (catalog == null) return const [];
     final allowAdult = ParentalControlService.instance.isAdultUnlocked;
+    final isKid = ParentalControlService.instance.isKidProfile;
     final matching = source.catalogs.where((c) {
       if (c.id != catalog.id) return false;
       if (type != 'all' && c.type != type) return false;
@@ -775,13 +785,21 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
     final genres = <String>[];
     for (final c in matching) {
       for (final g in c.genres) {
-        if (!allowAdult && ParentalControlService.instance.isAdultLabel(g)) {
+        if (isKid && ParentalControlService.instance.isAdultLabel(g)) {
           continue;
         }
         final canonical = FloxGenres.canonicalLabelFor(g) ?? g;
-        if (!ParentalControlService.instance.isGenreBlocked(canonical) &&
+        if (!ParentalControlService.instance.isProfileBlockedGenre(canonical) &&
             !genres.contains(canonical)) {
           genres.add(canonical);
+        }
+      }
+    }
+    if (!isKid) {
+      for (final extra in const ['Adult (18+)', 'Erotic']) {
+        if (!ParentalControlService.instance.isProfileBlockedGenre(extra) &&
+            !genres.contains(extra)) {
+          genres.add(extra);
         }
       }
     }
@@ -870,6 +888,7 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
     final profile = await FloxProfileStorage.getActiveProfile();
     if (!mounted) return;
     ParentalControlService.instance.syncFromProfile(profile);
+    if (mounted) setState(() {});
     unawaited(_loadStremioSources());
     await _executeDiscoverQuery(page: 1, append: false);
   }
@@ -2633,6 +2652,7 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
                                           return _DiscoverDropdownPill<String>(
                                             onFocusGained: _scrollToTopIfNeeded,
                                             label: 'Genre',
+                                            modalTitle: 'Filter by Genre',
                                             valueLabel: _selectedStremioGenre,
                                             active:
                                                 _selectedStremioGenre != 'All',
@@ -2646,11 +2666,38 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
                                                 _DiscoverDropdownOption<String>(
                                                   value: g,
                                                   label: g,
+                                                  subtitle: FloxRatingsFilterChip
+                                                          .isGenreNameLocked(g)
+                                                      ? 'PIN required to unlock'
+                                                      : null,
+                                                  trailingIcon:
+                                                      FloxRatingsFilterChip
+                                                              .isGenreNameLocked(
+                                                                  g)
+                                                          ? Icons
+                                                              .lock_outline_rounded
+                                                          : null,
+                                                  trailingColor:
+                                                      FloxRatingsFilterChip
+                                                              .isGenreNameLocked(
+                                                                  g)
+                                                          ? const Color(
+                                                              0xFFFBBF24)
+                                                          : null,
                                                 ),
                                             ],
                                             currentValue: _selectedStremioGenre,
                                             equals: (a, b) => a == b,
-                                            onSelected: (g) {
+                                            onSelected: (g) async {
+                                              if (g != 'All' &&
+                                                  FloxRatingsFilterChip
+                                                      .isGenreNameLocked(g)) {
+                                                final ok =
+                                                    await FloxRatingsFilterChip
+                                                        .ensureGenreUnlocked(
+                                                            context, g);
+                                                if (!ok || !mounted) return;
+                                              }
                                               setState(() =>
                                                   _selectedStremioGenre = g);
                                               _scheduleQuery(immediate: true);
@@ -2662,27 +2709,53 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
                                       _DiscoverDropdownPill<FloxGenreOption>(
                                         onFocusGained: _scrollToTopIfNeeded,
                                         label: 'Genre',
+                                        modalTitle: 'Filter by Genre',
                                         valueLabel: _selectedGenre.label,
                                         active: _selectedGenre.id != 'all',
                                         options: [
-                                          for (final g in _genreOptions.where(
-                                              (g) =>
-                                                  ParentalControlService
-                                                      .instance
-                                                      .isAdultUnlocked ||
-                                                  (!g.includeAdult &&
-                                                      !ParentalControlService
-                                                          .instance
-                                                          .isAdultLabel(
-                                                              g.label))))
+                                          for (final g
+                                              in FloxGenres.visibleForProfile(
+                                            isKid: ParentalControlService
+                                                .instance.isKidProfile,
+                                            explicitBlockedGenres:
+                                                ParentalControlService
+                                                    .instance.blockedGenres,
+                                          ))
                                             _DiscoverDropdownOption(
                                               value: g,
                                               label: g.label,
+                                              subtitle: FloxRatingsFilterChip
+                                                      .isGenreLocked(g)
+                                                  ? 'PIN required to unlock'
+                                                  : null,
+                                              trailingIcon:
+                                                  FloxRatingsFilterChip
+                                                          .isGenreLocked(g)
+                                                      ? Icons
+                                                          .lock_outline_rounded
+                                                      : null,
+                                              trailingColor:
+                                                  FloxRatingsFilterChip
+                                                          .isGenreLocked(g)
+                                                      ? const Color(0xFFFBBF24)
+                                                      : null,
                                             ),
                                         ],
                                         currentValue: _selectedGenre,
                                         equals: (a, b) => a.id == b.id,
-                                        onSelected: _selectGenre,
+                                        onSelected: (g) async {
+                                          if (FloxRatingsFilterChip
+                                              .isGenreLocked(g)) {
+                                            final ok =
+                                                await FloxRatingsFilterChip
+                                                    .ensureGenreUnlocked(
+                                              context,
+                                              g.label,
+                                            );
+                                            if (!ok || !mounted) return;
+                                          }
+                                          _selectGenre(g);
+                                        },
                                       ),
                                     _DiscoverDropdownPill<String>(
                                       onFocusGained: _scrollToTopIfNeeded,
@@ -2752,7 +2825,8 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
                                     ),
                                     _DiscoverDropdownPill<FloxRatingFilterOption>(
                                       onFocusGained: _scrollToTopIfNeeded,
-                                      label: 'Score',
+                                      label: 'Rating',
+                                      modalTitle: 'Filter by Rating',
                                       valueLabel: _selectedScore.label,
                                       active: _selectedScore.id != 'all',
                                       options: [
@@ -4168,10 +4242,16 @@ class _DiscoverFilterPillState extends State<_DiscoverFilterPill> {
 class _DiscoverDropdownOption<T> {
   final T value;
   final String label;
+  final String? subtitle;
+  final IconData? trailingIcon;
+  final Color? trailingColor;
 
   const _DiscoverDropdownOption({
     required this.value,
     required this.label,
+    this.subtitle,
+    this.trailingIcon,
+    this.trailingColor,
   });
 }
 
@@ -4181,6 +4261,7 @@ class _DiscoverDropdownPill<T> extends StatelessWidget {
   final VoidCallback? onFocusGained;
   final IconData? icon;
   final String label;
+  final String? modalTitle;
   final String valueLabel;
   final bool active;
   final List<_DiscoverDropdownOption<T>> options;
@@ -4194,6 +4275,7 @@ class _DiscoverDropdownPill<T> extends StatelessWidget {
     this.onFocusGained,
     this.icon,
     required this.label,
+    this.modalTitle,
     required this.valueLabel,
     required this.active,
     required this.options,
@@ -4220,12 +4302,16 @@ class _DiscoverDropdownPill<T> extends StatelessWidget {
               FloxFilterBoxOption<T>(
                 value: opt.value,
                 label: opt.label,
+                subtitle: opt.subtitle,
+                trailingIcon: opt.trailingIcon,
+                trailingColor: opt.trailingColor,
               ),
           ];
+          final effectiveTitle = modalTitle ?? 'Select $label';
           final chosen = boxOptions.length > 6
               ? await _showSearchableFilterBoxDialog<T>(
                   context: context,
-                  title: 'Select $label',
+                  title: effectiveTitle,
                   returnFocusNode: focusNode,
                   options: boxOptions,
                   currentValue: currentValue,
@@ -4233,7 +4319,7 @@ class _DiscoverDropdownPill<T> extends StatelessWidget {
                 )
               : await showFloxFilterBoxDialog<T>(
                   context: context,
-                  title: 'Select $label',
+                  title: effectiveTitle,
                   returnFocusNode: focusNode,
                   options: boxOptions,
                   currentValue: currentValue,
@@ -4577,6 +4663,15 @@ class _SearchableFilterBoxDialogState<T>
                                             ),
                                           ),
                                         ),
+                                        if (opt.trailingIcon != null) ...[
+                                          const SizedBox(width: 6),
+                                          Icon(
+                                            opt.trailingIcon,
+                                            color: opt.trailingColor ??
+                                                Colors.white54,
+                                            size: 15,
+                                          ),
+                                        ],
                                         if (selected)
                                           const Icon(
                                             Icons.check_rounded,

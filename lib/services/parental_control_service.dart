@@ -227,12 +227,15 @@ class ParentalControlService {
         adultKeywordRegex.hasMatch(trimmed);
   }
 
-  /// Returns true if a genre name is blocked by the active profile's
-  /// `blockedGenres` list (or is an adult genre while locked).
-  bool isGenreBlocked(String genreName) {
+  /// Whether the active profile is a Kid profile (adult genres are hidden
+  /// completely rather than shown with a PIN padlock).
+  bool get isKidProfile => _activeProfile?.role == ProfileRole.kid;
+
+  /// Returns true if a genre name is explicitly listed in the active
+  /// profile's `blockedGenres` (independent of PIN-lock state).
+  bool isProfileBlockedGenre(String genreName) {
     final trimmed = genreName.trim();
     if (trimmed.isEmpty) return false;
-    if (!isAdultUnlocked && isAdultLabel(trimmed)) return true;
     final blocked = blockedGenres;
     if (blocked.isEmpty) return false;
     final lower = trimmed.toLowerCase();
@@ -240,6 +243,22 @@ class ParentalControlService {
       if (lower == b || lower.contains(b)) return true;
     }
     return false;
+  }
+
+  /// Returns true if a genre should appear with a padlock icon and prompt for
+  /// PIN before selection (non-Kid, locked session, adult/erotic genre).
+  bool isGenreLockedByPin(String genreName) {
+    if (isKidProfile) return false;
+    return !isAdultUnlocked && isAdultLabel(genreName);
+  }
+
+  /// Returns true if a genre name is blocked by the active profile's
+  /// `blockedGenres` list (or is an adult genre while locked).
+  bool isGenreBlocked(String genreName) {
+    final trimmed = genreName.trim();
+    if (trimmed.isEmpty) return false;
+    if (!isAdultUnlocked && isAdultLabel(trimmed)) return true;
+    return isProfileBlockedGenre(trimmed);
   }
 
   /// Returns true if a maturity rating / certification exceeds the active

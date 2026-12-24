@@ -1311,7 +1311,8 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
     try {
       final map = await FloxIptvIngestionService.fetchUniqueGenreBackdrops(
         genreIdToTmdbMovieGenreId: {
-          for (final g in _kHomeBrowseGenres) g.id: g.tmdbMovieGenreId,
+          for (final g in _kHomeBrowseGenres)
+            if (g.tmdbMovieGenreId > 0) g.id: g.tmdbMovieGenreId,
         },
         apiKeyOrToken: tmdbKey,
       );
@@ -5264,6 +5265,13 @@ const List<_HomeGenreCardSpec> _kHomeBrowseGenres = [
     accentColor: Color(0xFFF43F5E),
   ),
   _HomeGenreCardSpec(
+    id: 'adult',
+    label: 'Adult (18+)',
+    tmdbMovieGenreId: 0,
+    icon: Icons.explicit_rounded,
+    accentColor: Color(0xFFEF4444),
+  ),
+  _HomeGenreCardSpec(
     id: 'adventure',
     label: 'Adventure',
     tmdbMovieGenreId: 12,
@@ -5304,6 +5312,13 @@ const List<_HomeGenreCardSpec> _kHomeBrowseGenres = [
     tmdbMovieGenreId: 18,
     icon: Icons.theater_comedy_rounded,
     accentColor: Color(0xFFA855F7),
+  ),
+  _HomeGenreCardSpec(
+    id: 'erotic',
+    label: 'Erotic',
+    tmdbMovieGenreId: 10749,
+    icon: Icons.whatshot_rounded,
+    accentColor: Color(0xFFE11D48),
   ),
   _HomeGenreCardSpec(
     id: 'family',
@@ -5438,9 +5453,16 @@ class _HomeBrowseByGenreRailState extends State<_HomeBrowseByGenreRail> {
   }
 
   List<_HomeGenreCardSpec> _orderedGenres() {
+    final isKid = ParentalControlService.instance.isKidProfile;
+    final base = _kHomeBrowseGenres.where((g) {
+      if (isKid && ParentalControlService.instance.isAdultLabel(g.label)) {
+        return false;
+      }
+      return !ParentalControlService.instance.isProfileBlockedGenre(g.label);
+    }).toList(growable: false);
     final savedIds = FloxHomeLayoutStore.instance.genreOrder;
-    if (savedIds.isEmpty) return _kHomeBrowseGenres;
-    final byId = {for (final g in _kHomeBrowseGenres) g.id: g};
+    if (savedIds.isEmpty) return base;
+    final byId = {for (final g in base) g.id: g};
     final out = <_HomeGenreCardSpec>[];
     for (final id in savedIds) {
       final g = byId.remove(id);
@@ -5479,7 +5501,11 @@ class _HomeBrowseByGenreRailState extends State<_HomeBrowseByGenreRail> {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: FloxHomeLayoutStore.instance,
+      listenable: Listenable.merge([
+        FloxHomeLayoutStore.instance,
+        ParentalControlService.instance.isAdultUnlockedNotifier,
+        FloxProfileStorage.activeProfileNotifier,
+      ]),
       builder: (context, _) {
         final genres = _orderedGenres();
         final isMovingAny = _movingGenreId != null;
@@ -5625,10 +5651,20 @@ class _HomeBrowseByGenreRailState extends State<_HomeBrowseByGenreRail> {
                           }
                           return KeyEventResult.ignored;
                         },
-                        onTap: () {
+                        onTap: () async {
                           if (isMovingThis) {
                             setState(() => _movingGenreId = null);
                             return;
+                          }
+                          if (FloxRatingsFilterChip.isGenreNameLocked(
+                            genre.label,
+                          )) {
+                            final ok =
+                                await FloxRatingsFilterChip.ensureGenreUnlocked(
+                              context,
+                              genre.label,
+                            );
+                            if (!ok || !mounted) return;
                           }
                           widget.onSelectGenre(genre.id);
                         },
@@ -5719,29 +5755,67 @@ class _HomeBrowseByGenreRailState extends State<_HomeBrowseByGenreRail> {
                                           mainAxisAlignment:
                                               MainAxisAlignment.spaceBetween,
                                           children: [
-                                            Container(
-                                              padding: const EdgeInsets.all(6),
-                                              decoration: BoxDecoration(
-                                                color: const Color(0xB8090B10),
-                                                borderRadius:
-                                                    BorderRadius.circular(8),
-                                                border: Border.all(
-                                                  color: focused
-                                                      ? _cyanFocus.withValues(
-                                                          alpha: 0.7,
-                                                        )
-                                                      : Colors.white.withValues(
-                                                          alpha: 0.16,
-                                                        ),
+                                            Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Container(
+                                                  padding:
+                                                      const EdgeInsets.all(6),
+                                                  decoration: BoxDecoration(
+                                                    color:
+                                                        const Color(0xB8090B10),
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                            8),
+                                                    border: Border.all(
+                                                      color: focused
+                                                          ? _cyanFocus
+                                                              .withValues(
+                                                              alpha: 0.7,
+                                                            )
+                                                          : Colors.white
+                                                              .withValues(
+                                                              alpha: 0.16,
+                                                            ),
+                                                    ),
+                                                  ),
+                                                  child: Icon(
+                                                    genre.icon,
+                                                    size: 16,
+                                                    color: focused
+                                                        ? _cyanFocus
+                                                        : Colors.white,
+                                                  ),
                                                 ),
-                                              ),
-                                              child: Icon(
-                                                genre.icon,
-                                                size: 16,
-                                                color: focused
-                                                    ? _cyanFocus
-                                                    : Colors.white,
-                                              ),
+                                                if (FloxRatingsFilterChip
+                                                    .isGenreNameLocked(
+                                                        genre.label)) ...[
+                                                  const SizedBox(width: 6),
+                                                  Container(
+                                                    padding:
+                                                        const EdgeInsets.all(4),
+                                                    decoration: BoxDecoration(
+                                                      color: const Color(
+                                                          0xB8090B10),
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                              6),
+                                                      border: Border.all(
+                                                        color: const Color(
+                                                                0xFFFBBF24)
+                                                            .withValues(
+                                                                alpha: 0.7),
+                                                      ),
+                                                    ),
+                                                    child: const Icon(
+                                                      Icons
+                                                          .lock_outline_rounded,
+                                                      size: 12,
+                                                      color: Color(0xFFFBBF24),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ],
                                             ),
                                             Text(
                                               genre.label,
