@@ -7,6 +7,7 @@ import 'flox_media_engine.dart';
 import 'flox_typography.dart';
 import 'services/flox_nav_shell.dart';
 import 'services/trailer_service.dart';
+import 'tv_focus.dart';
 import 'widgets/flox_seek_bar.dart';
 
 /// Resolves the best official trailer and plays it strictly inside OmiaTV
@@ -20,10 +21,17 @@ class FloxTrailerLauncher {
     required bool isTv,
     required String title,
     String? knownYoutubeId,
+    bool muted = false,
   }) async {
     final messenger = ScaffoldMessenger.maybeOf(context);
     final navigator = Navigator.of(context);
-    final key = await FloxTrailerService.instance.resolveTrailerKey(
+    final previousFocus = FocusManager.instance.primaryFocus;
+
+    String? key = (knownYoutubeId != null && knownYoutubeId.trim().isNotEmpty)
+        ? knownYoutubeId.trim()
+        : FloxTrailerService.instance
+            .peekCachedKey(mediaId: mediaId, isTv: isTv);
+    key ??= await FloxTrailerService.instance.resolveTrailerKey(
       mediaId: mediaId,
       isTv: isTv,
       knownYoutubeId: knownYoutubeId,
@@ -32,10 +40,10 @@ class FloxTrailerLauncher {
       messenger
         ?..hideCurrentSnackBar()
         ..showSnackBar(
-          SnackBar(
-            duration: const Duration(seconds: 2),
-            backgroundColor: const Color(0xEB141923),
-            content: const Text(
+          const SnackBar(
+            duration: Duration(seconds: 2),
+            backgroundColor: Color(0xEB141923),
+            content: Text(
               'No trailer available',
               style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
             ),
@@ -43,11 +51,26 @@ class FloxTrailerLauncher {
         );
       return;
     }
+
+    final resolvedKey = key;
     await navigator.push(
       MaterialPageRoute(
-        builder: (_) => FloxTrailerPlayerScreen(videoKey: key, title: title),
+        builder: (_) => FloxTrailerPlayerScreen(
+          videoKey: resolvedKey,
+          title: title,
+          muted: muted,
+        ),
       ),
     );
+
+    // Restore focus cleanly back to the triggering button on Details/Home.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (previousFocus != null &&
+          previousFocus.context != null &&
+          previousFocus.canRequestFocus) {
+        previousFocus.requestFocus();
+      }
+    });
   }
 }
 
@@ -57,11 +80,13 @@ class FloxTrailerLauncher {
 class FloxTrailerPlayerScreen extends StatefulWidget {
   final String videoKey;
   final String title;
+  final bool muted;
 
   const FloxTrailerPlayerScreen({
     super.key,
     required this.videoKey,
     required this.title,
+    this.muted = false,
   });
 
   @override
@@ -80,6 +105,7 @@ class _FloxTrailerPlayerScreenState extends State<FloxTrailerPlayerScreen> {
   bool _resolving = true;
   bool _useWebView = false;
   bool _directStarted = false;
+  bool _isClosing = false;
   String? _errorMessage;
   WebViewController? _webController;
   Timer? _startWatchdog;
@@ -90,6 +116,12 @@ class _FloxTrailerPlayerScreenState extends State<FloxTrailerPlayerScreen> {
     FloxNavShell.instance.pushFullScreenVideo();
     _player.errorMessage.addListener(_onPlayerError);
     _player.isPlaying.addListener(_onPlayingChanged);
+    if (!kIsWeb &&
+        FloxTrailerService.instance
+                .peekCachedDirectStreamUrl(widget.videoKey) !=
+            null) {
+      _resolving = false;
+    }
     unawaited(_start());
   }
 
@@ -99,6 +131,7 @@ class _FloxTrailerPlayerScreenState extends State<FloxTrailerPlayerScreen> {
     _startWatchdog?.cancel();
     _player.errorMessage.removeListener(_onPlayerError);
     _player.isPlaying.removeListener(_onPlayingChanged);
+    _stopWebViewMedia();
     if (_directStarted) {
       unawaited(_player.stop(ifOwnerId: _ownerId));
     }
@@ -107,20 +140,38 @@ class _FloxTrailerPlayerScreenState extends State<FloxTrailerPlayerScreen> {
     super.dispose();
   }
 
+  void _stopWebViewMedia() {
+    final wc = _webController;
+    if (wc == null) return;
+    try {
+      unawaited(wc.runJavaScript(
+        'try{var f=document.getElementById("yt");if(f&&f.contentWindow){f.contentWindow.postMessage(\'{"event":"command","func":"stopVideo","args":""}\',"*");}}catch(_){}',
+      ));
+      unawaited(wc.loadHtmlString('<html><body style="background:#000"></body></html>'));
+    } catch (_) {}
+  }
+
   Future<void> _start() async {
     if (kIsWeb) {
-      // Browsers cannot read googlevideo streams (CORS); use the embed.
+      // Browsers cannot read googlevideo streams (CORS); use the embed path.
       _enterWebViewFallback();
       return;
     }
-    final url =
-        await FloxTrailerService.instance.resolveDirectStreamUrl(widget.videoKey);
-    if (!mounted) return;
+    final cachedUrl = FloxTrailerService.instance
+        .peekCachedDirectStreamUrl(widget.videoKey);
+    final url = cachedUrl ??
+        await FloxTrailerService.instance.resolveDirectStreamUrl(
+          widget.videoKey,
+          timeout: const Duration(seconds: 5),
+        );
+    if (!mounted || _isClosing) return;
     if (url == null) {
       _enterWebViewFallback();
       return;
     }
-    setState(() => _resolving = false);
+    if (_resolving) {
+      setState(() => _resolving = false);
+    }
     _directStarted = true;
     final res = await _player.openStream(
       rawUrl: url,
@@ -131,13 +182,13 @@ class _FloxTrailerPlayerScreenState extends State<FloxTrailerPlayerScreen> {
             'Mozilla/5.0 (Linux; Android 11; AFTMM) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36',
       },
     );
-    if (!mounted) return;
+    if (!mounted || _isClosing) return;
     if (!res.opened) {
       _enterWebViewFallback();
       return;
     }
-    _startWatchdog = Timer(const Duration(seconds: 14), () {
-      if (mounted && !_useWebView && !_player.isPlaying.value) {
+    _startWatchdog = Timer(const Duration(seconds: 6), () {
+      if (mounted && !_isClosing && !_useWebView && !_player.isPlaying.value) {
         _enterWebViewFallback();
       }
     });
@@ -154,7 +205,7 @@ class _FloxTrailerPlayerScreenState extends State<FloxTrailerPlayerScreen> {
   }
 
   void _enterWebViewFallback() {
-    if (!mounted || _useWebView) return;
+    if (!mounted || _isClosing || _useWebView) return;
     _startWatchdog?.cancel();
     if (_directStarted) {
       unawaited(_player.stop(ifOwnerId: _ownerId));
@@ -171,13 +222,10 @@ class _FloxTrailerPlayerScreenState extends State<FloxTrailerPlayerScreen> {
       });
       return;
     }
-    final embed = FloxTrailerService.embedUrl(widget.videoKey);
-    final html = '<!DOCTYPE html><html><head>'
-        '<meta name="viewport" content="width=device-width,initial-scale=1">'
-        '<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}'
-        'iframe{border:0;width:100%;height:100%}</style></head><body>'
-        '<iframe src="$embed" allow="autoplay; encrypted-media; fullscreen" '
-        'allowfullscreen></iframe></body></html>';
+    final html = FloxTrailerService.buildEmbedHtml(
+      widget.videoKey,
+      muted: widget.muted,
+    );
     try {
       final controller = WebViewController()
         ..setJavaScriptMode(JavaScriptMode.unrestricted)
@@ -188,6 +236,11 @@ class _FloxTrailerPlayerScreenState extends State<FloxTrailerPlayerScreen> {
         _useWebView = true;
         _resolving = false;
         _errorMessage = null;
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !_isClosing && _closeNode.canRequestFocus) {
+          _closeNode.requestFocus();
+        }
       });
     } catch (e) {
       setState(() {
@@ -215,6 +268,10 @@ class _FloxTrailerPlayerScreenState extends State<FloxTrailerPlayerScreen> {
   }
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
+    if (event is KeyDownEvent && isTvBackKey(event.logicalKey)) {
+      _close();
+      return KeyEventResult.handled;
+    }
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
       return KeyEventResult.ignored;
     }
@@ -236,7 +293,7 @@ class _FloxTrailerPlayerScreenState extends State<FloxTrailerPlayerScreen> {
       return KeyEventResult.handled;
     }
     if (event is KeyDownEvent &&
-        isTvSelectKeyLocal(key) &&
+        isTvSelectKey(key) &&
         !_closeNode.hasFocus) {
       _togglePlay();
       return KeyEventResult.handled;
@@ -256,208 +313,254 @@ class _FloxTrailerPlayerScreenState extends State<FloxTrailerPlayerScreen> {
     return KeyEventResult.ignored;
   }
 
-  static bool isTvSelectKeyLocal(LogicalKeyboardKey key) =>
-      key == LogicalKeyboardKey.select ||
-      key == LogicalKeyboardKey.enter ||
-      key == LogicalKeyboardKey.numpadEnter ||
-      key == LogicalKeyboardKey.gameButtonA;
-
   void _close() {
-    if (mounted) Navigator.of(context).maybePop();
+    if (_isClosing || !mounted) return;
+    _isClosing = true;
+    _startWatchdog?.cancel();
+    _stopWebViewMedia();
+    if (_directStarted) {
+      unawaited(_player.stop(ifOwnerId: _ownerId));
+      _directStarted = false;
+    }
+    Navigator.of(context).pop();
+  }
+
+  Widget _buildCloseBar({bool withScrim = false}) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+      decoration: withScrim
+          ? BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  Colors.black.withValues(alpha: 0.78),
+                  Colors.black.withValues(alpha: 0.0),
+                ],
+              ),
+            )
+          : const BoxDecoration(
+              color: Color(0xFF090C12),
+              border: Border(
+                bottom: BorderSide(color: Colors.white12, width: 1),
+              ),
+            ),
+      child: Row(
+        children: [
+          Focus(
+            focusNode: _closeNode,
+            autofocus: true,
+            onKeyEvent: (node, event) {
+              if (event is KeyDownEvent && isTvBackKey(event.logicalKey)) {
+                _close();
+                return KeyEventResult.handled;
+              }
+              if (event is KeyDownEvent && isTvSelectKey(event.logicalKey)) {
+                _close();
+                return KeyEventResult.handled;
+              }
+              return KeyEventResult.ignored;
+            },
+            child: Builder(
+              builder: (ctx) {
+                final focused = Focus.of(ctx).hasFocus;
+                return GestureDetector(
+                  onTap: _close,
+                  child: AnimatedScale(
+                    scale: focused ? 1.05 : 1.0,
+                    duration: const Duration(milliseconds: 110),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 9,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xEB141923),
+                        borderRadius: BorderRadius.circular(22),
+                        border: Border.all(
+                          color: focused ? _accent : Colors.white24,
+                          width: focused ? 2.5 : 1.5,
+                        ),
+                        boxShadow: focused
+                            ? [
+                                BoxShadow(
+                                  color: _accent.withValues(alpha: 0.4),
+                                  blurRadius: 14,
+                                ),
+                              ]
+                            : null,
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.close_rounded,
+                              color: Colors.white, size: 18),
+                          SizedBox(width: 8),
+                          Text(
+                            'Close Trailer',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w800,
+                              fontSize: FloxTypography.bodyTitleSize,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Text(
+              widget.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: Colors.white.withValues(alpha: 0.92),
+                fontWeight: FontWeight.w700,
+                fontSize: FloxTypography.bodyTitleSize,
+                shadows: withScrim ? const [Shadow(blurRadius: 6)] : null,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
+    final useHeaderBar = _useWebView && _webController != null;
     return PopScope(
-      canPop: true,
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _close();
+      },
       child: Scaffold(
         backgroundColor: Colors.black,
         body: Focus(
           canRequestFocus: false,
           onKeyEvent: _onKey,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              if (_errorMessage != null)
-                Center(
-                  child: Container(
-                    constraints: const BoxConstraints(maxWidth: 460),
-                    padding: const EdgeInsets.all(24),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF111622),
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: Colors.white12),
-                    ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(
-                          Icons.videocam_off_rounded,
-                          color: _accent,
-                          size: 36,
-                        ),
-                        const SizedBox(height: 12),
-                        Text(
-                          _errorMessage!,
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: FloxTypography.bodyTitleSize,
-                            fontWeight: FontWeight.w700,
-                            height: 1.4,
-                          ),
-                        ),
-                      ],
-                    ),
+          child: useHeaderBar
+              ? SafeArea(
+                  bottom: false,
+                  child: Column(
+                    children: [
+                      _buildCloseBar(withScrim: false),
+                      Expanded(
+                        child: WebViewWidget(controller: _webController!),
+                      ),
+                    ],
                   ),
                 )
-              else if (_useWebView && _webController != null)
-                WebViewWidget(controller: _webController!)
-              else
-                Focus(
-                  focusNode: _stageNode,
-                  child: ExcludeFocus(
-                    child: _player.buildVideoSurface(),
-                  ),
-                ),
-              if (_resolving)
-                const Center(
-                  child: CircularProgressIndicator(color: _accent),
-                ),
-              if (!_useWebView)
-                ValueListenableBuilder<bool>(
-                  valueListenable: _player.isBuffering,
-                  builder: (_, buffering, _) => buffering && !_resolving
-                      ? const Center(
-                          child: CircularProgressIndicator(color: _accent),
-                        )
-                      : const SizedBox.shrink(),
-                ),
-              Positioned(
-                top: 18,
-                left: 22,
-                right: 22,
-                child: Row(
+              : Stack(
+                  fit: StackFit.expand,
                   children: [
-                    Focus(
-                      focusNode: _closeNode,
-                      autofocus: true,
-                      onKeyEvent: (node, event) {
-                        if (event is KeyDownEvent &&
-                            isTvSelectKeyLocal(event.logicalKey)) {
-                          _close();
-                          return KeyEventResult.handled;
-                        }
-                        return KeyEventResult.ignored;
-                      },
-                      child: Builder(
-                        builder: (ctx) {
-                          final focused = Focus.of(ctx).hasFocus;
-                          return GestureDetector(
-                            onTap: _close,
-                            child: AnimatedScale(
-                              scale: focused ? 1.05 : 1.0,
-                              duration: const Duration(milliseconds: 110),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 16, vertical: 10),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xEB141923),
-                                  borderRadius: BorderRadius.circular(22),
-                                  border: Border.all(
-                                    color: focused ? _accent : Colors.white24,
-                                    width: focused ? 2.5 : 1.5,
-                                  ),
-                                  boxShadow: focused
-                                      ? [
-                                          BoxShadow(
-                                            color: _accent.withValues(alpha: 0.4),
-                                            blurRadius: 14,
-                                          ),
-                                        ]
-                                      : null,
-                                ),
-                                child: const Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(Icons.close_rounded,
-                                        color: Colors.white, size: 18),
-                                    SizedBox(width: 8),
-                                    Text(
-                                      'Close Trailer',
-                                      style: TextStyle(
-                                        color: Colors.white,
-                                        fontWeight: FontWeight.w800,
-                                        fontSize: FloxTypography.bodyTitleSize,
-                                      ),
-                                    ),
-                                  ],
+                    if (_errorMessage != null)
+                      Center(
+                        child: Container(
+                          constraints: const BoxConstraints(maxWidth: 460),
+                          padding: const EdgeInsets.all(24),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF111622),
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(color: Colors.white12),
+                          ),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.videocam_off_rounded,
+                                color: _accent,
+                                size: 36,
+                              ),
+                              const SizedBox(height: 12),
+                              Text(
+                                _errorMessage!,
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: FloxTypography.bodyTitleSize,
+                                  fontWeight: FontWeight.w700,
+                                  height: 1.4,
                                 ),
                               ),
-                            ),
-                          );
-                        },
+                            ],
+                          ),
+                        ),
+                      )
+                    else
+                      Focus(
+                        focusNode: _stageNode,
+                        child: ExcludeFocus(
+                          child: _player.buildVideoSurface(),
+                        ),
+                      ),
+                    if (_resolving)
+                      const Center(
+                        child: CircularProgressIndicator(color: _accent),
+                      ),
+                    ValueListenableBuilder<bool>(
+                      valueListenable: _player.isBuffering,
+                      builder: (_, buffering, _) => buffering && !_resolving
+                          ? const Center(
+                              child: CircularProgressIndicator(color: _accent),
+                            )
+                          : const SizedBox.shrink(),
+                    ),
+                    Positioned(
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      child: SafeArea(
+                        bottom: false,
+                        child: _buildCloseBar(withScrim: true),
                       ),
                     ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Text(
-                        widget.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: Colors.white.withValues(alpha: 0.9),
-                          fontWeight: FontWeight.w700,
-                          fontSize: FloxTypography.bodyTitleSize,
-                          shadows: const [Shadow(blurRadius: 6)],
-                        ),
+                    Positioned(
+                      left: 24,
+                      right: 24,
+                      bottom: 18,
+                      child: ValueListenableBuilder<Duration>(
+                        valueListenable: _player.position,
+                        builder: (context, pos, _) {
+                          return ValueListenableBuilder<Duration>(
+                            valueListenable: _player.duration,
+                            builder: (context, dur, _) {
+                              if (dur <= Duration.zero) {
+                                return const SizedBox.shrink();
+                              }
+                              return Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 8,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF0E131F)
+                                      .withValues(alpha: 0.88),
+                                  borderRadius: BorderRadius.circular(16),
+                                  border: Border.all(
+                                    color: Colors.white.withValues(alpha: 0.14),
+                                  ),
+                                ),
+                                child: FloxSeekBar(
+                                  position: pos,
+                                  duration: dur,
+                                  accentColor: _accent,
+                                  onSeekCommit: (target) =>
+                                      unawaited(_player.seekTo(target)),
+                                ),
+                              );
+                            },
+                          );
+                        },
                       ),
                     ),
                   ],
                 ),
-              ),
-              if (!_useWebView)
-                Positioned(
-                  left: 24,
-                  right: 24,
-                  bottom: 18,
-                  child: ValueListenableBuilder<Duration>(
-                    valueListenable: _player.position,
-                    builder: (context, pos, _) {
-                      return ValueListenableBuilder<Duration>(
-                        valueListenable: _player.duration,
-                        builder: (context, dur, _) {
-                          if (dur <= Duration.zero) {
-                            return const SizedBox.shrink();
-                          }
-                          return Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 8,
-                            ),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF0E131F)
-                                  .withValues(alpha: 0.88),
-                              borderRadius: BorderRadius.circular(16),
-                              border: Border.all(
-                                color: Colors.white.withValues(alpha: 0.14),
-                              ),
-                            ),
-                            child: FloxSeekBar(
-                              position: pos,
-                              duration: dur,
-                              accentColor: _accent,
-                              onSeekCommit: (target) =>
-                                  unawaited(_player.seekTo(target)),
-                            ),
-                          );
-                        },
-                      );
-                    },
-                  ),
-                ),
-            ],
-          ),
         ),
       ),
     );

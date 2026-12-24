@@ -1398,18 +1398,22 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
     final toFetch = <_DiscoverTitleItem>[];
     final cachedUpdates = <String, ({String rating, double vote})>{};
 
-    for (final item in items.take(28)) {
+    for (final item in items.take(40)) {
       final hasRating = item.rating.trim().isNotEmpty &&
           item.rating.trim() != '0' &&
-          item.rating.trim() != '0.0';
+          item.rating.trim() != '0.0' &&
+          item.rating.trim().toUpperCase() != 'N/A';
       if (hasRating || item.voteAverage > 0) continue;
 
       final imdb = item.imdbId.trim().startsWith('tt')
           ? item.imdbId.trim()
           : (item.tmdbId.trim().startsWith('tt') ? item.tmdbId.trim() : '');
-      if (imdb.isEmpty) continue;
+      final isNumericTmdb = RegExp(r'^\d+$').hasMatch(item.tmdbId.trim());
+      if (imdb.isEmpty && !isNumericTmdb) continue;
 
-      final cacheKey = '${item.mediaType}:$imdb';
+      final cacheKey = imdb.isNotEmpty
+          ? '${item.mediaType}:$imdb'
+          : '${item.mediaType}:tmdb:${item.tmdbId.trim()}';
       final cached = _ratingCache[cacheKey];
       if (cached != null) {
         if (cached.vote > 0) {
@@ -1432,42 +1436,76 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
 
     if (toFetch.isEmpty) return;
 
+    final tmdbKey = await FloxProfileStorage.hydrateTmdbApiKeyFromPrefs();
     final client = FloxIptvIngestionService.createClient(
       connectionTimeout: const Duration(seconds: 6),
     );
     try {
-      for (var i = 0; i < toFetch.length; i += 4) {
+      for (var i = 0; i < toFetch.length; i += 6) {
         if (!mounted || seq != _activeQueryToken) return;
-        final batch = toFetch.sublist(i, math.min(i + 4, toFetch.length));
+        final batch = toFetch.sublist(i, math.min(i + 6, toFetch.length));
         final batchUpdates = <String, ({String rating, double vote})>{};
 
         await Future.wait(batch.map((item) async {
           final imdb = item.imdbId.trim().startsWith('tt')
               ? item.imdbId.trim()
-              : item.tmdbId.trim();
-          final metaType = item.mediaType == 'series' ? 'series' : 'movie';
-          final cacheKey = '${item.mediaType}:$imdb';
-          try {
-            final uri = Uri.https(
-              'v3-cinemeta.strem.io',
-              '/meta/$metaType/${Uri.encodeComponent(imdb)}.json',
-            );
-            final res = await client
-                .get(uri)
-                .timeout(const Duration(seconds: 5));
-            if (res.statusCode == 200) {
-              final decoded = jsonDecode(utf8.decode(res.bodyBytes));
-              if (decoded is Map) {
-                final meta = decoded['meta'];
-                if (meta is Map) {
-                  final rawRating = (meta['imdbRating'] ??
-                          meta['rating'] ??
-                          meta['vote_average'] ??
-                          '')
-                      .toString()
-                      .replaceAll('/10', '')
-                      .trim();
-                  final vote = double.tryParse(rawRating) ?? 0.0;
+              : (item.tmdbId.trim().startsWith('tt') ? item.tmdbId.trim() : '');
+          final isNumericTmdb = RegExp(r'^\d+$').hasMatch(item.tmdbId.trim());
+          final cacheKey = imdb.isNotEmpty
+              ? '${item.mediaType}:$imdb'
+              : '${item.mediaType}:tmdb:${item.tmdbId.trim()}';
+
+          if (imdb.isNotEmpty) {
+            final metaType = item.mediaType == 'series' ? 'series' : 'movie';
+            try {
+              final uri = Uri.https(
+                'v3-cinemeta.strem.io',
+                '/meta/$metaType/${Uri.encodeComponent(imdb)}.json',
+              );
+              final res = await client
+                  .get(uri)
+                  .timeout(const Duration(seconds: 4));
+              if (res.statusCode == 200) {
+                final decoded = jsonDecode(utf8.decode(res.bodyBytes));
+                if (decoded is Map) {
+                  final meta = decoded['meta'];
+                  if (meta is Map) {
+                    final rawRating = (meta['imdbRating'] ??
+                            meta['rating'] ??
+                            meta['vote_average'] ??
+                            '')
+                        .toString()
+                        .replaceAll('/10', '')
+                        .trim();
+                    final vote = double.tryParse(rawRating) ?? 0.0;
+                    if (vote > 0) {
+                      final formatted = vote.toStringAsFixed(1);
+                      final entry = (rating: formatted, vote: vote);
+                      _ratingCache[cacheKey] = entry;
+                      batchUpdates['${item.mediaType}:${item.tmdbId}'] = entry;
+                      return;
+                    }
+                  }
+                }
+              }
+            } catch (_) {}
+          } else if (isNumericTmdb && tmdbKey.isNotEmpty) {
+            final tmdbType = item.mediaType == 'series' ? 'tv' : 'movie';
+            try {
+              final res = await _fetchTmdbWithFallback(
+                client,
+                '/3/$tmdbType/${item.tmdbId.trim()}',
+                queryParameters: const {},
+                apiKey: tmdbKey,
+              ).timeout(const Duration(seconds: 4));
+              if (res.statusCode == 200) {
+                final decoded =
+                    jsonDecode(utf8.decode(res.bodyBytes, allowMalformed: true));
+                if (decoded is Map) {
+                  final rawVote = decoded['vote_average'];
+                  final vote = rawVote is num
+                      ? rawVote.toDouble()
+                      : (double.tryParse('$rawVote') ?? 0.0);
                   if (vote > 0) {
                     final formatted = vote.toStringAsFixed(1);
                     final entry = (rating: formatted, vote: vote);
@@ -1477,8 +1515,8 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
                   }
                 }
               }
-            }
-          } catch (_) {}
+            } catch (_) {}
+          }
           _ratingCache[cacheKey] = (rating: '', vote: 0.0);
         }));
 
@@ -1511,6 +1549,9 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
     bool forceRefresh = false,
   }) async {
     final seq = ++_activeQueryToken;
+    if (!append) {
+      DiscoverStreamProbeService.instance.clearPendingQueue();
+    }
     _activeClient?.close();
     final client = FloxIptvIngestionService.createClient(
       connectionTimeout: const Duration(seconds: 12),
@@ -2121,7 +2162,10 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
           .trim();
       final yearMatch = RegExp(r'\b(19|20)\d{2}\b').firstMatch(releaseDate);
       final releaseYear = yearMatch?.group(0) ?? '';
-      final voteAvg = (raw['vote_average'] as num?)?.toDouble() ?? 0.0;
+      final rawVote = raw['vote_average'];
+      final voteAvg = rawVote is num
+          ? rawVote.toDouble()
+          : (double.tryParse('$rawVote') ?? 0.0);
       final rating = voteAvg > 0 ? voteAvg.toStringAsFixed(1) : '';
       final posterPath = (raw['poster_path'] ?? '').toString().trim();
       final normPoster = FloxPosterArtwork.normalizeImageUrl(
@@ -2164,7 +2208,7 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
   void _probeVisibleItems(List<_DiscoverTitleItem> items,
       {bool forceRefresh = false}) {
     unawaited(_enrichMissingRatings(items, seq: _activeQueryToken));
-    for (final item in items.take(40)) {
+    for (final item in items.take(24)) {
       unawaited(
         DiscoverStreamProbeService.instance.probeTitle(
           tmdbId: item.tmdbId,
@@ -2172,6 +2216,7 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
           canonicalTitle: item.canonicalTitle,
           originalTitle: item.originalTitle,
           releaseYear: item.releaseYear,
+          imdbId: item.imdbId.isNotEmpty ? item.imdbId : null,
           forceRefresh: forceRefresh,
         ),
       );
@@ -2183,11 +2228,16 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
     final probeSvc = DiscoverStreamProbeService.instance;
     final withStreams = <_DiscoverTitleItem>[];
     final checking = <_DiscoverTitleItem>[];
+    final now = DateTime.now();
     for (final item in _results) {
       final probe = probeSvc.getCached(item.mediaType, item.tmdbId);
+      final timedOut = probe != null &&
+          probe.isProbing &&
+          now.difference(probe.updatedAt) >=
+              DiscoverStreamProbeService.maxPendingAge;
       if (probe != null && probe.hasStreams) {
         withStreams.add(item);
-      } else if (probe == null || probe.isProbing) {
+      } else if (probe == null || (probe.isProbing && !timedOut)) {
         checking.add(item);
       }
     }
@@ -3143,6 +3193,9 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
                                   canonicalTitle: item.canonicalTitle,
                                   originalTitle: item.originalTitle,
                                   releaseYear: item.releaseYear,
+                                  imdbId: item.imdbId.isNotEmpty
+                                      ? item.imdbId
+                                      : null,
                                   prioritize: true,
                                 ),
                               );
@@ -3303,7 +3356,11 @@ class _DiscoverPosterCardState extends State<_DiscoverPosterCard> {
   Widget _buildAvailabilityBadge() {
     final probe = DiscoverStreamProbeService.instance
         .getCached(widget.item.mediaType, widget.item.tmdbId);
-    if (probe == null || probe.isProbing) {
+    final isTimedOut = probe != null &&
+        probe.isProbing &&
+        DateTime.now().difference(probe.updatedAt) >=
+            DiscoverStreamProbeService.maxPendingAge;
+    if (probe == null || (probe.isProbing && !isTimedOut)) {
       return _badgePill(
         text: 'Checking...',
         bgColor: const Color(0xCC1E293B),
@@ -3520,15 +3577,16 @@ class _DiscoverPosterCardState extends State<_DiscoverPosterCard> {
                         const SizedBox(height: 3),
                         Builder(
                           builder: (context) {
-                            final rawRating = item.rating.trim();
-                            final effectiveRating = (rawRating.isNotEmpty &&
-                                    rawRating != '0' &&
-                                    rawRating != '0.0' &&
-                                    rawRating.toUpperCase() != 'N/A')
-                                ? rawRating
-                                : (item.voteAverage > 0
-                                    ? item.voteAverage.toStringAsFixed(1)
-                                    : '');
+                            final rawRating = item.rating
+                                .replaceAll('/10', '')
+                                .trim();
+                            final parsedRaw = double.tryParse(rawRating);
+                            final effectiveRating =
+                                (parsedRaw != null && parsedRaw > 0)
+                                    ? parsedRaw.toStringAsFixed(1)
+                                    : (item.voteAverage > 0
+                                        ? item.voteAverage.toStringAsFixed(1)
+                                        : '');
                             final maturity = item.maturityRating.trim().isNotEmpty
                                 ? item.maturityRating.trim()
                                 : (item.adult ? '18+' : '');

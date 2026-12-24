@@ -13,6 +13,15 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.7.16',
+      title: 'Wave 6E Polish: Instant In-App Trailers & Discover Timeout/Ratings',
+      changes: [
+        'Pre-warmed trailer keys and direct stream URLs on Details (sharing in-flight extraction and muxed URLs with background previews), tightened fallback timeouts, and enabled instant autoplay in both direct and embedded in-app trailer playback (sound on explicit Trailer click)',
+        'Separated the Close Trailer bar above embedded video playback so it never overlaps the video title, wired clean Back dismissal that halts playback immediately, and restored focus cleanly to the triggering button',
+        'Added strict queue/probe deadlines and a watchdog timer to Discover stream probing so posters never stay stuck on Checking..., cleared stale queued probes on filter/page changes, and enriched missing poster ratings consistently across the first row and all loaded catalog cards',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.7.15',
       title: 'Fix CI Analyzer Warning in Discover Maturity Option',
       changes: [

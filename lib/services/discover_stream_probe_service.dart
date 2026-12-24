@@ -54,6 +54,7 @@ class _ProbeJob {
   final String originalTitle;
   final String? releaseYear;
   final bool forceRefresh;
+  final DateTime enqueuedAt;
   final Completer<DiscoverStreamProbeResult> completer;
 
   _ProbeJob({
@@ -65,6 +66,7 @@ class _ProbeJob {
     this.originalTitle = '',
     this.releaseYear,
     this.forceRefresh = false,
+    required this.enqueuedAt,
     required this.completer,
   });
 }
@@ -78,10 +80,14 @@ class DiscoverStreamProbeService extends ChangeNotifier {
       DiscoverStreamProbeService._();
 
   static const int _maxConcurrentProbes = 6;
+  static const int _maxQueueLength = 24;
+  static const Duration _maxProbeTimeout = Duration(seconds: 6);
+  static const Duration maxPendingAge = Duration(seconds: 10);
 
   final Map<String, DiscoverStreamProbeResult> _cache = {};
   final Map<String, Completer<DiscoverStreamProbeResult>> _inFlight = {};
   final Queue<_ProbeJob> _queue = Queue<_ProbeJob>();
+  Timer? _watchdogTimer;
   int _activeCount = 0;
 
   static String buildCacheKey(String mediaType, String tmdbId) {
@@ -97,8 +103,105 @@ class DiscoverStreamProbeService extends ChangeNotifier {
   }
 
   void clearSessionCache() {
+    clearPendingQueue();
     _cache.clear();
     notifyListeners();
+  }
+
+  /// Drops queued probes that have not started yet (e.g. when switching
+  /// Discover filters/pages) so visible cards never sit behind stale work.
+  void clearPendingQueue() {
+    if (_queue.isEmpty) return;
+    var changed = false;
+    while (_queue.isNotEmpty) {
+      final job = _queue.removeFirst();
+      _expireJob(job, 'Probe cancelled');
+      changed = true;
+    }
+    if (changed) notifyListeners();
+    _updateWatchdog();
+  }
+
+  void _expireJob(_ProbeJob job, String reason) {
+    final fallback = DiscoverStreamProbeResult(
+      cacheKey: job.cacheKey,
+      tmdbId: job.tmdbId,
+      imdbId: job.imdbId,
+      mediaType: job.mediaType,
+      canonicalTitle: job.canonicalTitle,
+      releaseYear: job.releaseYear,
+      status: DiscoverProbeStatus.error,
+      streams: const [],
+      sourceBadges: const [],
+      updatedAt: DateTime.now(),
+      errorMessage: reason,
+    );
+    _cache[job.cacheKey] = fallback;
+    _inFlight.remove(job.cacheKey);
+    if (!job.completer.isCompleted) {
+      job.completer.complete(fallback);
+    }
+  }
+
+  void _updateWatchdog() {
+    if (_inFlight.isEmpty && _queue.isEmpty) {
+      _watchdogTimer?.cancel();
+      _watchdogTimer = null;
+      return;
+    }
+    _watchdogTimer ??= Timer.periodic(const Duration(seconds: 3), (_) {
+      final now = DateTime.now();
+      var changed = false;
+
+      if (_queue.isNotEmpty) {
+        final keep = Queue<_ProbeJob>();
+        while (_queue.isNotEmpty) {
+          final job = _queue.removeFirst();
+          if (now.difference(job.enqueuedAt) >= maxPendingAge) {
+            _expireJob(job, 'Probe timed out in queue');
+            changed = true;
+          } else {
+            keep.addLast(job);
+          }
+        }
+        _queue.addAll(keep);
+      }
+
+      final expiredKeys = <String>[];
+      _cache.forEach((key, value) {
+        if (value.isProbing && now.difference(value.updatedAt) >= maxPendingAge) {
+          expiredKeys.add(key);
+        }
+      });
+      for (final key in expiredKeys) {
+        final prev = _cache[key]!;
+        final fallback = DiscoverStreamProbeResult(
+          cacheKey: prev.cacheKey,
+          tmdbId: prev.tmdbId,
+          imdbId: prev.imdbId,
+          mediaType: prev.mediaType,
+          canonicalTitle: prev.canonicalTitle,
+          releaseYear: prev.releaseYear,
+          status: DiscoverProbeStatus.error,
+          streams: const [],
+          sourceBadges: const [],
+          updatedAt: now,
+          errorMessage: 'Probe timed out',
+        );
+        _cache[key] = fallback;
+        final pending = _inFlight.remove(key);
+        if (pending != null && !pending.isCompleted) {
+          pending.complete(fallback);
+        }
+        changed = true;
+      }
+
+      if (changed) notifyListeners();
+      if (_inFlight.isEmpty && _queue.isEmpty) {
+        _watchdogTimer?.cancel();
+        _watchdogTimer = null;
+      }
+    });
   }
 
   /// Queues a background probe for a visible Discover card if not already
@@ -121,8 +224,16 @@ class DiscoverStreamProbeService extends ChangeNotifier {
 
     if (!forceRefresh) {
       final existing = _cache[key];
-      if (existing != null && existing.status == DiscoverProbeStatus.ready) {
-        return Future.value(existing);
+      if (existing != null) {
+        final isRetryableCancel =
+            existing.status == DiscoverProbeStatus.error &&
+                (existing.errorMessage == 'Probe cancelled' ||
+                    existing.errorMessage == 'Evicted by newer query');
+        if (existing.status == DiscoverProbeStatus.ready ||
+            (existing.status == DiscoverProbeStatus.error &&
+                !isRetryableCancel)) {
+          return Future.value(existing);
+        }
       }
       final pending = _inFlight[key];
       if (pending != null) {
@@ -135,6 +246,7 @@ class DiscoverStreamProbeService extends ChangeNotifier {
       return existingPending.future;
     }
 
+    final now = DateTime.now();
     final completer = Completer<DiscoverStreamProbeResult>();
     _inFlight[key] = completer;
 
@@ -148,7 +260,7 @@ class DiscoverStreamProbeService extends ChangeNotifier {
       status: DiscoverProbeStatus.probing,
       streams: _cache[key]?.streams ?? const [],
       sourceBadges: _cache[key]?.sourceBadges ?? const [],
-      updatedAt: DateTime.now(),
+      updatedAt: now,
     );
     notifyListeners();
 
@@ -161,15 +273,21 @@ class DiscoverStreamProbeService extends ChangeNotifier {
       originalTitle: originalTitle,
       releaseYear: releaseYear,
       forceRefresh: forceRefresh,
+      enqueuedAt: now,
       completer: completer,
     );
 
     if (prioritize) {
       _queue.addFirst(job);
     } else {
+      while (_queue.length >= _maxQueueLength) {
+        final evicted = _queue.removeFirst();
+        _expireJob(evicted, 'Evicted by newer query');
+      }
       _queue.addLast(job);
     }
     _pumpQueue();
+    _updateWatchdog();
 
     return completer.future;
   }
@@ -177,15 +295,20 @@ class DiscoverStreamProbeService extends ChangeNotifier {
   void _pumpQueue() {
     while (_activeCount < _maxConcurrentProbes && _queue.isNotEmpty) {
       final job = _queue.removeFirst();
+      if (DateTime.now().difference(job.enqueuedAt) >= maxPendingAge) {
+        _expireJob(job, 'Probe timed out in queue');
+        notifyListeners();
+        continue;
+      }
       _activeCount++;
       unawaited(_runJob(job));
     }
+    _updateWatchdog();
   }
 
   Future<void> _runJob(_ProbeJob job) async {
     try {
-      final result =
-          await _executeProbe(job).timeout(const Duration(seconds: 8));
+      final result = await _executeProbe(job).timeout(_maxProbeTimeout);
       _cache[job.cacheKey] = result;
       if (!job.completer.isCompleted) {
         job.completer.complete(result);
@@ -218,14 +341,15 @@ class DiscoverStreamProbeService extends ChangeNotifier {
 
   Future<DiscoverStreamProbeResult> _executeProbe(_ProbeJob job) async {
     final validInputImdb =
-        FloxPlaybackProviderService.normalizeValidImdbId(job.imdbId);
+        FloxPlaybackProviderService.normalizeValidImdbId(job.imdbId) ??
+            FloxPlaybackProviderService.normalizeValidImdbId(job.tmdbId);
     final resolvedImdb = validInputImdb ??
         await FloxPlaybackProviderService.resolveImdbId(
           mediaId: job.tmdbId,
           title: job.canonicalTitle,
           mediaType: job.mediaType,
           releaseYear: job.releaseYear,
-        ).timeout(const Duration(seconds: 4), onTimeout: () => null);
+        ).timeout(const Duration(seconds: 3), onTimeout: () => null);
 
     final multiFuture =
         FloxPlaybackProviderService.discoverUnifiedMultiSourceStreams(
@@ -236,14 +360,14 @@ class DiscoverStreamProbeService extends ChangeNotifier {
       releaseYear: job.releaseYear,
       season: job.mediaType == 'series' ? 1 : null,
       episode: job.mediaType == 'series' ? 1 : null,
-    ).timeout(const Duration(seconds: 7), onTimeout: () => const []);
+    ).timeout(const Duration(seconds: 5), onTimeout: () => const []);
 
     final iptvVodFuture = _probeIptvSqliteVod(
       canonicalTitle: job.canonicalTitle,
       originalTitle: job.originalTitle,
       mediaType: job.mediaType,
       releaseYear: job.releaseYear,
-    );
+    ).timeout(const Duration(seconds: 3), onTimeout: () => const []);
 
     final results = await Future.wait([multiFuture, iptvVodFuture]);
     final unifiedStreams = results[0];

@@ -743,7 +743,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
         _bgTrailerStopped) {
       return;
     }
-    _bgTrailerTimer = Timer(const Duration(milliseconds: 3500), () {
+    _bgTrailerTimer = Timer(const Duration(milliseconds: 1800), () {
       if (!mounted || _bgTrailerStopped) return;
       unawaited(_startBackgroundTrailer());
     });
@@ -1397,6 +1397,13 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
             tmdbTrailerKey != null &&
             tmdbTrailerKey.isNotEmpty) {
           trailerYoutubeId = tmdbTrailerKey;
+          unawaited(
+            FloxTrailerService.instance.prewarm(
+              mediaId: widget.mediaId,
+              isTv: isSeries,
+              knownYoutubeId: tmdbTrailerKey,
+            ),
+          );
         }
         if (backdropUrl.isEmpty && tmdbBackdrop.isNotEmpty) {
           backdropUrl = FloxPosterArtwork.normalizeImageUrl(
@@ -1911,6 +1918,15 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                 genres: parsedGenres,
               );
               trailerYoutubeId = foundTrailerId;
+              if (foundTrailerId != null && foundTrailerId.isNotEmpty) {
+                unawaited(
+                  FloxTrailerService.instance.prewarm(
+                    mediaId: widget.mediaId,
+                    isTv: normalizedType == 'series',
+                    knownYoutubeId: foundTrailerId,
+                  ),
+                );
+              }
               episodesBySeason = seasonMap;
               if (seasonMap.isNotEmpty) {
                 selectedSeason = seasonMap.keys.first;
@@ -2143,7 +2159,11 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
       isTv: isTv,
       title: title,
       knownYoutubeId: trailerYoutubeId,
+      muted: false,
     );
+    if (mounted) {
+      setState(() => _trailerPlaying = false);
+    }
   }
 
   ResolvedStreamOption _mapUnifiedCandidate(FloxUnifiedStreamCandidate c) {

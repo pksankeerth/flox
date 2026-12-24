@@ -5,14 +5,61 @@ import '../iptv_ingestion.dart';
 import '../profile_storage.dart';
 
 /// Resolves official YouTube trailers via TMDB and extracts a direct stream URL
-/// so trailers can play inside FLOX without leaving to an external app.
+/// so trailers can play inside OmiaTV without leaving to an external app.
 class FloxTrailerService {
   FloxTrailerService._();
   static final FloxTrailerService instance = FloxTrailerService._();
 
+  static const Duration _cacheTtl = Duration(minutes: 20);
+
   final Map<String, String?> _keyCache = {};
   final Map<String, ({String url, DateTime cachedAt})> _directUrlCache = {};
+  final Map<String, Future<String?>> _inFlightDirectUrl = {};
+  final Set<String> _prewarmedKeys = {};
   YoutubeExplode? _sharedYt;
+
+  String? peekCachedKey({required String mediaId, required bool isTv}) {
+    final cacheKey = '${isTv ? 'tv' : 'movie'}:$mediaId';
+    return _keyCache[cacheKey];
+  }
+
+  String? peekCachedDirectStreamUrl(
+    String videoKey, {
+    bool allowVideoOnly = false,
+  }) {
+    final key = allowVideoOnly ? '$videoKey#vo' : videoKey;
+    final cached = _directUrlCache[key] ?? _directUrlCache[videoKey];
+    if (cached != null &&
+        DateTime.now().difference(cached.cachedAt) < _cacheTtl) {
+      return cached.url;
+    }
+    return null;
+  }
+
+  /// Pre-warms trailer key + direct stream URL in the background so tapping
+  /// Trailer starts playback immediately without a long black spinner.
+  Future<void> prewarm({
+    required String mediaId,
+    required bool isTv,
+    String? knownYoutubeId,
+  }) async {
+    try {
+      final key = (knownYoutubeId != null && knownYoutubeId.trim().isNotEmpty)
+          ? knownYoutubeId.trim()
+          : await resolveTrailerKey(
+              mediaId: mediaId,
+              isTv: isTv,
+              knownYoutubeId: knownYoutubeId,
+            );
+      if (key == null || key.isEmpty) return;
+      if (!_prewarmedKeys.add(key)) return;
+      await resolveDirectStreamUrl(
+        key,
+        timeout: const Duration(seconds: 6),
+        allowVideoOnly: true,
+      );
+    } catch (_) {}
+  }
 
   /// Picks the best YouTube video key from a TMDB `/videos` payload:
   /// official Trailers first, then Trailers, then official Teasers, then Clips.
@@ -154,21 +201,44 @@ class FloxTrailerService {
   /// background preview behind details artwork.
   Future<String?> resolveDirectStreamUrl(
     String videoKey, {
-    Duration timeout = const Duration(seconds: 10),
+    Duration timeout = const Duration(seconds: 5),
     bool allowVideoOnly = false,
   }) async {
     final cacheKey = allowVideoOnly ? '$videoKey#vo' : videoKey;
-    final cached = _directUrlCache[cacheKey];
+    final cached = _directUrlCache[cacheKey] ??
+        (allowVideoOnly ? null : _directUrlCache[videoKey]);
     if (cached != null &&
-        DateTime.now().difference(cached.cachedAt) <
-            const Duration(minutes: 20)) {
+        DateTime.now().difference(cached.cachedAt) < _cacheTtl) {
       return cached.url;
     }
 
-    Future<String?> attempt(YoutubeExplode yt) async {
-      final manifest = await yt.videos.streamsClient
-          .getManifest(videoKey)
-          .timeout(timeout);
+    final existing = _inFlightDirectUrl[cacheKey] ??
+        (allowVideoOnly ? null : _inFlightDirectUrl[videoKey]);
+    if (existing != null) return existing;
+
+    final future = _extractDirectStreamUrl(
+      videoKey: videoKey,
+      cacheKey: cacheKey,
+      timeout: timeout,
+      allowVideoOnly: allowVideoOnly,
+    );
+    _inFlightDirectUrl[cacheKey] = future;
+    try {
+      return await future;
+    } finally {
+      _inFlightDirectUrl.remove(cacheKey);
+    }
+  }
+
+  Future<String?> _extractDirectStreamUrl({
+    required String videoKey,
+    required String cacheKey,
+    required Duration timeout,
+    required bool allowVideoOnly,
+  }) async {
+    Future<String?> attempt(YoutubeExplode yt, Duration limit) async {
+      final manifest =
+          await yt.videos.streamsClient.getManifest(videoKey).timeout(limit);
       final muxed = manifest.muxed.toList()
         ..sort((a, b) => b.videoResolution.height
             .compareTo(a.videoResolution.height));
@@ -177,7 +247,11 @@ class FloxTrailerService {
           (s) => s.videoResolution.height <= 1080,
           orElse: () => muxed.first,
         );
-        return preferred.url.toString();
+        final muxedUrl = preferred.url.toString();
+        // Always cache the muxed URL under the base key so a muted preview
+        // pre-warm also makes full-screen sound-on Trailer playback instant.
+        _directUrlCache[videoKey] = (url: muxedUrl, cachedAt: DateTime.now());
+        return muxedUrl;
       }
       if (allowVideoOnly) {
         final videoOnly = manifest.videoOnly
@@ -198,7 +272,7 @@ class FloxTrailerService {
 
     try {
       final yt = _sharedYt ??= YoutubeExplode();
-      final url = await attempt(yt);
+      final url = await attempt(yt, timeout);
       if (url != null && url.isNotEmpty) {
         _directUrlCache[cacheKey] = (url: url, cachedAt: DateTime.now());
         return url;
@@ -211,11 +285,14 @@ class FloxTrailerService {
       _sharedYt = null;
     }
 
-    // Retry once with a fresh YoutubeExplode instance in case the previous
-    // session had stale player JS / cipher state.
+    // Retry once quickly with a fresh YoutubeExplode instance in case the
+    // previous session had stale player JS / cipher state.
+    final retryTimeout = timeout < const Duration(seconds: 4)
+        ? timeout
+        : const Duration(seconds: 4);
     final fresh = YoutubeExplode();
     try {
-      final url = await attempt(fresh);
+      final url = await attempt(fresh, retryTimeout);
       if (url != null && url.isNotEmpty) {
         _sharedYt = fresh;
         _directUrlCache[cacheKey] = (url: url, cachedAt: DateTime.now());
@@ -230,7 +307,32 @@ class FloxTrailerService {
     }
   }
 
-  static String embedUrl(String videoKey) =>
+  static String embedUrl(String videoKey, {bool muted = false}) =>
       'https://www.youtube-nocookie.com/embed/$videoKey'
-      '?autoplay=1&controls=1&rel=0&playsinline=1';
+      '?autoplay=1&mute=${muted ? 1 : 0}&controls=1&rel=0&playsinline=1'
+      '&enablejsapi=1&modestbranding=1&iv_load_policy=3';
+
+  static String buildEmbedHtml(String videoKey, {bool muted = false}) {
+    final embed = embedUrl(videoKey, muted: muted);
+    final soundCmd = muted ? 'mute' : 'unMute';
+    return '<!DOCTYPE html><html><head>'
+        '<meta name="viewport" content="width=device-width,initial-scale=1">'
+        '<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}'
+        'iframe{border:0;width:100%;height:100%;display:block}</style></head><body>'
+        '<iframe id="yt" src="$embed" '
+        'allow="autoplay; encrypted-media; fullscreen; picture-in-picture" '
+        'allowfullscreen></iframe>'
+        '<script>'
+        'function kickPlay(){'
+        'var f=document.getElementById("yt");'
+        'if(!f||!f.contentWindow)return;'
+        'f.contentWindow.postMessage(\'{"event":"command","func":"$soundCmd","args":""}\',"*");'
+        'f.contentWindow.postMessage(\'{"event":"command","func":"playVideo","args":""}\',"*");'
+        '}'
+        'var frame=document.getElementById("yt");'
+        'if(frame){frame.addEventListener("load",function(){'
+        'setTimeout(kickPlay,200);setTimeout(kickPlay,850);setTimeout(kickPlay,1800);'
+        '});}'
+        '</script></body></html>';
+  }
 }
