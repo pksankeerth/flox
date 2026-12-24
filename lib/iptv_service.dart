@@ -3413,6 +3413,7 @@ class FloxIptvDatabase {
     String language = 'All',
     String search = '',
     String startsWithLetter = '',
+    String sourceName = '',
     int limit = 60,
     int offset = 0,
   }) async {
@@ -3421,6 +3422,7 @@ class FloxIptvDatabase {
     final effectiveSort = filterMode == 'recent' ? 'recent' : sortBy;
     final db = await _getDb();
     final normSearch = search.trim().toLowerCase();
+    final normSource = sourceName.trim().toLowerCase();
     final letter = startsWithLetter.trim().toLowerCase();
     final normGenre = genre.trim().toLowerCase();
     final langTokens = (language.isNotEmpty && language != 'All')
@@ -3451,6 +3453,13 @@ class FloxIptvDatabase {
       }
       if (filterMode == 'favorites') {
         list = list.where((r) => _memFavorites.containsKey(r['id'])).toList();
+      }
+      if (normSource.isNotEmpty) {
+        list = list
+            .where((r) =>
+                (r['source_name'] ?? '').toString().trim().toLowerCase() ==
+                normSource)
+            .toList();
       }
       if (group != 'All' && group.isNotEmpty) {
         if (group.startsWith('__PREFIX__:')) {
@@ -3568,6 +3577,11 @@ class FloxIptvDatabase {
     if (filterMode == 'favorites') {
       whereParts.add("id IN (SELECT item_id FROM favorites WHERE kind = ?)");
       args.add(kind);
+    }
+
+    if (normSource.isNotEmpty) {
+      whereParts.add('LOWER(source_name) = ?');
+      args.add(normSource);
     }
 
     if (group.isNotEmpty && group != 'All') {

@@ -13,6 +13,15 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.7.20',
+      title: 'Restore Cinemeta, Addon & IPTV Sources in Discover (Filter by Source)',
+      changes: [
+        'Renamed the Discover source modal header to Filter by Source and kept TMDB (Default), Cinemeta (with guaranteed offline/timeout fallback), configured catalog addons, and configured IPTV playlists selectable in the same modal',
+        'Added IPTV source browsing directly inside Discover (with Movies/Series/All filter, canonical Genre, Year, Score, Language, Sort, pagination, and direct VOD details navigation) using optional sourceName filtering on FloxIptvDatabase.queryVodItems',
+        'Applied uniform PIN gating and Kid-profile filtering to adult-labeled IPTV playlists alongside existing maturity rating and Adult (18+) / Erotic genre locks',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.7.19',
       title: 'Full Star Score Scale, 9-Tier Maturity Ratings & Uniform Filter Headers',
       changes: [

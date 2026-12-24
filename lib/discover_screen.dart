@@ -9,6 +9,7 @@ import 'details_screen.dart';
 import 'flox_services_rail.dart';
 import 'flox_typography.dart';
 import 'iptv_ingestion.dart';
+import 'iptv_service.dart';
 import 'playback_provider_service.dart';
 import 'player_screen.dart';
 import 'profile_storage.dart';
@@ -21,6 +22,7 @@ import 'services/stremio_addons_catalog_service.dart';
 import 'services/watchlist_repository.dart';
 import 'settings_screen.dart';
 import 'tv_focus.dart';
+import 'vod_screen.dart';
 import 'widgets/flox_filter_box_dialog.dart';
 import 'widgets/flox_poster_action_menu.dart';
 import 'widgets/flox_poster_artwork.dart';
@@ -213,6 +215,7 @@ class _DiscoverTitleItem {
   final String synopsis;
   final String posterUrl;
   final String backdropUrl;
+  final FloxVodItem? iptvVodItem;
 
   const _DiscoverTitleItem({
     required this.tmdbId,
@@ -230,6 +233,7 @@ class _DiscoverTitleItem {
     required this.synopsis,
     required this.posterUrl,
     required this.backdropUrl,
+    this.iptvVodItem,
   });
 
   _DiscoverTitleItem copyWithRating({
@@ -252,6 +256,7 @@ class _DiscoverTitleItem {
       synopsis: synopsis,
       posterUrl: posterUrl,
       backdropUrl: backdropUrl,
+      iptvVodItem: iptvVodItem,
     );
   }
 
@@ -392,11 +397,14 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
   static final Map<String, ({String rating, double vote})> _ratingCache = {};
 
   static const String _tmdbDefaultSourceKey = '__tmdb_default__';
+  static const String _iptvSourceKeyPrefix = '__iptv__:';
   static const String _allProvidersKey = '__all_providers__';
   static bool _useTmdbMirror = false;
 
-  // Dynamic Source Selector (null = TMDB, non-null = Installed Stremio Addon)
-  List<StremioAddonCatalogSource> _stremioSources = const [];
+  // Dynamic Source Selector (TMDB / Installed Stremio Addon / Configured IPTV)
+  List<StremioAddonCatalogSource> _stremioSources = const [
+    StremioAddonsCatalogService.cinemetaFallbackSource,
+  ];
   StremioAddonCatalogSource? _selectedStremioSource;
   String _selectedStremioType = 'movie';
   StremioAddonCatalogSpec? _selectedStremioCatalog;
@@ -404,6 +412,11 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
   String _selectedStremioSort = 'default';
   bool _stremioShuffleOnNextLoad = false;
   bool _stremioHasMore = false;
+
+  IptvPlaylistSource? _selectedIptvSource;
+  String _selectedIptvType = 'all';
+  String _selectedIptvSort = 'recent';
+  bool _iptvHasMore = false;
 
   // Cumulative Filter States
   FloxMediaCategory _selectedCategory = FloxMediaCategory.all; // Type
@@ -455,6 +468,7 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
   final ScrollController _mainScrollCtrl = ScrollController();
 
   bool get _isStremioMode => _selectedStremioSource != null;
+  bool get _isIptvMode => _selectedIptvSource != null;
 
   bool get _hasActiveFilters => _isStremioMode
       ? (_selectedStremioGenre != 'All' ||
@@ -464,7 +478,16 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
           _selectedMaturity != null ||
           _playableNowOnly ||
           _freshGlobalMode)
-      : (_selectedCategory != FloxMediaCategory.all ||
+      : _isIptvMode
+          ? (_selectedIptvType != 'all' ||
+              _selectedIptvSort != 'recent' ||
+              _selectedGenre.id != 'all' ||
+              _selectedLanguage.code != 'all' ||
+              _selectedYear.id != 'all' ||
+              _selectedScore.id != 'all' ||
+              _selectedMaturity != null ||
+              _playableNowOnly)
+          : (_selectedCategory != FloxMediaCategory.all ||
           _selectedGenre.id != 'all' ||
           _selectedProvider != null ||
           _selectedCountry.code != 'ALL' ||
@@ -589,6 +612,8 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
     if (!_mainScrollCtrl.hasClients || _isLoading || _isLoadingMore) return;
     if (_isStremioMode) {
       if (!_stremioHasMore) return;
+    } else if (_isIptvMode) {
+      if (!_iptvHasMore) return;
     } else if (_currentPage >= _totalPages) {
       return;
     }
@@ -671,6 +696,14 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
         _selectedStremioGenre = 'All';
         changed = true;
       }
+      if (_selectedIptvSource != null &&
+          ParentalControlService.instance
+              .isAdultLabel(_selectedIptvSource!.name)) {
+        _selectedIptvSource = null;
+        _selectedIptvType = 'all';
+        _selectedIptvSort = 'recent';
+        changed = true;
+      }
       if (_results.any((r) => r.adult)) {
         _results = _results.where((r) => !r.adult).toList();
       }
@@ -719,12 +752,31 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
 
   List<StremioAddonCatalogSource> get _visibleStremioSources {
     final allowAdult = ParentalControlService.instance.isAdultUnlocked;
-    if (allowAdult) return _stremioSources;
-    return _stremioSources
-        .where((s) => !ParentalControlService.instance
-            .isAdultLabel('${s.addonName} ${s.addonId}'))
+    final filtered = allowAdult
+        ? _stremioSources
+        : _stremioSources
+            .where((s) => !ParentalControlService.instance
+                .isAdultLabel('${s.addonName} ${s.addonId}'))
+            .toList();
+    if (!filtered.any((s) =>
+        s.manifestUrl.toLowerCase().contains('v3-cinemeta.strem.io'))) {
+      return [StremioAddonsCatalogService.cinemetaFallbackSource, ...filtered];
+    }
+    return filtered;
+  }
+
+  List<IptvPlaylistSource> get _visibleIptvSources {
+    final isKid = ParentalControlService.instance.isKidProfile;
+    return FloxSettingsStore.iptvSources
+        .where((s) =>
+            s.isEnabled &&
+            (!isKid || !ParentalControlService.instance.isAdultLabel(s.name)))
         .toList();
   }
+
+  bool _isIptvSourceLocked(IptvPlaylistSource src) =>
+      ParentalControlService.instance.isAdultLabel(src.name) &&
+      FloxRatingsFilterChip.isMatureTierLocked();
 
   List<String> _stremioTypeOptions(StremioAddonCatalogSource source) {
     final allowAdult = ParentalControlService.instance.isAdultUnlocked;
@@ -807,9 +859,24 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
     return genres;
   }
 
-  void _selectSourceByKey(String key) {
+  Future<void> _selectSourceByKey(String key) async {
     if (key == _tmdbDefaultSourceKey) {
       _selectSource(null);
+      return;
+    }
+    if (key.startsWith(_iptvSourceKeyPrefix)) {
+      final id = key.substring(_iptvSourceKeyPrefix.length);
+      final match =
+          _visibleIptvSources.where((s) => s.id == id).firstOrNull;
+      if (match == null) return;
+      if (_isIptvSourceLocked(match)) {
+        final ok = await FloxRatingsFilterChip.promptUnlockWithPin(
+          context,
+          reason: 'Enter profile PIN to unlock ${match.name}.',
+        );
+        if (!ok || !mounted) return;
+      }
+      _selectIptvSource(match);
       return;
     }
     final match = _visibleStremioSources
@@ -821,8 +888,15 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
   }
 
   void _selectSource(StremioAddonCatalogSource? source) {
-    if (_selectedStremioSource?.manifestUrl == source?.manifestUrl) return;
+    if (!_isIptvMode &&
+        _selectedStremioSource?.manifestUrl == source?.manifestUrl) {
+      return;
+    }
     setState(() {
+      _selectedIptvSource = null;
+      _selectedIptvType = 'all';
+      _selectedIptvSort = 'recent';
+      _iptvHasMore = false;
       _selectedStremioSource = source;
       _playableAutoDeepenCount = 0;
       _stremioShuffleOnNextLoad = false;
@@ -840,6 +914,24 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
         _selectedStremioCatalog = null;
         _selectedStremioGenre = 'All';
       }
+    });
+    _scheduleQuery(immediate: true);
+  }
+
+  void _selectIptvSource(IptvPlaylistSource source) {
+    if (_selectedIptvSource?.id == source.id) return;
+    setState(() {
+      _selectedStremioSource = null;
+      _selectedStremioCatalog = null;
+      _selectedStremioGenre = 'All';
+      _selectedStremioSort = 'default';
+      _stremioHasMore = false;
+      _selectedIptvSource = source;
+      _selectedIptvType = 'all';
+      _selectedIptvSort = 'recent';
+      _iptvHasMore = false;
+      _playableAutoDeepenCount = 0;
+      _stremioShuffleOnNextLoad = false;
     });
     _scheduleQuery(immediate: true);
   }
@@ -989,6 +1081,9 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
     _selectedSort = _sortOptions.first;
     _selectedStremioGenre = 'All';
     _selectedStremioSort = 'default';
+    _selectedIptvType = 'all';
+    _selectedIptvSort = 'recent';
+    _iptvHasMore = false;
     _stremioShuffleOnNextLoad = false;
     _playableNowOnly = false;
     _freshGlobalMode = false;
@@ -1581,6 +1676,150 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
       connectionTimeout: const Duration(seconds: 12),
     );
     _activeClient = client;
+
+    if (_selectedIptvSource != null) {
+      final iptvSource = _selectedIptvSource!;
+      setState(() {
+        if (append) {
+          _isLoadingMore = true;
+        } else {
+          _isLoading = true;
+          _errorMessage = null;
+          _playableAutoDeepenCount = 0;
+        }
+      });
+      try {
+        const pageSize = 40;
+        final yearParam = switch (_selectedYear.id) {
+          'all' => 'All',
+          'classic' => 'Classic',
+          _ => _selectedYear.id,
+        };
+        final minRatingParam = _selectedScore.isUnrated
+            ? -1.0
+            : (_selectedScore.minVoteAverage ?? 0.0);
+        final genreParam =
+            _selectedGenre.isAll ? 'All' : _selectedGenre.label;
+        final langParam =
+            _selectedLanguage.code == 'all' ? 'All' : _selectedLanguage.label;
+        final yearRx = RegExp(r'\b(19|20)\d{2}\b');
+
+        final kinds = _selectedIptvType == 'all'
+            ? const ['movie', 'series']
+            : <String>[_selectedIptvType];
+        final perKindLimit = kinds.length == 2 ? pageSize ~/ 2 : pageSize;
+
+        final responses = await Future.wait(kinds.map((kind) {
+          final offset = append
+              ? _results.where((r) => r.mediaType == kind).length
+              : 0;
+          return FloxIptvDatabase.instance.queryVodItems(
+            kind: kind,
+            sourceName: iptvSource.name,
+            genre: genreParam,
+            year: yearParam,
+            minRating: minRatingParam,
+            language: langParam,
+            sortBy: _selectedIptvSort,
+            limit: perKindLimit,
+            offset: offset,
+          );
+        }));
+        if (!mounted || seq != _activeQueryToken) return;
+
+        final rawVod = <FloxVodItem>[];
+        var total = 0;
+        for (final r in responses) {
+          total += r.total;
+          rawVod.addAll(r.items);
+        }
+
+        final parsed = rawVod
+            .where((v) {
+              final genres = v.genre
+                  .split(RegExp(r'[,/|•]+'))
+                  .map((g) => g.trim())
+                  .where((g) => g.isNotEmpty);
+              final isAdultVod = ParentalControlService.instance
+                  .isAdultIptvText('${v.name} ${v.group} ${v.genre}');
+              return !ParentalControlService.instance.shouldHideItem(
+                isAdult: isAdultVod,
+                title: v.name,
+                genres: genres,
+              );
+            })
+            .map((v) {
+              final yrMatch = yearRx.firstMatch(v.releaseDate);
+              final vote = double.tryParse(v.rating.trim()) ?? 0.0;
+              return _DiscoverTitleItem(
+                tmdbId: v.tmdbId.isNotEmpty ? v.tmdbId : v.id,
+                mediaType: v.kind == 'series' ? 'series' : 'movie',
+                canonicalTitle: v.name,
+                originalTitle: v.name,
+                originalLanguage: '',
+                releaseDate: v.releaseDate,
+                releaseYear: yrMatch?.group(0) ?? '',
+                rating: vote > 0 ? vote.toStringAsFixed(1) : v.rating,
+                voteAverage: vote,
+                adult: ParentalControlService.instance
+                    .isAdultIptvText('${v.name} ${v.group} ${v.genre}'),
+                synopsis: v.plot,
+                posterUrl: v.posterUrl,
+                backdropUrl: v.backdropUrl,
+                iptvVodItem: v,
+              );
+            })
+            .toList();
+
+        if (_stremioShuffleOnNextLoad && !append && parsed.length > 1) {
+          parsed.shuffle();
+          _stremioShuffleOnNextLoad = false;
+        }
+
+        final combined = append ? [..._results, ...parsed] : parsed;
+        final seenIds = <String>{};
+        final deduped = <_DiscoverTitleItem>[];
+        for (final item in combined) {
+          final key = item.iptvVodItem?.id ?? '${item.mediaType}:${item.tmdbId}';
+          if (seenIds.add(key)) deduped.add(item);
+        }
+        final hasMore = deduped.length < total && parsed.isNotEmpty;
+        setState(() {
+          _results = deduped;
+          _currentPage = page;
+          _totalPages = hasMore ? page + 1 : page;
+          _iptvHasMore = hasMore;
+          _totalResults = total;
+          _isLoading = false;
+          _isLoadingMore = false;
+          _errorMessage = null;
+        });
+        if (!append && !_claimedInitialPosterFocus && deduped.isNotEmpty) {
+          _claimedInitialPosterFocus = true;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted &&
+                _firstPosterNode.context != null &&
+                _firstPosterNode.canRequestFocus) {
+              _firstPosterNode.requestFocus();
+            }
+          });
+        }
+      } catch (e) {
+        if (!mounted || seq != _activeQueryToken) return;
+        setState(() {
+          _isLoading = false;
+          _isLoadingMore = false;
+          _iptvHasMore = false;
+          _errorMessage = 'Failed to load ${iptvSource.name}: $e';
+        });
+      } finally {
+        if (identical(_activeClient, client)) {
+          _activeClient = null;
+        }
+        client.close();
+      }
+      return;
+    }
 
     if (_selectedStremioSource != null) {
       final source = _selectedStremioSource!;
@@ -2303,6 +2542,15 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
   }
 
   Future<void> _openUnifiedDetailModal(_DiscoverTitleItem item) async {
+    final vodItem = item.iptvVodItem;
+    if (vodItem != null) {
+      await Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => FloxVodDetailsScreen(item: vodItem),
+        ),
+      );
+      return;
+    }
     unawaited(
       DiscoverStreamProbeService.instance.probeTitle(
         tmdbId: item.tmdbId,
@@ -2462,32 +2710,103 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
                                       focusNode: _firstFilterNode,
                                       autofocus: true,
                                       onFocusGained: _scrollToTopIfNeeded,
-                                      icon: _isStremioMode
-                                          ? Icons.extension_rounded
-                                          : Icons.movie_filter_rounded,
+                                      icon: _isIptvMode
+                                          ? Icons.live_tv_rounded
+                                          : (_isStremioMode
+                                              ? Icons.extension_rounded
+                                              : Icons.movie_filter_rounded),
                                       label: 'Source',
-                                      valueLabel:
-                                          _selectedStremioSource?.addonName ??
-                                              'TMDB (Default)',
-                                      active: _isStremioMode,
+                                      modalTitle: 'Filter by Source',
+                                      valueLabel: _isIptvMode
+                                          ? _selectedIptvSource!.name
+                                          : (_selectedStremioSource
+                                                  ?.addonName ??
+                                              'TMDB (Default)'),
+                                      active: _isStremioMode || _isIptvMode,
                                       options: [
                                         const _DiscoverDropdownOption<String>(
                                           value: _tmdbDefaultSourceKey,
                                           label: 'TMDB (Default)',
+                                          subtitle: 'Global metadata catalog',
                                         ),
                                         for (final src in _visibleStremioSources)
                                           _DiscoverDropdownOption<String>(
                                             value: src.manifestUrl,
                                             label: src.addonName,
+                                            subtitle: src.manifestUrl
+                                                    .toLowerCase()
+                                                    .contains(
+                                                        'v3-cinemeta.strem.io')
+                                                ? 'Cinemeta catalog'
+                                                : 'Configured addon catalog',
+                                          ),
+                                        for (final iptv in _visibleIptvSources)
+                                          _DiscoverDropdownOption<String>(
+                                            value:
+                                                '$_iptvSourceKeyPrefix${iptv.id}',
+                                            label: iptv.name.trim().isNotEmpty
+                                                ? iptv.name.trim()
+                                                : 'IPTV Playlist',
+                                            subtitle: _isIptvSourceLocked(iptv)
+                                                ? 'PIN required to unlock'
+                                                : 'IPTV • Movies & Series',
+                                            trailingIcon:
+                                                _isIptvSourceLocked(iptv)
+                                                    ? Icons.lock_outline_rounded
+                                                    : Icons.live_tv_rounded,
+                                            trailingColor:
+                                                _isIptvSourceLocked(iptv)
+                                                    ? const Color(0xFFFBBF24)
+                                                    : const Color(0xFF38BDF8),
                                           ),
                                       ],
-                                      currentValue:
-                                          _selectedStremioSource?.manifestUrl ??
-                                              _tmdbDefaultSourceKey,
+                                      currentValue: _isIptvMode
+                                          ? '$_iptvSourceKeyPrefix${_selectedIptvSource!.id}'
+                                          : (_selectedStremioSource
+                                                  ?.manifestUrl ??
+                                              _tmdbDefaultSourceKey),
                                       equals: (a, b) => a == b,
-                                      onSelected: _selectSourceByKey,
+                                      onSelected: (k) =>
+                                          unawaited(_selectSourceByKey(k)),
                                     ),
-                                    if (_isStremioMode)
+                                    if (_isIptvMode)
+                                      _DiscoverDropdownPill<String>(
+                                        onFocusGained: _scrollToTopIfNeeded,
+                                        icon: switch (_selectedIptvType) {
+                                          'movie' => Icons.movie_rounded,
+                                          'series' => Icons.tv_rounded,
+                                          _ => Icons.apps_rounded,
+                                        },
+                                        label: 'Type',
+                                        valueLabel: switch (_selectedIptvType) {
+                                          'movie' => 'Movies',
+                                          'series' => 'Series',
+                                          _ => 'All',
+                                        },
+                                        active: _selectedIptvType != 'all',
+                                        options: const [
+                                          _DiscoverDropdownOption(
+                                            value: 'all',
+                                            label: 'All',
+                                          ),
+                                          _DiscoverDropdownOption(
+                                            value: 'movie',
+                                            label: 'Movies',
+                                          ),
+                                          _DiscoverDropdownOption(
+                                            value: 'series',
+                                            label: 'Series',
+                                          ),
+                                        ],
+                                        currentValue: _selectedIptvType,
+                                        equals: (a, b) => a == b,
+                                        onSelected: (t) {
+                                          if (t == _selectedIptvType) return;
+                                          setState(() => _selectedIptvType = t);
+                                          _scheduleQuery(immediate: true);
+                                        },
+                                      )
+                                    else if (_isStremioMode)
                                       _DiscoverDropdownPill<String>(
                                         onFocusGained: _scrollToTopIfNeeded,
                                         icon: Icons.category_rounded,
@@ -2613,7 +2932,7 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
                                           );
                                         },
                                       )
-                                    else
+                                    else if (!_isIptvMode)
                                       _DiscoverDropdownPill<String>(
                                         onFocusGained: _scrollToTopIfNeeded,
                                         icon: Icons.view_list_rounded,
@@ -2768,9 +3087,10 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
                                           _selectGenre(g);
                                         },
                                       ),
-                                    _DiscoverDropdownPill<String>(
-                                      onFocusGained: _scrollToTopIfNeeded,
-                                      label: 'OTT',
+                                    if (!_isIptvMode)
+                                      _DiscoverDropdownPill<String>(
+                                        onFocusGained: _scrollToTopIfNeeded,
+                                        label: 'OTT',
                                       valueLabel: _selectedProvider?.name ??
                                           'All Providers',
                                       active: _selectedProvider != null,
@@ -2890,7 +3210,43 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
                                       compact: true,
                                       onTap: _openCountryPickerDialog,
                                     ),
-                                    if (_isStremioMode)
+                                    if (_isIptvMode)
+                                      _DiscoverDropdownPill<String>(
+                                        onFocusGained: _scrollToTopIfNeeded,
+                                        label: 'Sort',
+                                        valueLabel: switch (_selectedIptvSort) {
+                                          'rating_desc' => 'Rating High→Low',
+                                          'year_desc' => 'Latest Year',
+                                          'title_asc' => 'Title A → Z',
+                                          'title_desc' => 'Title Z → A',
+                                          _ => 'Latest Added',
+                                        },
+                                        active: _selectedIptvSort != 'recent',
+                                        options: const [
+                                          _DiscoverDropdownOption(
+                                              value: 'recent',
+                                              label: 'Latest Added'),
+                                          _DiscoverDropdownOption(
+                                              value: 'rating_desc',
+                                              label: 'Rating High → Low'),
+                                          _DiscoverDropdownOption(
+                                              value: 'year_desc',
+                                              label: 'Latest Year'),
+                                          _DiscoverDropdownOption(
+                                              value: 'title_asc',
+                                              label: 'Title A → Z'),
+                                          _DiscoverDropdownOption(
+                                              value: 'title_desc',
+                                              label: 'Title Z → A'),
+                                        ],
+                                        currentValue: _selectedIptvSort,
+                                        equals: (a, b) => a == b,
+                                        onSelected: (s) {
+                                          setState(() => _selectedIptvSort = s);
+                                          _scheduleQuery(immediate: true);
+                                        },
+                                      )
+                                    else if (_isStremioMode)
                                       _DiscoverDropdownPill<String>(
                                         onFocusGained: _scrollToTopIfNeeded,
                                         label: 'Sort',
@@ -3083,6 +3439,7 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
                                           _stremioShuffleOnNextLoad = true;
                                         });
                                         final nextPage = (!_isStremioMode &&
+                                                !_isIptvMode &&
                                                 _totalPages > 1)
                                             ? (math.Random().nextInt(
                                                     math.min(_totalPages, 15)) +
@@ -3172,6 +3529,7 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
                               alignment: WrapAlignment.center,
                               children: [
                                 if (!_isStremioMode &&
+                                    !_isIptvMode &&
                                     FloxSettingsStore.tmdbApiKey
                                         .trim()
                                         .isEmpty) ...[
@@ -3271,6 +3629,7 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
                             probeTick: _probeTick,
                             posterCacheWidth: posterCacheWidth,
                             onFocused: () {
+                              if (item.iptvVodItem != null) return;
                               unawaited(
                                 DiscoverStreamProbeService.instance.probeTitle(
                                   tmdbId: item.tmdbId,

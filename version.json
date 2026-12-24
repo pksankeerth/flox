@@ -1,11 +1,11 @@
 {
   "app_name": "OmiaTV",
-  "version": "1.7.19",
-  "build_number": "152",
-  "buildNumber": 152,
+  "version": "1.7.20",
+  "build_number": "153",
+  "buildNumber": 153,
   "package_name": "flox",
   "apkUrl": "https://github.com/pksankeerth/flox/releases/latest/download/app-release.apk",
   "apk_url": "https://github.com/pksankeerth/flox/releases/latest/download/app-release.apk",
   "downloadUrl": "https://github.com/pksankeerth/flox/releases/latest/download/app-release.apk",
-  "notes": "v1.7.19+152: Expanded Filter by Score to full scale (All Scores, ★ 9+..★ 1+, Unrated / No Score), unified all 9 real-world maturity ratings under Filter by Rating with uniform PIN gating, and kept Adult (18+) / Erotic genres PIN-protected."
+  "notes": "v1.7.20+153: Renamed Discover source picker to Filter by Source and restored Cinemeta (with fallback), configured catalog addons, and IPTV playlists alongside TMDB (Default) with uniform PIN gating."
 }
