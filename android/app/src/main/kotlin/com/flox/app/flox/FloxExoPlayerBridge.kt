@@ -158,6 +158,7 @@ object FloxExoPlayerBridge : SurfaceProducer.Callback, Player.Listener {
     private var currentSubtitleMime: String? = null
     private var currentSubtitleLabel: String? = null
     private var currentAudioCompatMode: String = "auto"
+    private var containerCompatRetried: Boolean = false
     private var audioTrackAuditSessionId: Long = -1L
     private var reconnectAttempts: Int = 0
     private var hasActiveMedia: Boolean = false
@@ -186,7 +187,7 @@ object FloxExoPlayerBridge : SurfaceProducer.Callback, Player.Listener {
         }
         if (!triggerAutoReconnect(reason)) {
             updateKeepScreenOn(false)
-            emitError("STREAM_STALLED", "$reason. Try Switch Source or Open in VLC / External.")
+            emitError("STREAM_STALLED", "$reason. Try Switch Source or Open in External Player.")
         }
     }
 
@@ -395,6 +396,7 @@ object FloxExoPlayerBridge : SurfaceProducer.Callback, Player.Listener {
                     currentSubtitleMime = subtitleMime
                     currentSubtitleLabel = subtitleLabel
                     currentAudioCompatMode = audioCompatMode
+                    containerCompatRetried = false
                     audioTrackAuditSessionId = -1L
                     reconnectAttempts = 0
                     hasActiveMedia = true
@@ -552,7 +554,11 @@ object FloxExoPlayerBridge : SurfaceProducer.Callback, Player.Listener {
         }
     }
 
-    private fun loadCurrentSource(startPositionMs: Long, autoPlay: Boolean) {
+    private fun loadCurrentSource(
+        startPositionMs: Long,
+        autoPlay: Boolean,
+        forceMatroskaHint: Boolean = false
+    ) {
         val ctx = appContext ?: return
         val player = exoPlayer ?: return
 
@@ -599,6 +605,8 @@ object FloxExoPlayerBridge : SurfaceProducer.Callback, Player.Listener {
             lower.contains(".m3u8") -> mediaItemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
             lower.contains(".mpd") -> mediaItemBuilder.setMimeType(MimeTypes.APPLICATION_MPD)
             lower.contains(".ism") -> mediaItemBuilder.setMimeType(MimeTypes.APPLICATION_SS)
+            forceMatroskaHint || lower.contains(".mkv") ->
+                mediaItemBuilder.setMimeType(MimeTypes.VIDEO_MATROSKA)
         }
 
         val subUrl = currentSubtitleUrl
@@ -727,6 +735,35 @@ object FloxExoPlayerBridge : SurfaceProducer.Callback, Player.Listener {
                 return
             } catch (e: Exception) {
                 Log.e(TAG, "Behind live window recovery failed: ${e.message}", e)
+            }
+        }
+
+        if (error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED &&
+            !containerCompatRetried &&
+            currentUrl.isNotEmpty()
+        ) {
+            containerCompatRetried = true
+            try {
+                val player = exoPlayer
+                val lower = currentUrl.lowercase()
+                val isAdaptive = lower.contains(".m3u8") || lower.contains(".mpd") || lower.contains(".ism")
+                val posMs = if (!currentIsLive && player != null) max(0L, player.currentPosition) else C.TIME_UNSET
+                val wasPlaying = player?.playWhenReady ?: true
+                currentAudioCompatMode = "pcm"
+                trackSelector?.let { ts ->
+                    val builder = ts.buildUponParameters()
+                    applyAudioCompatParams(builder, "pcm")
+                    ts.setParameters(builder.build())
+                }
+                Log.w(TAG, "Container unsupported — retrying once in compatible PCM/MKV mode for $currentUrl")
+                loadCurrentSource(
+                    startPositionMs = posMs,
+                    autoPlay = wasPlaying,
+                    forceMatroskaHint = !isAdaptive
+                )
+                return
+            } catch (e: Exception) {
+                Log.e(TAG, "Container compatibility retry failed: ${e.message}", e)
             }
         }
 

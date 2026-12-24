@@ -226,6 +226,7 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
   final Map<String, Map<int, FocusNode>> _rowCardNodes = {};
   final Map<String, GlobalKey> _rowContainerKeys = {};
   final Map<String, int> _lastColByRow = {};
+  bool _homeDisposed = false;
   int _activeHomeRowIndex = 0;
   int _activeHomeItemIndex = 0;
   static const String _heroCachePrefsKey = 'flox_cached_hero_slides_v1';
@@ -347,6 +348,7 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
 
   @override
   void dispose() {
+    _homeDisposed = true;
     FloxProfileStorage.activeProfileNotifier.removeListener(
       _onActiveProfileChanged,
     );
@@ -391,9 +393,19 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
   }
 
   void _focusTopBarNode(FocusNode node) {
-    if (!mounted || isMenuOpen) return;
-    if (node.context != null && node.canRequestFocus) {
+    if (_homeDisposed || !mounted || isMenuOpen) return;
+    _safeRequestFocus(node);
+  }
+
+  bool _safeRequestFocus(FocusNode? node) {
+    if (_homeDisposed || !mounted || node == null) return false;
+    try {
+      final ctx = node.context;
+      if (ctx == null || !ctx.mounted || !node.canRequestFocus) return false;
       node.requestFocus();
+      return true;
+    } catch (_) {
+      return false;
     }
   }
 
@@ -1052,8 +1064,15 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
   GlobalKey _rowKeyFor(String rowId) =>
       _rowContainerKeys.putIfAbsent(rowId, () => GlobalKey(debugLabel: 'row_$rowId'));
 
-  bool _isNodeAttached(FocusNode node) =>
-      node.context != null && node.canRequestFocus;
+  bool _isNodeAttached(FocusNode node) {
+    if (_homeDisposed || !mounted) return false;
+    try {
+      final ctx = node.context;
+      return ctx != null && ctx.mounted && node.canRequestFocus;
+    } catch (_) {
+      return false;
+    }
+  }
 
   FocusNode? _pickBestAttachedNodeForRow(
     String rowId, {
@@ -1107,14 +1126,12 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
       _activeHomeRowIndex = visualRowIdx;
       _activeHomeItemIndex = col;
       _lastColByRow[rowId] = col;
-      if (_isNodeAttached(node)) {
-        node.requestFocus();
-      } else {
+      if (!_safeRequestFocus(node)) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted || isMenuOpen || selectedMenuIndex != 1) return;
-          if (node.canRequestFocus) {
-            node.requestFocus();
+          if (_homeDisposed || !mounted || isMenuOpen || selectedMenuIndex != 1) {
+            return;
           }
+          _safeRequestFocus(node);
         });
       }
     }
@@ -4023,12 +4040,16 @@ class _HomePosterCardState extends State<_HomePosterCard> {
     const mint = Color(0xFF34D399);
     final active = isFocused;
     final cardWidth = _trailerExpanded ? 396.0 : 148.0;
-    final primaryImageUrl = _trailerExpanded &&
-            widget.item.backdropUrl.isNotEmpty
-        ? widget.item.backdropUrl
-        : (widget.item.posterUrl.isNotEmpty
-            ? widget.item.posterUrl
-            : widget.item.backdropUrl);
+    final normPoster = FloxPosterArtwork.normalizeImageUrl(
+      widget.item.posterUrl,
+    );
+    final normBackdrop = FloxPosterArtwork.normalizeImageUrl(
+      widget.item.backdropUrl,
+      isBackdrop: true,
+    );
+    final primaryImageUrl = _trailerExpanded && normBackdrop.isNotEmpty
+        ? normBackdrop
+        : (normPoster.isNotEmpty ? normPoster : normBackdrop);
     final genreLine = widget.item.displayGenres;
 
     return MouseRegion(
@@ -4115,7 +4136,7 @@ class _HomePosterCardState extends State<_HomePosterCard> {
                       children: [
                         FloxPosterArtwork(
                           primaryUrl: primaryImageUrl,
-                          fallbackBackdropUrl: widget.item.backdropUrl,
+                          fallbackBackdropUrl: normBackdrop,
                           imdbId: RegExp(r'^tt\d+$', caseSensitive: false)
                                   .hasMatch(widget.item.id.trim())
                               ? widget.item.id.trim()

@@ -13,6 +13,16 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.7.12',
+      title: 'Wave 6C Essentials: Continue Watching Posters/Focus, Cloud Vault D-Pad, Player Focus & Container Fallback',
+      changes: [
+        'Guarded Continue Watching and Watchlist cards against null/empty/corrupted poster URLs after fresh login or Cloud Vault sync, cross-referenced Watchlist metadata, added async TMDB/metadata poster backfill, and hardened FocusNode attachment/disposal so OK/Back navigation never throws',
+        'Wired explicit 4-way Fire TV D-pad FocusNode traversal across Existing User Sign In, Create Account (Sign Up), Email, Password, OTP, action buttons, and Close inside the Cloud Vault dialog; preserved local IPTV loaded counts during Cloud Sync merges/pushes',
+        'Wired explicit Skip Intro / Skip Recap / Next Episode / Dismiss FocusNodes with automatic focus claim, Left/Right switching, and immediate OK handling; upgraded Subtitles modal with explicit Up/Down FocusNode traversal and scroll-into-view across Reload, Off, embedded, external, and AI tracks',
+        'Added automatic single secondary compatible retry (PCM / Matroska container hint) on ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED and surfaced an immediate Open in External Player fallback directly on the player overlay with zero third-party app names in UI copy',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.7.11',
       title: 'Discover Navigation & Font Chip, Standardized Ratings, IPTV 2-Level Parser & Drawer Actions',
       changes: [

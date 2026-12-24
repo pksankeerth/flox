@@ -179,6 +179,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
   String? _selectedExternalSubUrl;
   bool _triedFallbackUrl = false;
   bool _triedHdSiblingFallback = false;
+  bool _triedContainerCompatRetry = false;
   bool _upNextTriggered = false;
   bool _exiting = false;
   bool _appInBackground = false;
@@ -191,6 +192,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
 
   // Skip segments state (Recaps, Intros, Credits / Next Episode)
   String? _activeSkipSegment; // 'recap' | 'intro' | 'credits'
+  String? _lastFocusedSkipSegment;
   int _activeSkipTargetMs = 0;
   final Set<String> _dismissedSkipSegments = <String>{};
   final Set<String> _autoSkippedSegments = <String>{};
@@ -255,6 +257,10 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
       FocusScopeNode(debugLabel: 'ResumePromptScope');
   final FocusNode _resumeBtnFocusNode = FocusNode(debugLabel: 'ResumeButton');
   final FocusNode _dismissBtnFocusNode = FocusNode(debugLabel: 'DismissButton');
+  final FocusScopeNode _skipFocusScopeNode =
+      FocusScopeNode(debugLabel: 'SkipPromptScope');
+  final FocusNode _skipActionFocusNode = FocusNode(debugLabel: 'SkipActionButton');
+  final FocusNode _skipDismissFocusNode = FocusNode(debugLabel: 'SkipDismissButton');
 
   bool get _isLiveMode =>
       widget.isLive ??
@@ -496,6 +502,9 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
     _resumeFocusScopeNode.dispose();
     _resumeBtnFocusNode.dispose();
     _dismissBtnFocusNode.dispose();
+    _skipFocusScopeNode.dispose();
+    _skipActionFocusNode.dispose();
+    _skipDismissFocusNode.dispose();
     _clockNotifier.dispose();
     super.dispose();
   }
@@ -590,11 +599,88 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
     }
 
     if (nextSegment != _activeSkipSegment || targetMs != _activeSkipTargetMs) {
+      final prevSegment = _activeSkipSegment;
       setState(() {
         _activeSkipSegment = nextSegment;
         _activeSkipTargetMs = targetMs;
       });
+      if (nextSegment != null &&
+          nextSegment != _lastFocusedSkipSegment &&
+          !_showingModalSheet &&
+          _resumePromptMs == null &&
+          _upNextSecondsLeft <= 0 &&
+          _player.errorMessage.value == null &&
+          (nextSegment != 'credits' || _canNextEpisode)) {
+        _lastFocusedSkipSegment = nextSegment;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted ||
+              _activeSkipSegment != nextSegment ||
+              _showingModalSheet ||
+              _player.errorMessage.value != null) {
+            return;
+          }
+          if (_skipActionFocusNode.canRequestFocus) {
+            _skipActionFocusNode.requestFocus();
+          }
+        });
+      } else if (nextSegment == null && prevSegment != null) {
+        _lastFocusedSkipSegment = null;
+        if (_skipActionFocusNode.hasFocus || _skipDismissFocusNode.hasFocus) {
+          _restoreFocusAfterSkipPrompt();
+        }
+      }
     }
+  }
+
+  void _triggerSkipPrimaryAction() {
+    final seg = _activeSkipSegment;
+    final target = _activeSkipTargetMs;
+    if (seg == null) return;
+    setState(() {
+      _dismissedSkipSegments.add(seg);
+      _activeSkipSegment = null;
+      _lastFocusedSkipSegment = null;
+    });
+    if (seg == 'credits') {
+      unawaited(_playNextInQueue());
+    } else {
+      unawaited(_player.seekTo(Duration(milliseconds: target)));
+      _restoreFocusAfterSkipPrompt();
+    }
+  }
+
+  void _dismissSkipPrompt() {
+    final seg = _activeSkipSegment;
+    if (seg == null) return;
+    setState(() {
+      _dismissedSkipSegments.add(seg);
+      _activeSkipSegment = null;
+      _lastFocusedSkipSegment = null;
+    });
+    _restoreFocusAfterSkipPrompt();
+  }
+
+  void _restoreFocusAfterSkipPrompt() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _showingModalSheet || _player.errorMessage.value != null) {
+        return;
+      }
+      if (_showOsd && _firstUtilityFocusNode.canRequestFocus) {
+        _firstUtilityFocusNode.requestFocus();
+        return;
+      }
+      if (_rootFocus.canRequestFocus) {
+        _rootFocus.requestFocus();
+      }
+    });
+  }
+
+  bool _isContainerUnsupportedError(String raw) {
+    final low = raw.toLowerCase();
+    return low.contains('error_code_parsing_container_unsupported') ||
+        low.contains('parsing_container_unsupported') ||
+        low.contains('container_unsupported') ||
+        low.contains('container unsupported');
   }
 
   Future<void> _restorePreferredTracksIfNeeded() async {
@@ -1166,6 +1252,69 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
       if (!mounted || _exiting) return;
       final err = _player.errorMessage.value;
       if (err == null) return;
+
+      // Handle unsupported container errors (e.g. 4K DV/HDR MKV) immediately:
+      // try fallback URL or a single secondary compatible mode instead of
+      // burning through generic stall retries, then surface External Player.
+      if (_isContainerUnsupportedError(err)) {
+        _stopStallWatchdog();
+        if (!_triedFallbackUrl &&
+            widget.fallbackStreamUrl != null &&
+            widget.fallbackStreamUrl!.trim().isNotEmpty &&
+            widget.fallbackStreamUrl!.trim() != _activeUrl) {
+          _triedFallbackUrl = true;
+          _triedContainerCompatRetry = false;
+          _activeUrl = widget.fallbackStreamUrl!.trim();
+          _player.errorMessage.value = null;
+          unawaited(
+            _stopAndOpenStream(
+              rawUrl: _activeUrl,
+              ownerId: _ownerId,
+              isLive: _isLiveMode,
+              headers: widget.fallbackHttpHeaders.isNotEmpty
+                  ? widget.fallbackHttpHeaders
+                  : _mergedHeaders,
+              customHeader: widget.customHeader,
+            ),
+          );
+          return;
+        }
+        if (!_triedContainerCompatRetry && !kIsWeb) {
+          _triedContainerCompatRetry = true;
+          _player.errorMessage.value = null;
+          _player.toastMessage.value = 'Trying compatible playback mode...';
+          final resumePos = _isLiveMode ? null : _player.position.value;
+          unawaited(() async {
+            try {
+              await _player.setAudioCompatibilityMode('pcm');
+            } catch (_) {}
+            if (!mounted || _exiting) return;
+            await _stopAndOpenStream(
+              rawUrl: _activeUrl,
+              ownerId: _ownerId,
+              isLive: _isLiveMode,
+              headers: _mergedHeaders,
+              customHeader: widget.customHeader,
+              startPosition:
+                  (resumePos != null && resumePos > Duration.zero)
+                      ? resumePos
+                      : null,
+            );
+          }());
+          return;
+        }
+        if (mounted) {
+          setState(() => _showOsd = true);
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted || _player.errorMessage.value == null) return;
+            if (_errorVlcFocusNode.canRequestFocus) {
+              _errorVlcFocusNode.requestFocus();
+            }
+          });
+        }
+        return;
+      }
+
       if (!_userPaused &&
           !_isAutoRecovering &&
           _activeUrl.trim().isNotEmpty &&
@@ -1487,9 +1636,11 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
       _activeEpisode = ep.episodeNum;
       _selectedExternalSubUrl = null;
       _triedFallbackUrl = false;
+      _triedContainerCompatRetry = false;
       _resumePromptMs = null;
       _resumePromptResolved = false;
       _activeSkipSegment = null;
+      _lastFocusedSkipSegment = null;
       _activeSkipTargetMs = 0;
       _dismissedSkipSegments.clear();
       _autoSkippedSegments.clear();
@@ -1951,319 +2102,16 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
       _showingModalSheet = false;
       return;
     }
-    String? aiStatus;
-    String? aiError;
-    bool aiBusy = false;
-
     await _showStickyOptionDialog(
       returnFocusNode: _osdSubFocusNode,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) {
-          Future<void> runTranslateToEnglish(
-            FloxExternalSubtitleOption sourceOpt,
-          ) async {
-            final apiKey = FloxSettingsStore.geminiApiKey.trim();
-            setDialogState(() {
-              aiBusy = true;
-              aiError = null;
-              aiStatus = 'Translating ${sourceOpt.label} to English...';
-            });
-            try {
-              final rawText = sourceOpt.rawContent ??
-                  await FloxSubtitleAutoSelect.downloadSubtitleText(
-                    sourceOpt.url,
-                  );
-              if (rawText == null || rawText.trim().isEmpty) {
-                throw Exception('Unable to download subtitle file.');
-              }
-              final sourceCues = FloxSubtitleCueParser.parseSrtOrVtt(rawText);
-              if (sourceCues.isEmpty) {
-                throw Exception('No subtitle cues found to translate.');
-              }
-              final translated =
-                  await FloxSubtitleAutoSelect.translateCuesToEnglishWithGemini(
-                sourceCues: sourceCues,
-                apiKey: apiKey,
-              );
-              await _player.applyAiGeneratedCues(
-                id: 'ai_translated_${sourceOpt.id}',
-                label: 'English (AI Translated)',
-                cues: translated,
-              );
-              if (ctx.mounted) Navigator.pop(ctx);
-            } catch (e) {
-              if (ctx.mounted) {
-                setDialogState(() {
-                  aiBusy = false;
-                  aiStatus = null;
-                  aiError = e.toString().replaceFirst('Exception: ', '');
-                });
-              }
-            }
-          }
-
-          Future<void> runGenerateAiEnglishSubtitles() async {
-            final apiKey = FloxSettingsStore.geminiApiKey.trim();
-            setDialogState(() {
-              aiBusy = true;
-              aiError = null;
-              aiStatus = 'Generating AI subtitles...';
-            });
-            try {
-              final generated =
-                  await FloxSubtitleAutoSelect.generateAiEnglishSubtitlesFromAudio(
-                streamUrl: _activeUrl,
-                apiKey: apiKey,
-                headers: _mergedHeaders,
-              );
-              if (generated.isEmpty) {
-                throw Exception(
-                  'AI transcription returned no timestamped cues for this stream.',
-                );
-              }
-              await _player.applyAiGeneratedCues(
-                id: 'ai_generated_en',
-                label: 'English (AI Generated)',
-                cues: generated,
-              );
-              if (ctx.mounted) Navigator.pop(ctx);
-            } catch (e) {
-              if (ctx.mounted) {
-                setDialogState(() {
-                  aiBusy = false;
-                  aiStatus = null;
-                  aiError = e.toString().replaceFirst('Exception: ', '');
-                });
-              }
-            }
-          }
-
-          return AlertDialog(
-            backgroundColor: const Color(0xFF0E1A26),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
-              side: BorderSide(color: _accentCyan.withValues(alpha: 0.45)),
-            ),
-            title: Row(
-              children: [
-                const Expanded(
-                  child: Text(
-                    'Subtitles',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                ),
-                TextButton.icon(
-                  onPressed: aiBusy
-                      ? null
-                      : () async {
-                          await _player.refreshTracks();
-                          await _player.discoverExternalSubtitles(
-                            forceRefresh: true,
-                          );
-                        },
-                  icon: const Icon(Icons.refresh_rounded,
-                      size: 16, color: _accentCyan),
-                  label: const Text(
-                    'Reload Subtitles',
-                    style: TextStyle(color: _accentCyan, fontSize: 12),
-                  ),
-                ),
-              ],
-            ),
-            content: SizedBox(
-              width: 420,
-              child: ValueListenableBuilder<List<FloxSubtitleTrack>>(
-                valueListenable: _player.subtitleTracks,
-                builder: (_, embedded, _) =>
-                    ValueListenableBuilder<List<FloxExternalSubtitleOption>>(
-                  valueListenable: _player.externalSubtitles,
-                  builder: (_, externalOpts, _) =>
-                      ValueListenableBuilder<String?>(
-                    valueListenable: _player.selectedExternalSubtitleId,
-                    builder: (_, activeExtId, _) =>
-                        ValueListenableBuilder<bool>(
-                      valueListenable: _player.isLoadingExternalSubtitles,
-                      builder: (_, isLoadingSubs, _) {
-                        final hasEnglish =
-                            FloxSubtitleAutoSelect.hasEnglishSubtitle(
-                                  embedded,
-                                ) ||
-                                externalOpts.any((e) => e.isEnglish);
-                        final nonEnglishOpts = externalOpts
-                            .where((e) => !e.isEnglish && e.url.isNotEmpty)
-                            .toList(growable: false);
-                        final activeNonEnglish = nonEnglishOpts
-                                .where((e) => e.id == activeExtId)
-                                .firstOrNull ??
-                            nonEnglishOpts.firstOrNull;
-
-                        return ListView(
-                          shrinkWrap: true,
-                          children: [
-                            if (isLoadingSubs)
-                              const Padding(
-                                padding: EdgeInsets.only(bottom: 8),
-                                child: Row(
-                                  children: [
-                                    SizedBox(
-                                      width: 14,
-                                      height: 14,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                        color: _accentCyan,
-                                      ),
-                                    ),
-                                    SizedBox(width: 8),
-                                    Text(
-                                      'Searching OpenSubtitles & addons...',
-                                      style: TextStyle(
-                                        color: Colors.white70,
-                                        fontSize: 12,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            if (aiStatus != null)
-                              Padding(
-                                padding: const EdgeInsets.only(bottom: 8),
-                                child: Row(
-                                  children: [
-                                    const SizedBox(
-                                      width: 14,
-                                      height: 14,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                        color: _accentCyan,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Expanded(
-                                      child: Text(
-                                        aiStatus!,
-                                        style: const TextStyle(
-                                          color: _accentCyan,
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w700,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            if (aiError != null)
-                              Container(
-                                margin: const EdgeInsets.only(bottom: 8),
-                                padding: const EdgeInsets.all(10),
-                                decoration: BoxDecoration(
-                                  color: const Color(0x33FF5252),
-                                  borderRadius: BorderRadius.circular(8),
-                                  border: Border.all(
-                                    color: Colors.redAccent.withValues(alpha: 0.5),
-                                  ),
-                                ),
-                                child: Text(
-                                  aiError!,
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 12,
-                                  ),
-                                ),
-                              ),
-                            _StickyOptionTile(
-                              autofocus: activeExtId == null &&
-                                  _selectedExternalSubUrl == null &&
-                                  embedded.every((t) => !t.selected),
-                              title: 'Off',
-                              selected: activeExtId == null &&
-                                  _selectedExternalSubUrl == null &&
-                                  embedded.every((t) => !t.selected),
-                              enabled: !aiBusy,
-                              onActivate: () async {
-                                Navigator.pop(ctx);
-                                _selectedExternalSubUrl = null;
-                                try {
-                                  await _player.selectSubtitleTrack(-1, 0);
-                                } catch (e) {
-                                  debugPrint('[PlayerScreen] selectSubtitleTrack error: $e');
-                                }
-                              },
-                            ),
-                            for (final t in embedded)
-                              _StickyOptionTile(
-                                autofocus: activeExtId == null && t.selected,
-                                title: sanitizeFloxDisplayText(t.displayLabel),
-                                subtitle: 'Embedded Track',
-                                selected: activeExtId == null && t.selected,
-                                enabled: !aiBusy,
-                                onActivate: () async {
-                                  Navigator.pop(ctx);
-                                  _selectedExternalSubUrl = null;
-                                  try {
-                                    await _player.selectSubtitleTrack(
-                                      t.groupIndex,
-                                      t.trackIndex,
-                                    );
-                                  } catch (e) {
-                                    debugPrint('[PlayerScreen] selectSubtitleTrack error: $e');
-                                  }
-                                },
-                              ),
-                            for (final opt in externalOpts)
-                              _StickyOptionTile(
-                                autofocus: activeExtId == opt.id,
-                                title: opt.label,
-                                subtitle: opt.isAiGenerated
-                                    ? 'Gemini AI Subtitles'
-                                    : 'External (${opt.source})',
-                                selected: activeExtId == opt.id,
-                                enabled: !aiBusy,
-                                onActivate: () async {
-                                  Navigator.pop(ctx);
-                                  _selectedExternalSubUrl = opt.url;
-                                  try {
-                                    await _player.selectExternalSubtitleOption(
-                                      opt,
-                                      showToast: true,
-                                    );
-                                  } catch (e) {
-                                    debugPrint('[PlayerScreen] selectExternalSubtitleOption error: $e');
-                                  }
-                                },
-                              ),
-                            const Divider(color: Colors.white12),
-                            if (activeNonEnglish != null)
-                              _StickyOptionTile(
-                                leadingIcon: Icons.translate_rounded,
-                                title: 'Translate to English with AI',
-                                subtitle:
-                                    'Translate ${activeNonEnglish.label} via Gemini',
-                                enabled: !aiBusy,
-                                onActivate: () =>
-                                    runTranslateToEnglish(activeNonEnglish),
-                              ),
-                            _StickyOptionTile(
-                              leadingIcon: Icons.auto_awesome_rounded,
-                              title: 'Generate AI English Subtitles',
-                              subtitle: hasEnglish
-                                  ? 'Transcribe stream audio via Gemini AI'
-                                  : 'No English subtitles found • Generate from stream audio',
-                              enabled: !aiBusy,
-                              onActivate: runGenerateAiEnglishSubtitles,
-                            ),
-                          ],
-                        );
-                      },
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          );
-        },
+      builder: (ctx) => _SubtitlesPickerDialog(
+        player: _player,
+        activeUrl: _activeUrl,
+        mergedHeaders: _mergedHeaders,
+        selectedExternalSubUrl: _selectedExternalSubUrl,
+        onSelectedExternalSubUrlChanged: (url) =>
+            _selectedExternalSubUrl = url,
+        accentCyan: _accentCyan,
       ),
     );
   }
@@ -2407,6 +2255,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
                         setState(() {
                           _activeUrl = url;
                           _triedFallbackUrl = false;
+                          _triedContainerCompatRetry = false;
                         });
                         _resetWatchdogForNewStream();
                         await _stopAndOpenStream(
@@ -2507,7 +2356,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
     if (!launched && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('No external player (VLC) found for this stream.'),
+          content: Text('No compatible external player found for this stream.'),
           duration: Duration(seconds: 3),
         ),
       );
@@ -2605,6 +2454,38 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
                   }
                   if (key == LogicalKeyboardKey.arrowUp ||
                       key == LogicalKeyboardKey.arrowDown) {
+                    return KeyEventResult.handled;
+                  }
+                }
+                final skipPromptVisible = _activeSkipSegment != null &&
+                    _upNextSecondsLeft <= 0 &&
+                    (_activeSkipSegment != 'credits' || _canNextEpisode);
+                if (skipPromptVisible &&
+                    (!_showOsd ||
+                        _skipActionFocusNode.hasFocus ||
+                        _skipDismissFocusNode.hasFocus)) {
+                  if (isTvBackKey(key)) {
+                    _dismissSkipPrompt();
+                    return KeyEventResult.handled;
+                  }
+                  if (key == LogicalKeyboardKey.arrowLeft) {
+                    if (_skipActionFocusNode.canRequestFocus) {
+                      _skipActionFocusNode.requestFocus();
+                    }
+                    return KeyEventResult.handled;
+                  }
+                  if (key == LogicalKeyboardKey.arrowRight) {
+                    if (_skipDismissFocusNode.canRequestFocus) {
+                      _skipDismissFocusNode.requestFocus();
+                    }
+                    return KeyEventResult.handled;
+                  }
+                  if (isTvSelectKey(key)) {
+                    if (_skipDismissFocusNode.hasFocus) {
+                      _dismissSkipPrompt();
+                    } else {
+                      _triggerSkipPrimaryAction();
+                    }
                     return KeyEventResult.handled;
                   }
                 }
@@ -2971,6 +2852,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
                       right: 28,
                       bottom: _showOsd ? 168 : 40,
                       child: FocusScope(
+                        node: _skipFocusScopeNode,
                         autofocus: true,
                         child: Container(
                           padding: const EdgeInsets.symmetric(
@@ -2995,6 +2877,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               _OsdChipButton(
+                                focusNode: _skipActionFocusNode,
                                 label: _activeSkipSegment == 'recap'
                                     ? 'Skip Recap'
                                     : (_activeSkipSegment == 'intro'
@@ -3002,52 +2885,68 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
                                         : 'Next Episode'),
                                 highlight: true,
                                 autofocus: true,
-                                onPressed: () {
-                                  final seg = _activeSkipSegment;
-                                  final target = _activeSkipTargetMs;
-                                  setState(() {
-                                    if (seg != null) {
-                                      _dismissedSkipSegments.add(seg);
-                                    }
-                                    _activeSkipSegment = null;
-                                  });
-                                  if (seg == 'credits') {
-                                    unawaited(_playNextInQueue());
-                                  } else {
-                                    unawaited(
-                                      _player.seekTo(
-                                        Duration(milliseconds: target),
-                                      ),
-                                    );
+                                onKeyEvent: (_, event) {
+                                  if (event is! KeyDownEvent &&
+                                      event is! KeyRepeatEvent) {
+                                    return KeyEventResult.ignored;
                                   }
+                                  if (event.logicalKey ==
+                                      LogicalKeyboardKey.arrowRight) {
+                                    if (_skipDismissFocusNode.canRequestFocus) {
+                                      _skipDismissFocusNode.requestFocus();
+                                    }
+                                    return KeyEventResult.handled;
+                                  }
+                                  if (event.logicalKey ==
+                                      LogicalKeyboardKey.arrowLeft) {
+                                    return KeyEventResult.handled;
+                                  }
+                                  if (isTvSelectKey(event.logicalKey)) {
+                                    _triggerSkipPrimaryAction();
+                                    return KeyEventResult.handled;
+                                  }
+                                  if (isTvBackKey(event.logicalKey)) {
+                                    _dismissSkipPrompt();
+                                    return KeyEventResult.handled;
+                                  }
+                                  return KeyEventResult.ignored;
                                 },
+                                onPressed: _triggerSkipPrimaryAction,
                               ),
-                              if (_activeSkipSegment == 'credits') ...[
-                                const SizedBox(width: 8),
-                                _OsdChipButton(
-                                  label: 'Stay',
-                                  onPressed: () {
-                                    setState(() {
-                                      _dismissedSkipSegments.add('credits');
-                                      _activeSkipSegment = null;
-                                    });
-                                  },
-                                ),
-                              ] else ...[
-                                const SizedBox(width: 8),
-                                _OsdChipButton(
-                                  label: 'Dismiss',
-                                  onPressed: () {
-                                    setState(() {
-                                      if (_activeSkipSegment != null) {
-                                        _dismissedSkipSegments
-                                            .add(_activeSkipSegment!);
-                                      }
-                                      _activeSkipSegment = null;
-                                    });
-                                  },
-                                ),
-                              ],
+                              const SizedBox(width: 8),
+                              _OsdChipButton(
+                                focusNode: _skipDismissFocusNode,
+                                label: _activeSkipSegment == 'credits'
+                                    ? 'Stay'
+                                    : 'Dismiss',
+                                onKeyEvent: (_, event) {
+                                  if (event is! KeyDownEvent &&
+                                      event is! KeyRepeatEvent) {
+                                    return KeyEventResult.ignored;
+                                  }
+                                  if (event.logicalKey ==
+                                      LogicalKeyboardKey.arrowLeft) {
+                                    if (_skipActionFocusNode.canRequestFocus) {
+                                      _skipActionFocusNode.requestFocus();
+                                    }
+                                    return KeyEventResult.handled;
+                                  }
+                                  if (event.logicalKey ==
+                                      LogicalKeyboardKey.arrowRight) {
+                                    return KeyEventResult.handled;
+                                  }
+                                  if (isTvSelectKey(event.logicalKey)) {
+                                    _dismissSkipPrompt();
+                                    return KeyEventResult.handled;
+                                  }
+                                  if (isTvBackKey(event.logicalKey)) {
+                                    _dismissSkipPrompt();
+                                    return KeyEventResult.handled;
+                                  }
+                                  return KeyEventResult.ignored;
+                                },
+                                onPressed: _dismissSkipPrompt,
+                              ),
                             ],
                           ),
                         ),
@@ -3123,6 +3022,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
                         onOpenInVlc: _openInVlc,
                         onSwitchSource: _openSourcesPicker,
                         onRetry: () {
+                          _triedContainerCompatRetry = false;
                           _resetWatchdogForNewStream();
                           _player.errorMessage.value = null;
                           _player.isBuffering.value = true;
@@ -3855,7 +3755,7 @@ class FloxPlayerBottomControlBar extends StatelessWidget {
         _OsdChipButton(
           focusNode: vlcFocusNode,
           icon: Icons.open_in_new,
-          label: 'Open in VLC',
+          label: 'Open in External Player',
           highlight: true,
           onKeyEvent: (n, ev) => handleDeckKey(n, ev),
           onPressed: onOpenInVlc,
@@ -4014,14 +3914,20 @@ class FloxStreamInterruptedModal extends StatelessWidget {
 
   static String formatErrorDetails(String raw, {bool isWeb = kIsWeb}) {
     final cleaned = sanitizeFloxDisplayText(raw).trim();
+    final low = cleaned.toLowerCase();
+    if (low.contains('error_code_parsing_container_unsupported') ||
+        low.contains('parsing_container_unsupported') ||
+        low.contains('container_unsupported') ||
+        low.contains('container unsupported')) {
+      return 'This video container format (e.g. MKV / Dolby Vision) is unsupported by the built-in player. Use Open in External Player or Switch Source.';
+    }
     if (!isWeb) {
-      final low = cleaned.toLowerCase();
       if (low.contains('browser playback blocked') || low.contains('cors policy')) {
-        return 'Native stream playback error: unsupported codec, expired link, or server timeout. Try Open in VLC / External or Switch Source.';
+        return 'Native stream playback error: unsupported codec, expired link, or server timeout. Try Open in External Player or Switch Source.';
       }
     }
     return cleaned.isEmpty
-        ? 'Stream playback error. Try Open in VLC / External or Switch Source.'
+        ? 'Stream playback error. Try Open in External Player or Switch Source.'
         : cleaned;
   }
 
@@ -4072,7 +3978,7 @@ class FloxStreamInterruptedModal extends StatelessWidget {
                     focusNode: vlcFocusNode,
                     autofocus: true,
                     icon: Icons.open_in_new_rounded,
-                    label: 'Open in VLC / External',
+                    label: 'Open in External Player',
                     highlight: true,
                     onPressed: onOpenInVlc,
                   ),
@@ -4243,22 +4149,584 @@ class _StickyPlayerOptionDialogShellState
   }
 }
 
+class _SubtitlesPickerDialog extends StatefulWidget {
+  final FloxPlayerService player;
+  final String activeUrl;
+  final Map<String, String> mergedHeaders;
+  final String? selectedExternalSubUrl;
+  final ValueChanged<String?> onSelectedExternalSubUrlChanged;
+  final Color accentCyan;
+
+  const _SubtitlesPickerDialog({
+    required this.player,
+    required this.activeUrl,
+    required this.mergedHeaders,
+    required this.selectedExternalSubUrl,
+    required this.onSelectedExternalSubUrlChanged,
+    required this.accentCyan,
+  });
+
+  @override
+  State<_SubtitlesPickerDialog> createState() => _SubtitlesPickerDialogState();
+}
+
+class _SubtitlesPickerDialogState extends State<_SubtitlesPickerDialog> {
+  final ScrollController _scrollController = ScrollController();
+  final FocusNode _reloadFocusNode = FocusNode(debugLabel: 'SubReloadBtn');
+  final Map<String, FocusNode> _tileNodes = <String, FocusNode>{};
+
+  String? _aiStatus;
+  String? _aiError;
+  bool _aiBusy = false;
+  bool _didInitialFocus = false;
+
+  FocusNode _nodeForKey(String key) => _tileNodes.putIfAbsent(
+        key,
+        () => FocusNode(debugLabel: 'SubTile_$key'),
+      );
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    _reloadFocusNode.dispose();
+    for (final node in _tileNodes.values) {
+      node.dispose();
+    }
+    _tileNodes.clear();
+    super.dispose();
+  }
+
+  void _focusNodeSafely(FocusNode? node) {
+    if (!mounted || node == null) return;
+    try {
+      final ctx = node.context;
+      if (ctx != null && ctx.mounted && node.canRequestFocus) {
+        node.requestFocus();
+        Scrollable.ensureVisible(
+          ctx,
+          alignment: 0.35,
+          duration: const Duration(milliseconds: 90),
+          curve: Curves.easeOut,
+        );
+      }
+    } catch (_) {}
+  }
+
+  KeyEventResult _handleVerticalKey(
+    KeyEvent event, {
+    required List<FocusNode> orderedNodes,
+    required int index,
+    required VoidCallback? onActivate,
+  }) {
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+      return KeyEventResult.ignored;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
+      if (index + 1 < orderedNodes.length) {
+        _focusNodeSafely(orderedNodes[index + 1]);
+      }
+      return KeyEventResult.handled;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
+      if (index - 1 >= 0) {
+        _focusNodeSafely(orderedNodes[index - 1]);
+      }
+      return KeyEventResult.handled;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.arrowLeft ||
+        event.logicalKey == LogicalKeyboardKey.arrowRight) {
+      return KeyEventResult.handled;
+    }
+    if (onActivate != null &&
+        event is KeyDownEvent &&
+        isTvSelectKey(event.logicalKey)) {
+      onActivate();
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  Future<void> _runTranslateToEnglish(
+    FloxExternalSubtitleOption sourceOpt,
+  ) async {
+    final apiKey = FloxSettingsStore.geminiApiKey.trim();
+    setState(() {
+      _aiBusy = true;
+      _aiError = null;
+      _aiStatus = 'Translating ${sourceOpt.label} to English...';
+    });
+    try {
+      final rawText = sourceOpt.rawContent ??
+          await FloxSubtitleAutoSelect.downloadSubtitleText(sourceOpt.url);
+      if (rawText == null || rawText.trim().isEmpty) {
+        throw Exception('Unable to download subtitle file.');
+      }
+      final sourceCues = FloxSubtitleCueParser.parseSrtOrVtt(rawText);
+      if (sourceCues.isEmpty) {
+        throw Exception('No subtitle cues found to translate.');
+      }
+      final translated =
+          await FloxSubtitleAutoSelect.translateCuesToEnglishWithGemini(
+        sourceCues: sourceCues,
+        apiKey: apiKey,
+      );
+      await widget.player.applyAiGeneratedCues(
+        id: 'ai_translated_${sourceOpt.id}',
+        label: 'English (AI Translated)',
+        cues: translated,
+      );
+      if (mounted) Navigator.pop(context);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _aiBusy = false;
+          _aiStatus = null;
+          _aiError = e.toString().replaceFirst('Exception: ', '');
+        });
+      }
+    }
+  }
+
+  Future<void> _runGenerateAiEnglishSubtitles() async {
+    final apiKey = FloxSettingsStore.geminiApiKey.trim();
+    setState(() {
+      _aiBusy = true;
+      _aiError = null;
+      _aiStatus = 'Generating AI subtitles...';
+    });
+    try {
+      final generated =
+          await FloxSubtitleAutoSelect.generateAiEnglishSubtitlesFromAudio(
+        streamUrl: widget.activeUrl,
+        apiKey: apiKey,
+        headers: widget.mergedHeaders,
+      );
+      if (generated.isEmpty) {
+        throw Exception(
+          'AI transcription returned no timestamped cues for this stream.',
+        );
+      }
+      await widget.player.applyAiGeneratedCues(
+        id: 'ai_generated_en',
+        label: 'English (AI Generated)',
+        cues: generated,
+      );
+      if (mounted) Navigator.pop(context);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _aiBusy = false;
+          _aiStatus = null;
+          _aiError = e.toString().replaceFirst('Exception: ', '');
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<List<FloxSubtitleTrack>>(
+      valueListenable: widget.player.subtitleTracks,
+      builder: (_, embedded, _) =>
+          ValueListenableBuilder<List<FloxExternalSubtitleOption>>(
+        valueListenable: widget.player.externalSubtitles,
+        builder: (_, externalOpts, _) => ValueListenableBuilder<String?>(
+          valueListenable: widget.player.selectedExternalSubtitleId,
+          builder: (_, activeExtId, _) => ValueListenableBuilder<bool>(
+            valueListenable: widget.player.isLoadingExternalSubtitles,
+            builder: (_, isLoadingSubs, _) {
+              final hasEnglish =
+                  FloxSubtitleAutoSelect.hasEnglishSubtitle(embedded) ||
+                      externalOpts.any((e) => e.isEnglish);
+              final nonEnglishOpts = externalOpts
+                  .where((e) => !e.isEnglish && e.url.isNotEmpty)
+                  .toList(growable: false);
+              final activeNonEnglish = nonEnglishOpts
+                      .where((e) => e.id == activeExtId)
+                      .firstOrNull ??
+                  nonEnglishOpts.firstOrNull;
+
+              final activeKeys = <String>{
+                'off',
+                for (final t in embedded) 'emb_${t.groupIndex}_${t.trackIndex}',
+                for (final opt in externalOpts) 'ext_${opt.id}',
+                if (activeNonEnglish != null) 'ai_translate',
+                'ai_generate',
+              };
+              final orderedTileNodes = <FocusNode>[
+                _nodeForKey('off'),
+                for (final t in embedded)
+                  _nodeForKey('emb_${t.groupIndex}_${t.trackIndex}'),
+                for (final opt in externalOpts) _nodeForKey('ext_${opt.id}'),
+                if (activeNonEnglish != null) _nodeForKey('ai_translate'),
+                _nodeForKey('ai_generate'),
+              ];
+              final allNodes = <FocusNode>[
+                _reloadFocusNode,
+                ...orderedTileNodes,
+              ];
+
+              // Prune unused FocusNodes safely only after no widget holds them.
+              final staleKeys = _tileNodes.keys
+                  .where((k) => !activeKeys.contains(k))
+                  .toList(growable: false);
+              for (final k in staleKeys) {
+                final node = _tileNodes.remove(k);
+                if (node != null && node.context == null) {
+                  node.dispose();
+                } else if (node != null) {
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    node.dispose();
+                  });
+                }
+              }
+
+              final offSelected = activeExtId == null &&
+                  widget.selectedExternalSubUrl == null &&
+                  embedded.every((t) => !t.selected);
+
+              if (!_didInitialFocus) {
+                _didInitialFocus = true;
+                FocusNode initial = _nodeForKey('off');
+                if (!offSelected) {
+                  final selEmb = embedded
+                      .where((t) => activeExtId == null && t.selected)
+                      .firstOrNull;
+                  if (selEmb != null) {
+                    initial = _nodeForKey(
+                      'emb_${selEmb.groupIndex}_${selEmb.trackIndex}',
+                    );
+                  } else if (activeExtId != null &&
+                      externalOpts.any((o) => o.id == activeExtId)) {
+                    initial = _nodeForKey('ext_$activeExtId');
+                  }
+                }
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  _focusNodeSafely(initial);
+                });
+              }
+
+              final offIdx = 1;
+              final embeddedBaseIdx = 2;
+              final externalBaseIdx = embeddedBaseIdx + embedded.length;
+              final aiTranslateIdx = externalBaseIdx + externalOpts.length;
+              final aiGenerateIdx =
+                  aiTranslateIdx + (activeNonEnglish != null ? 1 : 0);
+
+              Future<void> activateOff() async {
+                Navigator.pop(context);
+                widget.onSelectedExternalSubUrlChanged(null);
+                try {
+                  await widget.player.selectSubtitleTrack(-1, 0);
+                } catch (e) {
+                  debugPrint('[PlayerScreen] selectSubtitleTrack error: $e');
+                }
+              }
+
+              return AlertDialog(
+                backgroundColor: const Color(0xFF0E1A26),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  side: BorderSide(
+                    color: widget.accentCyan.withValues(alpha: 0.45),
+                  ),
+                ),
+                title: Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Subtitles',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    Focus(
+                      canRequestFocus: false,
+                      onKeyEvent: (_, event) => _handleVerticalKey(
+                        event,
+                        orderedNodes: allNodes,
+                        index: 0,
+                        onActivate: _aiBusy
+                            ? null
+                            : () async {
+                                await widget.player.refreshTracks();
+                                await widget.player.discoverExternalSubtitles(
+                                  forceRefresh: true,
+                                );
+                              },
+                      ),
+                      child: TextButton.icon(
+                        focusNode: _reloadFocusNode,
+                        onPressed: _aiBusy
+                            ? null
+                            : () async {
+                                await widget.player.refreshTracks();
+                                await widget.player.discoverExternalSubtitles(
+                                  forceRefresh: true,
+                                );
+                              },
+                        icon: Icon(
+                          Icons.refresh_rounded,
+                          size: 16,
+                          color: widget.accentCyan,
+                        ),
+                        label: Text(
+                          'Reload Subtitles',
+                          style: TextStyle(
+                            color: widget.accentCyan,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                content: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    minWidth: 380,
+                    maxWidth: 440,
+                    maxHeight: 380,
+                  ),
+                  child: ListView(
+                    controller: _scrollController,
+                    shrinkWrap: true,
+                    children: [
+                      if (isLoadingSubs)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Row(
+                            children: [
+                              SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: widget.accentCyan,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              const Text(
+                                'Searching subtitle sources...',
+                                style: TextStyle(
+                                  color: Colors.white70,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      if (_aiStatus != null)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Row(
+                            children: [
+                              SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: widget.accentCyan,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  _aiStatus!,
+                                  style: TextStyle(
+                                    color: widget.accentCyan,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      if (_aiError != null)
+                        Container(
+                          margin: const EdgeInsets.only(bottom: 8),
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: const Color(0x33FF5252),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: Colors.redAccent.withValues(alpha: 0.5),
+                            ),
+                          ),
+                          child: Text(
+                            _aiError!,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ),
+                      _StickyOptionTile(
+                        focusNode: _nodeForKey('off'),
+                        autofocus: offSelected,
+                        title: 'Off',
+                        selected: offSelected,
+                        enabled: !_aiBusy,
+                        onKeyEvent: (_, event) => _handleVerticalKey(
+                          event,
+                          orderedNodes: allNodes,
+                          index: offIdx,
+                          onActivate: _aiBusy ? null : activateOff,
+                        ),
+                        onActivate: activateOff,
+                      ),
+                      for (var i = 0; i < embedded.length; i++)
+                        Builder(
+                          builder: (_) {
+                            final t = embedded[i];
+                            final idx = embeddedBaseIdx + i;
+                            final key = 'emb_${t.groupIndex}_${t.trackIndex}';
+                            Future<void> activateEmb() async {
+                              Navigator.pop(context);
+                              widget.onSelectedExternalSubUrlChanged(null);
+                              try {
+                                await widget.player.selectSubtitleTrack(
+                                  t.groupIndex,
+                                  t.trackIndex,
+                                );
+                              } catch (e) {
+                                debugPrint(
+                                  '[PlayerScreen] selectSubtitleTrack error: $e',
+                                );
+                              }
+                            }
+
+                            return _StickyOptionTile(
+                              focusNode: _nodeForKey(key),
+                              autofocus: activeExtId == null && t.selected,
+                              title: sanitizeFloxDisplayText(t.displayLabel),
+                              subtitle: 'Embedded Track',
+                              selected: activeExtId == null && t.selected,
+                              enabled: !_aiBusy,
+                              onKeyEvent: (_, event) => _handleVerticalKey(
+                                event,
+                                orderedNodes: allNodes,
+                                index: idx,
+                                onActivate: _aiBusy ? null : activateEmb,
+                              ),
+                              onActivate: activateEmb,
+                            );
+                          },
+                        ),
+                      for (var i = 0; i < externalOpts.length; i++)
+                        Builder(
+                          builder: (_) {
+                            final opt = externalOpts[i];
+                            final idx = externalBaseIdx + i;
+                            final key = 'ext_${opt.id}';
+                            Future<void> activateExt() async {
+                              Navigator.pop(context);
+                              widget.onSelectedExternalSubUrlChanged(opt.url);
+                              try {
+                                await widget.player
+                                    .selectExternalSubtitleOption(
+                                  opt,
+                                  showToast: true,
+                                );
+                              } catch (e) {
+                                debugPrint(
+                                  '[PlayerScreen] selectExternalSubtitleOption error: $e',
+                                );
+                              }
+                            }
+
+                            return _StickyOptionTile(
+                              focusNode: _nodeForKey(key),
+                              autofocus: activeExtId == opt.id,
+                              title: opt.label,
+                              subtitle: opt.isAiGenerated
+                                  ? 'Gemini AI Subtitles'
+                                  : 'External (${opt.source})',
+                              selected: activeExtId == opt.id,
+                              enabled: !_aiBusy,
+                              onKeyEvent: (_, event) => _handleVerticalKey(
+                                event,
+                                orderedNodes: allNodes,
+                                index: idx,
+                                onActivate: _aiBusy ? null : activateExt,
+                              ),
+                              onActivate: activateExt,
+                            );
+                          },
+                        ),
+                      const Divider(color: Colors.white12),
+                      if (activeNonEnglish != null)
+                        _StickyOptionTile(
+                          focusNode: _nodeForKey('ai_translate'),
+                          leadingIcon: Icons.translate_rounded,
+                          title: 'Translate to English with AI',
+                          subtitle:
+                              'Translate ${activeNonEnglish.label} via Gemini',
+                          enabled: !_aiBusy,
+                          onKeyEvent: (_, event) => _handleVerticalKey(
+                            event,
+                            orderedNodes: allNodes,
+                            index: aiTranslateIdx,
+                            onActivate: _aiBusy
+                                ? null
+                                : () =>
+                                    _runTranslateToEnglish(activeNonEnglish),
+                          ),
+                          onActivate: () =>
+                              _runTranslateToEnglish(activeNonEnglish),
+                        ),
+                      _StickyOptionTile(
+                        focusNode: _nodeForKey('ai_generate'),
+                        leadingIcon: Icons.auto_awesome_rounded,
+                        title: 'Generate AI English Subtitles',
+                        subtitle: hasEnglish
+                            ? 'Transcribe stream audio via Gemini AI'
+                            : 'No English subtitles found • Generate from stream audio',
+                        enabled: !_aiBusy,
+                        onKeyEvent: (_, event) => _handleVerticalKey(
+                          event,
+                          orderedNodes: allNodes,
+                          index: aiGenerateIdx,
+                          onActivate: _aiBusy
+                              ? null
+                              : _runGenerateAiEnglishSubtitles,
+                        ),
+                        onActivate: _runGenerateAiEnglishSubtitles,
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _StickyOptionTile extends StatefulWidget {
+  final FocusNode? focusNode;
   final bool autofocus;
   final IconData? leadingIcon;
   final String title;
   final String? subtitle;
   final bool selected;
   final bool enabled;
+  final KeyEventResult Function(FocusNode, KeyEvent)? onKeyEvent;
   final VoidCallback onActivate;
 
   const _StickyOptionTile({
+    this.focusNode,
     this.autofocus = false,
     this.leadingIcon,
     required this.title,
     this.subtitle,
     this.selected = false,
     this.enabled = true,
+    this.onKeyEvent,
     required this.onActivate,
   });
 
@@ -4272,10 +4740,29 @@ class _StickyOptionTileState extends State<_StickyOptionTile> {
   @override
   Widget build(BuildContext context) {
     return Focus(
+      focusNode: widget.focusNode,
       autofocus: widget.autofocus,
       canRequestFocus: widget.enabled,
-      onFocusChange: (f) => setState(() => _focused = f),
-      onKeyEvent: (_, event) {
+      onFocusChange: (f) {
+        if (!mounted) return;
+        setState(() => _focused = f);
+        if (f) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted || !_focused) return;
+            Scrollable.ensureVisible(
+              context,
+              alignment: 0.35,
+              duration: const Duration(milliseconds: 90),
+              curve: Curves.easeOut,
+            );
+          });
+        }
+      },
+      onKeyEvent: (node, event) {
+        final custom = widget.onKeyEvent?.call(node, event);
+        if (custom == KeyEventResult.handled) {
+          return KeyEventResult.handled;
+        }
         if (widget.enabled &&
             event is KeyDownEvent &&
             isTvSelectKey(event.logicalKey)) {

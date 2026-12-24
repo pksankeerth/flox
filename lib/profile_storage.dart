@@ -967,7 +967,64 @@ class FloxProfileStorage {
                   s.serverOrUrl.trim().toLowerCase() == incUrl &&
                   s.username.trim().toLowerCase() == incUser));
           if (existingIdx >= 0) {
-            merged[existingIdx] = inc;
+            final existing = merged[existingIdx];
+            // Preserve local loaded counts/timestamps if incoming cloud source
+            // omits them or carries zeros so Cloud Sync never resets counts to 0.
+            merged[existingIdx] = IptvPlaylistSource(
+              id: inc.id.isNotEmpty ? inc.id : existing.id,
+              loginType: inc.loginType,
+              name: inc.name.isNotEmpty ? inc.name : existing.name,
+              serverOrUrl: inc.serverOrUrl.isNotEmpty
+                  ? inc.serverOrUrl
+                  : existing.serverOrUrl,
+              username: inc.username.isNotEmpty
+                  ? inc.username
+                  : existing.username,
+              password: inc.password.isNotEmpty
+                  ? inc.password
+                  : existing.password,
+              macAddress: inc.macAddress.isNotEmpty
+                  ? inc.macAddress
+                  : existing.macAddress,
+              customHeader: inc.customHeader.isNotEmpty
+                  ? inc.customHeader
+                  : existing.customHeader,
+              epgUrl: inc.epgUrl.isNotEmpty ? inc.epgUrl : existing.epgUrl,
+              isEnabled: inc.isEnabled,
+              expirationDate: inc.expirationDate != 'N/A' &&
+                      inc.expirationDate.isNotEmpty
+                  ? inc.expirationDate
+                  : existing.expirationDate,
+              scopeLabel: inc.scopeLabel.isNotEmpty
+                  ? inc.scopeLabel
+                  : existing.scopeLabel,
+              lastUpdatedAt: inc.lastUpdatedAt.isNotEmpty
+                  ? inc.lastUpdatedAt
+                  : existing.lastUpdatedAt,
+              movieCount: inc.movieCount > 0
+                  ? inc.movieCount
+                  : existing.movieCount,
+              seriesCount: inc.seriesCount > 0
+                  ? inc.seriesCount
+                  : existing.seriesCount,
+              tvCount: inc.tvCount > 0 ? inc.tvCount : existing.tvCount,
+              programCount: inc.programCount > 0
+                  ? inc.programCount
+                  : existing.programCount,
+              lastLatencyMs: inc.lastLatencyMs > 0
+                  ? inc.lastLatencyMs
+                  : existing.lastLatencyMs,
+              serverStatus: inc.serverStatus != 'Standby' &&
+                      inc.serverStatus.isNotEmpty
+                  ? inc.serverStatus
+                  : existing.serverStatus,
+              lastError: inc.lastError,
+              initialSyncCompleted:
+                  inc.initialSyncCompleted || existing.initialSyncCompleted,
+              lastFullSyncAt: inc.lastFullSyncAt.isNotEmpty
+                  ? inc.lastFullSyncAt
+                  : existing.lastFullSyncAt,
+            );
           } else {
             merged.add(inc);
           }

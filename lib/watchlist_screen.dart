@@ -1,9 +1,13 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
 import 'details_screen.dart';
 import 'flox_typography.dart';
+import 'iptv_ingestion.dart';
 import 'iptv_service.dart';
+import 'profile_storage.dart';
 import 'services/content_rating_service.dart';
 import 'services/flox_nav_shell.dart';
 import 'services/media_taxonomy.dart';
@@ -123,6 +127,7 @@ class _FloxWatchlistScreenState extends State<FloxWatchlistScreen> {
       focusFirstItem: _focusFirstItem,
     );
     FloxIptvDatabase.instance.revision.addListener(_onHistoryRevision);
+    FloxWatchlistRepository.instance.addListener(_onWatchlistHydrated);
     unawaited(_loadContinueWatching());
     if (!FloxWatchlistRepository.instance.isLoaded) {
       unawaited(FloxWatchlistRepository.instance.load());
@@ -134,8 +139,24 @@ class _FloxWatchlistScreenState extends State<FloxWatchlistScreen> {
     });
   }
 
+  bool _disposed = false;
+  bool _hydratingContinuePosters = false;
+
   void _onHistoryRevision() {
+    if (_disposed || !mounted) return;
     unawaited(_loadContinueWatching());
+  }
+
+  void _onWatchlistHydrated() {
+    if (_disposed || !mounted || _continueEntries.isEmpty) return;
+    if (_continueEntries.any((e) => e.item.resolvedPosterUrl.isEmpty)) {
+      unawaited(_loadContinueWatching());
+    }
+  }
+
+  String _cleanPosterCandidate(String? raw) {
+    if (raw == null) return '';
+    return FloxPosterArtwork.normalizeImageUrl(raw, preferW500: true);
   }
 
   Future<void> _loadContinueWatching() async {
@@ -143,6 +164,13 @@ class _FloxWatchlistScreenState extends State<FloxWatchlistScreen> {
       final raw = await FloxIptvDatabase.instance.getContinueWatchingItems(
         limit: 120,
       );
+      if (_disposed || !mounted) return;
+      final watchlistByKey = <String, FloxWatchlistItem>{
+        for (final w in FloxWatchlistRepository.instance.items) w.uniqueKey: w,
+      };
+      final watchlistById = <String, FloxWatchlistItem>{
+        for (final w in FloxWatchlistRepository.instance.items) w.tmdbId.trim(): w,
+      };
       final seenKeys = <String>{};
       final entries = <_ContinueWatchingEntry>[];
       for (final h in raw) {
@@ -163,15 +191,27 @@ class _FloxWatchlistScreenState extends State<FloxWatchlistScreen> {
               '',
             )
             .trim();
+        final matched = watchlistByKey[dedupKey] ?? watchlistById[rawId];
+        final normalizedPoster = _cleanPosterCandidate(h.poster).isNotEmpty
+            ? _cleanPosterCandidate(h.poster)
+            : _cleanPosterCandidate(matched?.posterPath);
+
         entries.add(
           _ContinueWatchingEntry(
             history: h,
             item: FloxWatchlistItem(
               tmdbId: rawId,
               mediaType: mediaType,
-              title: cleanTitle.isNotEmpty ? cleanTitle : h.title,
-              posterPath: h.poster,
-              releaseYear: '',
+              title: cleanTitle.isNotEmpty
+                  ? cleanTitle
+                  : (matched?.title.isNotEmpty == true
+                      ? matched!.title
+                      : h.title),
+              posterPath: normalizedPoster,
+              releaseYear: matched?.releaseYear ?? '',
+              voteAverage: matched?.voteAverage ?? '',
+              genres: matched?.genres ?? const [],
+              certification: matched?.certification ?? '',
               addedAt: DateTime.fromMillisecondsSinceEpoch(
                 h.updatedAt,
                 isUtc: true,
@@ -180,14 +220,153 @@ class _FloxWatchlistScreenState extends State<FloxWatchlistScreen> {
           ),
         );
       }
-      if (!mounted) return;
+      if (_disposed || !mounted) return;
       setState(() => _continueEntries = entries);
+      if (entries.any((e) => e.item.resolvedPosterUrl.isEmpty)) {
+        unawaited(_hydrateMissingContinuePosters(entries));
+      }
     } catch (_) {}
+  }
+
+  Future<void> _hydrateMissingContinuePosters(
+    List<_ContinueWatchingEntry> snapshot,
+  ) async {
+    if (_hydratingContinuePosters || _disposed || !mounted) return;
+    _hydratingContinuePosters = true;
+    try {
+      final apiKey = await FloxProfileStorage.hydrateTmdbApiKeyFromPrefs();
+      final updates = <String, ({String poster, String vote, String year})>{};
+
+      for (final entry in snapshot) {
+        if (_disposed || !mounted) return;
+        if (entry.item.resolvedPosterUrl.isNotEmpty) continue;
+        final rawId = entry.item.tmdbId.trim();
+        var numericId = FloxContentRatingService.extractNumericTmdbId(rawId);
+        var poster = '';
+        var vote = '';
+        var year = '';
+
+        if (apiKey.isNotEmpty) {
+          if (numericId == null && RegExp(r'^tt\d+$').hasMatch(rawId)) {
+            try {
+              final findReq = FloxIptvIngestionService.buildTmdbRequest(
+                '/3/find/$rawId',
+                queryParameters: const {'external_source': 'imdb_id'},
+                apiKeyOrToken: apiKey,
+              );
+              final findRes = await FloxIptvIngestionService.resilientGet(
+                findReq.uri.toString(),
+                extraHeaders: findReq.headers,
+                timeout: const Duration(seconds: 6),
+              );
+              if (findRes.statusCode == 200) {
+                final dec = jsonDecode(findRes.body);
+                if (dec is Map) {
+                  final bucket = entry.item.isSeries
+                      ? dec['tv_results']
+                      : dec['movie_results'];
+                  if (bucket is List &&
+                      bucket.isNotEmpty &&
+                      bucket.first is Map) {
+                    numericId = (bucket.first as Map)['id']?.toString();
+                  }
+                }
+              }
+            } catch (_) {}
+          }
+          if (numericId != null && numericId.isNotEmpty) {
+            try {
+              final endpoint = entry.item.isSeries
+                  ? '/3/tv/$numericId'
+                  : '/3/movie/$numericId';
+              final req = FloxIptvIngestionService.buildTmdbRequest(
+                endpoint,
+                apiKeyOrToken: apiKey,
+              );
+              final res = await FloxIptvIngestionService.resilientGet(
+                req.uri.toString(),
+                extraHeaders: req.headers,
+                timeout: const Duration(seconds: 6),
+              );
+              if (res.statusCode == 200) {
+                final dec = jsonDecode(res.body);
+                if (dec is Map) {
+                  poster = _cleanPosterCandidate(
+                    (dec['poster_path'] ?? dec['backdrop_path'])?.toString(),
+                  );
+                  final v = dec['vote_average'];
+                  if (v is num && v > 0) vote = v.toStringAsFixed(1);
+                  final d = (dec['release_date'] ??
+                          dec['first_air_date'] ??
+                          '')
+                      .toString()
+                      .trim();
+                  if (d.length >= 4) year = d.substring(0, 4);
+                }
+              }
+            } catch (_) {}
+          }
+        }
+
+        if (poster.isEmpty && RegExp(r'^tt\d+$').hasMatch(rawId)) {
+          try {
+            final uri = Uri.https(
+              'v3-cinemeta.strem.io',
+              '/meta/${entry.item.isSeries ? 'series' : 'movie'}/$rawId.json',
+            );
+            final res = await http.get(uri).timeout(const Duration(seconds: 5));
+            if (res.statusCode == 200) {
+              final dec = jsonDecode(res.body);
+              final meta = dec is Map ? dec['meta'] : null;
+              if (meta is Map) {
+                poster = _cleanPosterCandidate(meta['poster']?.toString());
+                if (vote.isEmpty) {
+                  vote = (meta['imdbRating'] ?? '').toString().trim();
+                }
+              }
+            }
+          } catch (_) {}
+        }
+
+        if (poster.isNotEmpty) {
+          updates[entry.item.uniqueKey] = (
+            poster: poster,
+            vote: vote,
+            year: year,
+          );
+        }
+      }
+
+      if (updates.isEmpty || _disposed || !mounted) return;
+      setState(() {
+        _continueEntries = _continueEntries.map((entry) {
+          final hit = updates[entry.item.uniqueKey];
+          if (hit == null) return entry;
+          return _ContinueWatchingEntry(
+            history: entry.history,
+            item: entry.item.copyWith(
+              posterPath: hit.poster,
+              voteAverage: hit.vote.isNotEmpty
+                  ? hit.vote
+                  : entry.item.voteAverage,
+              releaseYear: hit.year.isNotEmpty
+                  ? hit.year
+                  : entry.item.releaseYear,
+            ),
+          );
+        }).toList(growable: false);
+      });
+    } catch (_) {
+    } finally {
+      _hydratingContinuePosters = false;
+    }
   }
 
   @override
   void dispose() {
+    _disposed = true;
     FloxIptvDatabase.instance.revision.removeListener(_onHistoryRevision);
+    FloxWatchlistRepository.instance.removeListener(_onWatchlistHydrated);
     FloxNavShell.instance.clearTopLevelFocusAnchor(_focusFirstItem);
     _undoTimer?.cancel();
     _scrollController.dispose();
@@ -296,20 +475,25 @@ class _FloxWatchlistScreenState extends State<FloxWatchlistScreen> {
   }
 
   bool _tryFocus(FocusNode? node) {
-    if (!mounted || node == null || node.context == null || !node.canRequestFocus) {
+    if (_disposed || !mounted || node == null) {
       return false;
     }
-    node.requestFocus();
-    final ctx = node.context;
-    if (ctx != null) {
+    try {
+      final ctx = node.context;
+      if (ctx == null || !ctx.mounted || !node.canRequestFocus) {
+        return false;
+      }
+      node.requestFocus();
       Scrollable.ensureVisible(
         ctx,
         alignment: 0.35,
         duration: const Duration(milliseconds: 120),
         curve: Curves.easeOutCubic,
       );
+      return true;
+    } catch (_) {
+      return false;
     }
-    return true;
   }
 
   void _focusNode(FocusNode node) {
@@ -491,20 +675,17 @@ class _FloxWatchlistScreenState extends State<FloxWatchlistScreen> {
 
     if (wasFocused) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
+        if (_disposed || !mounted) return;
         if (remaining.isEmpty) {
-          if (_backToHomeNode.context != null &&
-              _backToHomeNode.canRequestFocus) {
-            _focusNode(_backToHomeNode);
-          } else {
-            _focusNode(_activeFilterNode);
+          if (!_tryFocus(_backToHomeNode)) {
+            _tryFocus(_activeFilterNode);
           }
           return;
         }
         final nextIndex = indexInVisibleList < remaining.length
             ? indexInVisibleList
             : remaining.length - 1;
-        _focusNode(_nodeForItem(remaining[nextIndex]));
+        _tryFocus(_nodeForItem(remaining[nextIndex]));
       });
     }
   }
@@ -611,20 +792,17 @@ class _FloxWatchlistScreenState extends State<FloxWatchlistScreen> {
 
     if (wasFocused) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
+        if (_disposed || !mounted) return;
         if (remaining.isEmpty) {
-          if (_backToHomeNode.context != null &&
-              _backToHomeNode.canRequestFocus) {
-            _focusNode(_backToHomeNode);
-          } else {
-            _focusNode(_activeFilterNode);
+          if (!_tryFocus(_backToHomeNode)) {
+            _tryFocus(_activeFilterNode);
           }
           return;
         }
         final nextIndex = indexInVisibleList < remaining.length
             ? indexInVisibleList
             : remaining.length - 1;
-        _focusNode(_nodeForItem(remaining[nextIndex]));
+        _tryFocus(_nodeForItem(remaining[nextIndex]));
       });
     }
   }
@@ -1621,12 +1799,17 @@ class _WatchlistPosterCardState extends State<_WatchlistPosterCard> {
         if (!mounted) return;
         setState(() => _focused = hasFocus);
         if (hasFocus) {
-          Scrollable.ensureVisible(
-            context,
-            alignment: 0.35,
-            duration: const Duration(milliseconds: 180),
-            curve: Curves.easeOutCubic,
-          );
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted || !_focused) return;
+            try {
+              Scrollable.ensureVisible(
+                context,
+                alignment: 0.35,
+                duration: const Duration(milliseconds: 180),
+                curve: Curves.easeOutCubic,
+              );
+            } catch (_) {}
+          });
         } else {
           _longPressTimer?.cancel();
           _longPressTriggered = false;
