@@ -15,6 +15,7 @@ import 'package:xml/xml.dart';
 import 'package:xml/xml_events.dart';
 import 'iptv_ingestion.dart';
 import 'profile_storage.dart';
+import 'services/media_taxonomy.dart';
 import 'services/parental_control_service.dart';
 import 'settings_screen.dart';
 import 'settings_theme_store.dart';
@@ -3470,12 +3471,13 @@ class FloxIptvDatabase {
           list = list.where((r) => (r['group_lower'] ?? '') == gl).toList();
         }
       }
-      if (normGenre.isNotEmpty && normGenre != 'all') {
-        list = list
-            .where((r) =>
-                (r['genre'] ?? '').toString().toLowerCase().contains(normGenre) ||
-                (r['group_lower'] ?? '').toString().contains(normGenre))
-            .toList();
+      if (normGenre.isNotEmpty && normGenre != 'all' && normGenre != 'all genres') {
+        final aliases = FloxGenres.matchAliasesFor(normGenre);
+        list = list.where((r) {
+          final hay =
+              '${(r['genre'] ?? '').toString().toLowerCase()} ${(r['group_lower'] ?? '').toString()}';
+          return aliases.any(hay.contains);
+        }).toList();
       }
       if (year.isNotEmpty && year != 'All') {
         list = list
@@ -3585,10 +3587,15 @@ class FloxIptvDatabase {
       }
     }
 
-    if (normGenre.isNotEmpty && normGenre != 'all') {
-      whereParts.add('(LOWER(genre) LIKE ? OR group_lower LIKE ?)');
-      args.add('%$normGenre%');
-      args.add('%$normGenre%');
+    if (normGenre.isNotEmpty && normGenre != 'all' && normGenre != 'all genres') {
+      final aliases = FloxGenres.matchAliasesFor(normGenre);
+      final clauses = <String>[];
+      for (final alias in aliases) {
+        clauses.add('(LOWER(genre) LIKE ? OR group_lower LIKE ?)');
+        args.add('%$alias%');
+        args.add('%$alias%');
+      }
+      whereParts.add('(${clauses.join(' OR ')})');
     }
 
     if (year.isNotEmpty && year != 'All') {

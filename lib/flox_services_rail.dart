@@ -409,52 +409,12 @@ class FloxWatchProviderCatalog {
       accentColor: Color(0xFFF43F5E),
     ),
     FloxGenrePreset(
-      id: 'scifi',
-      name: 'Sci-Fi',
-      tmdbMovieGenreId: 878,
-      tmdbTvGenreId: 10765,
-      icon: Icons.rocket_launch_rounded,
-      accentColor: Color(0xFF38BDF8),
-    ),
-    FloxGenrePreset(
-      id: 'drama',
-      name: 'Drama',
-      tmdbMovieGenreId: 18,
-      tmdbTvGenreId: 18,
-      icon: Icons.theater_comedy_rounded,
-      accentColor: Color(0xFFA855F7),
-    ),
-    FloxGenrePreset(
-      id: 'comedy',
-      name: 'Comedy',
-      tmdbMovieGenreId: 35,
-      tmdbTvGenreId: 35,
-      icon: Icons.sentiment_very_satisfied_rounded,
-      accentColor: Color(0xFFFBBF24),
-    ),
-    FloxGenrePreset(
-      id: 'thriller',
-      name: 'Thriller',
-      tmdbMovieGenreId: 53,
-      tmdbTvGenreId: 9648,
-      icon: Icons.bolt_rounded,
-      accentColor: Color(0xFFEF4444),
-    ),
-    FloxGenrePreset(
-      id: 'crime',
-      name: 'Crime',
-      tmdbMovieGenreId: 80,
-      tmdbTvGenreId: 80,
-      icon: Icons.policy_rounded,
-      accentColor: Color(0xFFF97316),
-    ),
-    FloxGenrePreset(
-      id: 'horror',
-      name: 'Horror',
-      tmdbMovieGenreId: 27,
-      tmdbTvGenreId: 9648,
-      icon: Icons.dark_mode_rounded,
-      accentColor: Color(0xFFDC2626),
+      id: 'adventure',
+      name: 'Adventure',
+      tmdbMovieGenreId: 12,
+      tmdbTvGenreId: 10759,
+      icon: Icons.explore_rounded,
+      accentColor: Color(0xFF06B6D4),
     ),
     FloxGenrePreset(
       id: 'animation',
@@ -465,12 +425,20 @@ class FloxWatchProviderCatalog {
       accentColor: Color(0xFF34D399),
     ),
     FloxGenrePreset(
-      id: 'family',
-      name: 'Family',
-      tmdbMovieGenreId: 10751,
-      tmdbTvGenreId: 10751,
-      icon: Icons.family_restroom_rounded,
-      accentColor: Color(0xFF22D3EE),
+      id: 'comedy',
+      name: 'Comedy',
+      tmdbMovieGenreId: 35,
+      tmdbTvGenreId: 35,
+      icon: Icons.sentiment_very_satisfied_rounded,
+      accentColor: Color(0xFFFBBF24),
+    ),
+    FloxGenrePreset(
+      id: 'crime',
+      name: 'Crime',
+      tmdbMovieGenreId: 80,
+      tmdbTvGenreId: 80,
+      icon: Icons.policy_rounded,
+      accentColor: Color(0xFFF97316),
     ),
     FloxGenrePreset(
       id: 'documentary',
@@ -481,6 +449,22 @@ class FloxWatchProviderCatalog {
       accentColor: Color(0xFF60A5FA),
     ),
     FloxGenrePreset(
+      id: 'drama',
+      name: 'Drama',
+      tmdbMovieGenreId: 18,
+      tmdbTvGenreId: 18,
+      icon: Icons.theater_comedy_rounded,
+      accentColor: Color(0xFFA855F7),
+    ),
+    FloxGenrePreset(
+      id: 'family',
+      name: 'Family',
+      tmdbMovieGenreId: 10751,
+      tmdbTvGenreId: 10751,
+      icon: Icons.family_restroom_rounded,
+      accentColor: Color(0xFF22D3EE),
+    ),
+    FloxGenrePreset(
       id: 'fantasy',
       name: 'Fantasy',
       tmdbMovieGenreId: 14,
@@ -489,12 +473,44 @@ class FloxWatchProviderCatalog {
       accentColor: Color(0xFFC084FC),
     ),
     FloxGenrePreset(
-      id: 'war',
-      name: 'War',
-      tmdbMovieGenreId: 10752,
-      tmdbTvGenreId: 10768,
-      icon: Icons.shield_rounded,
-      accentColor: Color(0xFF94A3B8),
+      id: 'history',
+      name: 'History',
+      tmdbMovieGenreId: 36,
+      tmdbTvGenreId: 36,
+      icon: Icons.account_balance_rounded,
+      accentColor: Color(0xFFD97706),
+    ),
+    FloxGenrePreset(
+      id: 'horror',
+      name: 'Horror',
+      tmdbMovieGenreId: 27,
+      tmdbTvGenreId: 9648,
+      icon: Icons.dark_mode_rounded,
+      accentColor: Color(0xFFDC2626),
+    ),
+    FloxGenrePreset(
+      id: 'kids',
+      name: 'Kids',
+      tmdbMovieGenreId: 10751,
+      tmdbTvGenreId: 10762,
+      icon: Icons.child_care_rounded,
+      accentColor: Color(0xFF4ADE80),
+    ),
+    FloxGenrePreset(
+      id: 'music',
+      name: 'Music',
+      tmdbMovieGenreId: 10402,
+      tmdbTvGenreId: 10764,
+      icon: Icons.music_note_rounded,
+      accentColor: Color(0xFFEC4899),
+    ),
+    FloxGenrePreset(
+      id: 'mystery',
+      name: 'Mystery',
+      tmdbMovieGenreId: 9648,
+      tmdbTvGenreId: 9648,
+      icon: Icons.search_rounded,
+      accentColor: Color(0xFF818CF8),
     ),
     FloxGenrePreset(
       id: 'reality',
@@ -513,12 +529,36 @@ class FloxWatchProviderCatalog {
       accentColor: Color(0xFFFB7185),
     ),
     FloxGenrePreset(
-      id: 'history',
-      name: 'History',
-      tmdbMovieGenreId: 36,
-      tmdbTvGenreId: 36,
-      icon: Icons.account_balance_rounded,
-      accentColor: Color(0xFFD97706),
+      id: 'scifi',
+      name: 'Sci-Fi',
+      tmdbMovieGenreId: 878,
+      tmdbTvGenreId: 10765,
+      icon: Icons.rocket_launch_rounded,
+      accentColor: Color(0xFF38BDF8),
+    ),
+    FloxGenrePreset(
+      id: 'thriller',
+      name: 'Thriller',
+      tmdbMovieGenreId: 53,
+      tmdbTvGenreId: 9648,
+      icon: Icons.bolt_rounded,
+      accentColor: Color(0xFFEF4444),
+    ),
+    FloxGenrePreset(
+      id: 'war',
+      name: 'War',
+      tmdbMovieGenreId: 10752,
+      tmdbTvGenreId: 10768,
+      icon: Icons.shield_rounded,
+      accentColor: Color(0xFF94A3B8),
+    ),
+    FloxGenrePreset(
+      id: 'western',
+      name: 'Western',
+      tmdbMovieGenreId: 37,
+      tmdbTvGenreId: 37,
+      icon: Icons.landscape_rounded,
+      accentColor: Color(0xFFB45309),
     ),
   ];
 
@@ -3418,6 +3458,9 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
 
   Future<void> _pickFanCodeSportFilter() async {
     final sportNames = <String>{'All Sports'};
+    for (final lg in SportsCatalog.leagues) {
+      if (lg.label.isNotEmpty) sportNames.add(lg.label);
+    }
     for (final f in _fanCodeFixtures) {
       final cfg = SportsCatalog.byKey(f.leagueKey);
       if (cfg != null && cfg.label.isNotEmpty) {
@@ -4377,7 +4420,6 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
                       for (final cat in FloxMediaCategory.values) ...[
                         _ServiceHeaderTabPill(
                           focusNode: _categoryTabNodes[cat],
-                          autofocus: cat == _selectedCategory,
                           label: cat.label,
                           active: _selectedCategory == cat,
                           accentColor: _accentColor,
@@ -4683,6 +4725,7 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
                                     final item = _items[index];
                                     return _ServicePosterCard(
                                       item: item,
+                                      autofocus: index == 0,
                                       onTap: () => _openTitleDetails(item),
                                     );
                                   },
@@ -5136,16 +5179,19 @@ class _ServiceHeaderTabPill extends StatelessWidget {
 
 class _ServicePosterCard extends StatelessWidget {
   final _TmdbDiscoverTitle item;
+  final bool autofocus;
   final VoidCallback onTap;
 
   const _ServicePosterCard({
     required this.item,
+    this.autofocus = false,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
     return FloxTvFocusable(
+      autofocus: autofocus,
       borderRadius: BorderRadius.circular(14),
       scaleOnFocus: 1.04,
       onTap: onTap,

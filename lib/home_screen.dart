@@ -1999,39 +1999,42 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
                                         return KeyEventResult.ignored;
                                       },
                                       builder: (_, focused) => Container(
+                                        height: 36,
                                         padding: const EdgeInsets.symmetric(
                                           horizontal: 12,
-                                          vertical: 8,
                                         ),
                                         decoration: BoxDecoration(
                                           color: focused
-                                              ? _tvFocusFill
-                                              : const Color(0xCC111622),
+                                              ? kFloxTvFocusFill
+                                              : const Color(0xFF131824),
                                           borderRadius:
                                               BorderRadius.circular(20),
                                           border: Border.all(
                                             color: focused
-                                                ? _tvAccent
-                                                : const Color(0xFF34D399)
-                                                    .withValues(alpha: 0.45),
-                                            width: focused ? 1.8 : 1.0,
+                                                ? kFloxTvAccent
+                                                : Colors.white24,
+                                            width: focused ? 2.0 : 1.0,
                                           ),
                                         ),
                                         child: Row(
                                           mainAxisSize: MainAxisSize.min,
                                           children: [
-                                            const Icon(
+                                            Icon(
                                               Icons.new_releases_outlined,
-                                              size: 16,
-                                              color: Color(0xFF34D399),
+                                              size: 15,
+                                              color: focused
+                                                  ? kFloxTvAccent
+                                                  : Colors.white70,
                                             ),
                                             const SizedBox(width: 6),
                                             Text(
                                               '${verInfo.versionTag} • Changelog',
-                                              style: const TextStyle(
-                                                color: Color(0xFF34D399),
+                                              style: TextStyle(
+                                                color: focused
+                                                    ? Colors.white
+                                                    : Colors.white70,
                                                 fontSize:
-                                                    FloxTypography.subtitleSize,
+                                                    FloxTypography.badge,
                                                 fontWeight: FontWeight.w800,
                                               ),
                                             ),
@@ -4454,7 +4457,6 @@ class _FloatingPillButtonState extends State<_FloatingPillButton> {
 
   @override
   Widget build(BuildContext context) {
-    const accent = Color(0xFF38BDF8);
     final showLabel = isFocused || widget.alwaysShowLabel;
     return Tooltip(
       message: widget.tooltip,
@@ -4498,82 +4500,67 @@ class _FloatingPillButtonState extends State<_FloatingPillButton> {
           },
           child: GestureDetector(
             onTap: widget.onTap,
-            child: AnimatedScale(
-              scale: isFocused ? 1.07 : 1.0,
-              duration: const Duration(milliseconds: 115),
-              curve: Curves.easeOutCubic,
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 100),
-                curve: Curves.easeOut,
-                clipBehavior: Clip.antiAlias,
-                padding: EdgeInsets.symmetric(
-                  horizontal: showLabel ? 12 : 8,
-                  vertical: 8,
-                ),
-                decoration: BoxDecoration(
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 100),
+              curve: Curves.easeOut,
+              height: 36,
+              clipBehavior: Clip.antiAlias,
+              padding: EdgeInsets.symmetric(
+                horizontal: showLabel ? 12 : 8,
+              ),
+              decoration: BoxDecoration(
+                color: isFocused
+                    ? kFloxTvFocusFill
+                    : const Color(0xFF131824),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(
                   color: isFocused
-                      ? const Color(0xFF162032)
-                      : widget.isHighlighted
-                          ? accent.withValues(alpha: 0.16)
-                          : const Color(0xFF141824).withValues(alpha: 0.88),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                    color: isFocused
-                        ? accent
-                        : widget.isHighlighted
-                            ? accent.withValues(alpha: 0.65)
-                            : Colors.white24,
-                    width: isFocused ? 1.8 : 1.0,
+                      ? kFloxTvAccent
+                      : (widget.isHighlighted
+                          ? kFloxTvAccent.withValues(alpha: 0.55)
+                          : Colors.white24),
+                  width: isFocused ? 2.0 : 1.0,
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    widget.icon,
+                    size: 15,
+                    color: isFocused ? kFloxTvAccent : Colors.white70,
                   ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      widget.icon,
-                      size: 16,
-                      color: isFocused || widget.isHighlighted
-                          ? accent
-                          : Colors.white,
+                  if (showLabel) ...[
+                    const SizedBox(width: 6),
+                    Text(
+                      widget.tooltip,
+                      style: TextStyle(
+                        color: isFocused ? Colors.white : Colors.white70,
+                        fontSize: FloxTypography.badge,
+                        fontWeight: FontWeight.w800,
+                      ),
                     ),
-                    if (showLabel) ...[
-                      const SizedBox(width: 6),
-                      Text(
-                        widget.tooltip,
-                        style: TextStyle(
-                          color: isFocused
-                              ? accent
-                              : widget.isHighlighted
-                                  ? Colors.white
-                                  : Colors.white,
-                          fontSize: FloxTypography.subtitleSize,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                    ],
-                    if (widget.trailingIcon != null) ...[
-                      const SizedBox(width: 4),
-                      Icon(
-                        widget.trailingIcon,
-                        size: 16,
-                        color: isFocused || widget.isHighlighted
-                            ? accent
-                            : Colors.white70,
-                      ),
-                    ],
-                    if (widget.showUpdateBadge) ...[
-                      const SizedBox(width: 6),
-                      Container(
-                        width: 8,
-                        height: 8,
-                        decoration: const BoxDecoration(
-                          color: Color(0xFF34D399),
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                    ],
                   ],
-                ),
+                  if (widget.trailingIcon != null) ...[
+                    const SizedBox(width: 3),
+                    Icon(
+                      widget.trailingIcon,
+                      size: 15,
+                      color: isFocused ? kFloxTvAccent : Colors.white54,
+                    ),
+                  ],
+                  if (widget.showUpdateBadge) ...[
+                    const SizedBox(width: 6),
+                    Container(
+                      width: 8,
+                      height: 8,
+                      decoration: const BoxDecoration(
+                        color: Color(0xFF34D399),
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                  ],
+                ],
               ),
             ),
           ),
@@ -5277,39 +5264,18 @@ const List<_HomeGenreCardSpec> _kHomeBrowseGenres = [
     accentColor: Color(0xFFF43F5E),
   ),
   _HomeGenreCardSpec(
-    id: 'scifi',
-    label: 'Sci-Fi',
-    tmdbMovieGenreId: 878,
-    icon: Icons.rocket_launch_rounded,
-    accentColor: Color(0xFF38BDF8),
+    id: 'adventure',
+    label: 'Adventure',
+    tmdbMovieGenreId: 12,
+    icon: Icons.explore_rounded,
+    accentColor: Color(0xFF06B6D4),
   ),
   _HomeGenreCardSpec(
-    id: 'horror',
-    label: 'Horror',
-    tmdbMovieGenreId: 27,
-    icon: Icons.dark_mode_rounded,
-    accentColor: Color(0xFFDC2626),
-  ),
-  _HomeGenreCardSpec(
-    id: 'thriller',
-    label: 'Thriller',
-    tmdbMovieGenreId: 53,
-    icon: Icons.bolt_rounded,
-    accentColor: Color(0xFFEF4444),
-  ),
-  _HomeGenreCardSpec(
-    id: 'drama',
-    label: 'Drama',
-    tmdbMovieGenreId: 18,
-    icon: Icons.theater_comedy_rounded,
-    accentColor: Color(0xFFA855F7),
-  ),
-  _HomeGenreCardSpec(
-    id: 'romance',
-    label: 'Romance',
-    tmdbMovieGenreId: 10749,
-    icon: Icons.favorite_rounded,
-    accentColor: Color(0xFFFB7185),
+    id: 'animation',
+    label: 'Animation',
+    tmdbMovieGenreId: 16,
+    icon: Icons.auto_awesome_rounded,
+    accentColor: Color(0xFF34D399),
   ),
   _HomeGenreCardSpec(
     id: 'comedy',
@@ -5326,11 +5292,18 @@ const List<_HomeGenreCardSpec> _kHomeBrowseGenres = [
     accentColor: Color(0xFFF97316),
   ),
   _HomeGenreCardSpec(
-    id: 'animation',
-    label: 'Animation',
-    tmdbMovieGenreId: 16,
-    icon: Icons.auto_awesome_rounded,
-    accentColor: Color(0xFF34D399),
+    id: 'documentary',
+    label: 'Documentary',
+    tmdbMovieGenreId: 99,
+    icon: Icons.public_rounded,
+    accentColor: Color(0xFF60A5FA),
+  ),
+  _HomeGenreCardSpec(
+    id: 'drama',
+    label: 'Drama',
+    tmdbMovieGenreId: 18,
+    icon: Icons.theater_comedy_rounded,
+    accentColor: Color(0xFFA855F7),
   ),
   _HomeGenreCardSpec(
     id: 'family',
@@ -5340,11 +5313,74 @@ const List<_HomeGenreCardSpec> _kHomeBrowseGenres = [
     accentColor: Color(0xFF22D3EE),
   ),
   _HomeGenreCardSpec(
-    id: 'documentary',
-    label: 'Documentary',
-    tmdbMovieGenreId: 99,
-    icon: Icons.public_rounded,
-    accentColor: Color(0xFF60A5FA),
+    id: 'fantasy',
+    label: 'Fantasy',
+    tmdbMovieGenreId: 14,
+    icon: Icons.auto_fix_high_rounded,
+    accentColor: Color(0xFFC084FC),
+  ),
+  _HomeGenreCardSpec(
+    id: 'history',
+    label: 'History',
+    tmdbMovieGenreId: 36,
+    icon: Icons.history_edu_rounded,
+    accentColor: Color(0xFFD4A373),
+  ),
+  _HomeGenreCardSpec(
+    id: 'horror',
+    label: 'Horror',
+    tmdbMovieGenreId: 27,
+    icon: Icons.dark_mode_rounded,
+    accentColor: Color(0xFFDC2626),
+  ),
+  _HomeGenreCardSpec(
+    id: 'kids',
+    label: 'Kids',
+    tmdbMovieGenreId: 10751,
+    icon: Icons.child_care_rounded,
+    accentColor: Color(0xFF4ADE80),
+  ),
+  _HomeGenreCardSpec(
+    id: 'music',
+    label: 'Music',
+    tmdbMovieGenreId: 10402,
+    icon: Icons.music_note_rounded,
+    accentColor: Color(0xFFEC4899),
+  ),
+  _HomeGenreCardSpec(
+    id: 'mystery',
+    label: 'Mystery',
+    tmdbMovieGenreId: 9648,
+    icon: Icons.search_rounded,
+    accentColor: Color(0xFF818CF8),
+  ),
+  _HomeGenreCardSpec(
+    id: 'reality',
+    label: 'Reality',
+    tmdbMovieGenreId: 10764,
+    icon: Icons.live_tv_rounded,
+    accentColor: Color(0xFFFB923C),
+  ),
+  _HomeGenreCardSpec(
+    id: 'romance',
+    label: 'Romance',
+    tmdbMovieGenreId: 10749,
+    icon: Icons.favorite_rounded,
+    accentColor: Color(0xFFFB7185),
+  ),
+  _HomeGenreCardSpec(
+    id: 'scifi',
+    label: 'Sci-Fi',
+    tmdbMovieGenreId: 878,
+    icon: Icons.rocket_launch_rounded,
+    accentColor: Color(0xFF38BDF8),
+  ),
+  _HomeGenreCardSpec(
+    id: 'thriller',
+    label: 'Thriller',
+    tmdbMovieGenreId: 53,
+    icon: Icons.bolt_rounded,
+    accentColor: Color(0xFFEF4444),
   ),
   _HomeGenreCardSpec(
     id: 'war',

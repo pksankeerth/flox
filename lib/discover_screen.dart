@@ -62,18 +62,6 @@ class _DiscoverYearOption {
   });
 }
 
-class _DiscoverScoreOption {
-  final String id;
-  final String label;
-  final double? minVoteAverage;
-
-  const _DiscoverScoreOption({
-    required this.id,
-    required this.label,
-    this.minVoteAverage,
-  });
-}
-
 enum _MaturityTier {
   kidsAll,
   pgFamily,
@@ -356,89 +344,8 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
     ),
   ];
 
-  static const List<_DiscoverScoreOption> _scoreOptions = [
-    _DiscoverScoreOption(id: 'all', label: 'All'),
-    _DiscoverScoreOption(id: '4+', label: '★ 4+', minVoteAverage: 4.0),
-    _DiscoverScoreOption(id: '5+', label: '★ 5+', minVoteAverage: 5.0),
-    _DiscoverScoreOption(id: '6+', label: '★ 6+', minVoteAverage: 6.0),
-    _DiscoverScoreOption(id: '7+', label: '★ 7+', minVoteAverage: 7.0),
-    _DiscoverScoreOption(id: '7.5+', label: '★ 7.5+', minVoteAverage: 7.5),
-    _DiscoverScoreOption(id: '8+', label: '★ 8+', minVoteAverage: 8.0),
-    _DiscoverScoreOption(id: '8.5+', label: '★ 8.5+', minVoteAverage: 8.5),
-    _DiscoverScoreOption(id: '9+', label: '★ 9+', minVoteAverage: 9.0),
-  ];
-
-  static const List<_DiscoverMaturityOption> _maturityOptions = [
-    // Always Visible
-    _DiscoverMaturityOption(
-      id: 'kids_family',
-      label: 'Kids & Family (G • TV-Y • TV-G • U)',
-      tier: _MaturityTier.kidsAll,
-    ),
-    _DiscoverMaturityOption(id: 'g', label: 'G', tier: _MaturityTier.kidsAll),
-    _DiscoverMaturityOption(id: 'tvy', label: 'TV-Y', tier: _MaturityTier.kidsAll),
-    _DiscoverMaturityOption(id: 'tvy7', label: 'TV-Y7', tier: _MaturityTier.pgFamily),
-    _DiscoverMaturityOption(id: 'tvg', label: 'TV-G', tier: _MaturityTier.kidsAll),
-    _DiscoverMaturityOption(id: 'u', label: 'U', tier: _MaturityTier.kidsAll),
-    _DiscoverMaturityOption(id: 'ua7', label: 'U/A 7+', tier: _MaturityTier.pgFamily),
-    _DiscoverMaturityOption(id: 'pg', label: 'PG', tier: _MaturityTier.pgFamily),
-    _DiscoverMaturityOption(id: 'tvpg', label: 'TV-PG', tier: _MaturityTier.pgFamily),
-    _DiscoverMaturityOption(id: 'pg13', label: 'PG-13', tier: _MaturityTier.teen1316),
-    _DiscoverMaturityOption(id: 'tv14', label: 'TV-14', tier: _MaturityTier.teen1316),
-    _DiscoverMaturityOption(id: 'ua13', label: 'U/A 13+', tier: _MaturityTier.teen1316),
-    _DiscoverMaturityOption(id: '12_12a', label: '12 / 12A', tier: _MaturityTier.teen1316),
-    _DiscoverMaturityOption(id: '14_15', label: '14 / 15', tier: _MaturityTier.teen1316),
-    _DiscoverMaturityOption(id: 'ua16', label: 'U/A 16+', tier: _MaturityTier.teen1316),
-    // PIN-Locked Only (ParentalControlService.instance.isAdultUnlocked == true)
-    _DiscoverMaturityOption(
-      id: 'r',
-      label: 'R',
-      tier: _MaturityTier.mature17Plus,
-      includeAdult: true,
-    ),
-    _DiscoverMaturityOption(
-      id: 'tvma',
-      label: 'TV-MA',
-      tier: _MaturityTier.mature17Plus,
-      includeAdult: true,
-    ),
-    _DiscoverMaturityOption(
-      id: 'nc17',
-      label: 'NC-17',
-      tier: _MaturityTier.mature17Plus,
-      includeAdult: true,
-    ),
-    _DiscoverMaturityOption(
-      id: 'a',
-      label: 'A',
-      tier: _MaturityTier.mature17Plus,
-      includeAdult: true,
-    ),
-    _DiscoverMaturityOption(
-      id: '18_plus',
-      label: '18 / 18+',
-      tier: _MaturityTier.mature17Plus,
-      includeAdult: true,
-    ),
-    _DiscoverMaturityOption(
-      id: '21',
-      label: '21',
-      tier: _MaturityTier.mature17Plus,
-      includeAdult: true,
-    ),
-    _DiscoverMaturityOption(
-      id: 'xxx',
-      label: 'X / XXX',
-      tier: _MaturityTier.mature17Plus,
-      includeAdult: true,
-    ),
-    _DiscoverMaturityOption(
-      id: 'nr',
-      label: 'NR / Unrated',
-      tier: _MaturityTier.unrated,
-      includeAdult: true,
-    ),
-  ];
+  static const List<FloxRatingFilterOption> _scoreOptions =
+      FloxDiscoverFilters.ratings;
 
   static const List<_DiscoverSortOption> _sortOptions = [
     _DiscoverSortOption(
@@ -486,7 +393,6 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
 
   static const String _tmdbDefaultSourceKey = '__tmdb_default__';
   static const String _allProvidersKey = '__all_providers__';
-  static const String _allMaturityKey = '__all_maturity__';
   static bool _useTmdbMirror = false;
 
   // Dynamic Source Selector (null = TMDB, non-null = Installed Stremio Addon)
@@ -506,7 +412,7 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
   FloxCountryOption _selectedCountry = FloxCountryCatalog.allCountries; // Country
   _DiscoverLanguageOption _selectedLanguage = _languageOptions.first; // Language
   _DiscoverYearOption _selectedYear = _yearOptions.first; // Year
-  _DiscoverScoreOption _selectedScore = _scoreOptions.first; // Score
+  FloxRatingFilterOption _selectedScore = _scoreOptions.first; // Score
   _DiscoverMaturityOption? _selectedMaturity; // Maturity
   _DiscoverSortOption _selectedSort = _sortOptions.first; // Sort
 
@@ -532,6 +438,9 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
       FocusNode(debugLabel: 'discover_back_button');
   final FocusNode _firstFilterNode =
       FocusNode(debugLabel: 'discover_first_filter');
+  final FocusNode _firstPosterNode =
+      FocusNode(debugLabel: 'discover_first_poster');
+  bool _claimedInitialPosterFocus = false;
   final FocusNode _allPillFocus = FocusNode(debugLabel: 'discover_all_pill');
   final FocusNode _playablePillFocus =
       FocusNode(debugLabel: 'discover_playable_pill');
@@ -600,6 +509,10 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
       );
     }
     if (mounted &&
+        _firstPosterNode.context != null &&
+        _firstPosterNode.canRequestFocus) {
+      _firstPosterNode.requestFocus();
+    } else if (mounted &&
         _firstFilterNode.context != null &&
         _firstFilterNode.canRequestFocus) {
       _firstFilterNode.requestFocus();
@@ -705,6 +618,7 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
     _probeTick.dispose();
     _backButtonNode.dispose();
     _firstFilterNode.dispose();
+    _firstPosterNode.dispose();
     _allPillFocus.dispose();
     _playablePillFocus.dispose();
     _randomPillFocus.dispose();
@@ -864,11 +778,14 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
         if (!allowAdult && ParentalControlService.instance.isAdultLabel(g)) {
           continue;
         }
-        if (!genres.contains(g)) {
-          genres.add(g);
+        final canonical = FloxGenres.canonicalLabelFor(g) ?? g;
+        if (!ParentalControlService.instance.isGenreBlocked(canonical) &&
+            !genres.contains(canonical)) {
+          genres.add(canonical);
         }
       }
     }
+    genres.sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
     return genres;
   }
 
@@ -1024,7 +941,7 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
     _scheduleQuery();
   }
 
-  void _selectScore(_DiscoverScoreOption score) {
+  void _selectScore(FloxRatingFilterOption score) {
     setState(() {
       if (_selectedScore.id == score.id) {
         _selectedScore = _scoreOptions.first;
@@ -1764,6 +1681,16 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
           _isLoadingMore = false;
           _errorMessage = null;
         });
+        if (!append && !_claimedInitialPosterFocus && deduped.isNotEmpty) {
+          _claimedInitialPosterFocus = true;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted &&
+                _firstPosterNode.context != null &&
+                _firstPosterNode.canRequestFocus) {
+              _firstPosterNode.requestFocus();
+            }
+          });
+        }
         _probeVisibleItems(parsed, forceRefresh: forceRefresh);
       } catch (e) {
         if (!mounted || seq != _activeQueryToken) return;
@@ -1962,6 +1889,16 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
         _isLoadingMore = false;
         _errorMessage = null;
       });
+      if (!append && !_claimedInitialPosterFocus && deduped.isNotEmpty) {
+        _claimedInitialPosterFocus = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted &&
+              _firstPosterNode.context != null &&
+              _firstPosterNode.canRequestFocus) {
+            _firstPosterNode.requestFocus();
+          }
+        });
+      }
 
       // Kick off background stream probing for visible cards.
       _probeVisibleItems(parsed, forceRefresh: forceRefresh);
@@ -2653,7 +2590,7 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
                                               const _DiscoverDropdownOption<
                                                   String>(
                                                 value: 'All',
-                                                label: 'All',
+                                                label: 'All Genres',
                                               ),
                                               for (final g in genreOpts)
                                                 _DiscoverDropdownOption<String>(
@@ -2763,7 +2700,7 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
                                       equals: (a, b) => a.id == b.id,
                                       onSelected: _selectYear,
                                     ),
-                                    _DiscoverDropdownPill<_DiscoverScoreOption>(
+                                    _DiscoverDropdownPill<FloxRatingFilterOption>(
                                       onFocusGained: _scrollToTopIfNeeded,
                                       label: 'Score',
                                       valueLabel: _selectedScore.label,
@@ -2787,44 +2724,26 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
                                         }
                                       },
                                     ),
-                                    _DiscoverDropdownPill<String>(
+                                    _DiscoverFilterPill(
                                       onFocusGained: _scrollToTopIfNeeded,
-                                      label: 'Maturity',
-                                      valueLabel:
-                                          _selectedMaturity?.label ?? 'All',
-                                      active: _selectedMaturity != null,
-                                      options: [
-                                        const _DiscoverDropdownOption<String>(
-                                          value: _allMaturityKey,
-                                          label: 'All',
+                                      icon: FloxRatingsFilterChip.isMatureTierLocked()
+                                          ? Icons.lock_outline_rounded
+                                          : Icons.shield_outlined,
+                                      label: FloxRatingsFilterChip.currentLabel(),
+                                      selected: ParentalControlService
+                                          .instance.effectiveMaxRating.isNotEmpty,
+                                      compact: true,
+                                      onTap: () => unawaited(
+                                        FloxRatingsFilterChip.openPicker(
+                                          context,
+                                          onChanged: () {
+                                            if (mounted) {
+                                              _onParentalChanged();
+                                              _scheduleQuery(immediate: true);
+                                            }
+                                          },
                                         ),
-                                        for (final m in _maturityOptions.where(
-                                            (m) =>
-                                                ParentalControlService.instance
-                                                    .isAdultUnlocked ||
-                                                (!m.includeAdult &&
-                                                    !ParentalControlService
-                                                        .instance
-                                                        .isAdultLabel(
-                                                            m.label))))
-                                          _DiscoverDropdownOption<String>(
-                                            value: m.id,
-                                            label: m.label,
-                                          ),
-                                      ],
-                                      currentValue: _selectedMaturity?.id ??
-                                          _allMaturityKey,
-                                      equals: (a, b) => a == b,
-                                      onSelected: (id) {
-                                        final picked = id == _allMaturityKey
-                                            ? null
-                                            : _maturityOptions
-                                                .where((m) => m.id == id)
-                                                .firstOrNull;
-                                        setState(
-                                            () => _selectedMaturity = picked);
-                                        _scheduleQuery();
-                                      },
+                                      ),
                                     ),
                                     _DiscoverFilterPill(
                                       onFocusGained: _scrollToTopIfNeeded,
@@ -3213,6 +3132,7 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
                           final item = displayed[idx];
                           return _DiscoverPosterCard(
                             item: item,
+                            focusNode: idx == 0 ? _firstPosterNode : null,
                             probeTick: _probeTick,
                             posterCacheWidth: posterCacheWidth,
                             onFocused: () {
@@ -3271,6 +3191,7 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
 
 class _DiscoverPosterCard extends StatefulWidget {
   final _DiscoverTitleItem item;
+  final FocusNode? focusNode;
   final ValueListenable<int> probeTick;
   final int posterCacheWidth;
   final VoidCallback onFocused;
@@ -3278,6 +3199,7 @@ class _DiscoverPosterCard extends StatefulWidget {
 
   const _DiscoverPosterCard({
     required this.item,
+    this.focusNode,
     required this.probeTick,
     required this.posterCacheWidth,
     required this.onFocused,
@@ -3454,6 +3376,7 @@ class _DiscoverPosterCardState extends State<_DiscoverPosterCard> {
         onLongPress: _openPosterActions,
         onSecondaryTapDown: (_) => _openPosterActions(),
         child: FloxTvFocusable(
+          focusNode: widget.focusNode,
           onFocusChange: (f) {
             _focusProbeTimer?.cancel();
             if (f) {

@@ -1473,6 +1473,7 @@ class _FloxWatchlistScreenState extends State<FloxWatchlistScreen> {
             '${_activeSection.name}_${item.uniqueKey}',
           ),
           item: item,
+          autofocus: index == 0,
           progress: continueEntry?.progress,
           statusLabel: continueEntry?.statusLabel ?? '',
           focusNode: _nodeForItem(item),

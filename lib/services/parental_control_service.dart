@@ -202,7 +202,7 @@ class ParentalControlService {
   static bool _computeUnlocked(FloxProfile? profile) {
     if (profile == null) return false;
     if (profile.role == ProfileRole.kid) return false;
-    if (!profile.hasPin) return false;
+    if (!profile.hasPin) return true;
     return profile.isAdultUnlocked;
   }
 
@@ -210,10 +210,9 @@ class ParentalControlService {
 
   void setAdultUnlocked(bool unlocked) {
     final profile = FloxProfileStorage.activeProfileNotifier.value;
-    final effective =
-        (profile != null && profile.role != ProfileRole.kid && profile.hasPin)
-            ? unlocked
-            : false;
+    final effective = profile == null || profile.role == ProfileRole.kid
+        ? false
+        : (!profile.hasPin ? true : unlocked);
     if (isAdultUnlockedNotifier.value != effective) {
       isAdultUnlockedNotifier.value = effective;
     }

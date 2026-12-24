@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'details_screen.dart';
 import 'flox_typography.dart';
 import 'profile_storage.dart';
+import 'services/media_taxonomy.dart';
 import 'services/parental_control_service.dart';
 import 'tv_focus.dart';
 import 'widgets/flox_poster_artwork.dart';
@@ -43,21 +44,13 @@ class FloxMoviesScreen extends StatefulWidget {
 }
 
 class _FloxMoviesScreenState extends State<FloxMoviesScreen> {
-  static const List<String> _baseFilters = [
+  static const List<String> _catalogPresets = [
     'Popular',
     'New Releases',
     'Top Rated',
-    'Action',
-    'Sci-Fi',
-    'Thriller',
-    'Comedy',
-    'Drama',
-    'Animation',
-    'Horror',
   ];
 
   static const List<String> _restrictedFilters = [
-    'Romance',
     'Adult',
     'Erotic',
   ];
@@ -77,13 +70,12 @@ class _FloxMoviesScreenState extends State<FloxMoviesScreen> {
   }
 
   List<String> get visibleFilters {
-    if (!ParentalControlService.instance.isAdultUnlocked) {
-      if (_activeProfile?.role == ProfileRole.kid) {
-        return _baseFilters;
-      }
-      return [..._baseFilters, 'Romance'];
-    }
-    return [..._baseFilters, ..._restrictedFilters];
+    final genres = FloxGenres.allowed(
+      adultUnlocked: ParentalControlService.instance.isAdultUnlocked,
+    )
+        .where((g) => !g.isAll && !ParentalControlService.instance.isGenreBlocked(g.label))
+        .map((g) => g.label);
+    return [..._catalogPresets, ...genres];
   }
 
   bool _containsRestrictedKeyword(String text) {
@@ -248,130 +240,18 @@ class _FloxMoviesScreenState extends State<FloxMoviesScreen> {
   }
 
   Future<bool> _promptUnlockRestrictedWithPin() async {
-    final profile = _activeProfile;
-    if (profile == null || !profile.hasPin) return true;
-
-    final controller = TextEditingController();
-    String? errorText;
-
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => PopScope(
-        canPop: true,
-        child: Focus(
-          canRequestFocus: false,
-          onKeyEvent: (_, event) {
-            if (event is KeyDownEvent && isTvBackKey(event.logicalKey)) {
-              if (FloxTvBackCoordinator.tryDismissActiveTextInput(ctx)) {
-                return KeyEventResult.handled;
-              }
-              Navigator.pop(ctx, false);
-              return KeyEventResult.handled;
-            }
-            return KeyEventResult.ignored;
-          },
-          child: StatefulBuilder(
-            builder: (context, setDialogState) {
-              return AlertDialog(
-                backgroundColor: const Color(0xFF131824),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                  side: const BorderSide(color: Colors.white12),
-                ),
-                title: Text(
-                  'PIN Required — ${profile.name}',
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: FloxTypography.sectionHeaderSize,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                content: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Enter PIN to unlock Romance, Adult & Erotic filters.',
-                      style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.65),
-                        fontSize: FloxTypography.bodyTitleSize,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: controller,
-                      autofocus: true,
-                      obscureText: true,
-                      keyboardType: TextInputType.number,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: FloxTypography.sectionHeaderSize,
-                      ),
-                      decoration: InputDecoration(
-                        hintText: 'Enter profile PIN',
-                        hintStyle: TextStyle(
-                          color: Colors.white.withValues(alpha: 0.35),
-                        ),
-                        errorText: errorText,
-                        filled: true,
-                        fillColor: const Color(0xFF090B10),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
-                          borderSide: const BorderSide(color: Colors.white12),
-                        ),
-                      ),
-                      onSubmitted: (_) {
-                        if (controller.text.trim() == profile.pin!.trim()) {
-                          Navigator.pop(ctx, true);
-                        } else {
-                          setDialogState(() => errorText = 'Incorrect PIN');
-                        }
-                      },
-                    ),
-                  ],
-                ),
-                actions: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(ctx, false),
-                    child: const Text(
-                      'Cancel',
-                      style: TextStyle(color: Colors.white70),
-                    ),
-                  ),
-                  ElevatedButton(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFFF43F5E),
-                      foregroundColor: Colors.white,
-                    ),
-                    onPressed: () {
-                      if (controller.text.trim() == profile.pin!.trim()) {
-                        Navigator.pop(ctx, true);
-                      } else {
-                        setDialogState(() => errorText = 'Incorrect PIN');
-                      }
-                    },
-                    child: const Text(
-                      'Unlock',
-                      style: TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                  ),
-                ],
-              );
-            },
-          ),
-        ),
-      ),
+    final ok = await FloxRatingsFilterChip.promptUnlockWithPin(
+      context,
+      profile: _activeProfile,
+      reason: 'Enter profile PIN to unlock restricted genres & 17+/18+ ratings.',
     );
-
-    if (ok == true) {
-      await FloxProfileStorage.setAdultUnlocked(profile.id, true);
+    if (ok && mounted) {
       final refreshed = await FloxProfileStorage.getActiveProfile();
       if (mounted) {
         setState(() => _activeProfile = refreshed);
       }
-      return true;
     }
-    return false;
+    return ok;
   }
 
   Future<void> _onFilterSelected(String filter) async {
@@ -387,8 +267,13 @@ class _FloxMoviesScreenState extends State<FloxMoviesScreen> {
   }
 
   List<MovieCatalogEntry> _applyProfileFilter(List<MovieCatalogEntry> rawList) {
-    if (_canAccessRestricted) return rawList;
-    return rawList.where((m) => !m.isRestrictedGenre).toList();
+    return rawList
+        .where((m) => !ParentalControlService.instance.shouldHideItem(
+              isAdult: !_canAccessRestricted && m.isRestrictedGenre,
+              title: m.title,
+              rating: m.maturity,
+            ))
+        .toList();
   }
 
   Future<void> _loadMoviesForFilter(String filter) async {
@@ -419,9 +304,14 @@ class _FloxMoviesScreenState extends State<FloxMoviesScreen> {
           '/catalog/movie/imdbRating.json',
         );
       } else {
+        final cinemetaGenre = switch (filter) {
+          'Kids' => 'Family',
+          'Reality' => 'Reality-TV',
+          _ => filter,
+        };
         uri = Uri.https(
           'v3-cinemeta.strem.io',
-          '/catalog/movie/top/genre=$filter.json',
+          '/catalog/movie/top/genre=$cinemetaGenre.json',
         );
       }
 
@@ -630,7 +520,6 @@ class _FloxMoviesScreenState extends State<FloxMoviesScreen> {
                                 _needsPinToUnlockRestricted;
 
                         return FloxTvFocusable(
-                          autofocus: index == 0,
                           borderRadius: BorderRadius.circular(20),
                           onTap: () => _onFilterSelected(label),
                           builder: (context, focused) => AnimatedContainer(
@@ -913,6 +802,7 @@ class _FloxMoviesScreenState extends State<FloxMoviesScreen> {
                     final item = movies[index];
                     return _MovieGridCard(
                       item: item,
+                      autofocus: index == 0,
                       onTap: () => _openMovieDetails(item),
                     );
                   },
@@ -928,10 +818,12 @@ class _FloxMoviesScreenState extends State<FloxMoviesScreen> {
 
 class _MovieGridCard extends StatefulWidget {
   final MovieCatalogEntry item;
+  final bool autofocus;
   final VoidCallback onTap;
 
   const _MovieGridCard({
     required this.item,
+    this.autofocus = false,
     required this.onTap,
   });
 
@@ -943,6 +835,7 @@ class _MovieGridCardState extends State<_MovieGridCard> {
   @override
   Widget build(BuildContext context) {
     return FloxTvFocusable(
+      autofocus: widget.autofocus,
       borderRadius: BorderRadius.circular(14),
       scaleOnFocus: 1.08,
       onTap: widget.onTap,

@@ -13,6 +13,16 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.7.13',
+      title: 'Wave 6D: Unified Genres & Ratings (PIN/Non-PIN), Audio Track Labels, Stream Sorting & SportsHub',
+      changes: [
+        'Standardized the canonical alphabetical Genre list (All Genres plus 20 unified genres), minimum rating options (All Ratings, ★ 9+ down to ★ 4+), and shared PIN / Non-PIN Ratings & Maturity enforcement across Home, Discover, OTT Hub, Provider Catalogs, IPTV Movies, IPTV Series, Watchlist, and Search',
+        'Upgraded Audio Track picker labels to parse ISO language tags (tel, tam, hin, eng, mal, kan, and more) and channel layouts (Atmos, 7.1, 5.1, Stereo, Mono) while stripping release domains and filename noise',
+        'Improved EasyNews++ and FlixStreams handling, tightened stream aggregation timeouts (8s per provider / 10s ceiling), sorted the Sources sidebar by stream count descending, and added helpful zero-stream guidance when Streams (0) occurs',
+        'Aligned SportsHub Region and Sport/League filter modals with all configured regions and sports, unified Home top-bar pill idle/focus styling, and defaulted initial focus to the first poster across catalog grids',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.7.12',
       title: 'Wave 6C Essentials: Continue Watching Posters/Focus, Cloud Vault D-Pad, Player Focus & Container Fallback',
       changes: [

@@ -82,10 +82,10 @@ class FloxProfile {
 
   bool get hasPin => pin != null && pin!.trim().isNotEmpty;
 
-  /// Only non-Kid profiles with a configured PIN and an unlocked PIN session
-  /// can access adult / 18+ / unrestricted content.
+  /// Non-Kid adult profiles without a PIN have all tiers unlocked; PIN-protected
+  /// profiles require PIN unlock before accessing 17+/18+ or unrestricted content.
   bool get canAccessAdultGenres =>
-      role != ProfileRole.kid && hasPin && isAdultUnlocked;
+      role != ProfileRole.kid && (!hasPin || isAdultUnlocked);
 
   FloxProfile copyWith({
     String? id,

@@ -3797,16 +3797,20 @@ class FloxPlaybackProviderService {
     if (user.isEmpty || pass.isEmpty) return const [];
 
     final authHeader = 'Basic ${base64Encode(utf8.encode('$user:$pass'))}';
+    final cleanedQuery = query
+        .replaceAll(RegExp(r"['’`:,;/\\]"), ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
     final uri = Uri.https(
       'members.easynews.com',
       '/2.0/search/solr-search/',
       {
         'fly': '2',
-        'gps': query,
-        'fex': 'mkv,mp4,avi',
+        'gps': cleanedQuery.isNotEmpty ? cleanedQuery : query,
+        'fex': 'mkv,mp4,avi,m4v,ts',
         's1': 'dsize',
         's1d': '-',
-        'pby': '15',
+        'pby': '25',
         'pno': '1',
       },
     );
@@ -3817,7 +3821,7 @@ class FloxPlaybackProviderService {
         'Accept': 'application/json',
       },
       retryOnAuthFailure: false,
-      timeout: const Duration(seconds: 8),
+      timeout: const Duration(seconds: 6),
     );
     if (res.statusCode != 200) throw Exception('HTTP ${res.statusCode}');
     final dec = jsonDecode(utf8.decode(res.bodyBytes, allowMalformed: true));
@@ -3827,7 +3831,7 @@ class FloxPlaybackProviderService {
     final dlPort = (dec['dlPort'] ?? '').toString();
     final dataList = (dec['data'] as List?) ?? const [];
     final out = <FloxUnifiedStreamCandidate>[];
-    for (final raw in dataList.take(12)) {
+    for (final raw in dataList.take(20)) {
       if (raw is! Map) continue;
       final hash = (raw['0'] ?? '').toString().trim();
       final fn = (raw['10'] ?? raw['filename'] ?? '').toString().trim();
@@ -3967,6 +3971,11 @@ class FloxPlaybackProviderService {
       }
     }
 
+    final enConnEarly = FloxSettingsStore.connectionById('easynews');
+    final hasEasyNewsEarly = (enConnEarly.username.trim().isNotEmpty &&
+            enConnEarly.password.trim().isNotEmpty) ||
+        enConnEarly.apiKey.contains(':');
+
     // 2 & 5. Enabled Stremio Addons & External Addons (Umax, FlixStreams, EasyNews, AIOStreams, etc.)
     final seenAddonIds = <String>{};
     final skippedAddons = <({String name, String reason})>[];
@@ -4004,6 +4013,19 @@ class FloxPlaybackProviderService {
         debugPrint(
           '[StreamAggregator] ${addon.name}: $reason (prefixes=${addon.idPrefixes})',
         );
+        skippedAddons.add((name: addon.name, reason: reason));
+        continue;
+      }
+
+      final lowerRaw = normalizedRaw.toLowerCase();
+      final isUnconfiguredEasynewsManifest =
+          lowerRaw.contains('easynews') &&
+              (lowerRaw.contains('baby-beamup.club/manifest.json') ||
+                  lowerRaw.endsWith('pantelx.com/manifest.json'));
+      if (isUnconfiguredEasynewsManifest) {
+        final reason = hasEasyNewsEarly
+            ? 'Using direct EasyNews credentials'
+            : 'Configure EasyNews credentials in Settings > Connections';
         skippedAddons.add((name: addon.name, reason: reason));
         continue;
       }
@@ -4261,8 +4283,8 @@ class FloxPlaybackProviderService {
           final res = await FloxIptvIngestionService.resilientGet(
             ep.url,
             retryOnAuthFailure: false,
-            timeout: const Duration(seconds: 15),
-          ).timeout(const Duration(seconds: 15));
+            timeout: const Duration(seconds: 8),
+          ).timeout(const Duration(seconds: 8));
           if (res.statusCode == 404) {
             reportProvider(ep.name, 0, 'Not found (404)');
             return;
@@ -4275,15 +4297,23 @@ class FloxPlaybackProviderService {
             utf8.decode(res.bodyBytes, allowMalformed: true),
           );
           final List rawStreams = decoded is Map
-              ? ((decoded['streams'] as List?) ?? const [])
+              ? ((decoded['streams'] as List?) ??
+                  (decoded['data'] is Map
+                      ? ((decoded['data']['streams'] as List?) ?? const [])
+                      : const []))
               : (decoded is List ? decoded : const []);
           final batch = <FloxUnifiedStreamCandidate>[];
           for (final s in rawStreams) {
             if (s is! Map) continue;
-            var directUrl =
-                (s['url'] ?? s['externalUrl'] ?? s['streamUrl'] ?? '')
-                    .toString()
-                    .trim();
+            var directUrl = (s['url'] ??
+                    s['externalUrl'] ??
+                    s['streamUrl'] ??
+                    s['link'] ??
+                    s['file'] ??
+                    s['src'] ??
+                    '')
+                .toString()
+                .trim();
             final infoHash = (s['infoHash'] ?? '').toString().trim();
             final fileIdx = s['fileIdx'] is int
                 ? s['fileIdx'] as int
@@ -4377,7 +4407,7 @@ class FloxPlaybackProviderService {
           addAllAndNotify(batch);
           reportProvider(ep.name, batch.length, null);
         } on TimeoutException {
-          reportProvider(ep.name, 0, 'Timeout (15s)');
+          reportProvider(ep.name, 0, 'Timeout (8s)');
         } catch (e) {
           reportProvider(ep.name, 0, '$e');
         }
@@ -4558,7 +4588,7 @@ class FloxPlaybackProviderService {
     }
 
     try {
-      await Future.wait(tasks).timeout(const Duration(seconds: 17));
+      await Future.wait(tasks).timeout(const Duration(seconds: 10));
     } catch (e) {
       debugPrint('[StreamAggregator] Global ceiling reached: $e');
     }
@@ -4744,6 +4774,31 @@ class FloxPlaybackProviderService {
                                                     FloxTypography.bodyTitleSize,
                                               ),
                                             ),
+                                            const SizedBox(height: 8),
+                                            Container(
+                                              constraints: const BoxConstraints(maxWidth: 440),
+                                              padding: const EdgeInsets.symmetric(
+                                                horizontal: 14,
+                                                vertical: 10,
+                                              ),
+                                              decoration: BoxDecoration(
+                                                color: const Color(0xFF0E1420),
+                                                borderRadius: BorderRadius.circular(10),
+                                                border: Border.all(
+                                                  color: const Color(0xFF38BDF8)
+                                                      .withValues(alpha: 0.35),
+                                                ),
+                                              ),
+                                              child: const Text(
+                                                'Tip: Install a Stremio addon that carries Indian streams in Settings → Addons & Extensions. Connecting Real-Debrid or TorBox can also make uncached titles playable.',
+                                                textAlign: TextAlign.center,
+                                                style: TextStyle(
+                                                  color: Color(0xFFCBD5E1),
+                                                  fontSize: 12.5,
+                                                  height: 1.4,
+                                                ),
+                                              ),
+                                            ),
                                             const SizedBox(height: 12),
                                             ElevatedButton.icon(
                                               style: ElevatedButton.styleFrom(
@@ -4888,13 +4943,13 @@ class FloxPlaybackProviderService {
         ),
         FloxExtensionItem(
           id: 'ext-easynews-plus',
-          name: 'EasyNews+ | External Usenet',
-          version: 'v1.5.0',
+          name: 'EasyNews++ | External Usenet',
+          version: 'v2.0.0',
           categoryLabel: 'External EasyNews Usenet Direct Streams',
           badges: ['STREAMS', 'USENET', 'EXTERNAL'],
           description:
-              'Direct Usenet HTTP streaming via EasyNews (also supports EasyNews credentials in Settings > Connections).',
-          url: 'https://b89262c192b0-stremio-easynews-addon.baby-beamup.club/manifest.json',
+              'Direct Usenet HTTP streaming via EasyNews++. Generate a configured manifest URL with your EasyNews login or save EasyNews credentials in Settings > Connections.',
+          url: 'https://en.pantelx.com/manifest.json',
           sourceType: AddonSourceFilter.external,
           needsDebrid: false,
           isInstalled: false,
