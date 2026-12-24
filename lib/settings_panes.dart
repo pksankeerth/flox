@@ -4990,7 +4990,7 @@ class _FloxAboutPaneState extends State<FloxAboutPane> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'What\'s New in ${FloxChangelogData.releases.first.version} — ${FloxChangelogData.releases.first.title}',
+                            'What\'s New in ${FloxChangelogData.releases.first.version.replaceFirst('v', '') == _currentVersion ? 'v$_displayVersion' : FloxChangelogData.releases.first.version} — ${FloxChangelogData.releases.first.title}',
                             style: const TextStyle(
                               color: FloxBrandColors.mint,
                               fontSize: FloxTypography.bodyTitleSize,

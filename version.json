@@ -1,11 +1,11 @@
 {
   "app_name": "OmiaTV",
-  "version": "1.7.16",
-  "build_number": "149",
-  "buildNumber": 149,
+  "version": "1.7.17",
+  "build_number": "150",
+  "buildNumber": 150,
   "package_name": "flox",
   "apkUrl": "https://github.com/pksankeerth/flox/releases/latest/download/app-release.apk",
   "apk_url": "https://github.com/pksankeerth/flox/releases/latest/download/app-release.apk",
   "downloadUrl": "https://github.com/pksankeerth/flox/releases/latest/download/app-release.apk",
-  "notes": "v1.7.16+149: Wave 6E polish — instant in-app trailer pre-warm/autoplay/clean Back exit, Discover Checking... timeout watchdog, and consistent first-row poster rating badges."
+  "notes": "v1.7.17+150: OmiaTV About & Release Notes sync summarizing Wave 6C + 6D + 6E."
 }

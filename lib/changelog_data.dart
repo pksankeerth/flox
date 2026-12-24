@@ -13,6 +13,16 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.7.17',
+      title: 'OmiaTV About & Release Notes Sync (Wave 6C + 6D + 6E)',
+      changes: [
+        'Wave 6C — Hardened Continue Watching and Watchlist poster guards/backfill and FocusNode safety; added 4-way Fire TV D-pad traversal inside the Cloud Vault dialog; upgraded Skip Intro/Recap/Next Episode and Subtitles modal focus handling; added single compatible container retry and Open in External Player fallback on unsupported streams',
+        'Wave 6D — Unified alphabetical genres, minimum ratings, and shared PIN / Non-PIN maturity enforcement across screens; upgraded Audio Track ISO language and channel layout labels; tightened stream aggregation timeouts, sorted Sources by stream count, added zero-stream guidance, aligned SportsHub filters, and defaulted initial focus to the first poster',
+        'Wave 6E — Added trailer key and stream pre-warming with instant in-app autoplay (sound on explicit Trailer click), separated the Close Trailer header bar above embedded playback to avoid title overlap, ensured clean Back exit with focus restoration, added Discover Checking... timeout watchdog and queue cleanup, and enriched missing poster ratings across the first row and loaded catalogs',
+        'About & OTA Updater — Synchronized About release notes header to display full OmiaTV v1.7.17+150 versioning and latest release package URL',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.7.16',
       title: 'Wave 6E Polish: Instant In-App Trailers & Discover Timeout/Ratings',
       changes: [
