@@ -1,11 +1,11 @@
 {
   "app_name": "OmiaTV",
-  "version": "1.7.39",
-  "build_number": "172",
-  "buildNumber": 172,
+  "version": "1.7.40",
+  "build_number": "173",
+  "buildNumber": 173,
   "package_name": "flox",
   "apkUrl": "https://github.com/pksankeerth/flox/releases/latest/download/app-release.apk",
   "apk_url": "https://github.com/pksankeerth/flox/releases/latest/download/app-release.apk",
   "downloadUrl": "https://github.com/pksankeerth/flox/releases/latest/download/app-release.apk",
-  "notes": "v1.7.39+172: Fix solid green right/bottom border on Fire TV Stick 4K Plus by using SurfaceTexture + explicit buffer sizing + VIDEO_SCALING_MODE_SCALE_TO_FIT, forwarding pixelWidthHeightRatio, backing video surfaces with solid black, and adding Video Output fallback setting (Auto / Texture / Software Fallback)."
+  "notes": "v1.7.40+173: Always show explicit Resolution, Audio, and Subtitles status pills on Best Stream Available • Verified cards and stream rows, inspect behaviorHints.filename and inline subtitles arrays, and rank 4K + EN Audio + EN Sub candidates first."
 }

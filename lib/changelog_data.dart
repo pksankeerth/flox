@@ -13,6 +13,16 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.7.40',
+      title: 'Explicit 4K, EN Audio & EN Subtitles Badges on Best Stream Cards',
+      changes: [
+        'Expanded stream metadata detection across name, title, description, behaviorHints.filename, and inline stream subtitles arrays (checking lang for en/eng) without letting external subtitle lookups falsely mark a stream as having English subtitles',
+        'Updated Best Stream Available • Verified cards and stream rows to always display explicit pills for Resolution (4K / 1080p / 720p / SD / Res: Unknown), Audio (EN Audio / <LANG> Audio / Audio: Unknown), and Subtitles (EN Sub / ESub / CC / No EN Sub / Sub: Unknown) with Aurora Split #00D4FF D-pad focus',
+        'Refined Best Stream Available verification and ranking priority to strongly prefer candidates matching all three (4K + EN Audio + EN Sub) before falling back gracefully to 4K + EN Audio and then 1080p + EN Audio + EN Sub',
+        'Fixed SDH subtitle tags being misclassified as SD resolution and prevented EN.SUB / MultiSub tokens from falsely triggering EN Audio badges',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.7.39',
       title: 'Fix Green Right/Bottom Video Border on Fire TV Stick 4K Plus',
       changes: [

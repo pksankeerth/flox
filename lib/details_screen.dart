@@ -76,6 +76,8 @@ class ResolvedStreamOption {
   final List<String> sources;
   final List<String> qualityBadges;
   final List<String> detectedLanguages;
+  final List<String> inlineSubtitles;
+  final String filename;
   final Map<String, String> httpHeaders;
   final bool notWebReady;
   final String sourceCategory;
@@ -99,6 +101,8 @@ class ResolvedStreamOption {
     this.sources = const [],
     this.qualityBadges = const [],
     this.detectedLanguages = const ['English'],
+    this.inlineSubtitles = const [],
+    this.filename = '',
     this.httpHeaders = const {},
     this.notWebReady = false,
     this.sourceCategory = '',
@@ -174,17 +178,8 @@ class ResolvedStreamOption {
     return cleanTitle.isNotEmpty ? cleanTitle : providerName;
   }
 
-  int get resolutionRank {
-    final upper =
-        '$title $description ${qualityBadges.join(' ')}'.toUpperCase();
-    if (upper.contains('2160P') || upper.contains('4K') || upper.contains('UHD')) {
-      return 4;
-    }
-    if (upper.contains('1080P') || upper.contains('FHD')) return 3;
-    if (upper.contains('720P')) return 2;
-    if (upper.contains('480P')) return 1;
-    return 0;
-  }
+  int get resolutionRank =>
+      FloxPlaybackProviderService.resolutionRankOf(_combinedMetaText);
 
   static final RegExp _kSubtitleMarkerRegex = RegExp(
     r'\b(SUB|SUBS|SUBBED|ESUB|ESUBS|MSUB|MSUBS|MULTISUB|MULTI[- ]?SUB|CC|SDH|CAPTIONS?|SOFTSUB|SOFT[- ]?SUB|HARDSUB|HC|SRT|VTT)\b',
@@ -192,19 +187,33 @@ class ResolvedStreamOption {
   );
 
   String get _combinedMetaText =>
-      '$providerName $addonName $title $description ${qualityBadges.join(' ')}';
+      '$providerName $addonName $title $description $filename ${qualityBadges.join(' ')}';
 
   bool get hasSubtitlesOrCc =>
+      inlineSubtitles.isNotEmpty ||
       _kSubtitleMarkerRegex.hasMatch(_combinedMetaText);
 
-  bool get hasEnglishAudio =>
-      FloxPlaybackProviderService.hasEnglishAudioMatch(_combinedMetaText);
+  ({String label, bool confirmed, int rank}) get resolutionBadge =>
+      FloxPlaybackProviderService.detectResolutionBadge(_combinedMetaText);
 
-  bool get hasEnglishSubtitlesOrCc =>
-      FloxPlaybackProviderService.hasEnglishSubtitlesMatch(_combinedMetaText);
+  ({String label, bool confirmed, bool isUnknown}) get audioBadge =>
+      FloxPlaybackProviderService.detectAudioBadge(_combinedMetaText);
+
+  ({String label, bool confirmed, bool isUnknown}) get subtitleBadge =>
+      FloxPlaybackProviderService.detectSubtitleBadge(
+        _combinedMetaText,
+        subtitles: inlineSubtitles,
+      );
+
+  bool get hasEnglishAudio => audioBadge.confirmed;
+
+  bool get hasEnglishSubtitlesOrCc => subtitleBadge.confirmed;
 
   int get defaultPreferenceRank =>
-      FloxPlaybackProviderService.defaultPreferenceRank(_combinedMetaText);
+      FloxPlaybackProviderService.defaultPreferenceRank(
+        _combinedMetaText,
+        subtitles: inlineSubtitles,
+      );
 
   int get sourcePriorityTier =>
       FloxPlaybackProviderService.sourcePriorityTierForMetadata(
@@ -216,49 +225,35 @@ class ResolvedStreamOption {
         isCachedDebrid: isCachedDebrid,
       );
 
-  List<String> get conciseMatchBadges {
-    final badges = <String>[];
-    final res = resolutionRank;
-    if (res >= 4) {
-      badges.add('4K');
-    } else if (res == 3) {
-      badges.add('1080p');
-    } else if (res == 2) {
-      badges.add('720p');
-    } else if (res == 1) {
-      badges.add('SD');
-    }
-    if (hasEnglishAudio) {
-      badges.add('EN Audio');
-    }
-    if (hasEnglishSubtitlesOrCc) {
-      badges.add('EN Sub');
-    }
+  String? get providerBadgeLabel {
     final cat = effectiveSourceCategory;
-    if (cat == 'RD') {
-      badges.add(isCachedDebrid ? 'RD+' : 'RD');
-    } else if (cat == 'TB') {
-      badges.add(isCachedDebrid ? 'TB+' : 'TB');
-    } else if (cat == 'AD') {
-      badges.add(isCachedDebrid ? 'AD+' : 'AD');
-    } else if (cat == 'PM') {
-      badges.add(isCachedDebrid ? 'PM+' : 'PM');
-    } else if (sourcePriorityTier == 1) {
-      badges.add('FlixStreams');
-    } else if (sourcePriorityTier == 2) {
-      badges.add('Easynews');
-    } else if (sourcePriorityTier == 3) {
-      badges.add('HDHub');
-    } else if (providerName.trim().isNotEmpty) {
-      badges.add(providerName.trim());
-    }
-    return badges;
+    if (cat == 'RD') return isCachedDebrid ? 'RD+' : 'RD';
+    if (cat == 'TB') return isCachedDebrid ? 'TB+' : 'TB';
+    if (cat == 'AD') return isCachedDebrid ? 'AD+' : 'AD';
+    if (cat == 'PM') return isCachedDebrid ? 'PM+' : 'PM';
+    if (sourcePriorityTier == 1) return 'FlixStreams';
+    if (sourcePriorityTier == 2) return 'Easynews';
+    if (sourcePriorityTier == 3) return 'HDHub';
+    final trimmed = providerName.trim();
+    return trimmed.isNotEmpty ? trimmed : null;
+  }
+
+  List<String> get conciseMatchBadges {
+    final pLabel = providerBadgeLabel;
+    return [
+      resolutionBadge.label,
+      audioBadge.label,
+      subtitleBadge.label,
+      if (pLabel != null) pLabel,
+    ];
   }
 
   ResolvedStreamOption copyWith({
     String? url,
     String? fallbackUrl,
     List<String>? qualityBadges,
+    List<String>? inlineSubtitles,
+    String? filename,
     Map<String, String>? httpHeaders,
     String? sourceCategory,
     String? fileSizeLabel,
@@ -281,6 +276,8 @@ class ResolvedStreamOption {
       sources: sources,
       qualityBadges: qualityBadges ?? this.qualityBadges,
       detectedLanguages: detectedLanguages,
+      inlineSubtitles: inlineSubtitles ?? this.inlineSubtitles,
+      filename: filename ?? this.filename,
       httpHeaders: httpHeaders ?? this.httpHeaders,
       notWebReady: notWebReady,
       sourceCategory: sourceCategory ?? this.sourceCategory,
@@ -347,8 +344,10 @@ class ResolvedStreamOption {
       sources: c.sources,
       qualityBadges: c.qualityBadges,
       detectedLanguages: detectLanguagesFromText(
-        '${c.addonName} ${c.title} ${c.description}',
+        '${c.addonName} ${c.title} ${c.description} ${c.filename}',
       ),
+      inlineSubtitles: c.inlineSubtitles,
+      filename: c.filename,
       httpHeaders: c.httpHeaders,
       notWebReady: c.notWebReady,
       sourceCategory: c.sourceCategory,
@@ -3292,6 +3291,8 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
         sources: stream.sources,
         qualityBadges: [...stream.qualityBadges, resolved.providerLabel.toUpperCase()],
         detectedLanguages: stream.detectedLanguages,
+        inlineSubtitles: stream.inlineSubtitles,
+        filename: stream.filename,
         httpHeaders: resolved.headers,
       );
     }
@@ -7093,9 +7094,27 @@ class _FloxChooseSourceScreenState extends State<FloxChooseSourceScreen> {
       return;
     }
 
-    final topCandidates = candidates.take(3).toList();
+    final ranked = List<ResolvedStreamOption>.from(candidates)
+      ..sort((a, b) {
+        final tierCmp = a.sourcePriorityTier.compareTo(b.sourcePriorityTier);
+        if (tierCmp != 0) return tierCmp;
+        final prefCmp = b.defaultPreferenceRank.compareTo(a.defaultPreferenceRank);
+        if (prefCmp != 0) return prefCmp;
+        final aCached = a.isCachedDebrid ? 1 : 0;
+        final bCached = b.isCachedDebrid ? 1 : 0;
+        if (aCached != bCached) return bCached.compareTo(aCached);
+        final aDirect = a.url.startsWith('http') && !a.needsDebridResolution ? 1 : 0;
+        final bDirect = b.url.startsWith('http') && !b.needsDebridResolution ? 1 : 0;
+        if (aDirect != bDirect) return bDirect.compareTo(aDirect);
+        final resCmp = b.resolutionRank.compareTo(a.resolutionRank);
+        if (resCmp != 0) return resCmp;
+        final sizeCmp = b.effectiveSizeBytes.compareTo(a.effectiveSizeBytes);
+        if (sizeCmp != 0) return sizeCmp;
+        return (b.seeders ?? -1).compareTo(a.seeders ?? -1);
+      });
+    final topCandidates = ranked.take(3).toList();
     final sig = topCandidates
-        .map((c) => '${c.providerName}|${c.url}|${c.title}')
+        .map((c) => '${c.providerName}|${c.url}|${c.title}|${c.filename}|${c.inlineSubtitles.join(',')}')
         .join('||');
     if (sig == _lastProbedSignature) return;
 
@@ -9054,10 +9073,65 @@ class _PinnedBestStreamCardState extends State<_PinnedBestStreamCard> {
     final isVerified = widget.probeState == _BestStreamProbeState.verified;
     final statusColor = isVerified
         ? const Color(0xFF34D399)
-        : (isChecking ? const Color(0xFF38BDF8) : const Color(0xFF7DD3FC));
+        : (isChecking ? const Color(0xFF00D4FF) : const Color(0xFF7DD3FC));
 
-    final badges = widget.stream.conciseMatchBadges;
+    final resBadge = widget.stream.resolutionBadge;
+    final audioBadge = widget.stream.audioBadge;
+    final subBadge = widget.stream.subtitleBadge;
+    final providerLabel = widget.stream.providerBadgeLabel;
     final sizeLabel = widget.stream.effectiveFileSizeLabel;
+
+    final Color resBg = resBadge.rank >= 4
+        ? const Color(0xFFA855F7).withValues(alpha: 0.22)
+        : resBadge.rank == 3
+            ? const Color(0xFF06B6D4).withValues(alpha: 0.20)
+            : resBadge.rank == 2
+                ? const Color(0xFF3B82F6).withValues(alpha: 0.20)
+                : Colors.white.withValues(alpha: 0.08);
+    final Color resFg = resBadge.rank >= 4
+        ? const Color(0xFFD8B4FE)
+        : resBadge.rank == 3
+            ? const Color(0xFF67E8F9)
+            : resBadge.rank == 2
+                ? const Color(0xFF93C5FD)
+                : resBadge.confirmed
+                    ? Colors.white
+                    : Colors.white60;
+    final Color resBorder = resBadge.confirmed
+        ? resFg.withValues(alpha: 0.45)
+        : Colors.white.withValues(alpha: 0.14);
+
+    final Color audioBg = audioBadge.confirmed
+        ? const Color(0xFF34D399).withValues(alpha: 0.20)
+        : audioBadge.isUnknown
+            ? Colors.white.withValues(alpha: 0.07)
+            : const Color(0xFFF59E0B).withValues(alpha: 0.20);
+    final Color audioFg = audioBadge.confirmed
+        ? const Color(0xFF34D399)
+        : audioBadge.isUnknown
+            ? Colors.white60
+            : const Color(0xFFFBBF24);
+    final Color audioBorder = audioBadge.confirmed
+        ? const Color(0xFF34D399).withValues(alpha: 0.55)
+        : audioBadge.isUnknown
+            ? Colors.white.withValues(alpha: 0.14)
+            : const Color(0xFFF59E0B).withValues(alpha: 0.45);
+
+    final Color subBg = subBadge.confirmed
+        ? const Color(0xFF00D4FF).withValues(alpha: 0.18)
+        : subBadge.isUnknown
+            ? Colors.white.withValues(alpha: 0.07)
+            : const Color(0xFFFB7185).withValues(alpha: 0.18);
+    final Color subFg = subBadge.confirmed
+        ? const Color(0xFF00D4FF)
+        : subBadge.isUnknown
+            ? Colors.white60
+            : const Color(0xFFFDA4AF);
+    final Color subBorder = subBadge.confirmed
+        ? const Color(0xFF00D4FF).withValues(alpha: 0.55)
+        : subBadge.isUnknown
+            ? Colors.white.withValues(alpha: 0.14)
+            : const Color(0xFFFB7185).withValues(alpha: 0.45);
 
     return Focus(
       autofocus: widget.autofocus,
@@ -9113,13 +9187,14 @@ class _PinnedBestStreamCardState extends State<_PinnedBestStreamCard> {
             borderRadius: BorderRadius.circular(14),
             border: Border.all(
               color: isFocused
-                  ? Colors.white
+                  ? const Color(0xFF00D4FF)
                   : statusColor.withValues(alpha: isVerified ? 0.72 : 0.45),
               width: isFocused ? 2.2 : 1.5,
             ),
             boxShadow: [
               BoxShadow(
-                color: statusColor.withValues(alpha: isFocused ? 0.22 : 0.10),
+                color: (isFocused ? const Color(0xFF00D4FF) : statusColor)
+                    .withValues(alpha: isFocused ? 0.28 : 0.10),
                 blurRadius: isFocused ? 18 : 10,
                 offset: const Offset(0, 4),
               ),
@@ -9230,7 +9305,35 @@ class _PinnedBestStreamCardState extends State<_PinnedBestStreamCard> {
                       runSpacing: 4,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        for (final badge in badges)
+                        _buildCriteriaPill(
+                          label: resBadge.label,
+                          bg: resBg,
+                          fg: resFg,
+                          border: resBorder,
+                        ),
+                        _buildCriteriaPill(
+                          label: audioBadge.label,
+                          bg: audioBg,
+                          fg: audioFg,
+                          border: audioBorder,
+                          icon: audioBadge.confirmed
+                              ? Icons.volume_up_rounded
+                              : (audioBadge.isUnknown
+                                  ? Icons.help_outline_rounded
+                                  : Icons.translate_rounded),
+                        ),
+                        _buildCriteriaPill(
+                          label: subBadge.label,
+                          bg: subBg,
+                          fg: subFg,
+                          border: subBorder,
+                          icon: subBadge.confirmed
+                              ? Icons.subtitles_rounded
+                              : (subBadge.isUnknown
+                                  ? Icons.help_outline_rounded
+                                  : Icons.subtitles_off_outlined),
+                        ),
+                        if (providerLabel != null)
                           Container(
                             padding: const EdgeInsets.symmetric(
                               horizontal: 7,
@@ -9241,7 +9344,7 @@ class _PinnedBestStreamCardState extends State<_PinnedBestStreamCard> {
                               borderRadius: BorderRadius.circular(6),
                             ),
                             child: Text(
-                              badge,
+                              providerLabel,
                               style: const TextStyle(
                                 color: Colors.white,
                                 fontSize: 11,
@@ -9267,11 +9370,45 @@ class _PinnedBestStreamCardState extends State<_PinnedBestStreamCard> {
               Icon(
                 Icons.play_circle_filled_rounded,
                 size: 28,
-                color: isFocused ? Colors.white : statusColor,
+                color: isFocused ? const Color(0xFF00D4FF) : statusColor,
               ),
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildCriteriaPill({
+    required String label,
+    required Color bg,
+    required Color fg,
+    required Color border,
+    IconData? icon,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: border, width: 1.0),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon != null) ...[
+            Icon(icon, size: 11.5, color: fg),
+            const SizedBox(width: 3.5),
+          ],
+          Text(
+            label,
+            style: TextStyle(
+              color: fg,
+              fontSize: 11,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -9410,6 +9547,18 @@ class _TvStreamSourceCardState extends State<_TvStreamSourceCard> {
               b != '[CLOUDSTREAM]',
         )
         .toList();
+    final resBadge = widget.stream.resolutionBadge;
+    final audioBadge = widget.stream.audioBadge;
+    final subBadge = widget.stream.subtitleBadge;
+    final hasResTagInVisible = visibleTags.any((t) {
+      final u = t.toUpperCase();
+      return u == '4K' ||
+          u.contains('2160') ||
+          u.contains('1080') ||
+          u.contains('720') ||
+          u == '480P' ||
+          u == 'SD';
+    });
 
     return Focus(
       autofocus: widget.autofocus,
@@ -9461,7 +9610,7 @@ class _TvStreamSourceCardState extends State<_TvStreamSourceCard> {
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
               color: isFocused
-                  ? Colors.white
+                  ? const Color(0xFF00D4FF)
                   : widget.isPinned
                       ? const Color(0xFF34D399)
                       : Colors.white12,
@@ -9547,6 +9696,83 @@ class _TvStreamSourceCardState extends State<_TvStreamSourceCard> {
                               ),
                             ),
                           ),
+                        if (!hasResTagInVisible)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.08),
+                              borderRadius: BorderRadius.circular(5),
+                            ),
+                            child: Text(
+                              resBadge.label,
+                              style: TextStyle(
+                                color: resBadge.confirmed
+                                    ? Colors.white
+                                    : Colors.white54,
+                                fontSize: FloxTypography.badgeSize,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: audioBadge.confirmed
+                                ? const Color(0xFF34D399)
+                                    .withValues(alpha: 0.18)
+                                : audioBadge.isUnknown
+                                    ? Colors.white.withValues(alpha: 0.07)
+                                    : const Color(0xFFF59E0B)
+                                        .withValues(alpha: 0.18),
+                            borderRadius: BorderRadius.circular(5),
+                          ),
+                          child: Text(
+                            audioBadge.label,
+                            style: TextStyle(
+                              color: audioBadge.confirmed
+                                  ? const Color(0xFF34D399)
+                                  : audioBadge.isUnknown
+                                      ? Colors.white54
+                                      : const Color(0xFFFBBF24),
+                              fontSize: FloxTypography.badgeSize,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: subBadge.confirmed
+                                ? const Color(0xFF00D4FF)
+                                    .withValues(alpha: 0.16)
+                                : subBadge.isUnknown
+                                    ? Colors.white.withValues(alpha: 0.07)
+                                    : const Color(0xFFFB7185)
+                                        .withValues(alpha: 0.16),
+                            borderRadius: BorderRadius.circular(5),
+                          ),
+                          child: Text(
+                            subBadge.label,
+                            style: TextStyle(
+                              color: subBadge.confirmed
+                                  ? const Color(0xFF00D4FF)
+                                  : subBadge.isUnknown
+                                      ? Colors.white54
+                                      : const Color(0xFFFDA4AF),
+                              fontSize: FloxTypography.badgeSize,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
                         for (final b in visibleTags)
                           Builder(
                             builder: (_) {

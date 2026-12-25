@@ -62,6 +62,8 @@ class FloxUnifiedStreamCandidate {
   final Map<String, String> httpHeaders;
   final bool notWebReady;
   final List<String> subtitles;
+  final List<String> inlineSubtitles;
+  final String filename;
   final String fileSizeLabel;
   final String sourceCategory;
   final int score;
@@ -85,6 +87,8 @@ class FloxUnifiedStreamCandidate {
     this.httpHeaders = const {},
     this.notWebReady = false,
     this.subtitles = const [],
+    this.inlineSubtitles = const [],
+    this.filename = '',
     this.fileSizeLabel = '',
     this.sourceCategory = '',
     this.score = 0,
@@ -109,6 +113,8 @@ class FloxUnifiedStreamCandidate {
     Map<String, String>? httpHeaders,
     bool? notWebReady,
     List<String>? subtitles,
+    List<String>? inlineSubtitles,
+    String? filename,
     String? fileSizeLabel,
     String? sourceCategory,
     int? score,
@@ -132,6 +138,8 @@ class FloxUnifiedStreamCandidate {
       httpHeaders: httpHeaders ?? this.httpHeaders,
       notWebReady: notWebReady ?? this.notWebReady,
       subtitles: subtitles ?? this.subtitles,
+      inlineSubtitles: inlineSubtitles ?? this.inlineSubtitles,
+      filename: filename ?? this.filename,
       fileSizeLabel: fileSizeLabel ?? this.fileSizeLabel,
       sourceCategory: sourceCategory ?? this.sourceCategory,
       score: score ?? this.score,
@@ -1998,29 +2006,116 @@ class FloxPlaybackProviderService {
   }
 
   static final RegExp _kEnAudioTokenRegex = RegExp(
-    r'(?<![A-Z0-9])(ENGLISH|ENG|EN|EN-US|EN-GB)(?![A-Z0-9])',
+    r'(?<![A-Z0-9])(ENGLISH|ENG|EN|EN-US|EN-GB|EN-AU|EN-CA)(?![A-Z0-9])|(?<![A-Z0-9])EN\+|(?<![A-Z0-9])EN[\s._-]*AUDIO(?![A-Z0-9])|(?<![A-Z0-9])AUDIO[\s._:=/-]*(?:ENG|ENGLISH|EN)(?![A-Z0-9])|[🇺🇸🇬🇧]',
     caseSensitive: false,
   );
 
   static final RegExp _kDualOrMultiAudioRegex = RegExp(
-    r'(?<![A-Z0-9])(DUAL[\s._-]*AUDIO|MULTI(?:[\s._-]*AUDIO)?)(?![A-Z0-9])',
+    r'(?<![A-Z0-9])(DUAL(?:[\s._-]*AUDIO)?|MULTI(?:[\s._-]*AUDIO)?)(?![A-Z0-9])',
+    caseSensitive: false,
+  );
+
+  static final RegExp _kStripSubTokensForAudioRegex = RegExp(
+    r'(?<![A-Z0-9])(?:ENG|ENGLISH|EN|EN-US|EN-GB|MULTI)[\s._-]*(?:SUB|SUBS|SUBBED|SUBTITLE|SUBTITLES|CC|SDH)(?![A-Z0-9])|(?<![A-Z0-9])(?:SUB|SUBS|SUBBED|SUBTITLE|SUBTITLES)[\s._:=/-]*(?:ENG|ENGLISH|EN|EN-US|EN-GB|MULTI)(?![A-Z0-9])|(?<![A-Z0-9])(?:MULTISUBS?|MSUBS?|ESUBS?)(?![A-Z0-9])',
     caseSensitive: false,
   );
 
   static final RegExp _kNonEnglishAudioOnlyRegex = RegExp(
-    r'(?<![A-Z0-9])(FRENCH|TRUEFRENCH|VOSTFR|FRE|FRA|GERMAN|GER|DEU|SPANISH|SPA|ESP|LATINO|CASTELLANO|ITALIAN|ITA|RUSSIAN|RUS|HINDI|HIN|TAMIL|TAM|TELUGU|TEL|JAPANESE|JPN|KOREAN|KOR|CHINESE|CHI|ARABIC|ARA|CZECH|POLISH|POL|TURKISH|TUR|PORTUGUESE|POR|DUTCH|DUT|NLD)(?![A-Z0-9])',
+    r'(?<![A-Z0-9])(FRENCH|TRUEFRENCH|VOSTFR|FRE|FRA|GERMAN|GER|DEU|SPANISH|SPA|ESP|LATINO|CASTELLANO|ITALIAN|ITA|RUSSIAN|RUS|HINDI|HIN|TAMIL|TAM|TELUGU|TEL|MALAYALAM|KANNADA|BENGALI|JAPANESE|JPN|KOREAN|KOR|CHINESE|CHI|MANDARIN|CANTONESE|ARABIC|ARA|CZECH|CZE|POLISH|POL|TURKISH|TUR|PORTUGUESE|POR|PT-BR|DUTCH|DUT|NLD)(?![A-Z0-9])',
     caseSensitive: false,
   );
 
-  static final RegExp _kSubtitleIndicatorRegex = RegExp(
-    r'(?<![A-Z0-9])(SUB|SUBS|SUBBED|SUBTITLE|SUBTITLES|ESUB|ESUBS|MSUB|MSUBS|MULTISUB|MULTI[\s._-]*SUB|CC|SDH|CAPTIONS?|SOFTSUB|SOFT[\s._-]*SUB|HARDSUB|HC|SRT|VTT)(?![A-Z0-9])',
+  static final List<({RegExp pattern, String code})> _kForeignAudioLangCodes = [
+    (pattern: RegExp(r'(?<![A-Z0-9])(FRENCH|TRUEFRENCH|VOSTFR|FRE|FRA)(?![A-Z0-9])', caseSensitive: false), code: 'FR'),
+    (pattern: RegExp(r'(?<![A-Z0-9])(GERMAN|GER|DEU)(?![A-Z0-9])', caseSensitive: false), code: 'DE'),
+    (pattern: RegExp(r'(?<![A-Z0-9])(SPANISH|SPA|ESP|LATINO|CASTELLANO)(?![A-Z0-9])', caseSensitive: false), code: 'ES'),
+    (pattern: RegExp(r'(?<![A-Z0-9])(ITALIAN|ITA)(?![A-Z0-9])', caseSensitive: false), code: 'IT'),
+    (pattern: RegExp(r'(?<![A-Z0-9])(RUSSIAN|RUS)(?![A-Z0-9])', caseSensitive: false), code: 'RU'),
+    (pattern: RegExp(r'(?<![A-Z0-9])(HINDI|HIN)(?![A-Z0-9])', caseSensitive: false), code: 'HI'),
+    (pattern: RegExp(r'(?<![A-Z0-9])(TAMIL|TAM)(?![A-Z0-9])', caseSensitive: false), code: 'TA'),
+    (pattern: RegExp(r'(?<![A-Z0-9])(TELUGU|TEL)(?![A-Z0-9])', caseSensitive: false), code: 'TE'),
+    (pattern: RegExp(r'(?<![A-Z0-9])MALAYALAM(?![A-Z0-9])', caseSensitive: false), code: 'ML'),
+    (pattern: RegExp(r'(?<![A-Z0-9])KANNADA(?![A-Z0-9])', caseSensitive: false), code: 'KN'),
+    (pattern: RegExp(r'(?<![A-Z0-9])BENGALI(?![A-Z0-9])', caseSensitive: false), code: 'BN'),
+    (pattern: RegExp(r'(?<![A-Z0-9])(JAPANESE|JPN)(?![A-Z0-9])', caseSensitive: false), code: 'JA'),
+    (pattern: RegExp(r'(?<![A-Z0-9])(KOREAN|KOR)(?![A-Z0-9])', caseSensitive: false), code: 'KO'),
+    (pattern: RegExp(r'(?<![A-Z0-9])(CHINESE|CHI|MANDARIN|CANTONESE)(?![A-Z0-9])', caseSensitive: false), code: 'ZH'),
+    (pattern: RegExp(r'(?<![A-Z0-9])(ARABIC|ARA)(?![A-Z0-9])', caseSensitive: false), code: 'AR'),
+    (pattern: RegExp(r'(?<![A-Z0-9])(CZECH|CZE)(?![A-Z0-9])', caseSensitive: false), code: 'CS'),
+    (pattern: RegExp(r'(?<![A-Z0-9])(POLISH|POL)(?![A-Z0-9])', caseSensitive: false), code: 'PL'),
+    (pattern: RegExp(r'(?<![A-Z0-9])(TURKISH|TUR)(?![A-Z0-9])', caseSensitive: false), code: 'TR'),
+    (pattern: RegExp(r'(?<![A-Z0-9])(PORTUGUESE|POR|PT-BR)(?![A-Z0-9])', caseSensitive: false), code: 'PT'),
+    (pattern: RegExp(r'(?<![A-Z0-9])(DUTCH|DUT|NLD)(?![A-Z0-9])', caseSensitive: false), code: 'NL'),
+  ];
+
+  static final RegExp _kNoSubRegex = RegExp(
+    r'(?<![A-Z0-9])(NO[\s._-]*(?:EN|ENG|ENGLISH)?[\s._-]*SUBS?|WITHOUT[\s._-]*SUBS?|UNSUBBED)(?![A-Z0-9])',
+    caseSensitive: false,
+  );
+
+  static final RegExp _kEsubRegex = RegExp(
+    r'(?<![A-Z0-9])ESUBS?(?![A-Z0-9])',
     caseSensitive: false,
   );
 
   static final RegExp _kExplicitEnSubRegex = RegExp(
-    r'(?<![A-Z0-9])(ENG|ENGLISH|EN|EN-US|EN-GB)[\s._-]*(SUB|SUBS|SUBTITLE|SUBTITLES|CC|SDH)(?![A-Z0-9])',
+    r'(?<![A-Z0-9])(?:ENG|ENGLISH|EN|EN-US|EN-GB)[\s._-]*(?:SUB|SUBS|SUBBED|SUBTITLE|SUBTITLES|CC|SDH)(?![A-Z0-9])'
+    r'|(?<![A-Z0-9])(?:SUB|SUBS|SUBBED|SUBTITLE|SUBTITLES)[\s._:=/-]*(?:ENG|ENGLISH|EN|EN-US|EN-GB)(?![A-Z0-9])'
+    r'|(?<![A-Z0-9])(?:SUB|SUBS|SUBTITLES?)[\s._:=/-]+(?:[A-Z]{2,12}[\s,./|+\-]+)+(?:ENG|ENGLISH|EN|EN-US|EN-GB)(?![A-Z0-9])',
     caseSensitive: false,
   );
+
+  static final RegExp _kMultiSubRegex = RegExp(
+    r'(?<![A-Z0-9])(MULTISUBS?|MULTI[\s._-]*SUBS?|MSUBS?)(?![A-Z0-9])',
+    caseSensitive: false,
+  );
+
+  static final RegExp _kCcSdhRegex = RegExp(
+    r'(?<![A-Z0-9])(CC|SDH)(?![A-Z0-9])',
+    caseSensitive: false,
+  );
+
+  static final RegExp _kNonEnSubRegex = RegExp(
+    r'(?<![A-Z0-9])VOSTFR(?![A-Z0-9])'
+    r'|(?<![A-Z0-9])(?:FRE|FRA|FRENCH|GER|DEU|GERMAN|SPA|ESP|SPANISH|LATINO|ITA|ITALIAN|RUS|RUSSIAN|HIN|HINDI|TAM|TAMIL|TEL|TELUGU|JPN|JAPANESE|KOR|KOREAN|CHI|CHINESE|ARA|ARABIC|POL|POLISH|TUR|TURKISH|POR|PORTUGUESE|DUT|DUTCH|NLD|CZE|CZECH)[\s._-]*(?:SUB|SUBS|SUBBED|SUBTITLE|SUBTITLES)(?![A-Z0-9])'
+    r'|(?<![A-Z0-9])(?:SUB|SUBS|SUBBED|SUBTITLE|SUBTITLES)[\s._:=/-]*(?:FRE|FRA|FRENCH|GER|DEU|GERMAN|SPA|ESP|SPANISH|LATINO|ITA|ITALIAN|RUS|RUSSIAN|HIN|HINDI|TAM|TAMIL|TEL|TELUGU|JPN|JAPANESE|KOR|KOREAN|CHI|CHINESE|ARA|ARABIC|POL|POLISH|TUR|TURKISH|POR|PORTUGUESE|DUT|DUTCH|NLD|CZE|CZECH)(?![A-Z0-9])',
+    caseSensitive: false,
+  );
+
+  static final RegExp _kEnglishSubEntryRegex = RegExp(
+    r'^(?:en|eng|en[-_][a-z]{2}|english)(?:$|[\s._\-/])',
+    caseSensitive: false,
+  );
+
+  static final RegExp _kSdResolutionRegex = RegExp(
+    r'(?<![A-Z0-9])(480P|576P|360P|SD)(?![A-Z0-9])',
+    caseSensitive: false,
+  );
+
+  static List<String> extractInlineSubtitleLanguages(dynamic rawSubtitles) {
+    if (rawSubtitles is! List) return const [];
+    final out = <String>[];
+    for (final sub in rawSubtitles) {
+      if (sub is String) {
+        final v = sub.trim();
+        if (v.isNotEmpty && !out.contains(v)) out.add(v);
+      } else if (sub is Map) {
+        final lang = (sub['lang'] ?? sub['language'] ?? sub['label'] ?? '')
+            .toString()
+            .trim();
+        if (lang.isNotEmpty && !out.contains(lang)) out.add(lang);
+      }
+    }
+    return out;
+  }
+
+  static bool _isEnglishSubtitleEntry(String entry) {
+    final raw = entry.trim().toLowerCase();
+    if (raw.isEmpty) return false;
+    final colonIdx = raw.indexOf(':');
+    final langPart = colonIdx >= 0 ? raw.substring(0, colonIdx).trim() : raw;
+    return _kEnglishSubEntryRegex.hasMatch(langPart);
+  }
 
   static int resolutionRankOf(String combinedText) {
     final upper = combinedText.toUpperCase();
@@ -2031,64 +2126,112 @@ class FloxPlaybackProviderService {
     }
     if (upper.contains('1080P') || upper.contains('FHD')) return 3;
     if (upper.contains('720P')) return 2;
-    if (upper.contains('480P') || upper.contains('SD')) return 1;
+    if (_kSdResolutionRegex.hasMatch(upper)) return 1;
     return 0;
   }
 
+  static ({String label, bool confirmed, int rank}) detectResolutionBadge(
+    String combinedText,
+  ) {
+    final rank = resolutionRankOf(combinedText);
+    if (rank >= 4) return (label: '4K', confirmed: true, rank: rank);
+    if (rank == 3) return (label: '1080p', confirmed: true, rank: rank);
+    if (rank == 2) return (label: '720p', confirmed: true, rank: rank);
+    if (rank == 1) return (label: 'SD', confirmed: true, rank: rank);
+    return (label: 'Res: Unknown', confirmed: false, rank: 0);
+  }
+
   static bool hasExplicitEnglishAudio(String combinedText) {
-    if (_kEnAudioTokenRegex.hasMatch(combinedText)) return true;
-    if (_kDualOrMultiAudioRegex.hasMatch(combinedText) &&
-        !_kNonEnglishAudioOnlyRegex.hasMatch(combinedText)) {
-      return true;
-    }
+    final audioText = combinedText.replaceAll(_kStripSubTokensForAudioRegex, ' ');
+    if (_kEnAudioTokenRegex.hasMatch(audioText)) return true;
+    if (_kDualOrMultiAudioRegex.hasMatch(audioText)) return true;
     return false;
   }
 
   static bool hasEnglishAudioMatch(String combinedText) {
     if (hasExplicitEnglishAudio(combinedText)) return true;
-    // Standard releases without explicit foreign language tags default to EN.
-    return !_kNonEnglishAudioOnlyRegex.hasMatch(combinedText);
+    final audioText = combinedText.replaceAll(_kStripSubTokensForAudioRegex, ' ');
+    // Standard releases without explicit foreign language tags remain eligible over foreign-only.
+    return !_kNonEnglishAudioOnlyRegex.hasMatch(audioText);
+  }
+
+  static ({String label, bool confirmed, bool isUnknown}) detectAudioBadge(
+    String combinedText,
+  ) {
+    if (hasExplicitEnglishAudio(combinedText)) {
+      return (label: 'EN Audio', confirmed: true, isUnknown: false);
+    }
+    final audioText = combinedText.replaceAll(_kStripSubTokensForAudioRegex, ' ');
+    for (final entry in _kForeignAudioLangCodes) {
+      if (entry.pattern.hasMatch(audioText)) {
+        return (
+          label: '${entry.code} Audio',
+          confirmed: false,
+          isUnknown: false,
+        );
+      }
+    }
+    return (label: 'Audio: Unknown', confirmed: false, isUnknown: true);
+  }
+
+  static ({String label, bool confirmed, bool isUnknown}) detectSubtitleBadge(
+    String combinedText, {
+    List<String> subtitles = const [],
+  }) {
+    if (_kNoSubRegex.hasMatch(combinedText)) {
+      return (label: 'No EN Sub', confirmed: false, isUnknown: false);
+    }
+    if (_kEsubRegex.hasMatch(combinedText)) {
+      return (label: 'ESub', confirmed: true, isUnknown: false);
+    }
+    if (_kExplicitEnSubRegex.hasMatch(combinedText) ||
+        _kMultiSubRegex.hasMatch(combinedText)) {
+      return (label: 'EN Sub', confirmed: true, isUnknown: false);
+    }
+    if (subtitles.any(_isEnglishSubtitleEntry)) {
+      return (label: 'EN Sub', confirmed: true, isUnknown: false);
+    }
+    if (_kCcSdhRegex.hasMatch(combinedText)) {
+      return (label: 'CC', confirmed: true, isUnknown: false);
+    }
+    if (subtitles.isNotEmpty || _kNonEnSubRegex.hasMatch(combinedText)) {
+      return (label: 'No EN Sub', confirmed: false, isUnknown: false);
+    }
+    return (label: 'Sub: Unknown', confirmed: false, isUnknown: true);
   }
 
   static bool hasEnglishSubtitlesMatch(
     String combinedText, {
     List<String> subtitles = const [],
   }) {
-    if (_kExplicitEnSubRegex.hasMatch(combinedText)) return true;
-    for (final s in subtitles) {
-      final low = s.toLowerCase();
-      if (low.startsWith('en') ||
-          low.contains('english') ||
-          low.contains(': en')) {
-        return true;
-      }
-    }
-    if (!_kSubtitleIndicatorRegex.hasMatch(combinedText)) return false;
-    // Subtitle marker is present; confirm English or no non-English-only lock.
-    return _kEnAudioTokenRegex.hasMatch(combinedText) ||
-        !_kNonEnglishAudioOnlyRegex.hasMatch(combinedText);
+    return detectSubtitleBadge(combinedText, subtitles: subtitles).confirmed;
   }
 
   /// Default "4K | EN Audio | EN Subtitles" preference rank with graceful fallback:
-  /// 4: 4K + EN Audio + EN Subtitles
-  /// 3: 4K + EN Audio (no EN sub tag)
-  /// 2: 1080p + EN Audio + EN Subtitles
-  /// 1: 4K (any audio)
+  /// 6: 4K + confirmed EN Audio + confirmed EN Sub/ESub/CC
+  /// 5: 4K + non-foreign audio + confirmed EN Sub/ESub/CC
+  /// 4: 4K + confirmed EN Audio
+  /// 3: 1080p + confirmed EN Audio + confirmed EN Sub/ESub/CC
+  /// 2: 4K + non-foreign audio
+  /// 1: 1080p + non-foreign audio + confirmed EN Sub/ESub/CC
   /// 0: Best remaining stream
   static int defaultPreferenceRank(
     String combinedText, {
     List<String> subtitles = const [],
   }) {
     final res = resolutionRankOf(combinedText);
-    final hasEnAudio = hasEnglishAudioMatch(combinedText);
+    final hasExplicitEn = hasExplicitEnglishAudio(combinedText);
+    final hasNonForeign = hasEnglishAudioMatch(combinedText);
     final hasEnSubs = hasEnglishSubtitlesMatch(
       combinedText,
       subtitles: subtitles,
     );
-    if (res >= 4 && hasEnAudio && hasEnSubs) return 4;
-    if (res >= 4 && hasEnAudio) return 3;
-    if (res == 3 && hasEnAudio && hasEnSubs) return 2;
-    if (res >= 4) return 1;
+    if (res >= 4 && hasExplicitEn && hasEnSubs) return 6;
+    if (res >= 4 && hasNonForeign && hasEnSubs) return 5;
+    if (res >= 4 && hasExplicitEn) return 4;
+    if (res == 3 && hasExplicitEn && hasEnSubs) return 3;
+    if (res >= 4 && hasNonForeign) return 2;
+    if (res == 3 && hasNonForeign && hasEnSubs) return 1;
     return 0;
   }
 
@@ -2147,9 +2290,9 @@ class FloxPlaybackProviderService {
 
     items.sort((a, b) {
       final aText =
-          '${a.providerName} ${a.addonName} ${a.title} ${a.description} ${a.qualityBadges.join(' ')}';
+          '${a.providerName} ${a.addonName} ${a.title} ${a.description} ${a.filename} ${a.qualityBadges.join(' ')}';
       final bText =
-          '${b.providerName} ${b.addonName} ${b.title} ${b.description} ${b.qualityBadges.join(' ')}';
+          '${b.providerName} ${b.addonName} ${b.title} ${b.description} ${b.filename} ${b.qualityBadges.join(' ')}';
 
       final aTier = sourcePriorityTierForMetadata(
         providerName: a.providerName,
@@ -2179,9 +2322,9 @@ class FloxPlaybackProviderService {
       }
 
       // Intra-Tier Sort:
-      // 1) Default "4K | EN Audio | EN Subtitles" preference score
-      final aPref = defaultPreferenceRank(aText, subtitles: a.subtitles);
-      final bPref = defaultPreferenceRank(bText, subtitles: b.subtitles);
+      // 1) Default "4K | EN Audio | EN Subtitles" preference score (inline subtitles only)
+      final aPref = defaultPreferenceRank(aText, subtitles: a.inlineSubtitles);
+      final bPref = defaultPreferenceRank(bText, subtitles: b.inlineSubtitles);
       final prefCmp = bPref.compareTo(aPref);
       if (prefCmp != 0) return prefCmp;
 
@@ -4554,9 +4697,11 @@ class FloxPlaybackProviderService {
                 (directUrl.isEmpty && infoHash.isNotEmpty) ? resolveBadge : null;
             final headers = <String, String>{};
             bool notWebReady = false;
+            String hintFilename = '';
             final bHints = s['behaviorHints'];
             if (bHints is Map) {
               notWebReady = bHints['notWebReady'] == true;
+              hintFilename = (bHints['filename'] ?? '').toString().trim();
               final pHeaders = bHints['proxyHeaders'];
               if (pHeaders is Map && pHeaders['request'] is Map) {
                 for (final e in (pHeaders['request'] as Map).entries) {
@@ -4566,7 +4711,10 @@ class FloxPlaybackProviderService {
                 }
               }
             }
-            final combined = '$rawName $rawTitle';
+            final inlineSubs = extractInlineSubtitleLanguages(s['subtitles']);
+            final combined = hintFilename.isNotEmpty
+                ? '$rawName $rawTitle $hintFilename'
+                : '$rawName $rawTitle';
             final sizeLabel = extractFileSizeLabel(rawTitle);
             final sizeBytesVal = parseFileSizeBytes(
               sizeLabel.isNotEmpty ? sizeLabel : rawTitle,
@@ -4592,6 +4740,8 @@ class FloxPlaybackProviderService {
                 addonName: rawName.replaceAll('\n', ' '),
                 title: rawTitle.split('\n').first,
                 description: rawTitle,
+                filename: hintFilename,
+                inlineSubtitles: inlineSubs,
                 url: directUrl.isNotEmpty
                     ? directUrl
                     : 'magnet:?xt=urn:btih:$infoHash',
@@ -4818,7 +4968,11 @@ class FloxPlaybackProviderService {
 
     if (collectedSubs.isNotEmpty && results.isNotEmpty) {
       return results
-          .map((c) => c.copyWith(subtitles: collectedSubs))
+          .map(
+            (c) => c.copyWith(
+              subtitles: {...c.subtitles, ...collectedSubs}.toList(),
+            ),
+          )
           .toList();
     }
     return results;
@@ -4878,9 +5032,11 @@ class FloxPlaybackProviderService {
           (directUrl.isEmpty && infoHash.isNotEmpty) ? resolveBadge : null;
       final headers = <String, String>{};
       bool notWebReady = false;
+      String hintFilename = '';
       final bHints = s['behaviorHints'];
       if (bHints is Map) {
         notWebReady = bHints['notWebReady'] == true;
+        hintFilename = (bHints['filename'] ?? '').toString().trim();
         final pHeaders = bHints['proxyHeaders'];
         if (pHeaders is Map && pHeaders['request'] is Map) {
           for (final e in (pHeaders['request'] as Map).entries) {
@@ -4890,7 +5046,10 @@ class FloxPlaybackProviderService {
           }
         }
       }
-      final combined = '$rawName $rawTitle';
+      final inlineSubs = extractInlineSubtitleLanguages(s['subtitles']);
+      final combined = hintFilename.isNotEmpty
+          ? '$rawName $rawTitle $hintFilename'
+          : '$rawName $rawTitle';
       final sizeLabel = extractFileSizeLabel(rawTitle);
       final sizeBytesVal = parseFileSizeBytes(
         sizeLabel.isNotEmpty ? sizeLabel : rawTitle,
@@ -4913,6 +5072,8 @@ class FloxPlaybackProviderService {
           addonName: rawName.replaceAll('\n', ' '),
           title: rawTitle.split('\n').first,
           description: rawTitle,
+          filename: hintFilename,
+          inlineSubtitles: inlineSubs,
           url: directUrl.isNotEmpty
               ? directUrl
               : 'magnet:?xt=urn:btih:$infoHash',
