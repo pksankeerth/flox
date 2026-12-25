@@ -48,6 +48,7 @@ class _ContinueWatchingEntry {
 }
 
 class FloxWatchlistScreen extends StatefulWidget {
+  final bool initialContinueWatching;
   final VoidCallback? onBackToHome;
   final VoidCallback? onMoveUpToNav;
   final VoidCallback? onMoveLeftToMenu;
@@ -55,6 +56,7 @@ class FloxWatchlistScreen extends StatefulWidget {
 
   const FloxWatchlistScreen({
     super.key,
+    this.initialContinueWatching = false,
     this.onBackToHome,
     this.onMoveUpToNav,
     this.onMoveLeftToMenu,
@@ -122,6 +124,9 @@ class _FloxWatchlistScreenState extends State<FloxWatchlistScreen> {
   @override
   void initState() {
     super.initState();
+    _activeSection = widget.initialContinueWatching
+        ? _WatchlistSection.continueWatching
+        : _WatchlistSection.watchlist;
     FloxNavShell.instance.registerTopLevelFocusAnchor(
       isAtFirstItem: _isAtFirstItem,
       focusFirstItem: _focusFirstItem,
@@ -137,6 +142,21 @@ class _FloxWatchlistScreenState extends State<FloxWatchlistScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _requestInitialFocus();
     });
+  }
+
+  @override
+  void didUpdateWidget(covariant FloxWatchlistScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.initialContinueWatching != widget.initialContinueWatching) {
+      setState(() {
+        _activeSection = widget.initialContinueWatching
+            ? _WatchlistSection.continueWatching
+            : _WatchlistSection.watchlist;
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _requestInitialFocus();
+      });
+    }
   }
 
   bool _disposed = false;

@@ -19,6 +19,7 @@ import 'iptv_service.dart';
 import 'discover_screen.dart';
 import 'flox_logo.dart';
 import 'flox_media_engine.dart';
+import 'flox_multiview_screen.dart';
 import 'flox_version_service.dart';
 import 'player_screen.dart';
 import 'services/content_rating_service.dart';
@@ -32,7 +33,9 @@ import 'services/watchlist_repository.dart';
 import 'sports_hub_screen.dart';
 import 'trailer_player_screen.dart';
 import 'tv_focus.dart';
+import 'vod_screen.dart';
 import 'watchlist_screen.dart';
+import 'widgets/flox_catchup_screen.dart';
 import 'widgets/flox_filter_box_dialog.dart';
 import 'widgets/flox_ott_hub_screen.dart';
 import 'widgets/flox_quick_filter_chips.dart';
@@ -193,7 +196,7 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
     _MenuEntry(label: 'OTT Hub', icon: Icons.apps_rounded),
     _MenuEntry(label: 'Discover', icon: Icons.explore_outlined),
     _MenuEntry(label: 'IPTV', icon: Icons.live_tv_rounded),
-    _MenuEntry(label: 'Sports Hub', icon: Icons.sports_soccer_rounded),
+    _MenuEntry(label: 'SportsHub', icon: Icons.sports_soccer_rounded),
     _MenuEntry(label: 'Addons', icon: Icons.extension_rounded),
     _MenuEntry(label: 'Watchlist', icon: Icons.bookmark_rounded),
     _MenuEntry(label: 'Settings', icon: Icons.settings_rounded),
@@ -245,6 +248,8 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
   bool get isMenuOpen => FloxNavShell.instance.isMenuOpen;
   bool _openedSportsHubFromSettings = false;
   int _settingsInitialCategory = 0;
+  String _ottHubSection = 'all';
+  bool _watchlistContinueMode = false;
   String? _discoverInitialGenreId;
   Map<String, String> _genreBackdrops = const {};
   int heroIndex = 0;
@@ -287,6 +292,7 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
     FloxNavShell.instance.attachHomeShell(
       navKey: FloxNavShell.instance.navigatorKey ?? GlobalKey<NavigatorState>(),
       onSelectMenu: _selectMenuIndex,
+      onSelectSubmenu: _selectSubmenuTarget,
     );
     _registerHomeFocusAnchor();
     _drawerItemNodes = List.generate(
@@ -527,13 +533,82 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
     setState(() {
       selectedMenuIndex = index;
       _focusedDrawerIndex = index;
+      if (index != 2) _ottHubSection = 'all';
       if (index != 3) _discoverInitialGenreId = null;
       if (index != 5) _openedSportsHubFromSettings = false;
+      if (index != 7) _watchlistContinueMode = false;
       if (index != 8) _settingsInitialCategory = 0;
     });
     if (index == 1) {
       _registerHomeFocusAnchor();
       _focusFirstHomeItem();
+    }
+  }
+
+  void _selectSubmenuTarget(FloxSubmenuTarget target) {
+    if (!FloxNavShell.instance.isMenuOpen) {
+      FloxNavShell.instance.clearPushedRoutesToRoot();
+    }
+    if (selectedMenuIndex == 4 && target != FloxSubmenuTarget.iptvLive) {
+      FloxPlayerService.instance.cancelPendingOpens();
+      unawaited(FloxPlayerService.instance.stop());
+    }
+    switch (target) {
+      case FloxSubmenuTarget.ottSports:
+      case FloxSubmenuTarget.ottIndian:
+      case FloxSubmenuTarget.ottGlobal:
+        final section = switch (target) {
+          FloxSubmenuTarget.ottSports => 'sports',
+          FloxSubmenuTarget.ottIndian => 'indian',
+          _ => 'world',
+        };
+        FloxNavShell.instance.setSelectedMenuIndex(2);
+        setState(() {
+          _ottHubSection = section;
+          selectedMenuIndex = 2;
+          _focusedDrawerIndex = 2;
+          _discoverInitialGenreId = null;
+          _openedSportsHubFromSettings = false;
+          _settingsInitialCategory = 0;
+        });
+      case FloxSubmenuTarget.iptvLive:
+        _selectMenuIndex(4);
+      case FloxSubmenuTarget.iptvMovies:
+      case FloxSubmenuTarget.iptvSeries:
+      case FloxSubmenuTarget.iptvCatchup:
+      case FloxSubmenuTarget.iptvMultiView:
+        final Widget routeScreen = switch (target) {
+          FloxSubmenuTarget.iptvMovies =>
+            const FloxVodScreen(initialKind: 'movie'),
+          FloxSubmenuTarget.iptvSeries =>
+            const FloxVodScreen(initialKind: 'series'),
+          FloxSubmenuTarget.iptvCatchup => const FloxCatchUpScreen(),
+          _ => const FloxMultiviewScreen(sourceLabel: 'OmiaTV LIVE'),
+        };
+        if (selectedMenuIndex == 4) {
+          setState(() {
+            selectedMenuIndex = 1;
+            _focusedDrawerIndex = 1;
+          });
+        }
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => routeScreen),
+          );
+        });
+      case FloxSubmenuTarget.watchlistSaved:
+      case FloxSubmenuTarget.watchlistContinue:
+        final continueMode = target == FloxSubmenuTarget.watchlistContinue;
+        FloxNavShell.instance.setSelectedMenuIndex(7);
+        setState(() {
+          _watchlistContinueMode = continueMode;
+          selectedMenuIndex = 7;
+          _focusedDrawerIndex = 7;
+          _discoverInitialGenreId = null;
+          _openedSportsHubFromSettings = false;
+          _settingsInitialCategory = 0;
+        });
     }
   }
 
@@ -1757,6 +1832,7 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
                           ? const FloxSearchScreen()
                           : selectedMenuIndex == 2
                               ? FloxOttHubScreen(
+                                  initialSection: _ottHubSection,
                                   onMoveUpToNav: _moveUpToTopNav,
                                   onMoveLeftToMenu: _openMenuDrawer,
                                   onBackToMenu: _openMenuDrawer,
@@ -1811,6 +1887,8 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
                                               ? _buildAddonsHubView()
                                               : selectedMenuIndex == 7
                                                   ? FloxWatchlistScreen(
+                                                      initialContinueWatching:
+                                                          _watchlistContinueMode,
                                                       onBackToHome: () =>
                                                           _selectMenuIndex(1),
                                                       onMoveUpToNav:

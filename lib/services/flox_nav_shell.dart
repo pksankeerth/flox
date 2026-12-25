@@ -17,18 +17,40 @@ import 'update_service.dart';
 class FloxMenuEntry {
   final String label;
   final IconData icon;
-  const FloxMenuEntry({required this.label, required this.icon});
+  final bool hasSubmenu;
+  const FloxMenuEntry({
+    required this.label,
+    required this.icon,
+    this.hasSubmenu = false,
+  });
+}
+
+enum FloxSubmenuTarget {
+  ottSports,
+  ottIndian,
+  ottGlobal,
+  iptvLive,
+  iptvMovies,
+  iptvSeries,
+  iptvCatchup,
+  iptvMultiView,
+  watchlistSaved,
+  watchlistContinue,
 }
 
 const List<FloxMenuEntry> kFloxMenuEntries = [
   FloxMenuEntry(label: 'Search', icon: Icons.search_rounded),
   FloxMenuEntry(label: 'Home', icon: Icons.home_rounded),
-  FloxMenuEntry(label: 'OTT Hub', icon: Icons.apps_rounded),
+  FloxMenuEntry(label: 'OTT Hub', icon: Icons.apps_rounded, hasSubmenu: true),
   FloxMenuEntry(label: 'Discover', icon: Icons.explore_outlined),
-  FloxMenuEntry(label: 'IPTV', icon: Icons.live_tv_rounded),
-  FloxMenuEntry(label: 'Sports Hub', icon: Icons.sports_soccer_rounded),
+  FloxMenuEntry(label: 'IPTV', icon: Icons.live_tv_rounded, hasSubmenu: true),
+  FloxMenuEntry(label: 'SportsHub', icon: Icons.sports_soccer_rounded),
   FloxMenuEntry(label: 'Addons', icon: Icons.extension_rounded),
-  FloxMenuEntry(label: 'Watchlist', icon: Icons.bookmark_rounded),
+  FloxMenuEntry(
+    label: 'Watchlist',
+    icon: Icons.bookmark_rounded,
+    hasSubmenu: true,
+  ),
   FloxMenuEntry(label: 'Settings', icon: Icons.settings_rounded),
 ];
 
@@ -40,6 +62,7 @@ class FloxNavShell extends ChangeNotifier {
 
   GlobalKey<NavigatorState>? navigatorKey;
   ValueChanged<int>? onSelectMenuIndex;
+  ValueChanged<FloxSubmenuTarget>? onSelectSubmenuTarget;
   VoidCallback? onResetToHome;
 
   int _selectedMenuIndex = 1;
@@ -85,9 +108,11 @@ class FloxNavShell extends ChangeNotifier {
   void attachHomeShell({
     required GlobalKey<NavigatorState> navKey,
     required ValueChanged<int> onSelectMenu,
+    ValueChanged<FloxSubmenuTarget>? onSelectSubmenu,
   }) {
     navigatorKey = navKey;
     onSelectMenuIndex = onSelectMenu;
+    onSelectSubmenuTarget = onSelectSubmenu;
     _shellVisible = true;
     notifyListeners();
     pulseBottomHint();
@@ -192,6 +217,28 @@ class FloxNavShell extends ChangeNotifier {
     _selectedMenuIndex = index;
     _settingsSubPageOpen = false;
     onSelectMenuIndex?.call(index);
+    notifyListeners();
+    pulseBottomHint();
+  }
+
+  void selectSubmenuFromDrawer(int parentMenuIndex, FloxSubmenuTarget target) {
+    final nav = navigatorKey?.currentState;
+    if (_isMenuOpen && nav != null && nav.canPop()) {
+      _isMenuOpen = false;
+      nav.pop();
+    }
+    _isMenuOpen = false;
+    _savedFocusNode = null;
+    resetBackStreak();
+
+    if (nav != null && nav.canPop()) {
+      nav.popUntil((route) => route.isFirst);
+    }
+    FocusManager.instance.primaryFocus?.unfocus();
+
+    _selectedMenuIndex = parentMenuIndex;
+    _settingsSubPageOpen = false;
+    onSelectSubmenuTarget?.call(target);
     notifyListeners();
     pulseBottomHint();
   }
@@ -977,10 +1024,111 @@ class _FloxMenuDrawerOverlay extends StatefulWidget {
   State<_FloxMenuDrawerOverlay> createState() => _FloxMenuDrawerOverlayState();
 }
 
+class _FloxSubmenuItem {
+  final String label;
+  final IconData icon;
+  final FloxSubmenuTarget? target;
+  final bool isBackItem;
+
+  const _FloxSubmenuItem({
+    required this.label,
+    required this.icon,
+    this.target,
+    this.isBackItem = false,
+  });
+}
+
+const Map<int, ({String title, List<_FloxSubmenuItem> items})>
+    _kFloxFlyoutMenus = {
+  2: (
+    title: 'OTT Hub',
+    items: [
+      _FloxSubmenuItem(
+        label: 'Sports',
+        icon: Icons.sports_rounded,
+        target: FloxSubmenuTarget.ottSports,
+      ),
+      _FloxSubmenuItem(
+        label: 'Indian OTT',
+        icon: Icons.tv_rounded,
+        target: FloxSubmenuTarget.ottIndian,
+      ),
+      _FloxSubmenuItem(
+        label: 'Global OTT',
+        icon: Icons.public_rounded,
+        target: FloxSubmenuTarget.ottGlobal,
+      ),
+      _FloxSubmenuItem(
+        label: '← Back to Menu',
+        icon: Icons.arrow_back_rounded,
+        isBackItem: true,
+      ),
+    ],
+  ),
+  4: (
+    title: 'IPTV',
+    items: [
+      _FloxSubmenuItem(
+        label: 'IPTV (Live TV)',
+        icon: Icons.live_tv_rounded,
+        target: FloxSubmenuTarget.iptvLive,
+      ),
+      _FloxSubmenuItem(
+        label: 'Movies',
+        icon: Icons.movie_outlined,
+        target: FloxSubmenuTarget.iptvMovies,
+      ),
+      _FloxSubmenuItem(
+        label: 'Series',
+        icon: Icons.video_library_rounded,
+        target: FloxSubmenuTarget.iptvSeries,
+      ),
+      _FloxSubmenuItem(
+        label: 'Catchup',
+        icon: Icons.replay_circle_filled_outlined,
+        target: FloxSubmenuTarget.iptvCatchup,
+      ),
+      _FloxSubmenuItem(
+        label: 'MultiView',
+        icon: Icons.grid_view_rounded,
+        target: FloxSubmenuTarget.iptvMultiView,
+      ),
+      _FloxSubmenuItem(
+        label: '← Back to Menu',
+        icon: Icons.arrow_back_rounded,
+        isBackItem: true,
+      ),
+    ],
+  ),
+  7: (
+    title: 'Watchlist',
+    items: [
+      _FloxSubmenuItem(
+        label: 'Watchlist',
+        icon: Icons.bookmark_rounded,
+        target: FloxSubmenuTarget.watchlistSaved,
+      ),
+      _FloxSubmenuItem(
+        label: 'Continuous Screening',
+        icon: Icons.play_circle_outline_rounded,
+        target: FloxSubmenuTarget.watchlistContinue,
+      ),
+      _FloxSubmenuItem(
+        label: '← Back to Menu',
+        icon: Icons.arrow_back_rounded,
+        isBackItem: true,
+      ),
+    ],
+  ),
+};
+
 class _FloxMenuDrawerOverlayState extends State<_FloxMenuDrawerOverlay> {
   late final List<FocusNode> _itemNodes;
+  late final Map<int, List<FocusNode>> _flyoutNodesByParent;
   final FocusNode _profileNode = FocusNode(debugLabel: 'global_drawer_profile');
   late int _focusedIndex;
+  int? _openFlyoutParentIndex;
+  int _focusedFlyoutIndex = 0;
   bool _profileFocused = false;
   FloxProfile? _profile;
   Timer? _clockTimer;
@@ -993,16 +1141,19 @@ class _FloxMenuDrawerOverlayState extends State<_FloxMenuDrawerOverlay> {
       kFloxMenuEntries.length,
       (i) => FocusNode(debugLabel: 'global_drawer_item_$i'),
     );
+    _flyoutNodesByParent = {
+      for (final entry in _kFloxFlyoutMenus.entries)
+        entry.key: List.generate(
+          entry.value.items.length,
+          (i) => FocusNode(debugLabel: 'global_drawer_flyout_${entry.key}_$i'),
+        ),
+    };
     unawaited(_loadProfile());
     _clockTimer = Timer.periodic(const Duration(seconds: 30), (_) {
       if (mounted) setState(() {});
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      final target = _itemNodes[_focusedIndex];
-      if (target.canRequestFocus) {
-        target.requestFocus();
-      }
+      _requestFocusSafe(_itemNodes[_focusedIndex]);
     });
   }
 
@@ -1017,8 +1168,58 @@ class _FloxMenuDrawerOverlayState extends State<_FloxMenuDrawerOverlay> {
     for (final n in _itemNodes) {
       n.dispose();
     }
+    for (final nodes in _flyoutNodesByParent.values) {
+      for (final n in nodes) {
+        n.dispose();
+      }
+    }
     _profileNode.dispose();
     super.dispose();
+  }
+
+  void _requestFocusSafe(FocusNode node) {
+    if (!mounted) return;
+    if (node.context != null && node.canRequestFocus) {
+      node.requestFocus();
+    }
+  }
+
+  void _openFlyout(int parentIndex) {
+    final flyoutNodes = _flyoutNodesByParent[parentIndex];
+    if (flyoutNodes == null || flyoutNodes.isEmpty) return;
+    setState(() {
+      _profileFocused = false;
+      _focusedIndex = parentIndex;
+      _openFlyoutParentIndex = parentIndex;
+      _focusedFlyoutIndex = 0;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _openFlyoutParentIndex != parentIndex) return;
+      _requestFocusSafe(flyoutNodes.first);
+    });
+  }
+
+  void _closeFlyout() {
+    final parentIndex = _openFlyoutParentIndex;
+    if (parentIndex == null) return;
+    setState(() {
+      _openFlyoutParentIndex = null;
+      _focusedFlyoutIndex = 0;
+      _profileFocused = false;
+      _focusedIndex = parentIndex;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _requestFocusSafe(_itemNodes[parentIndex]);
+    });
+  }
+
+  void _activateFlyoutItem(int parentIndex, _FloxSubmenuItem item) {
+    if (item.isBackItem || item.target == null) {
+      _closeFlyout();
+      return;
+    }
+    FloxNavShell.instance.selectSubmenuFromDrawer(parentIndex, item.target!);
   }
 
   String _formattedClock() {
@@ -1045,6 +1246,17 @@ class _FloxMenuDrawerOverlayState extends State<_FloxMenuDrawerOverlay> {
         canRequestFocus: false,
         onKeyEvent: (_, event) {
           if (event is! KeyDownEvent) return KeyEventResult.ignored;
+          if (_openFlyoutParentIndex != null) {
+            if (isTvBackKey(event.logicalKey)) {
+              _closeFlyout();
+              return KeyEventResult.handled;
+            }
+            if (isTvMenuKey(event.logicalKey)) {
+              FloxNavShell.instance.closeMenuDrawer(restoreFocus: true);
+              return KeyEventResult.handled;
+            }
+            return KeyEventResult.ignored;
+          }
           if (isTvBackKey(event.logicalKey)) {
             FloxNavShell.instance.handleTopLevelBack(context);
             return KeyEventResult.handled;
@@ -1068,24 +1280,28 @@ class _FloxMenuDrawerOverlayState extends State<_FloxMenuDrawerOverlay> {
             ),
             Align(
               alignment: Alignment.centerLeft,
-              child: Container(
-                margin: const EdgeInsets.fromLTRB(18, 18, 0, 18),
-                width: 268,
-                decoration: BoxDecoration(
-                  color: const Color(0xF50D121D),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.14),
-                    width: 1.0,
-                  ),
-                ),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(20),
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 14, 12, 12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Container(
+                    margin: const EdgeInsets.fromLTRB(18, 18, 0, 18),
+                    width: 268,
+                    decoration: BoxDecoration(
+                      color: const Color(0xF50D121D),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.14),
+                        width: 1.0,
+                      ),
+                    ),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(20),
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 14, 12, 12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
                         Padding(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 6,
@@ -1147,8 +1363,11 @@ class _FloxMenuDrawerOverlayState extends State<_FloxMenuDrawerOverlay> {
                             itemBuilder: (_, index) {
                               final entry = kFloxMenuEntries[index];
                               final isSelected = selectedMenu == index;
-                              final isFocused =
-                                  !_profileFocused && _focusedIndex == index;
+                              final isFlyoutParentOpen =
+                                  _openFlyoutParentIndex == index;
+                              final isFocused = !_profileFocused &&
+                                  _openFlyoutParentIndex == null &&
+                                  _focusedIndex == index;
                               final node = _itemNodes[index];
 
                               return Padding(
@@ -1175,10 +1394,10 @@ class _FloxMenuDrawerOverlayState extends State<_FloxMenuDrawerOverlay> {
                                           _profileFocused = false;
                                           _focusedIndex = next;
                                         });
-                                        _itemNodes[next].requestFocus();
+                                        _requestFocusSafe(_itemNodes[next]);
                                       } else {
                                         setState(() => _profileFocused = true);
-                                        _profileNode.requestFocus();
+                                        _requestFocusSafe(_profileNode);
                                       }
                                       return KeyEventResult.handled;
                                     }
@@ -1192,16 +1411,21 @@ class _FloxMenuDrawerOverlayState extends State<_FloxMenuDrawerOverlay> {
                                         _profileFocused = false;
                                         _focusedIndex = prev;
                                       });
-                                      _itemNodes[prev].requestFocus();
+                                      _requestFocusSafe(_itemNodes[prev]);
                                       return KeyEventResult.handled;
                                     }
-                                    if (isTvSelectKey(event.logicalKey)) {
-                                      FloxNavShell.instance
-                                          .selectMenuFromDrawer(index);
-                                      return KeyEventResult.handled;
-                                    }
-                                    if (event.logicalKey ==
-                                        LogicalKeyboardKey.arrowRight) {
+                                    if (isTvSelectKey(event.logicalKey) ||
+                                        event.logicalKey ==
+                                            LogicalKeyboardKey.arrowRight) {
+                                      if (entry.hasSubmenu) {
+                                        _openFlyout(index);
+                                        return KeyEventResult.handled;
+                                      }
+                                      if (isTvSelectKey(event.logicalKey)) {
+                                        FloxNavShell.instance
+                                            .selectMenuFromDrawer(index);
+                                        return KeyEventResult.handled;
+                                      }
                                       FloxNavShell.instance.closeMenuDrawer(
                                         restoreFocus: true,
                                       );
@@ -1210,8 +1434,14 @@ class _FloxMenuDrawerOverlayState extends State<_FloxMenuDrawerOverlay> {
                                     return KeyEventResult.ignored;
                                   },
                                   child: GestureDetector(
-                                    onTap: () => FloxNavShell.instance
-                                        .selectMenuFromDrawer(index),
+                                    onTap: () {
+                                      if (entry.hasSubmenu) {
+                                        _openFlyout(index);
+                                      } else {
+                                        FloxNavShell.instance
+                                            .selectMenuFromDrawer(index);
+                                      }
+                                    },
                                     child: AnimatedContainer(
                                       duration: const Duration(milliseconds: 80),
                                       padding: const EdgeInsets.symmetric(
@@ -1221,11 +1451,20 @@ class _FloxMenuDrawerOverlayState extends State<_FloxMenuDrawerOverlay> {
                                       decoration: BoxDecoration(
                                         color: isFocused
                                             ? Colors.white
-                                            : (isSelected
-                                                ? Colors.white
-                                                    .withValues(alpha: 0.1)
-                                                : Colors.transparent),
+                                            : (isFlyoutParentOpen
+                                                ? kFloxTvAccent
+                                                    .withValues(alpha: 0.18)
+                                                : (isSelected
+                                                    ? Colors.white
+                                                        .withValues(alpha: 0.1)
+                                                    : Colors.transparent)),
                                         borderRadius: BorderRadius.circular(11),
+                                        border: isFlyoutParentOpen
+                                            ? Border.all(
+                                                color: kFloxTvAccent
+                                                    .withValues(alpha: 0.55),
+                                              )
+                                            : null,
                                       ),
                                       child: Row(
                                         children: [
@@ -1362,6 +1601,21 @@ class _FloxMenuDrawerOverlayState extends State<_FloxMenuDrawerOverlay> {
                                                 );
                                               },
                                             ),
+                                          if (entry.hasSubmenu) ...[
+                                            const SizedBox(width: 6),
+                                            Text(
+                                              '▸',
+                                              style: TextStyle(
+                                                color: isFocused
+                                                    ? const Color(0xFF090B10)
+                                                    : (isFlyoutParentOpen
+                                                        ? kFloxTvAccent
+                                                        : Colors.white60),
+                                                fontSize: 13,
+                                                fontWeight: FontWeight.w900,
+                                              ),
+                                            ),
+                                          ],
                                         ],
                                       ),
                                     ),
@@ -1389,7 +1643,7 @@ class _FloxMenuDrawerOverlayState extends State<_FloxMenuDrawerOverlay> {
                                 _profileFocused = false;
                                 _focusedIndex = last;
                               });
-                              _itemNodes[last].requestFocus();
+                              _requestFocusSafe(_itemNodes[last]);
                               return KeyEventResult.handled;
                             }
                             if (event.logicalKey ==
@@ -1519,8 +1773,173 @@ class _FloxMenuDrawerOverlayState extends State<_FloxMenuDrawerOverlay> {
                   ),
                 ),
               ),
-            ),
+              if (_openFlyoutParentIndex != null)
+                _buildFlyoutPanel(_openFlyoutParentIndex!),
+            ],
+          ),
+        ),
           ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildFlyoutPanel(int parentIndex) {
+    final spec = _kFloxFlyoutMenus[parentIndex];
+    final nodes = _flyoutNodesByParent[parentIndex];
+    if (spec == null || nodes == null) return const SizedBox.shrink();
+
+    return Container(
+      margin: const EdgeInsets.fromLTRB(10, 18, 0, 18),
+      width: 248,
+      decoration: BoxDecoration(
+        color: const Color(0xF50D121D),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: kFloxTvAccent.withValues(alpha: 0.32),
+          width: 1.0,
+        ),
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(20),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 16, 12, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                child: Row(
+                  children: [
+                    Text(
+                      spec.title.toUpperCase(),
+                      style: const TextStyle(
+                        color: kFloxTvAccent,
+                        fontSize: FloxTypography.badgeSize,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 1.4,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 8),
+              Expanded(
+                child: ListView.builder(
+                  itemCount: spec.items.length,
+                  itemBuilder: (_, idx) {
+                    final item = spec.items[idx];
+                    final node = nodes[idx];
+                    final isFocused = _focusedFlyoutIndex == idx;
+
+                    return Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (item.isBackItem)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 6),
+                            child: Divider(
+                              height: 1,
+                              color: Colors.white.withValues(alpha: 0.12),
+                            ),
+                          ),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 2),
+                          child: Focus(
+                            focusNode: node,
+                            onFocusChange: (hasFocus) {
+                              if (hasFocus && mounted) {
+                                setState(() => _focusedFlyoutIndex = idx);
+                              }
+                            },
+                            onKeyEvent: (_, event) {
+                              if (event is! KeyDownEvent) {
+                                return KeyEventResult.ignored;
+                              }
+                              if (event.logicalKey ==
+                                  LogicalKeyboardKey.arrowDown) {
+                                final next = (idx + 1) % spec.items.length;
+                                setState(() => _focusedFlyoutIndex = next);
+                                _requestFocusSafe(nodes[next]);
+                                return KeyEventResult.handled;
+                              }
+                              if (event.logicalKey ==
+                                  LogicalKeyboardKey.arrowUp) {
+                                final prev = (idx - 1 + spec.items.length) %
+                                    spec.items.length;
+                                setState(() => _focusedFlyoutIndex = prev);
+                                _requestFocusSafe(nodes[prev]);
+                                return KeyEventResult.handled;
+                              }
+                              if (event.logicalKey ==
+                                      LogicalKeyboardKey.arrowLeft ||
+                                  isTvBackKey(event.logicalKey)) {
+                                _closeFlyout();
+                                return KeyEventResult.handled;
+                              }
+                              if (isTvSelectKey(event.logicalKey)) {
+                                _activateFlyoutItem(parentIndex, item);
+                                return KeyEventResult.handled;
+                              }
+                              return KeyEventResult.ignored;
+                            },
+                            child: GestureDetector(
+                              onTap: () =>
+                                  _activateFlyoutItem(parentIndex, item),
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 80),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 10,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: isFocused
+                                      ? Colors.white
+                                      : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(11),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      item.icon,
+                                      size: 18,
+                                      color: isFocused
+                                          ? const Color(0xFF090B10)
+                                          : (item.isBackItem
+                                              ? kFloxTvAccent
+                                              : Colors.white70),
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Text(
+                                        item.label,
+                                        style: TextStyle(
+                                          color: isFocused
+                                              ? const Color(0xFF090B10)
+                                              : (item.isBackItem
+                                                  ? kFloxTvAccent
+                                                  : Colors.white),
+                                          fontWeight: isFocused
+                                              ? FontWeight.w800
+                                              : FontWeight.w600,
+                                          fontSize:
+                                              FloxTypography.bodyTitleSize,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

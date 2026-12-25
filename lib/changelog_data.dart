@@ -13,6 +13,15 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.7.28',
+      title: 'Right-Side Flyout Sub-Menus for OTT Hub, IPTV & Watchlist',
+      changes: [
+        'Added a reusable second-column flyout sub-menu panel in the main navigation drawer for OTT Hub (Sports, Indian OTT, Global OTT), IPTV (IPTV Live TV, Movies, Series, Catchup, MultiView), and Watchlist (Watchlist, Continuous Screening)',
+        'Implemented Fire TV D-pad-first flyout navigation (OK / Right opens flyout and focuses first item; Left / Back / Back to Menu closes flyout and restores parent row focus) with guarded FocusNode.requestFocus() calls',
+        'Wired direct section entry into OTT Hub and Watchlist/Continuous Screening while preserving all existing providers, logos, filters, VOD, Catchup, and MultiView features',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.7.27',
       title: 'OTT Hub Maturity Rating Filter & Release Period Windows',
       changes: [

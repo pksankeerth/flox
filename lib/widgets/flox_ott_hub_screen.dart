@@ -15,6 +15,7 @@ import 'flox_quick_filter_chips.dart';
 /// grids while enforcing compact 2-column filter pickers and active profile
 /// PIN-based content/genre restrictions.
 class FloxOttHubScreen extends StatefulWidget {
+  final String initialSection;
   final VoidCallback? onMoveUpToNav;
   final VoidCallback? onMoveLeftToMenu;
   final VoidCallback? onBackToMenu;
@@ -22,6 +23,7 @@ class FloxOttHubScreen extends StatefulWidget {
 
   const FloxOttHubScreen({
     super.key,
+    this.initialSection = 'all',
     this.onMoveUpToNav,
     this.onMoveLeftToMenu,
     this.onBackToMenu,
@@ -68,6 +70,7 @@ class _FloxOttHubScreenState extends State<FloxOttHubScreen> {
   @override
   void initState() {
     super.initState();
+    _sectionFilter = widget.initialSection;
     unawaited(FloxWatchProviderCatalog.ensureProviderLogosLoaded());
     ParentalControlService.instance.isAdultUnlockedNotifier
         .addListener(_onParentalChanged);
@@ -79,6 +82,20 @@ class _FloxOttHubScreenState extends State<FloxOttHubScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _requestInitialFocus();
     });
+  }
+
+  @override
+  void didUpdateWidget(covariant FloxOttHubScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.initialSection != widget.initialSection) {
+      setState(() {
+        _sectionFilter = widget.initialSection;
+      });
+      _scrollToTop();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _requestInitialFocus();
+      });
+    }
   }
 
   @override
@@ -132,6 +149,10 @@ class _FloxOttHubScreenState extends State<FloxOttHubScreen> {
 
   void _requestInitialFocus() {
     if (!mounted || FloxNavShell.instance.isMenuOpen) return;
+    final idx = _sections.indexWhere((s) => s.id == _sectionFilter);
+    if (idx >= 0 && idx < _sectionChipNodes.length) {
+      if (_tryFocus(_sectionChipNodes[idx])) return;
+    }
     if (_tryFocus(_sectionChipNodes.first)) return;
     _tryFocus(_backButtonNode);
   }
