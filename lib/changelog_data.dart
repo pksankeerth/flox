@@ -13,6 +13,14 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.7.26',
+      title: 'OTT Hub Similar Series/Movies & Maturity Badges',
+      changes: [
+        'Normalized tmdb: prefixed IDs in FloxDetailsScreen so titles opened from Indian OTT, Global OTT, and Similar cards always run TMDB enrichment, true similarity matching, and maturity badge resolution',
+        'Preserved Sports-only live fixture views cleanly without forcing movie/TV TMDB similarity',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.7.25',
       title: 'Real Maturity Ratings on Similar Series & Movies Cards',
       changes: [

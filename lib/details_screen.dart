@@ -1110,14 +1110,16 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
     required bool isSeries,
   }) async {
     final apiKey = FloxSettingsStore.tmdbApiKey.trim();
-    final directTmdbNumeric = RegExp(r'^\d+$').hasMatch(imdbId.trim());
+    final normalizedNumeric =
+        FloxPlaybackProviderService.normalizeNumericTmdbId(imdbId);
+    final directTmdbNumeric = normalizedNumeric != null;
     if (apiKey.isEmpty || (!imdbId.startsWith('tt') && !directTmdbNumeric)) {
       return;
     }
 
     try {
       final tmdbType = isSeries ? 'tv' : 'movie';
-      String tmdbId = directTmdbNumeric ? imdbId.trim() : '';
+      String tmdbId = directTmdbNumeric ? normalizedNumeric : '';
       if (tmdbId.isEmpty) {
         final findReq = FloxIptvIngestionService.buildTmdbRequest(
           '/3/find/$imdbId',
@@ -1986,7 +1988,11 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
             });
           }
 
-          final targetImdb = effectiveImdb ?? widget.mediaId;
+          final targetImdb = effectiveImdb ??
+              FloxPlaybackProviderService.normalizeNumericTmdbId(
+                widget.mediaId,
+              ) ??
+              widget.mediaId;
           enrichmentFuture = Future.wait([
             _enrichWithTmdb(
               imdbId: targetImdb,
@@ -1997,8 +2003,13 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
           ]);
         }
       } else if (FloxPlaybackProviderService.isValidImdbId(effectiveImdb) ||
-          RegExp(r'^\d+$').hasMatch(widget.mediaId.trim())) {
-        final targetId = effectiveImdb ?? widget.mediaId.trim();
+          FloxPlaybackProviderService.normalizeNumericTmdbId(widget.mediaId) !=
+              null) {
+        final targetId = effectiveImdb ??
+            FloxPlaybackProviderService.normalizeNumericTmdbId(
+              widget.mediaId,
+            ) ??
+            widget.mediaId.trim();
         if (mounted) setState(() => isLoadingMeta = false);
         enrichmentFuture = Future.wait([
           _enrichWithTmdb(

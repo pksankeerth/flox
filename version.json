@@ -1,11 +1,11 @@
 {
   "app_name": "OmiaTV",
-  "version": "1.7.25",
-  "build_number": "158",
-  "buildNumber": 158,
+  "version": "1.7.26",
+  "build_number": "159",
+  "buildNumber": 159,
   "package_name": "flox",
   "apkUrl": "https://github.com/pksankeerth/flox/releases/latest/download/app-release.apk",
   "apk_url": "https://github.com/pksankeerth/flox/releases/latest/download/app-release.apk",
   "downloadUrl": "https://github.com/pksankeerth/flox/releases/latest/download/app-release.apk",
-  "notes": "v1.7.25+158: Fixed Similar Series / Similar Movies cards caching NR on timeout and wired FloxPosterMaturityOverlay so real TMDB maturity badges (A, UA 16+, TV-MA, TV-14) display consistently."
+  "notes": "v1.7.26+159: Normalized tmdb: ID routing in FloxDetailsScreen so Indian OTT, Global OTT, and Similar card navigations always load true Similar Series/Movies and real maturity badges."
 }
