@@ -1,11 +1,11 @@
 {
   "app_name": "OmiaTV",
-  "version": "1.7.23",
-  "build_number": "156",
-  "buildNumber": 156,
+  "version": "1.7.24",
+  "build_number": "157",
+  "buildNumber": 157,
   "package_name": "flox",
   "apkUrl": "https://github.com/pksankeerth/flox/releases/latest/download/app-release.apk",
   "apk_url": "https://github.com/pksankeerth/flox/releases/latest/download/app-release.apk",
   "downloadUrl": "https://github.com/pksankeerth/flox/releases/latest/download/app-release.apk",
-  "notes": "v1.7.23+156: Fixed SportsHub screen hang/freeze with 4s/6s hard timeouts, single-pass filter caching, monotonic request tokens, and PopScope/D-pad Back-exit safety."
+  "notes": "v1.7.24+157: Rendered maturity rating badges (including NR fallback) visibly above the gradient overlay on Similar Series / Similar Movies cards with per-batch updates."
 }

@@ -13,6 +13,14 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.7.24',
+      title: 'Visible Maturity Rating Badges on Similar Series & Movies Cards',
+      changes: [
+        'Rendered FloxMaturityBadge above the card gradient overlay on every Similar Series / Similar Movies card with subtle NR fallback when no regional certification exists',
+        'Updated background certification enrichment to refresh cards incrementally after each 4-title batch with a 6s budget',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.7.23',
       title: 'SportsHub Hang, Timeout & D-Pad Safety Fix',
       changes: [
