@@ -102,6 +102,36 @@ class DiscoverStreamProbeService extends ChangeNotifier {
     return _cache[buildCacheKey(mediaType, tmdbId)];
   }
 
+  void cacheResolvedStreams({
+    required String tmdbId,
+    required String mediaType,
+    required String canonicalTitle,
+    String? releaseYear,
+    String? imdbId,
+    required List<FloxUnifiedStreamCandidate> streams,
+  }) {
+    final normType =
+        mediaType.toLowerCase().contains('series') || mediaType == 'tv'
+            ? 'series'
+            : 'movie';
+    final key = buildCacheKey(normType, tmdbId);
+    final sorted = List<FloxUnifiedStreamCandidate>.from(streams);
+    FloxPlaybackProviderService.sortUnifiedStreamCandidates(sorted);
+    _cache[key] = DiscoverStreamProbeResult(
+      cacheKey: key,
+      tmdbId: tmdbId,
+      imdbId: imdbId ?? _cache[key]?.imdbId,
+      mediaType: normType,
+      canonicalTitle: canonicalTitle,
+      releaseYear: releaseYear ?? _cache[key]?.releaseYear,
+      status: DiscoverProbeStatus.ready,
+      streams: sorted,
+      sourceBadges: _extractSourceBadges(sorted),
+      updatedAt: DateTime.now(),
+    );
+    notifyListeners();
+  }
+
   void clearSessionCache() {
     clearPendingQueue();
     _cache.clear();
@@ -394,7 +424,7 @@ class DiscoverStreamProbeService extends ChangeNotifier {
       addCandidate(c);
     }
 
-    merged.sort((a, b) => b.score.compareTo(a.score));
+    FloxPlaybackProviderService.sortUnifiedStreamCandidates(merged);
 
     final badges = _extractSourceBadges(merged);
 

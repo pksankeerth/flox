@@ -293,6 +293,74 @@ class ResolvedStreamOption {
       isCachedDebrid: isCachedDebrid ?? this.isCachedDebrid,
     );
   }
+
+  static List<String> detectLanguagesFromText(String combinedText) {
+    final upper = ' ${combinedText.toUpperCase()} ';
+    final found = <String>{};
+
+    bool hasToken(RegExp regex) => regex.hasMatch(upper);
+
+    if (hasToken(RegExp(r'(?<![A-Z0-9])(EN|ENG|ENGLISH)(?![A-Z0-9])'))) {
+      found.add('English');
+    }
+    if (hasToken(RegExp(r'(?<![A-Z0-9])(FR|FRE|FRA|FRENCH)(?![A-Z0-9])'))) {
+      found.add('French');
+    }
+    if (hasToken(RegExp(r'(?<![A-Z0-9])(DE|DEU|GER|GERMAN)(?![A-Z0-9])'))) {
+      found.add('German');
+    }
+    if (hasToken(RegExp(r'(?<![A-Z0-9])(TE|TEL|TELUGU)(?![A-Z0-9])'))) {
+      found.add('Telugu');
+    }
+    if (hasToken(RegExp(r'(?<![A-Z0-9])(TA|TAM|TAMIL)(?![A-Z0-9])'))) {
+      found.add('Tamil');
+    }
+    if (hasToken(RegExp(r'(?<![A-Z0-9])(HI|HIN|HINDI)(?![A-Z0-9])'))) {
+      found.add('Hindi');
+    }
+
+    if (found.isEmpty) {
+      final hasNonEnglishTag = hasToken(
+        RegExp(
+          r'(?<![A-Z0-9])(CZ|CS|CZECH|ES|SPA|SPANISH|IT|ITA|ITALIAN|RU|RUS|RUSSIAN|JA|JPN|JAPANESE|KO|KOR|KOREAN|ZH|CHI|CHINESE|AR|ARA|ARABIC)(?![A-Z0-9])',
+        ),
+      );
+      if (!hasNonEnglishTag) {
+        found.add('English');
+      }
+    }
+
+    return found.toList();
+  }
+
+  factory ResolvedStreamOption.fromUnifiedCandidate(
+    FloxUnifiedStreamCandidate c,
+  ) {
+    return ResolvedStreamOption(
+      providerName: c.providerName,
+      addonName: c.addonName,
+      title: c.title,
+      description: c.description,
+      url: c.url,
+      infoHash: c.infoHash,
+      fileIdx: c.fileIdx,
+      sources: c.sources,
+      qualityBadges: c.qualityBadges,
+      detectedLanguages: detectLanguagesFromText(
+        '${c.addonName} ${c.title} ${c.description}',
+      ),
+      httpHeaders: c.httpHeaders,
+      notWebReady: c.notWebReady,
+      sourceCategory: c.sourceCategory,
+      fileSizeLabel: c.fileSizeLabel,
+      seeders: c.seeders,
+      leechers: c.leechers,
+      trackerName: c.trackerName,
+      ageLabel: c.ageLabel,
+      sizeBytes: c.sizeBytes,
+      isCachedDebrid: c.isCachedDebrid,
+    );
+  }
 }
 
 class EpisodeEntry {
@@ -987,45 +1055,6 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
         lower.contains('xxx') ||
         lower.contains('nsfw') ||
         lower.contains('nc-17');
-  }
-
-  List<String> _detectLanguagesFromStream(String combinedText) {
-    final upper = ' ${combinedText.toUpperCase()} ';
-    final found = <String>{};
-
-    bool hasToken(RegExp regex) => regex.hasMatch(upper);
-
-    if (hasToken(RegExp(r'(?<![A-Z0-9])(EN|ENG|ENGLISH)(?![A-Z0-9])'))) {
-      found.add('English');
-    }
-    if (hasToken(RegExp(r'(?<![A-Z0-9])(FR|FRE|FRA|FRENCH)(?![A-Z0-9])'))) {
-      found.add('French');
-    }
-    if (hasToken(RegExp(r'(?<![A-Z0-9])(DE|DEU|GER|GERMAN)(?![A-Z0-9])'))) {
-      found.add('German');
-    }
-    if (hasToken(RegExp(r'(?<![A-Z0-9])(TE|TEL|TELUGU)(?![A-Z0-9])'))) {
-      found.add('Telugu');
-    }
-    if (hasToken(RegExp(r'(?<![A-Z0-9])(TA|TAM|TAMIL)(?![A-Z0-9])'))) {
-      found.add('Tamil');
-    }
-    if (hasToken(RegExp(r'(?<![A-Z0-9])(HI|HIN|HINDI)(?![A-Z0-9])'))) {
-      found.add('Hindi');
-    }
-
-    if (found.isEmpty) {
-      final hasNonEnglishTag = hasToken(
-        RegExp(
-          r'(?<![A-Z0-9])(CZ|CS|CZECH|ES|SPA|SPANISH|IT|ITA|ITALIAN|RU|RUS|RUSSIAN|JA|JPN|JAPANESE|KO|KOR|KOREAN|ZH|CHI|CHINESE|AR|ARA|ARABIC)(?![A-Z0-9])',
-        ),
-      );
-      if (!hasNonEnglishTag) {
-        found.add('English');
-      }
-    }
-
-    return found.toList();
   }
 
   String _inferMaturityRating({
@@ -2833,32 +2862,8 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
     }
   }
 
-  ResolvedStreamOption _mapUnifiedCandidate(FloxUnifiedStreamCandidate c) {
-    return ResolvedStreamOption(
-      providerName: c.providerName,
-      addonName: c.addonName,
-      title: c.title,
-      description: c.description,
-      url: c.url,
-      infoHash: c.infoHash,
-      fileIdx: c.fileIdx,
-      sources: c.sources,
-      qualityBadges: c.qualityBadges,
-      detectedLanguages: _detectLanguagesFromStream(
-        '${c.addonName} ${c.title} ${c.description}',
-      ),
-      httpHeaders: c.httpHeaders,
-      notWebReady: c.notWebReady,
-      sourceCategory: c.sourceCategory,
-      fileSizeLabel: c.fileSizeLabel,
-      seeders: c.seeders,
-      leechers: c.leechers,
-      trackerName: c.trackerName,
-      ageLabel: c.ageLabel,
-      sizeBytes: c.sizeBytes,
-      isCachedDebrid: c.isCachedDebrid,
-    );
-  }
+  ResolvedStreamOption _mapUnifiedCandidate(FloxUnifiedStreamCandidate c) =>
+      ResolvedStreamOption.fromUnifiedCandidate(c);
 
   Future<void> queryInstalledStreamAddons() async {
     _hasStartedInitialStreamQuery = true;

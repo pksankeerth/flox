@@ -2541,7 +2541,19 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
     }
   }
 
-  Future<void> _openUnifiedDetailModal(_DiscoverTitleItem item) async {
+  void _restorePosterFocus(FocusNode? node) {
+    if (!mounted || node == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && node.context != null && node.canRequestFocus) {
+        node.requestFocus();
+      }
+    });
+  }
+
+  Future<void> _openUnifiedDetailModal(
+    _DiscoverTitleItem item, {
+    FocusNode? posterFocusNode,
+  }) async {
     final vodItem = item.iptvVodItem;
     if (vodItem != null) {
       await Navigator.of(context).push(
@@ -2549,41 +2561,326 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
           builder: (_) => FloxVodDetailsScreen(item: vodItem),
         ),
       );
+      _restorePosterFocus(posterFocusNode);
       return;
     }
-    unawaited(
-      DiscoverStreamProbeService.instance.probeTitle(
-        tmdbId: item.tmdbId,
-        mediaType: item.mediaType,
-        canonicalTitle: item.canonicalTitle,
-        originalTitle: item.originalTitle,
-        releaseYear: item.releaseYear,
-        prioritize: true,
-      ),
+
+    final normalizedImdb =
+        FloxPlaybackProviderService.normalizeValidImdbId(item.imdbId) ??
+            FloxPlaybackProviderService.normalizeValidImdbId(item.tmdbId);
+    final normalizedTmdb =
+        FloxPlaybackProviderService.normalizeNumericTmdbId(item.tmdbId) ??
+            item.tmdbId.trim();
+
+    final cached = DiscoverStreamProbeService.instance
+        .getCached(item.mediaType, item.tmdbId);
+
+    if (cached != null && cached.isReady && cached.hasStreams) {
+      await _openDiscoverStreamSelector(
+        item,
+        cached.streams,
+        imdbId: cached.imdbId ?? normalizedImdb,
+        posterFocusNode: posterFocusNode,
+      );
+      return;
+    }
+
+    if (cached != null && cached.isReady && !cached.hasStreams) {
+      await _openDebridFallbackModal(
+        item,
+        normalizedImdb: cached.imdbId ?? normalizedImdb,
+        normalizedTmdb: normalizedTmdb,
+        posterFocusNode: posterFocusNode,
+      );
+      return;
+    }
+
+    // Initial fetch is incomplete/unfetched or errored: run unified stream
+    // resolver with normalized identifier before deciding 0 streams.
+    final probeFuture = DiscoverStreamProbeService.instance.probeTitle(
+      tmdbId: normalizedTmdb,
+      mediaType: item.mediaType,
+      canonicalTitle: item.canonicalTitle,
+      originalTitle: item.originalTitle,
+      releaseYear: item.releaseYear,
+      imdbId: normalizedImdb,
+      prioritize: true,
+      forceRefresh: cached != null && cached.status == DiscoverProbeStatus.error,
     );
-    await showFloxDialogWithFocusRestore<void>(
-      context: context,
-      builder: (dialogCtx) => _DiscoverUnifiedDetailModal(
-        item: item,
-        onOpenFullDetails: () {
-          Navigator.of(dialogCtx).pop();
-          Navigator.of(context).push(
-            MaterialPageRoute(
-              builder: (_) => FloxDetailsScreen(
-                mediaId: item.tmdbId,
-                mediaType: item.mediaType,
-                initialTitle: item.canonicalTitle,
-                initialMeta: item.metaSummary,
-                initialSynopsis: item.synopsis,
-                initialBackdropUrl:
-                    item.backdropUrl.isNotEmpty ? item.backdropUrl : item.posterUrl,
-                initialRating: item.rating,
+
+    bool loadingDialogOpen = true;
+    unawaited(
+      showFloxDialogWithFocusRestore<void>(
+        context: context,
+        barrierDismissible: true,
+        returnFocusNode: posterFocusNode,
+        builder: (dialogCtx) => PopScope(
+          canPop: true,
+          child: Dialog(
+            backgroundColor: const Color(0xFF0D111A),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(18),
+              side: BorderSide(
+                color: _accentCyan.withValues(alpha: 0.4),
+                width: 1.3,
               ),
             ),
-          );
-        },
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 440),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(22, 20, 22, 20),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2.2,
+                            color: _accentCyan,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            item.canonicalTitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    const Text(
+                      'Searching RD, TorBox, FlixStreams, Easynews & HDHub…',
+                      style: TextStyle(
+                        color: Colors.white70,
+                        fontSize: 12.5,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ).whenComplete(() {
+        loadingDialogOpen = false;
+      }),
+    );
+
+    final result = await probeFuture;
+    if (!mounted) return;
+    if (loadingDialogOpen) {
+      Navigator.of(context, rootNavigator: false).pop();
+      loadingDialogOpen = false;
+    } else {
+      // User already cancelled/dismissed loading dialog.
+      _restorePosterFocus(posterFocusNode);
+      return;
+    }
+
+    if (result.hasStreams) {
+      await _openDiscoverStreamSelector(
+        item,
+        result.streams,
+        imdbId: result.imdbId ?? normalizedImdb,
+        posterFocusNode: posterFocusNode,
+      );
+    } else {
+      await _openDebridFallbackModal(
+        item,
+        normalizedImdb: result.imdbId ?? normalizedImdb,
+        normalizedTmdb: normalizedTmdb,
+        posterFocusNode: posterFocusNode,
+      );
+    }
+  }
+
+  Future<void> _openDiscoverStreamSelector(
+    _DiscoverTitleItem item,
+    List<FloxUnifiedStreamCandidate> rawStreams, {
+    String? imdbId,
+    FocusNode? posterFocusNode,
+  }) async {
+    final sorted = List<FloxUnifiedStreamCandidate>.from(rawStreams);
+    FloxPlaybackProviderService.sortUnifiedStreamCandidates(sorted);
+    final mapped = sorted.map(ResolvedStreamOption.fromUnifiedCandidate).toList();
+    final streamsNotifier = ValueNotifier<List<ResolvedStreamOption>>(mapped);
+    final loadingNotifier = ValueNotifier<bool>(false);
+    final statusNotifier = ValueNotifier<String>(
+      'Loaded ${mapped.length} streams • Default preference: 4K | EN Audio | EN Subtitles',
+    );
+    ResolvedStreamOption? pinned;
+
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => FloxChooseSourceScreen(
+          title: item.canonicalTitle,
+          releaseYear: item.releaseYear,
+          metaLine: item.metaSummary,
+          backdropUrl:
+              item.backdropUrl.isNotEmpty ? item.backdropUrl : item.posterUrl,
+          streams: mapped,
+          streamsListenable: streamsNotifier,
+          loadingListenable: loadingNotifier,
+          statusListenable: statusNotifier,
+          isLoading: false,
+          pinnedStream: pinned,
+          onSelectStream: (stream) => unawaited(
+            _playDiscoverStreamOption(item, stream, imdbId: imdbId),
+          ),
+          onChoosePlayer: (stream) => unawaited(
+            _playDiscoverStreamOption(item, stream, imdbId: imdbId),
+          ),
+          onPinStream: (stream) {
+            pinned = stream;
+          },
+          onRefresh: () {
+            if (loadingNotifier.value) return;
+            loadingNotifier.value = true;
+            statusNotifier.value = 'Refreshing unified stream sources…';
+            unawaited(
+              FloxPlaybackProviderService.discoverUnifiedMultiSourceStreams(
+                title: item.canonicalTitle,
+                mediaType: item.mediaType,
+                mediaId: item.tmdbId,
+                imdbId: imdbId,
+                releaseYear: item.releaseYear,
+                season: item.mediaType == 'series' ? 1 : null,
+                episode: item.mediaType == 'series' ? 1 : null,
+                onProgress: (partial) {
+                  streamsNotifier.value = partial
+                      .map(ResolvedStreamOption.fromUnifiedCandidate)
+                      .toList();
+                },
+              ).then((finalList) {
+                DiscoverStreamProbeService.instance.cacheResolvedStreams(
+                  tmdbId: item.tmdbId,
+                  mediaType: item.mediaType,
+                  canonicalTitle: item.canonicalTitle,
+                  releaseYear: item.releaseYear,
+                  imdbId: imdbId,
+                  streams: finalList,
+                );
+                streamsNotifier.value = finalList
+                    .map(ResolvedStreamOption.fromUnifiedCandidate)
+                    .toList();
+                statusNotifier.value =
+                    'Loaded ${finalList.length} streams • Default preference: 4K | EN Audio | EN Subtitles';
+                loadingNotifier.value = false;
+              }).catchError((_) {
+                loadingNotifier.value = false;
+              }),
+            );
+          },
+        ),
       ),
     );
+    streamsNotifier.dispose();
+    loadingNotifier.dispose();
+    statusNotifier.dispose();
+    _restorePosterFocus(posterFocusNode);
+  }
+
+  Future<void> _playDiscoverStreamOption(
+    _DiscoverTitleItem item,
+    ResolvedStreamOption stream, {
+    String? imdbId,
+  }) async {
+    var playUrl = stream.url.trim();
+    var playHeaders = stream.httpHeaders;
+    if (stream.needsDebridResolution ||
+        playUrl.isEmpty ||
+        playUrl.startsWith('magnet:')) {
+      final resolved =
+          await FloxPlaybackProviderService.discoverAndResolveDebridStream(
+        context,
+        title: item.canonicalTitle,
+        mediaType: item.mediaType,
+        mediaId: item.tmdbId,
+        imdbId: imdbId,
+        initialMagnetOrHash:
+            playUrl.startsWith('magnet:') ? playUrl : stream.infoHash,
+        initialFileIdx: stream.fileIdx,
+      );
+      if (!mounted) return;
+      if (resolved == null || !resolved.url.startsWith('http')) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            backgroundColor: Color(0xFF1E293B),
+            content: Text('Could not resolve direct stream URL.'),
+          ),
+        );
+        return;
+      }
+      playUrl = resolved.url;
+      playHeaders = resolved.headers;
+    }
+
+    if (!mounted) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => FloxPlayerScreen(
+          title: item.canonicalTitle,
+          subtitle: item.releaseYear.isNotEmpty
+              ? '${stream.providerName} • ${item.releaseYear}'
+              : stream.providerName,
+          streamUrl: playUrl,
+          mediaId: item.tmdbId,
+          imdbId: imdbId ?? '',
+          mediaType: item.mediaType,
+          httpHeaders: playHeaders,
+          posterUrl: item.posterUrl,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openDebridFallbackModal(
+    _DiscoverTitleItem item, {
+    String? normalizedImdb,
+    required String normalizedTmdb,
+    FocusNode? posterFocusNode,
+  }) async {
+    final found =
+        await showFloxDialogWithFocusRestore<List<FloxUnifiedStreamCandidate>>(
+      context: context,
+      barrierDismissible: true,
+      returnFocusNode: posterFocusNode,
+      builder: (dialogCtx) => _DiscoverDebridFallbackDialog(
+        item: item,
+        normalizedImdb: normalizedImdb,
+        normalizedTmdb: normalizedTmdb,
+      ),
+    );
+    if (!mounted) return;
+    if (found != null && found.isNotEmpty) {
+      DiscoverStreamProbeService.instance.cacheResolvedStreams(
+        tmdbId: normalizedTmdb,
+        mediaType: item.mediaType,
+        canonicalTitle: item.canonicalTitle,
+        releaseYear: item.releaseYear,
+        imdbId: normalizedImdb,
+        streams: found,
+      );
+      await _openDiscoverStreamSelector(
+        item,
+        found,
+        imdbId: normalizedImdb,
+        posterFocusNode: posterFocusNode,
+      );
+    } else {
+      _restorePosterFocus(posterFocusNode);
+    }
   }
 
   int _gridColumnsForWidth(double width) {
@@ -3644,7 +3941,10 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
                                 ),
                               );
                             },
-                            onTap: () => _openUnifiedDetailModal(item),
+                            onTap: (posterNode) => _openUnifiedDetailModal(
+                              item,
+                              posterFocusNode: posterNode,
+                            ),
                           );
                         },
                         childCount: displayed.length,
@@ -3692,7 +3992,7 @@ class _DiscoverPosterCard extends StatefulWidget {
   final ValueListenable<int> probeTick;
   final int posterCacheWidth;
   final VoidCallback onFocused;
-  final VoidCallback onTap;
+  final ValueChanged<FocusNode> onTap;
 
   const _DiscoverPosterCard({
     required this.item,
@@ -3711,9 +4011,15 @@ class _DiscoverPosterCardState extends State<_DiscoverPosterCard> {
   // Bitmask: 1 = focused, 2 = hovered. Using a ValueNotifier isolates border
   // repaints so D-pad focus moves never rebuild the inner FloxPosterArtwork.
   final ValueNotifier<int> _visualState = ValueNotifier<int>(0);
+  FocusNode? _ownedFocusNode;
   Timer? _longPressTimer;
   Timer? _focusProbeTimer;
   bool _longPressTriggered = false;
+
+  FocusNode get _effectiveFocusNode =>
+      widget.focusNode ??
+      (_ownedFocusNode ??=
+          FocusNode(debugLabel: 'discover_poster_${widget.item.tmdbId}'));
 
   @override
   void initState() {
@@ -3746,6 +4052,7 @@ class _DiscoverPosterCardState extends State<_DiscoverPosterCard> {
   void dispose() {
     _longPressTimer?.cancel();
     _focusProbeTimer?.cancel();
+    _ownedFocusNode?.dispose();
     _visualState.dispose();
     super.dispose();
   }
@@ -3771,7 +4078,7 @@ class _DiscoverPosterCardState extends State<_DiscoverPosterCard> {
           releaseYear: item.releaseYear,
           addedAt: DateTime.now().toUtc(),
         ),
-        onOpenDetails: widget.onTap,
+        onOpenDetails: () => widget.onTap(_effectiveFocusNode),
       ),
     );
   }
@@ -3792,7 +4099,7 @@ class _DiscoverPosterCardState extends State<_DiscoverPosterCard> {
     _longPressTimer?.cancel();
     _longPressTimer = null;
     if (triggerTapIfShort && !_longPressTriggered) {
-      widget.onTap();
+      widget.onTap(_effectiveFocusNode);
     }
     _longPressTriggered = false;
   }
@@ -3813,12 +4120,7 @@ class _DiscoverPosterCardState extends State<_DiscoverPosterCard> {
       );
     }
     if (!probe.hasStreams) {
-      return _badgePill(
-        text: 'No Streams',
-        bgColor: const Color(0xCC18181B),
-        textColor: Colors.white54,
-        borderColor: Colors.white12,
-      );
+      return const SizedBox.shrink();
     }
     final topBadges = probe.sourceBadges.take(2).join(' · ');
     final label = topBadges.isNotEmpty
@@ -3877,7 +4179,7 @@ class _DiscoverPosterCardState extends State<_DiscoverPosterCard> {
         onLongPress: _openPosterActions,
         onSecondaryTapDown: (_) => _openPosterActions(),
         child: FloxTvFocusable(
-          focusNode: widget.focusNode,
+          focusNode: _effectiveFocusNode,
           onFocusChange: (f) {
             _focusProbeTimer?.cancel();
             if (f) {
@@ -3916,7 +4218,7 @@ class _DiscoverPosterCardState extends State<_DiscoverPosterCard> {
             }
             return KeyEventResult.ignored;
           },
-          onTap: widget.onTap,
+          onTap: () => widget.onTap(_effectiveFocusNode),
           child: RepaintBoundary(
             child: ValueListenableBuilder<int>(
               valueListenable: _visualState,
@@ -4109,135 +4411,74 @@ class _DiscoverPosterCardState extends State<_DiscoverPosterCard> {
   }
 }
 
-class _DiscoverUnifiedDetailModal extends StatefulWidget {
+class _DiscoverDebridFallbackDialog extends StatefulWidget {
   final _DiscoverTitleItem item;
-  final VoidCallback onOpenFullDetails;
+  final String? normalizedImdb;
+  final String normalizedTmdb;
 
-  const _DiscoverUnifiedDetailModal({
+  const _DiscoverDebridFallbackDialog({
     required this.item,
-    required this.onOpenFullDetails,
+    required this.normalizedImdb,
+    required this.normalizedTmdb,
   });
 
   @override
-  State<_DiscoverUnifiedDetailModal> createState() =>
-      _DiscoverUnifiedDetailModalState();
+  State<_DiscoverDebridFallbackDialog> createState() =>
+      _DiscoverDebridFallbackDialogState();
 }
 
-class _DiscoverUnifiedDetailModalState
-    extends State<_DiscoverUnifiedDetailModal> {
-  bool _inWatchlist = false;
-  bool _resolvingStream = false;
-  String? _playStatus;
+class _DiscoverDebridFallbackDialogState
+    extends State<_DiscoverDebridFallbackDialog> {
+  static const Color _bg = Color(0xFF0D111A);
+  static const Color _accentCyan = Color(0xFF00E5FF);
 
-  @override
-  void initState() {
-    super.initState();
-    _syncWatchlist();
-    FloxWatchlistRepository.instance.addListener(_syncWatchlist);
-    DiscoverStreamProbeService.instance.addListener(_onProbeChanged);
-    if (!FloxWatchlistRepository.instance.isLoaded) {
-      unawaited(FloxWatchlistRepository.instance.load());
-    }
-  }
+  bool _isSearching = false;
+  String _statusText = '';
+  String? _emptyNote;
 
-  @override
-  void dispose() {
-    FloxWatchlistRepository.instance.removeListener(_syncWatchlist);
-    DiscoverStreamProbeService.instance.removeListener(_onProbeChanged);
-    super.dispose();
-  }
+  Future<void> _runDebridSearch({
+    required bool includeRd,
+    required bool includeTor,
+  }) async {
+    if (_isSearching) return;
+    final label = (includeRd && includeTor)
+        ? 'Checking Real-Debrid & TorBox…'
+        : (includeRd ? 'Checking Real-Debrid…' : 'Checking TorBox…');
 
-  void _syncWatchlist() {
-    final normType =
-        FloxWatchlistItem.normalizeMediaType(widget.item.mediaType);
-    final next = FloxWatchlistRepository.instance
-        .contains(widget.item.tmdbId, normType);
-    if (mounted && next != _inWatchlist) {
-      setState(() => _inWatchlist = next);
-    }
-  }
-
-  void _onProbeChanged() {
-    if (mounted) setState(() {});
-  }
-
-  Future<void> _toggleWatchlist() async {
-    final item = widget.item;
-    final img = item.posterUrl.isNotEmpty ? item.posterUrl : item.backdropUrl;
-    final added = await FloxWatchlistRepository.instance.toggleItem(
-      FloxWatchlistItem(
-        tmdbId: item.tmdbId,
-        mediaType: item.mediaType,
-        title: item.canonicalTitle,
-        posterPath: img,
-        releaseYear: item.releaseYear,
-        addedAt: DateTime.now().toUtc(),
-      ),
-    );
-    if (!mounted) return;
-    setState(() => _inWatchlist = added);
-  }
-
-  Future<void> _playCandidate(
-    FloxUnifiedStreamCandidate candidate,
-    DiscoverStreamProbeResult? probe,
-  ) async {
-    if (_resolvingStream) return;
     setState(() {
-      _resolvingStream = true;
-      _playStatus = 'Preparing stream...';
+      _isSearching = true;
+      _statusText = label;
+      _emptyNote = null;
     });
+
     try {
-      String playUrl = candidate.url.trim();
-      if (candidate.needsDebridResolution || playUrl.isEmpty) {
-        final target =
-            playUrl.startsWith('magnet:') ? playUrl : candidate.infoHash;
-        final configured = FloxSettingsStore.configuredDebridConnections;
-        for (final conn in configured) {
-          final resolved =
-              await FloxPlaybackProviderService.resolveMagnetViaProvider(
-            providerId: conn.id,
-            magnetOrHash: target,
-            fileIdx: candidate.fileIdx,
-          );
-          if (resolved != null && resolved.isNotEmpty) {
-            playUrl = resolved;
-            break;
-          }
-        }
-      }
+      final found = await FloxPlaybackProviderService.searchDebridOnDemand(
+        title: widget.item.canonicalTitle,
+        mediaType: widget.item.mediaType,
+        mediaId: widget.normalizedTmdb,
+        imdbId: widget.normalizedImdb,
+        releaseYear: widget.item.releaseYear,
+        season: widget.item.mediaType == 'series' ? 1 : null,
+        episode: widget.item.mediaType == 'series' ? 1 : null,
+        includeRealDebrid: includeRd,
+        includeTorBox: includeTor,
+      );
       if (!mounted) return;
-      if (playUrl.isEmpty || playUrl.startsWith('magnet:')) {
-        setState(() {
-          _resolvingStream = false;
-          _playStatus = 'Could not resolve direct stream URL.';
-        });
+      if (found.isNotEmpty) {
+        Navigator.of(context).pop(found);
         return;
       }
-
       setState(() {
-        _resolvingStream = false;
-        _playStatus = null;
+        _isSearching = false;
+        _statusText = '';
+        _emptyNote = 'No cached streams returned for this title';
       });
-      await Navigator.of(context).push(
-        MaterialPageRoute(
-          builder: (_) => FloxPlayerScreen(
-            title: widget.item.canonicalTitle,
-            subtitle: '${candidate.providerName} • ${widget.item.releaseYear}',
-            streamUrl: playUrl,
-            mediaId: widget.item.tmdbId,
-            imdbId: probe?.imdbId ?? '',
-            mediaType: widget.item.mediaType,
-            httpHeaders: candidate.httpHeaders,
-            posterUrl: widget.item.posterUrl,
-          ),
-        ),
-      );
-    } catch (e) {
+    } catch (_) {
       if (!mounted) return;
       setState(() {
-        _resolvingStream = false;
-        _playStatus = 'Playback error: $e';
+        _isSearching = false;
+        _statusText = '';
+        _emptyNote = 'No cached streams returned for this title';
       });
     }
   }
@@ -4245,261 +4486,197 @@ class _DiscoverUnifiedDetailModalState
   @override
   Widget build(BuildContext context) {
     final item = widget.item;
-    final probe = DiscoverStreamProbeService.instance
-        .getCached(item.mediaType, item.tmdbId);
-    final streams = probe?.streams ?? const <FloxUnifiedStreamCandidate>[];
+    final titleLine = item.releaseYear.isNotEmpty
+        ? '${item.canonicalTitle} (${item.releaseYear})'
+        : item.canonicalTitle;
 
-    return Dialog(
-      backgroundColor: const Color(0xFF0D111A),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18),
-        side: const BorderSide(color: Colors.white24),
-      ),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 760, maxHeight: 640),
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (item.posterUrl.isNotEmpty || item.backdropUrl.isNotEmpty)
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(10),
-                      child: SizedBox(
-                        width: 90,
-                        height: 135,
-                        child: FloxPosterArtwork(
-                          primaryUrl: item.posterUrl,
-                          fallbackBackdropUrl: item.backdropUrl,
-                          imdbId: item.imdbId,
-                          title: item.canonicalTitle,
-                          cacheWidth: 240,
-                          showTitleInFallback: true,
-                        ),
+    return PopScope(
+      canPop: true,
+      child: Dialog(
+        backgroundColor: _bg,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: BorderSide(
+            color: _accentCyan.withValues(alpha: 0.45),
+            width: 1.4,
+          ),
+        ),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 580),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(24, 22, 24, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 38,
+                      height: 38,
+                      decoration: BoxDecoration(
+                        color: _accentCyan.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: const Icon(
+                        Icons.manage_search_rounded,
+                        color: _accentCyan,
+                        size: 20,
                       ),
                     ),
-                  if (item.posterUrl.isNotEmpty) const SizedBox(width: 16),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          item.canonicalTitle,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 20,
-                            fontWeight: FontWeight.w900,
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'No Cached Streams Found — Search Debrid?',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 16.5,
+                              fontWeight: FontWeight.w900,
+                            ),
                           ),
-                        ),
-                        if (item.hasDistinctOriginalTitle) ...[
                           const SizedBox(height: 2),
                           Text(
-                            'Original: ${item.originalTitle}',
-                            style: const TextStyle(
-                              color: Colors.white60,
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ],
-                        const SizedBox(height: 6),
-                        Text(
-                          [
-                            if (item.releaseYear.isNotEmpty) item.releaseYear,
-                            item.mediaType == 'series' ? 'TV Series' : 'Movie',
-                            if (item.rating.isNotEmpty) '★ ${item.rating}',
-                            if (probe?.imdbId != null) probe!.imdbId!,
-                            'TMDB ${item.tmdbId}',
-                          ].join(' • '),
-                          style: const TextStyle(
-                            color: Color(0xFF00E5FF),
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        if (item.synopsis.isNotEmpty) ...[
-                          const SizedBox(height: 8),
-                          Text(
-                            item.synopsis,
-                            maxLines: 3,
+                            titleLine,
+                            maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
-                              color: Colors.white70,
-                              fontSize: 12.5,
-                              height: 1.35,
+                              color: _accentCyan,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
                             ),
                           ),
                         ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  'Run an active on-demand Debrid search & cache check using IMDb/TMDB and title/year fallback.',
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.72),
+                    fontSize: 12.5,
+                    height: 1.35,
+                  ),
+                ),
+                if (_isSearching) ...[
+                  const SizedBox(height: 14),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF131A29),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: _accentCyan.withValues(alpha: 0.4),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2.2,
+                            color: _accentCyan,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            _statusText,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
                       ],
                     ),
                   ),
                 ],
-              ),
-              const SizedBox(height: 14),
-              Wrap(
-                spacing: 10,
-                runSpacing: 8,
-                children: [
-                  _DiscoverFilterPill(
-                    autofocus: true,
-                    icon: _inWatchlist
-                        ? Icons.bookmark_added_rounded
-                        : Icons.bookmark_add_outlined,
-                    label: _inWatchlist ? 'In Watchlist' : 'Add to Watchlist',
-                    selected: _inWatchlist,
-                    onTap: () => unawaited(_toggleWatchlist()),
-                  ),
-                  _DiscoverFilterPill(
-                    icon: Icons.open_in_new_rounded,
-                    label: 'Full Details',
-                    selected: false,
-                    onTap: widget.onOpenFullDetails,
-                  ),
-                  _DiscoverFilterPill(
-                    icon: Icons.refresh_rounded,
-                    label: 'Refresh Streams',
-                    selected: false,
-                    onTap: () => unawaited(
-                      DiscoverStreamProbeService.instance.probeTitle(
-                        tmdbId: item.tmdbId,
-                        mediaType: item.mediaType,
-                        canonicalTitle: item.canonicalTitle,
-                        originalTitle: item.originalTitle,
-                        releaseYear: item.releaseYear,
-                        imdbId: probe?.imdbId,
-                        prioritize: true,
-                        forceRefresh: true,
+                if (_emptyNote != null && !_isSearching) ...[
+                  const SizedBox(height: 14),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF1C1618),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: const Color(0xFFF59E0B).withValues(alpha: 0.45),
                       ),
                     ),
-                  ),
-                  _DiscoverFilterPill(
-                    icon: Icons.close_rounded,
-                    label: 'Close',
-                    selected: false,
-                    onTap: () => Navigator.of(context).pop(),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              Row(
-                children: [
-                  Text(
-                    probe == null || probe.isProbing
-                        ? 'Probing Live Streams...'
-                        : 'Live Playable Streams (${streams.length})',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  if (probe == null || probe.isProbing || _resolvingStream) ...[
-                    const SizedBox(width: 10),
-                    const SizedBox(
-                      width: 14,
-                      height: 14,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: Color(0xFF00E5FF),
-                      ),
-                    ),
-                  ],
-                  if (_playStatus != null) ...[
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        _playStatus!,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                            color: Color(0xFFFBBF24), fontSize: 12),
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-              const SizedBox(height: 8),
-              Expanded(
-                child: streams.isEmpty
-                    ? Center(
-                        child: Text(
-                          probe == null || probe.isProbing
-                              ? 'Checking IPTV VOD, Jellyfin, Emby, Stremio, Real-Debrid, TorBox & Easynews...'
-                              : 'No direct streams found for "${item.canonicalTitle}". Try Full Details or Refresh Streams.',
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(
-                              color: Colors.white54, fontSize: 13),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.info_outline_rounded,
+                          color: Color(0xFFFBBF24),
+                          size: 18,
                         ),
-                      )
-                    : ListView.separated(
-                        itemCount: streams.length,
-                        separatorBuilder: (_, _) => const SizedBox(height: 8),
-                        itemBuilder: (ctx, idx) {
-                          final s = streams[idx];
-                          return FloxTvFocusable(
-                            onTap: () => unawaited(_playCandidate(s, probe)),
-                            borderRadius: BorderRadius.circular(10),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 12, vertical: 10),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFF131A29),
-                                borderRadius: BorderRadius.circular(10),
-                                border: Border.all(color: Colors.white12),
-                              ),
-                              child: Row(
-                                children: [
-                                  const Icon(Icons.play_arrow_rounded,
-                                      color: Color(0xFF00E5FF), size: 22),
-                                  const SizedBox(width: 10),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          '${s.providerName} • ${s.title}',
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            color: Colors.white,
-                                            fontSize: 13,
-                                            fontWeight: FontWeight.w800,
-                                          ),
-                                        ),
-                                        if (s.description.isNotEmpty)
-                                          Text(
-                                            s.description,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: const TextStyle(
-                                              color: Colors.white60,
-                                              fontSize: 11.5,
-                                            ),
-                                          ),
-                                      ],
-                                    ),
-                                  ),
-                                  if (s.qualityBadges.isNotEmpty)
-                                    Text(
-                                      s.qualityBadges.take(2).join(' '),
-                                      style: const TextStyle(
-                                        color: Color(0xFF6EE7B7),
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w800,
-                                      ),
-                                    ),
-                                ],
-                              ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            _emptyNote!,
+                            style: const TextStyle(
+                              color: Color(0xFFFDE68A),
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
                             ),
-                          );
-                        },
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 18),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  children: [
+                    _DiscoverFilterPill(
+                      icon: Icons.bolt_rounded,
+                      label: 'Run with RD',
+                      selected: false,
+                      onTap: () => unawaited(
+                        _runDebridSearch(includeRd: true, includeTor: false),
                       ),
-              ),
-            ],
+                    ),
+                    _DiscoverFilterPill(
+                      icon: Icons.inventory_2_rounded,
+                      label: 'Run with TOR',
+                      selected: false,
+                      onTap: () => unawaited(
+                        _runDebridSearch(includeRd: false, includeTor: true),
+                      ),
+                    ),
+                    _DiscoverFilterPill(
+                      autofocus: true,
+                      icon: Icons.all_inclusive_rounded,
+                      label: 'Run with Both',
+                      selected: true,
+                      onTap: () => unawaited(
+                        _runDebridSearch(includeRd: true, includeTor: true),
+                      ),
+                    ),
+                    _DiscoverFilterPill(
+                      icon: Icons.close_rounded,
+                      label: 'Cancel / Back',
+                      selected: false,
+                      onTap: () => Navigator.of(context).pop(),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
       ),

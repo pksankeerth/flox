@@ -13,6 +13,15 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.7.34',
+      title: 'Discover Stream Resolution & On-Demand Debrid Search',
+      changes: [
+        'Removed premature "No Streams" badges from Discover posters caused by incomplete or timed-out background pre-checks',
+        'Unified Discover poster selection with the Movies/Series stream resolver (RD/TorBox, FlixStreams, Easynews, HDHub) using normalized IMDb/TMDB + title/year identifiers and 4K | EN Audio | EN Subtitles scoring for Best Stream Available • Verified',
+        'Added Aurora Split D-pad fallback modal ("No Cached Streams Found — Search Debrid?") with Run with RD, Run with TOR, and Run with Both actions, inline loading/empty feedback, and exact poster focus restoration on Cancel/Back',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.7.33',
       title: 'Source Priority Hierarchy & Verified Best Stream Card',
       changes: [
