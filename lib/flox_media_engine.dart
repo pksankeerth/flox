@@ -1619,7 +1619,7 @@ class FloxPlayerService {
               final ar = hasDecodedSize ? (sz.width / sz.height) : (16.0 / 9.0);
               final safeAr = (ar.isFinite && ar > 0.1 && ar < 10.0) ? ar : (16.0 / 9.0);
               return ColoredBox(
-                color: Colors.black,
+                color: Color(0xFF000000),
                 child: ClipRect(
                   child: SizedBox.expand(
                     child: FittedBox(
@@ -1651,7 +1651,7 @@ class FloxPlayerService {
           final handle = _webHandle;
           if (handle == null) return const SizedBox.shrink();
           return ColoredBox(
-            color: Colors.black,
+            color: Color(0xFF000000),
             child: ClipRect(
               child: SizedBox.expand(
                 child: flox_io.buildWebHlsVideoWidget(handle, fit: fit),
@@ -1671,7 +1671,7 @@ class FloxPlayerService {
         }
         final ar = ctrl.value.aspectRatio > 0 ? ctrl.value.aspectRatio : (16 / 9);
         return ColoredBox(
-          color: Colors.black,
+          color: Color(0xFF000000),
           child: ClipRect(
             child: SizedBox.expand(
               child: FittedBox(
