@@ -705,13 +705,15 @@ class FloxLanguageFilterOption {
   bool get isAll => code == 'all';
 }
 
-/// Shared TMDB Year/Decade filter option used across Discover and OTT Catalogs.
+/// Shared TMDB Year/Decade/Date-Window filter option used across Discover and OTT Catalogs.
 class FloxYearFilterOption {
   final String id;
   final String label;
   final int? exactYear;
   final String? gteDate;
   final String? lteDate;
+  final int? relativeDays;
+  final bool isCurrentYear;
 
   const FloxYearFilterOption({
     required this.id,
@@ -719,9 +721,35 @@ class FloxYearFilterOption {
     this.exactYear,
     this.gteDate,
     this.lteDate,
+    this.relativeDays,
+    this.isCurrentYear = false,
   });
 
   bool get isAll => id == 'all';
+  bool get isDateWindow => relativeDays != null || isCurrentYear;
+
+  static String _fmtDate(DateTime d) {
+    final y = d.year.toString().padLeft(4, '0');
+    final m = d.month.toString().padLeft(2, '0');
+    final day = d.day.toString().padLeft(2, '0');
+    return '$y-$m-$day';
+  }
+
+  /// Resolves concrete `YYYY-MM-DD` bounds for relative windows (`Today`,
+  /// `This Week`, `This Month`, `This Quarter`, `This Year`) or static ranges.
+  ({String? gte, String? lte}) resolveDateRange({DateTime? now}) {
+    final ref = now ?? DateTime.now();
+    if (isCurrentYear) {
+      return (gte: '${ref.year}-01-01', lte: _fmtDate(ref));
+    }
+    if (relativeDays != null) {
+      final start = relativeDays! <= 0
+          ? ref
+          : ref.subtract(Duration(days: relativeDays!));
+      return (gte: _fmtDate(start), lte: _fmtDate(ref));
+    }
+    return (gte: gteDate, lte: lteDate);
+  }
 }
 
 /// Shared TMDB Score filter option used across Discover, OTT, and VOD Catalogs.
@@ -858,6 +886,46 @@ class FloxMaturityRatings {
   }
 
   static String displayLabelFor(String? raw) => byCode(raw).label;
+
+  static int rankForCode(String? raw) {
+    final code = normalizeCode(raw);
+    return switch (code) {
+      'G' => 1,
+      'TV-Y7' => 2,
+      'PG' => 3,
+      'PG-13' => 4,
+      'UA16+' => 5,
+      'R' => 6,
+      'NC-17' => 7,
+      'NR' => 0,
+      'UNRESTRICTED' => 99,
+      _ => 0,
+    };
+  }
+
+  /// Client-side verification against a resolved regional certification
+  /// (`IN -> US -> first non-empty` from [FloxContentRatingService]).
+  static bool isAllowedByTier({
+    required String? resolvedRating,
+    required String targetTierCode,
+  }) {
+    final target = normalizeCode(targetTierCode);
+    if (target == 'UNRESTRICTED') return true;
+    final raw = (resolvedRating ?? '').trim();
+    if (target == 'NR') {
+      return raw.isEmpty || normalizeCode(raw) == 'NR';
+    }
+    if (raw.isEmpty) {
+      // Allow unrated regional titles on Teen+ tiers; strict Kid tiers require
+      // an explicit kid-safe or matching rating when known.
+      return rankForCode(target) >= 4;
+    }
+    final resolvedCode = normalizeCode(raw);
+    if (resolvedCode == 'NR') {
+      return rankForCode(target) >= 4;
+    }
+    return rankForCode(resolvedCode) <= rankForCode(target);
+  }
 }
 
 /// Shared TMDB Filter catalog so Discover and OTT Platform screens stay in sync.
@@ -881,10 +949,21 @@ class FloxDiscoverFilters {
   ];
 
   static const FloxYearFilterOption allYears =
-      FloxYearFilterOption(id: 'all', label: 'All');
+      FloxYearFilterOption(id: 'all', label: 'All Time');
+
+  static const FloxYearFilterOption todayWindow =
+      FloxYearFilterOption(id: 'today', label: 'Today', relativeDays: 0);
+
+  static const FloxYearFilterOption thisWeekWindow =
+      FloxYearFilterOption(id: 'this_week', label: 'This Week', relativeDays: 7);
 
   static const List<FloxYearFilterOption> years = [
     allYears,
+    todayWindow,
+    thisWeekWindow,
+    FloxYearFilterOption(id: 'this_month', label: 'This Month', relativeDays: 30),
+    FloxYearFilterOption(id: 'this_quarter', label: 'This Quarter', relativeDays: 90),
+    FloxYearFilterOption(id: 'this_year', label: 'This Year', isCurrentYear: true),
     FloxYearFilterOption(id: '2026', label: '2026', exactYear: 2026),
     FloxYearFilterOption(id: '2025', label: '2025', exactYear: 2025),
     FloxYearFilterOption(id: '2024', label: '2024', exactYear: 2024),

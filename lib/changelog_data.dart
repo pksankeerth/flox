@@ -13,6 +13,14 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.7.27',
+      title: 'OTT Hub Maturity Rating Filter & Release Period Windows',
+      changes: [
+        'Added canonical Rating filter pill (Filter by Rating) with PIN-lock enforcement via ParentalControlService, TMDB certification filtering, and client-side IN -> US -> first non-empty verification across Indian OTT and Global OTT catalog screens',
+        'Expanded the Year filter with Today, This Week, This Month, This Quarter, and This Year date windows wired to TMDB primary_release_date (Movies) and air_date (Series / Soaps / Shows), plus a focusable Try This Week fallback when Today is empty',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.7.26',
       title: 'OTT Hub Similar Series/Movies & Maturity Badges',
       changes: [

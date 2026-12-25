@@ -156,6 +156,8 @@ class FloxOttCatalogRepository {
     int? exactYear,
     String? releaseGte,
     String? releaseLte,
+    bool useAirDateForTv = false,
+    String? maturityCode,
     String? originalLanguage,
     bool allowZeroVotes = false,
   }) {
@@ -225,15 +227,24 @@ class FloxOttCatalogRepository {
         qp['primary_release_year'] = '$exactYear';
       }
     } else {
+      final gteKey = isTv
+          ? (useAirDateForTv ? 'air_date.gte' : 'first_air_date.gte')
+          : 'primary_release_date.gte';
+      final lteKey = isTv
+          ? (useAirDateForTv ? 'air_date.lte' : 'first_air_date.lte')
+          : 'primary_release_date.lte';
       if (releaseGte != null && releaseGte.isNotEmpty) {
-        qp[isTv ? 'first_air_date.gte' : 'primary_release_date.gte'] =
-            releaseGte;
+        qp[gteKey] = releaseGte;
       }
       if (releaseLte != null && releaseLte.isNotEmpty) {
-        qp[isTv ? 'first_air_date.lte' : 'primary_release_date.lte'] =
-            releaseLte;
+        qp[lteKey] = releaseLte;
       }
     }
+    _applyMaturityCertificationParams(
+      qp,
+      isTv: isTv,
+      maturityCode: maturityCode,
+    );
     final enforcedQp = ParentalControlService.instance.enforceTmdbDiscoverParams(
       qp,
       isDiscoverEndpoint: true,
@@ -246,6 +257,36 @@ class FloxOttCatalogRepository {
     );
   }
 
+  static void _applyMaturityCertificationParams(
+    Map<String, String> qp, {
+    required bool isTv,
+    String? maturityCode,
+  }) {
+    final norm = (maturityCode ?? '').trim().toUpperCase();
+    if (norm.isEmpty || norm == 'UNRESTRICTED' || norm == 'NONE') return;
+    if (norm == 'NR') {
+      if (!isTv) {
+        qp['certification_country'] = 'US';
+        qp['certification'] = 'NR';
+      }
+      return;
+    }
+    final cert = switch (norm) {
+      'G' => isTv ? 'TV-G' : 'G',
+      'TV-Y7' => isTv ? 'TV-Y7' : 'G',
+      'PG' => isTv ? 'TV-PG' : 'PG',
+      'PG-13' => isTv ? 'TV-14' : 'PG-13',
+      'UA16+' => isTv ? 'TV-14' : 'PG-13',
+      'R' => isTv ? 'TV-MA' : 'R',
+      'NC-17' => isTv ? 'TV-MA' : 'NC-17',
+      _ => '',
+    };
+    if (cert.isNotEmpty) {
+      qp['certification_country'] = 'US';
+      qp['certification.lte'] = cert;
+    }
+  }
+
   /// Builds TMDB `/3/discover/tv` request filtered by `with_networks` for
   /// network-exclusive originals when `with_watch_providers` results are sparse.
   static ({Uri uri, Map<String, String> headers})? buildNetworkFallbackRequest({
@@ -256,6 +297,11 @@ class FloxOttCatalogRepository {
     bool includeAdult = false,
     String? genreId,
     String? withoutGenres,
+    int? exactYear,
+    String? releaseGte,
+    String? releaseLte,
+    bool useAirDateForTv = false,
+    String? maturityCode,
   }) {
     final networks = service.networkQuery();
     if (networks.isEmpty) return null;
@@ -275,6 +321,23 @@ class FloxOttCatalogRepository {
     if (withoutGenres != null && withoutGenres.trim().isNotEmpty) {
       qp['without_genres'] = withoutGenres.trim();
     }
+    if (exactYear != null) {
+      qp['first_air_date_year'] = '$exactYear';
+    } else {
+      final gteKey = useAirDateForTv ? 'air_date.gte' : 'first_air_date.gte';
+      final lteKey = useAirDateForTv ? 'air_date.lte' : 'first_air_date.lte';
+      if (releaseGte != null && releaseGte.isNotEmpty) {
+        qp[gteKey] = releaseGte;
+      }
+      if (releaseLte != null && releaseLte.isNotEmpty) {
+        qp[lteKey] = releaseLte;
+      }
+    }
+    _applyMaturityCertificationParams(
+      qp,
+      isTv: true,
+      maturityCode: maturityCode,
+    );
     final enforcedQp = ParentalControlService.instance.enforceTmdbDiscoverParams(
       qp,
       isDiscoverEndpoint: true,

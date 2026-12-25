@@ -3186,6 +3186,15 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
 
   String get _genreLabel => _effectiveGenreOption.label;
 
+  String get _effectiveMaturityCode {
+    final unlocked = ParentalControlService.instance.isAdultUnlocked;
+    final maxR = ParentalControlService.instance.effectiveMaxRating;
+    if (unlocked && maxR.isEmpty) return 'UNRESTRICTED';
+    final fallback =
+        ParentalControlService.instance.isKidProfile ? 'PG' : 'PG-13';
+    return FloxMaturityRatings.normalizeCode(maxR.isEmpty ? fallback : maxR);
+  }
+
   String get _headerTitle {
     final base = widget.studioName ??
         widget.service?.name ??
@@ -3219,7 +3228,7 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
       genreId: _effectiveGenreOption.id,
       originCountry: _selectedCountry,
       extraFilterKey:
-          'r:${_selectedRating.id}|y:${_selectedYear.id}|l:${_selectedLanguage.code}',
+          'r:${_selectedRating.id}|m:$_effectiveMaturityCode|y:${_selectedYear.id}|l:${_selectedLanguage.code}',
     );
   }
 
@@ -3269,11 +3278,26 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
       _activeRegion = configuredRegion.isNotEmpty ? configuredRegion : 'US';
     }
     _scrollController.addListener(_onScrollNearEnd);
+    ParentalControlService.instance.isAdultUnlockedNotifier
+        .addListener(_onParentalOrProfileChanged);
+    FloxProfileStorage.activeProfileNotifier
+        .addListener(_onParentalOrProfileChanged);
     _initAndFetchFirstPage();
+  }
+
+  void _onParentalOrProfileChanged() {
+    if (!mounted || _isFanCode) return;
+    _allowRestricted = ParentalControlService.instance.isAdultUnlocked;
+    _tabCache.clear();
+    unawaited(_loadPage(reset: true));
   }
 
   @override
   void dispose() {
+    ParentalControlService.instance.isAdultUnlockedNotifier
+        .removeListener(_onParentalOrProfileChanged);
+    FloxProfileStorage.activeProfileNotifier
+        .removeListener(_onParentalOrProfileChanged);
     _scrollController.removeListener(_onScrollNearEnd);
     _scrollController.dispose();
     for (final node in _categoryTabNodes.values) {
@@ -3502,6 +3526,17 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
     unawaited(_loadPage(reset: true));
   }
 
+  Future<void> _pickMaturityFilter() async {
+    await FloxRatingsFilterChip.openPicker(
+      context,
+      onChanged: () {
+        if (!mounted) return;
+        _tabCache.clear();
+        unawaited(_loadPage(reset: true));
+      },
+    );
+  }
+
   Future<void> _pickYearFilter() async {
     final chosen = await showFloxFilterBoxDialog<FloxYearFilterOption>(
       context: context,
@@ -3616,11 +3651,15 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
         genreId: _effectiveGenreOption.id,
         originCountry: _selectedCountry,
         extraFilterKey:
-            'r:${_selectedRating.id}|y:${_selectedYear.id}|l:${_selectedLanguage.code}',
+            'r:${_selectedRating.id}|m:$_effectiveMaturityCode|y:${_selectedYear.id}|l:${_selectedLanguage.code}',
         page: 1,
       );
       if (cachedPage != null && cachedPage.results.isNotEmpty) {
-        final hydrated = _parseRawTmdbResults(cachedPage.results);
+        final hydrated = await _verifyMaturityRatings(
+          _parseRawTmdbResults(cachedPage.results),
+          _effectiveMaturityCode,
+        );
+        if (!mounted || targetKey != _cacheKey) return;
         if (hydrated.isNotEmpty) {
           setState(() {
             _isLoading = false;
@@ -3702,6 +3741,9 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
       _allowRestricted = ParentalControlService.instance.isAdultUnlocked;
       final includeAdult =
           _allowRestricted && activeGenre.includeAdult;
+      final activeMaturityCode = _effectiveMaturityCode;
+      final dateRange = _selectedYear.resolveDateRange();
+      final useAirDateForTv = _selectedYear.isDateWindow;
 
       Future<({int statusCode, List<Map<String, dynamic>> results, int totalPages})>
           fetchDiscoverForType({
@@ -3770,8 +3812,10 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
           minVoteAverage: _selectedRating.minVoteAverage,
           unratedOnly: _selectedRating.isUnrated,
           exactYear: _selectedYear.exactYear,
-          releaseGte: _selectedYear.gteDate,
-          releaseLte: _selectedYear.lteDate,
+          releaseGte: dateRange.gte,
+          releaseLte: dateRange.lte,
+          useAirDateForTv: useAirDateForTv,
+          maturityCode: activeMaturityCode,
           originalLanguage:
               _selectedLanguage.isAll ? null : _selectedLanguage.code,
           allowZeroVotes: allowZeroVotes,
@@ -3970,6 +4014,11 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
                   activeGenre.id != 'reality'
               ? FloxMediaTaxonomy.unscriptedExcludedGenres
               : null,
+          exactYear: _selectedYear.exactYear,
+          releaseGte: dateRange.gte,
+          releaseLte: dateRange.lte,
+          useAirDateForTv: useAirDateForTv,
+          maturityCode: activeMaturityCode,
         );
         if (netReq != null) {
           try {
@@ -4021,9 +4070,32 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
           if (gQuery.isNotEmpty) {
             langQp['with_genres'] = gQuery;
           }
+          if (_selectedYear.exactYear != null) {
+            langQp[langIsTv ? 'first_air_date_year' : 'primary_release_year'] =
+                '${_selectedYear.exactYear}';
+          } else {
+            final gteKey = langIsTv
+                ? (useAirDateForTv ? 'air_date.gte' : 'first_air_date.gte')
+                : 'primary_release_date.gte';
+            final lteKey = langIsTv
+                ? (useAirDateForTv ? 'air_date.lte' : 'first_air_date.lte')
+                : 'primary_release_date.lte';
+            if (dateRange.gte != null && dateRange.gte!.isNotEmpty) {
+              langQp[gteKey] = dateRange.gte!;
+            }
+            if (dateRange.lte != null && dateRange.lte!.isNotEmpty) {
+              langQp[lteKey] = dateRange.lte!;
+            }
+          }
+          final enforcedLangQp =
+              ParentalControlService.instance.enforceTmdbDiscoverParams(
+            langQp,
+            isDiscoverEndpoint: true,
+            isTv: langIsTv,
+          );
           final langReq = FloxIptvIngestionService.buildTmdbRequest(
             langIsTv ? '/3/discover/tv' : '/3/discover/movie',
-            queryParameters: langQp,
+            queryParameters: enforcedLangQp,
             apiKeyOrToken: apiKey,
           );
           final langRes = await FloxIptvIngestionService.resilientGet(
@@ -4056,13 +4128,19 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
 
       final results = combinedRaw;
       final totalPages = fetchResult.totalPages;
-      final parsed = _parseRawTmdbResults(results);
+      final parsed = await _verifyMaturityRatings(
+        _parseRawTmdbResults(results),
+        activeMaturityCode,
+      );
+      if (!mounted || targetKey != _cacheKey) return;
 
       if (parsed.isEmpty && reset) {
         setState(() {
           _isLoading = false;
           _isLoadingMore = false;
-          _errorText = 'No titles matched the current filters on $_headerTitle.';
+          _errorText = _selectedYear.id == 'today'
+              ? 'No new titles found for Today on $_headerTitle.'
+              : 'No titles matched the current filters on $_headerTitle.';
         });
         return;
       }
@@ -4076,7 +4154,7 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
           genreId: _effectiveGenreOption.id,
           originCountry: _selectedCountry,
           extraFilterKey:
-              'r:${_selectedRating.id}|y:${_selectedYear.id}|l:${_selectedLanguage.code}',
+              'r:${_selectedRating.id}|m:$activeMaturityCode|y:${_selectedYear.id}|l:${_selectedLanguage.code}',
           page: 1,
           pageData: FloxOttCatalogPage(
             statusCode: 200,
@@ -4113,6 +4191,35 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
         _errorText = 'Could not load $_headerTitle catalog: $e';
       });
     }
+  }
+
+  Future<List<_TmdbDiscoverTitle>> _verifyMaturityRatings(
+    List<_TmdbDiscoverTitle> candidates,
+    String targetMaturityCode,
+  ) async {
+    if (targetMaturityCode == 'UNRESTRICTED' || candidates.isEmpty) {
+      return candidates;
+    }
+    final checkLimit = candidates.length > 40 ? 40 : candidates.length;
+    final head = candidates.sublist(0, checkLimit);
+    final resolvedRatings = await Future.wait(
+      head.map(
+        (item) => FloxContentRatingService.instance.resolveRating(
+          item.tmdbId,
+          isTv: item.mediaType == 'series',
+        ),
+      ),
+    );
+    final verified = <_TmdbDiscoverTitle>[];
+    for (int i = 0; i < head.length; i++) {
+      if (FloxMaturityRatings.isAllowedByTier(
+        resolvedRating: resolvedRatings[i],
+        targetTierCode: targetMaturityCode,
+      )) {
+        verified.add(head[i]);
+      }
+    }
+    return verified;
   }
 
   List<_TmdbDiscoverTitle> _parseRawTmdbResults(List<Map<String, dynamic>> results) {
@@ -4615,6 +4722,17 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
                             onTap: _pickRatingFilter,
                           ),
                           _ServiceDropdownPill(
+                            label:
+                                'Rating: ${FloxMaturityRatings.displayLabelFor(_effectiveMaturityCode)}',
+                            active: _effectiveMaturityCode != 'UNRESTRICTED',
+                            accentColor: _accentColor,
+                            leadingIcon: FloxRatingsFilterChip.isMatureTierLocked()
+                                ? Icons.lock_outline_rounded
+                                : null,
+                            leadingIconColor: const Color(0xFFFBBF24),
+                            onTap: _pickMaturityFilter,
+                          ),
+                          _ServiceDropdownPill(
                             label: 'Year: ${_selectedYear.label}',
                             active: !_selectedYear.isAll,
                             accentColor: _accentColor,
@@ -4681,8 +4799,51 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
                                     runSpacing: 10,
                                     alignment: WrapAlignment.center,
                                     children: [
+                                      if (_selectedYear.id == 'today')
+                                        FloxTvFocusable(
+                                          autofocus: true,
+                                          borderRadius:
+                                              BorderRadius.circular(12),
+                                          onTap: () {
+                                            setState(() {
+                                              _selectedYear =
+                                                  FloxDiscoverFilters
+                                                      .thisWeekWindow;
+                                            });
+                                            unawaited(_loadPage(reset: true));
+                                          },
+                                          builder: (_, focused) => Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 18,
+                                              vertical: 10,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: focused
+                                                  ? const Color(0xFF38BDF8)
+                                                  : const Color(0xFF1F2430),
+                                              borderRadius:
+                                                  BorderRadius.circular(12),
+                                              border: Border.all(
+                                                color: focused
+                                                    ? Colors.white
+                                                    : const Color(0xFF38BDF8)
+                                                        .withValues(
+                                                            alpha: 0.55),
+                                              ),
+                                            ),
+                                            child: Text(
+                                              'Try This Week',
+                                              style: TextStyle(
+                                                color: focused
+                                                    ? Colors.black
+                                                    : const Color(0xFF7DD3FC),
+                                                fontWeight: FontWeight.w800,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
                                       FloxTvFocusable(
-                                        autofocus: true,
+                                        autofocus: _selectedYear.id != 'today',
                                         borderRadius: BorderRadius.circular(12),
                                         onTap: () => _loadPage(reset: true),
                                         builder: (_, focused) => Container(
@@ -5170,12 +5331,16 @@ class _ServiceDropdownPill extends StatelessWidget {
   final String label;
   final bool active;
   final Color accentColor;
+  final IconData? leadingIcon;
+  final Color? leadingIconColor;
   final VoidCallback onTap;
 
   const _ServiceDropdownPill({
     required this.label,
     required this.active,
     required this.accentColor,
+    this.leadingIcon,
+    this.leadingIconColor,
     required this.onTap,
   });
 
@@ -5204,6 +5369,16 @@ class _ServiceDropdownPill extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
+            if (leadingIcon != null) ...[
+              Icon(
+                leadingIcon,
+                size: 14,
+                color: focused
+                    ? Colors.white
+                    : (leadingIconColor ?? Colors.white70),
+              ),
+              const SizedBox(width: 6),
+            ],
             Text(
               label,
               style: TextStyle(
