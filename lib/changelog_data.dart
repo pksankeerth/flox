@@ -13,6 +13,14 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.7.32',
+      title: 'Remove Legacy IPTV Side Drawer Overlay',
+      changes: [
+        'Removed the legacy IPTV side drawer overlay (FloxIptvAppRailDrawer) from IPTV Live TV so Back, Escape, and the top-left Back button return directly to the Aurora Split Main Menu',
+        'Updated Left Arrow on Live TV channel rows to move D-pad focus cleanly to the category filter chip instead of opening the legacy drawer',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.7.31',
       title: 'Deck Fan Profile Screen, Aqua-Speed Startup & Logo Cleanup',
       changes: [

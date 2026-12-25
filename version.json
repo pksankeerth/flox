@@ -1,11 +1,11 @@
 {
   "app_name": "OmiaTV",
-  "version": "1.7.31",
-  "build_number": "164",
-  "buildNumber": 164,
+  "version": "1.7.32",
+  "build_number": "165",
+  "buildNumber": 165,
   "package_name": "flox",
   "apkUrl": "https://github.com/pksankeerth/flox/releases/latest/download/app-release.apk",
   "apk_url": "https://github.com/pksankeerth/flox/releases/latest/download/app-release.apk",
   "downloadUrl": "https://github.com/pksankeerth/flox/releases/latest/download/app-release.apk",
-  "notes": "v1.7.31+164: Deck Fan Profile Selection screen, instant cold-start & Aqua-Speed Live TV initial sync with background VOD indexing, and regenerated OmiaTV launcher icons."
+  "notes": "v1.7.32+165: Removed legacy IPTV side drawer overlay from Live TV so Back/Left Arrow and the top-left Back button return cleanly to the Aurora Split Main Menu."
 }

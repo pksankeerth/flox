@@ -9,16 +9,11 @@ import 'iptv_service.dart';
 import 'player_screen.dart';
 import 'profile_storage.dart';
 import 'services/flox_nav_shell.dart';
-import 'settings_screen.dart';
 import 'settings_theme_store.dart';
 import 'tv_focus.dart';
-import 'vod_screen.dart';
-import 'widgets/flox_catchup_screen.dart';
 import 'widgets/flox_channel_action_row.dart';
 import 'widgets/flox_filter_box_dialog.dart';
-import 'widgets/flox_iptv_app_rail.dart';
 import 'widgets/flox_quick_filter_chips.dart';
-import 'widgets/flox_recordings_screen.dart';
 import 'widgets/flox_search_bar.dart';
 import 'widgets/live_clock_widget.dart';
 
@@ -149,8 +144,6 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
   ModalRoute<void>? _subscribedRoute;
 
   late int _activeTab; // 0 = Live TV, 1 = Sports Hub
-  bool _appRailOpen = false;
-  DateTime? _lastRailToggleAt;
 
   // Filter state
   String _selectedProvider = 'All';
@@ -461,10 +454,10 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
     if (resetScroll && _channelScroll.hasClients) {
       _channelScroll.jumpTo(0);
     }
-    if (!_initialFocusRequested && !_appRailOpen) {
+    if (!_initialFocusRequested) {
       _initialFocusRequested = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || _appRailOpen) return;
+        if (!mounted) return;
         if (_channels.isNotEmpty &&
             _firstChannelFocus.context != null &&
             _firstChannelFocus.canRequestFocus) {
@@ -712,62 +705,8 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
     return false;
   }
 
-  void _deferFocus(FocusNode node) {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _focusNodeSafe(node);
-    });
-  }
-
-  void _openAppRail() {
-    if (_appRailOpen) return;
-    _lastRailToggleAt = DateTime.now();
-    setState(() => _appRailOpen = true);
-  }
-
-  void _closeAppRail({bool restoreFocus = true}) {
-    if (!_appRailOpen) return;
-    _lastRailToggleAt = DateTime.now();
-    setState(() => _appRailOpen = false);
-    if (restoreFocus) {
-      _deferFocus(
-        _channels.isNotEmpty ? _firstChannelFocus : _allChannelsChipFocus,
-      );
-    }
-  }
-
   void _handleBackKey() {
-    final now = DateTime.now();
-    if (_lastRailToggleAt != null &&
-        now.difference(_lastRailToggleAt!) <
-            const Duration(milliseconds: 220)) {
-      return;
-    }
-    if (!_appRailOpen) {
-      _openAppRail();
-    } else {
-      unawaited(_handleBackExit());
-    }
-  }
-
-  Future<void> _openVodScreen(String kind) async {
-    setState(() => _appRailOpen = false);
-    final result = await Navigator.of(context).push<String>(
-      MaterialPageRoute(builder: (_) => FloxVodScreen(initialKind: kind)),
-    );
-    if (!mounted) return;
-    if (result == 'home') {
-      unawaited(_handleBackExit());
-      return;
-    }
-    if (result == 'live_all') {
-      setState(() {
-        _favoritesOnly = false;
-        _sportsOnly = false;
-        _selectedGroup = 'All';
-      });
-      await _reloadGroupsAndChannels(resetScroll: true);
-    }
-    _deferFocus(_firstChannelFocus);
+    unawaited(_handleBackExit());
   }
 
   String get _activeCategoryHeading {
@@ -804,102 +743,13 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
           const SingleActivator(LogicalKeyboardKey.goBack): _handleBackKey,
         },
         child: SafeArea(
-          child: Stack(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Main Live TV Canvas (excluded from focus traversal while rail is open)
-              ExcludeFocus(
-                excluding: _appRailOpen,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _buildTopBarAndSportsFilters(),
-                    Expanded(
-                      child: _buildTwoFrameLiveLayout(),
-                    ),
-                  ],
-                ),
+              _buildTopBarAndSportsFilters(),
+              Expanded(
+                child: _buildTwoFrameLiveLayout(),
               ),
-
-              // Main OmiaTV App Rail (opens directly on single Back or Left-Arrow)
-              if (_appRailOpen)
-                Positioned.fill(
-                  child: GestureDetector(
-                    onTap: () => _closeAppRail(restoreFocus: true),
-                    child: Container(
-                      color: Colors.black.withValues(alpha: 0.55),
-                    ),
-                  ),
-                ),
-
-              if (_appRailOpen)
-                Positioned(
-                  top: 0,
-                  bottom: 0,
-                  left: 0,
-                  width: 236,
-                  child: FloxIptvAppRailDrawer(
-                    activeSection: 'live',
-                    insetForFloatingHomePill: widget.onBackToChannels != null,
-                    onClose: () => _closeAppRail(restoreFocus: true),
-                    onHome: () {
-                      setState(() => _appRailOpen = false);
-                      unawaited(_handleBackExit());
-                    },
-                    onSearch: () {
-                      _closeAppRail(restoreFocus: false);
-                      WidgetsBinding.instance.addPostFrameCallback((_) {
-                        if (mounted && _searchFocusNode.canRequestFocus) {
-                          _searchFocusNode.requestFocus();
-                        }
-                      });
-                    },
-                    onMovies: () => unawaited(_openVodScreen('movie')),
-                    onSeries: () => unawaited(_openVodScreen('series')),
-                    onMultiView: () {
-                      _closeAppRail(restoreFocus: false);
-                      _openMultiview();
-                    },
-                    onPlaylists: () {
-                      _closeAppRail(restoreFocus: false);
-                      Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => const FloxIptvPlaylistsScreen(),
-                        ),
-                      );
-                    },
-                    onCatchUp: () {
-                      _closeAppRail(restoreFocus: false);
-                      Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => FloxCatchUpScreen(
-                            providerName: _selectedProvider,
-                          ),
-                        ),
-                      );
-                    },
-                    onRecordings: () {
-                      _closeAppRail(restoreFocus: false);
-                      Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => const FloxRecordingsScreen(),
-                        ),
-                      );
-                    },
-                    onSettings: () {
-                      _closeAppRail(restoreFocus: false);
-                      Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) =>
-                              const FloxSettingsScreen(initialCategoryIndex: 5),
-                        ),
-                      );
-                    },
-                    onReloadPlaylist: () {
-                      _closeAppRail(restoreFocus: true);
-                      unawaited(_db.syncConfiguredSources(force: true));
-                    },
-                  ),
-                ),
             ],
           ),
         ),
@@ -1058,11 +908,11 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
           // Header strip: Brand + Active Category Count + FloxSearchBar + Sync + Clock
           Row(
             children: [
-              // Top-left dual controls: `<-` opens main OmiaTV rail, `Menu` returns Home / previous screen
+              // Top-left Back arrow returns cleanly to Aurora Split Main Menu / previous screen
               FloxCompactBackButton(
                 focusNode: _menuButtonFocus,
-                tooltip: 'Open navigation rail',
-                onPressed: _openAppRail,
+                tooltip: 'Back to Menu',
+                onPressed: () => unawaited(_handleBackExit()),
               ),
               const SizedBox(width: 8),
               _LiveChipPill(
@@ -1535,7 +1385,7 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
                       (_previewChannel!.streamUrl.isNotEmpty &&
                           _previewChannel!.streamUrl == ch.streamUrl)),
               isFavorite: _favoriteIds.contains(ch.id),
-              onLeftArrow: _openAppRail,
+              onLeftArrow: () => _focusNodeSafe(_categoryChipFocus),
               onFocusGained: () {
                 if (_focusedChannel?.id != ch.id) {
                   setState(() => _focusedChannel = ch);
