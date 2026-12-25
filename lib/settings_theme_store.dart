@@ -462,6 +462,8 @@ class FloxExtendedSettingsStore {
   static double subtitleBgOpacity = 0.55;
   static String subtitleEdgeStyle = 'Drop Shadow';
   static double subtitleBottomMargin = 32.0;
+  static String subtitlePosition = 'top'; // 'top' (below clock) | 'bottom'
+  static int subtitleMaxLines = 2; // 1 | 2
 
   // ================= HOME & DISPLAY + FLOX KEYBOARD =================
   static bool useFloxKeyboard = true;
@@ -917,6 +919,8 @@ class FloxExtendedSettingsStore {
         'subtitleBgOpacity': subtitleBgOpacity,
         'subtitleEdgeStyle': subtitleEdgeStyle,
         'subtitleBottomMargin': subtitleBottomMargin,
+        'subtitlePosition': subtitlePosition,
+        'subtitleMaxLines': subtitleMaxLines,
         'useFloxKeyboard': useFloxKeyboard,
         'homeAutoRotateHero': homeAutoRotateHero,
         'homeHeroRotateSec': homeHeroRotateSec,
@@ -1167,6 +1171,10 @@ class FloxExtendedSettingsStore {
     subtitleBgOpacity = (m['subtitleBgOpacity'] as num?)?.toDouble() ?? 0.55;
     subtitleEdgeStyle = (m['subtitleEdgeStyle'] ?? 'Drop Shadow').toString();
     subtitleBottomMargin = (m['subtitleBottomMargin'] as num?)?.toDouble() ?? 32.0;
+    final rawSubPos = (m['subtitlePosition'] ?? 'top').toString().toLowerCase();
+    subtitlePosition = rawSubPos == 'bottom' ? 'bottom' : 'top';
+    final rawMaxLines = (m['subtitleMaxLines'] as num?)?.toInt() ?? 2;
+    subtitleMaxLines = rawMaxLines == 1 ? 1 : 2;
 
     useFloxKeyboard = m['useFloxKeyboard'] != false;
     homeAutoRotateHero = m['homeAutoRotateHero'] != false;

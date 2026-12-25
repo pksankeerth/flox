@@ -60,14 +60,14 @@ private class FloxAdaptiveLoadControl : LoadControl {
     private val liveControl = DefaultLoadControl.Builder()
         .setAllocator(sharedAllocator)
         .setBufferDurationsMs(
-            12_000,  // minBufferMs (absorbs live sports HLS/TS segment jitter on 1.5-2GB Fire TV)
-            28_000,  // maxBufferMs
+            15_000,  // minBufferMs (absorbs live sports HLS/TS segment jitter on 1.5-2GB Fire TV)
+            45_000,  // maxBufferMs
             2_500,   // bufferForPlaybackMs
-            4_500,   // bufferForPlaybackAfterRebufferMs
+            5_000,   // bufferForPlaybackAfterRebufferMs
         )
-        .setTargetBufferBytes(32 * 1024 * 1024)
+        .setTargetBufferBytes(48 * 1024 * 1024)
         .setPrioritizeTimeOverSizeThresholds(true)
-        .setBackBuffer(5_000, false)
+        .setBackBuffer(0, false)
         .build()
 
     private val vodControl = DefaultLoadControl.Builder()
@@ -138,7 +138,7 @@ object FloxExoPlayerBridge : SurfaceProducer.Callback, Player.Listener {
     private const val EVENT_CHANNEL = "com.flox.app.flox/player_events"
     private const val DEFAULT_USER_AGENT = "VLC/3.0.20 LibVLC/3.0.20"
     private const val MAX_RECONNECT_ATTEMPTS = 3
-    private const val MAX_LIVE_RECONNECT_ATTEMPTS = 1
+    private const val MAX_LIVE_RECONNECT_ATTEMPTS = 3
     private const val STALL_TIMEOUT_MS = 18_000L
     private const val VOD_STALL_TIMEOUT_MS = 20_000L
 
@@ -172,6 +172,7 @@ object FloxExoPlayerBridge : SurfaceProducer.Callback, Player.Listener {
     private var audioTrackAuditSessionId: Long = -1L
     private var reconnectAttempts: Int = 0
     private var hasActiveMedia: Boolean = false
+    private var needsLiveEdgeSeek: Boolean = false
     private var lastStallCheckTime: Long = 0L
     @Volatile
     private var isAttached: Boolean = false
@@ -201,15 +202,29 @@ object FloxExoPlayerBridge : SurfaceProducer.Callback, Player.Listener {
         }
     }
 
+    private fun flushPlayerForReconnect(player: ExoPlayer) {
+        mainHandler.removeCallbacks(stallWatchdog)
+        mainHandler.removeCallbacks(pendingReconnectRunnable)
+        try {
+            player.pause()
+            player.stop()
+            player.clearMediaItems()
+        } catch (e: Exception) {
+            Log.w(TAG, "Flush before reconnect ignored: ${e.message}")
+        }
+    }
+
     private val pendingReconnectRunnable = Runnable {
         val player = exoPlayer ?: return@Runnable
         if (!isAttached || !hasActiveMedia || currentUrl.isEmpty()) return@Runnable
         Log.i(TAG, "Executing reconnect prepare() attempt #$reconnectAttempts for $currentUrl")
         try {
-            if (currentIsLive) {
-                player.seekToDefaultPosition()
-            }
+            mediaSessionId++
             val posMs = if (!currentIsLive) max(0L, player.currentPosition) else C.TIME_UNSET
+            flushPlayerForReconnect(player)
+            if (currentIsLive) {
+                needsLiveEdgeSeek = true
+            }
             loadCurrentSource(posMs, autoPlay = true)
         } catch (e: Exception) {
             Log.e(TAG, "Reconnect failed: ${e.message}", e)
@@ -480,6 +495,7 @@ object FloxExoPlayerBridge : SurfaceProducer.Callback, Player.Listener {
     private fun releasePlayerInternal() {
         mediaSessionId++
         hasActiveMedia = false
+        needsLiveEdgeSeek = false
         lastVideoWidth = 0
         lastVideoHeight = 0
         mainHandler.removeCallbacks(positionTicker)
@@ -572,12 +588,17 @@ object FloxExoPlayerBridge : SurfaceProducer.Callback, Player.Listener {
                     mediaSessionId++
                     lastVideoWidth = 0
                     lastVideoHeight = 0
-                    mainHandler.removeCallbacks(stallWatchdog)
-                    mainHandler.removeCallbacks(pendingReconnectRunnable)
+                    if (hasActiveMedia) {
+                        flushPlayerForReconnect(player)
+                    } else {
+                        mainHandler.removeCallbacks(stallWatchdog)
+                        mainHandler.removeCallbacks(pendingReconnectRunnable)
+                    }
 
                     currentUrl = url
                     currentHeaders = headers
                     currentIsLive = isLive
+                    needsLiveEdgeSeek = isLive
                     currentSubtitleUrl = subtitleUrl
                     currentSubtitleMime = subtitleMime
                     currentSubtitleLabel = subtitleLabel
@@ -640,6 +661,7 @@ object FloxExoPlayerBridge : SurfaceProducer.Callback, Player.Listener {
                 try {
                     mediaSessionId++
                     hasActiveMedia = false
+                    needsLiveEdgeSeek = false
                     currentUrl = ""
                     lastVideoWidth = 0
                     lastVideoHeight = 0
@@ -845,7 +867,11 @@ object FloxExoPlayerBridge : SurfaceProducer.Callback, Player.Listener {
         val mediaSource = mediaSourceFactory.createMediaSource(mediaItem)
 
         activeSurface()?.let { player.setVideoSurface(it) }
-        player.setMediaSource(mediaSource, startPositionMs)
+        if (currentIsLive) {
+            player.setMediaSource(mediaSource, true)
+        } else {
+            player.setMediaSource(mediaSource, startPositionMs)
+        }
         player.playWhenReady = autoPlay
         player.prepare()
     }
@@ -900,6 +926,17 @@ object FloxExoPlayerBridge : SurfaceProducer.Callback, Player.Listener {
             }
             Player.STATE_READY -> {
                 reconnectAttempts = 0
+                if (currentIsLive && needsLiveEdgeSeek) {
+                    needsLiveEdgeSeek = false
+                    val p = exoPlayer
+                    if (p != null && p.isCurrentMediaItemLive && p.isCurrentMediaItemSeekable) {
+                        val liveOffset = p.currentLiveOffset
+                        if (liveOffset != C.TIME_UNSET && liveOffset > 15_000L) {
+                            Log.i(TAG, "Snapping live stream to live edge (was ${liveOffset}ms behind)")
+                            p.seekToDefaultPosition()
+                        }
+                    }
+                }
                 auditAndEnsurePlayableAudioTrack()
                 emitStateSnapshot()
                 emitTracksPayload()
@@ -955,10 +992,13 @@ object FloxExoPlayerBridge : SurfaceProducer.Callback, Player.Listener {
 
         if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
             try {
-                exoPlayer?.seekToDefaultPosition()
-                exoPlayer?.prepare()
-                exoPlayer?.play()
-                return
+                val p = exoPlayer
+                if (p != null) {
+                    flushPlayerForReconnect(p)
+                    needsLiveEdgeSeek = true
+                    loadCurrentSource(C.TIME_UNSET, autoPlay = true)
+                    return
+                }
             } catch (e: Exception) {
                 Log.e(TAG, "Behind live window recovery failed: ${e.message}", e)
             }
@@ -1022,16 +1062,16 @@ object FloxExoPlayerBridge : SurfaceProducer.Callback, Player.Listener {
         }
         reconnectAttempts += 1
         val delayMs = when (reconnectAttempts) {
-            1 -> 1_200L
-            2 -> 2_500L
-            else -> 4_500L
+            1 -> 1_000L
+            2 -> 2_000L
+            else -> 4_000L
         }
-        Log.w(TAG, "Scheduling reconnect #$reconnectAttempts/$MAX_RECONNECT_ATTEMPTS ($reason) in ${delayMs}ms")
+        Log.w(TAG, "Scheduling reconnect #$reconnectAttempts/$maxAttempts ($reason) in ${delayMs}ms")
         emitEvent(
             mapOf(
                 "type" to "reconnecting",
                 "attempt" to reconnectAttempts,
-                "maxAttempts" to MAX_RECONNECT_ATTEMPTS,
+                "maxAttempts" to maxAttempts,
                 "reason" to reason
             )
         )

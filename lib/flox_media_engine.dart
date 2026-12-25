@@ -398,6 +398,9 @@ class FloxPlayerService {
   final ValueNotifier<bool> isLoadingExternalSubtitles =
       ValueNotifier<bool>(false);
   final ValueNotifier<List<String>> activeCues = ValueNotifier<List<String>>(const []);
+  final ValueNotifier<Duration> subtitleSyncOffset =
+      ValueNotifier<Duration>(Duration.zero);
+  final ValueNotifier<bool> isReconnectingNative = ValueNotifier<bool>(false);
   final ValueNotifier<String?> reconnectingStatus = ValueNotifier<String?>(null);
   final ValueNotifier<String?> errorMessage = ValueNotifier<String?>(null);
   final ValueNotifier<bool> isCompleted = ValueNotifier<bool>(false);
@@ -441,6 +444,9 @@ class FloxPlayerService {
   int _subSeason = 0;
   int _subEpisode = 0;
   List<FloxSubtitleCue> _loadedExternalCues = const [];
+  List<String> _latestRawEmbeddedCues = const [];
+  final List<Timer> _embeddedCueDelayTimers = <Timer>[];
+  int _embeddedCueGen = 0;
 
   /// Brief non-intrusive toast text (e.g. `English subtitles loaded`).
   final ValueNotifier<String?> toastMessage = ValueNotifier<String?>(null);
@@ -625,6 +631,7 @@ class FloxPlayerService {
           firstFrameRendered.value = true;
         }
         if (playing) {
+          isReconnectingNative.value = false;
           reconnectingStatus.value = null;
           errorMessage.value = null;
         }
@@ -665,24 +672,49 @@ class FloxPlayerService {
         _applyEnglishPreferences();
         break;
       case 'cues':
-        if (_loadedExternalCues.isNotEmpty) break;
         final rawLines = event['lines'];
         if (rawLines is List) {
-          activeCues.value = rawLines.map((e) => e.toString()).toList(growable: false);
+          final lines =
+              rawLines.map((e) => e.toString()).toList(growable: false);
+          _latestRawEmbeddedCues = lines;
+          if (_loadedExternalCues.isNotEmpty) break;
+          final delay = subtitleSyncOffset.value;
+          if (delay > Duration.zero) {
+            final gen = _embeddedCueGen;
+            if (_embeddedCueDelayTimers.length > 16) {
+              _embeddedCueDelayTimers.removeAt(0).cancel();
+            }
+            late final Timer timer;
+            timer = Timer(delay, () {
+              _embeddedCueDelayTimers.remove(timer);
+              if (gen != _embeddedCueGen || _loadedExternalCues.isNotEmpty) {
+                return;
+              }
+              activeCues.value = lines;
+            });
+            _embeddedCueDelayTimers.add(timer);
+          } else {
+            activeCues.value = lines;
+          }
         }
         break;
       case 'reconnecting':
         final attempt = (event['attempt'] as num?)?.toInt() ?? 1;
         final maxAtt = (event['maxAttempts'] as num?)?.toInt() ?? 3;
-        reconnectingStatus.value = 'Reconnecting stream ($attempt/$maxAtt)...';
+        isReconnectingNative.value = true;
+        if (!_isLiveStream) {
+          reconnectingStatus.value = 'Reconnecting stream ($attempt/$maxAtt)...';
+        }
         isBuffering.value = true;
         break;
       case 'completed':
+        isReconnectingNative.value = false;
         isPlaying.value = false;
         isBuffering.value = false;
         isCompleted.value = true;
         break;
       case 'error':
+        isReconnectingNative.value = false;
         reconnectingStatus.value = null;
         isBuffering.value = false;
         isPlaying.value = false;
@@ -765,6 +797,8 @@ class FloxPlayerService {
       _subSeason = season;
       _subEpisode = episode;
       _loadedExternalCues = const [];
+      _latestRawEmbeddedCues = const [];
+      _cancelEmbeddedCueTimers();
       selectedExternalSubtitleId.value = null;
       externalSubtitles.value = _parseInitialExternalSubtitles(
         initialExternalSubtitles,
@@ -773,6 +807,7 @@ class FloxPlayerService {
         _openSubsAttempted = true;
       }
       isCompleted.value = false;
+      isReconnectingNative.value = false;
       errorMessage.value = null;
       reconnectingStatus.value = null;
       activeCues.value = const [];
@@ -1051,6 +1086,7 @@ class FloxPlayerService {
     isCompleted.value = false;
     firstFrameRendered.value = false;
     errorMessage.value = null;
+    isReconnectingNative.value = false;
     reconnectingStatus.value = null;
     activeCues.value = const [];
     audioTracks.value = const [];
@@ -1058,6 +1094,8 @@ class FloxPlayerService {
     externalSubtitles.value = const [];
     selectedExternalSubtitleId.value = null;
     _loadedExternalCues = const [];
+    _latestRawEmbeddedCues = const [];
+    _cancelEmbeddedCueTimers();
     videoSize.value = const Size(16, 9);
     position.value = Duration.zero;
     duration.value = Duration.zero;
@@ -1243,10 +1281,34 @@ class FloxPlayerService {
     }
   }
 
+  void _cancelEmbeddedCueTimers() {
+    _embeddedCueGen++;
+    for (final t in _embeddedCueDelayTimers) {
+      t.cancel();
+    }
+    _embeddedCueDelayTimers.clear();
+  }
+
+  /// Dynamically adjusts subtitle timing without restarting playback.
+  /// Positive delay shows cues later; negative offset shows external cues earlier.
+  void setSubtitleSyncOffset(Duration offset) {
+    final clampedMs = offset.inMilliseconds.clamp(-10000, 10000);
+    final clamped = Duration(milliseconds: clampedMs);
+    _cancelEmbeddedCueTimers();
+    subtitleSyncOffset.value = clamped;
+    if (_loadedExternalCues.isNotEmpty) {
+      _syncExternalCuesForCurrentPosition();
+    } else if (clamped <= Duration.zero) {
+      activeCues.value = _latestRawEmbeddedCues;
+    }
+  }
+
   void _syncExternalCuesForCurrentPosition() {
     if (_loadedExternalCues.isEmpty) return;
+    final shifted = position.value - subtitleSyncOffset.value;
+    final effectivePos = shifted < Duration.zero ? Duration.zero : shifted;
     final lines =
-        FloxSubtitleCueParser.activeLinesAt(_loadedExternalCues, position.value);
+        FloxSubtitleCueParser.activeLinesAt(_loadedExternalCues, effectivePos);
     final prev = activeCues.value;
     if (lines.length != prev.length) {
       activeCues.value = lines;
@@ -1552,6 +1614,8 @@ class FloxPlayerService {
         _userPickedSubtitle = true;
         _userDisabledSubtitles = groupIndex < 0;
         _loadedExternalCues = const [];
+        _latestRawEmbeddedCues = const [];
+        _cancelEmbeddedCueTimers();
         selectedExternalSubtitleId.value = null;
         activeCues.value = const [];
         if (kIsWeb) {

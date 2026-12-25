@@ -9,6 +9,7 @@ import 'flox_media_engine.dart';
 import 'iptv_ingestion.dart';
 import 'iptv_service.dart';
 import 'playback_provider_service.dart';
+import 'profile_storage.dart';
 import 'services/content_rating_service.dart';
 import 'services/flox_nav_shell.dart';
 import 'services/parental_control_service.dart';
@@ -218,16 +219,20 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
   Timer? _historyTimer;
   Timer? _upNextCountdownTimer;
   Timer? _stallWatchdogTimer;
+  Timer? _liveRetryTimer;
+  Completer<void>? _liveRetryCompleter;
   Timer? _actionBadgeTimer;
   Timer? _sportsVerifyTimer;
   bool _sportsAutoLearnedCurrent = false;
   Set<String> _favoriteLiveIds = <String>{};
+  final Map<String, Duration> _subtitleOffsetByKey = <String, Duration>{};
+  bool _showQuickSyncHud = false;
   int _upNextSecondsLeft = 0;
   String? _actionBadgeText;
   IconData? _actionBadgeIcon;
 
   static const int _maxVodStallRetries = 3;
-  static const int _maxLiveStallRetries = 1;
+  static const int _maxLiveStallRetries = 3;
   static const int _vodStallThresholdTicks = 4; // 12s (4 * 3s) for seekable VOD
   static const int _liveStallThresholdTicks = 6; // 18s (6 * 3s) live jitter tolerance
   static const Map<String, String> _liveDemuxerReconnectFlags = {
@@ -265,6 +270,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
   final FocusNode _osdAspectFocusNode = FocusNode(debugLabel: 'OsdAspectButton');
   final FocusNode _osdVlcFocusNode = FocusNode(debugLabel: 'OsdVlcButton');
   final FocusNode _topLeftBackFocus = FocusNode(debugLabel: 'TopLeftBackButton');
+  final FocusNode _quickSyncHudFocusNode = FocusNode(debugLabel: 'QuickSyncHud');
   final FocusScopeNode _resumeFocusScopeNode =
       FocusScopeNode(debugLabel: 'ResumePromptScope');
   final FocusNode _resumeBtnFocusNode = FocusNode(debugLabel: 'ResumeButton');
@@ -446,6 +452,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
     }
 
     _scheduleOsdHide();
+    _applySavedSubtitleOffsetForActiveMedia();
     _startStallWatchdog(resetPosition: true);
     _bootPlayback();
   }
@@ -506,6 +513,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
     _historyTimer?.cancel();
     _upNextCountdownTimer?.cancel();
     _stallWatchdogTimer?.cancel();
+    _cancelLiveRetryWait();
     _sportsVerifyTimer?.cancel();
     _actionBadgeTimer?.cancel();
     _stopStallWatchdog();
@@ -540,6 +548,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
     _osdAspectFocusNode.dispose();
     _osdVlcFocusNode.dispose();
     _topLeftBackFocus.dispose();
+    _quickSyncHudFocusNode.dispose();
     _resumeFocusScopeNode.dispose();
     _resumeBtnFocusNode.dispose();
     _dismissBtnFocusNode.dispose();
@@ -1126,6 +1135,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
     List<String> initialExternalSubtitles = const [],
   }) async {
     final gen = ++_openGeneration;
+    _cancelLiveRetryWait();
     try {
       await _player.stop();
     } catch (e) {
@@ -1288,7 +1298,96 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
     _frozenWatchdogTicks = 0;
   }
 
+  void _cancelLiveRetryWait() {
+    _liveRetryTimer?.cancel();
+    _liveRetryTimer = null;
+    final c = _liveRetryCompleter;
+    _liveRetryCompleter = null;
+    if (c != null && !c.isCompleted) {
+      c.complete();
+    }
+  }
+
+  Future<void> _waitForLiveRetryBackoff(Duration delay) async {
+    _cancelLiveRetryWait();
+    final completer = Completer<void>();
+    _liveRetryCompleter = completer;
+    _liveRetryTimer = Timer(delay, () {
+      _liveRetryTimer = null;
+      if (!completer.isCompleted) completer.complete();
+    });
+    await completer.future;
+  }
+
+  String get _activeSubtitleSessionKey {
+    if (_isLiveMode) {
+      final chId = _activeChannelIdForVerify;
+      if (chId.isNotEmpty) return 'live:$chId';
+    } else if (_activeHistoryId.isNotEmpty) {
+      return 'vod:$_activeHistoryId';
+    }
+    final t = _activeTitle.trim().toLowerCase();
+    return t.isNotEmpty ? 'title:$t' : _activeUrl;
+  }
+
+  void _applySavedSubtitleOffsetForActiveMedia() {
+    final saved = _subtitleOffsetByKey[_activeSubtitleSessionKey] ?? Duration.zero;
+    _player.setSubtitleSyncOffset(saved);
+  }
+
+  String _formatSubtitleSyncOffset(Duration d) {
+    if (d.inMilliseconds == 0) return '0.0s';
+    final sec = d.inMilliseconds / 1000.0;
+    return '${sec > 0 ? '+' : ''}${sec.toStringAsFixed(1)}s';
+  }
+
+  void _setSubtitleSyncOffset(Duration next, {bool showBadge = true}) {
+    final clampedMs = next.inMilliseconds.clamp(-10000, 10000);
+    final clamped = Duration(milliseconds: clampedMs);
+    final key = _activeSubtitleSessionKey;
+    if (clamped == Duration.zero) {
+      _subtitleOffsetByKey.remove(key);
+    } else {
+      _subtitleOffsetByKey[key] = clamped;
+    }
+    _player.setSubtitleSyncOffset(clamped);
+    if (showBadge) {
+      _showActionBadge(
+        'Subtitle Sync: ${_formatSubtitleSyncOffset(clamped)}',
+        Icons.subtitles_rounded,
+      );
+    }
+  }
+
+  void _openQuickSyncHud() {
+    _osdTimer?.cancel();
+    if (!mounted) return;
+    setState(() {
+      _showQuickSyncHud = true;
+      _showOsd = false;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _showQuickSyncHud && _quickSyncHudFocusNode.canRequestFocus) {
+        _quickSyncHudFocusNode.requestFocus();
+      }
+    });
+  }
+
+  void _closeQuickSyncHud() {
+    if (!mounted) return;
+    setState(() {
+      _showQuickSyncHud = false;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (_rootFocus.canRequestFocus) {
+        _rootFocus.requestFocus();
+      }
+    });
+  }
+
   void _resetWatchdogForNewStream() {
+    _cancelLiveRetryWait();
     _stopStallWatchdog();
     _userPaused = false;
     _isAutoRecovering = false;
@@ -1307,6 +1406,11 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
       return;
     }
 
+    final isLiveTarget = _isLiveWatchdogTarget;
+    if (isLiveTarget && _player.isReconnectingNative.value) {
+      return;
+    }
+
     final currentPos = _player.position.value;
     if (currentPos > Duration.zero &&
         (currentPos - _lastWatchdogPos).abs() >=
@@ -1320,7 +1424,6 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
     if (_player.isPlaying.value ||
         (_player.isBuffering.value && _lastWatchdogPos > Duration.zero)) {
       _frozenWatchdogTicks++;
-      final isLiveTarget = _isLiveWatchdogTarget;
       final threshold =
           isLiveTarget ? _liveStallThresholdTicks : _vodStallThresholdTicks;
       if (_frozenWatchdogTicks >= threshold) {
@@ -1348,6 +1451,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
         isLiveTarget ? _maxLiveStallRetries : _maxVodStallRetries;
     if (_stallRetryCount >= maxRetries) {
       _stopStallWatchdog();
+      _cancelLiveRetryWait();
       _player.reconnectingStatus.value = null;
       if (_player.errorMessage.value == null) {
         _player.errorMessage.value = reason;
@@ -1367,21 +1471,52 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
     if (!isLiveTarget) {
       _player.reconnectingStatus.value =
           'Reconnecting stream ($_stallRetryCount/$maxRetries)...';
+    } else {
+      // Keep live reconnect silent without jarring error/reconnect banners.
+      _player.reconnectingStatus.value = null;
     }
     _player.errorMessage.value = null;
     _player.isCompleted.value = false;
 
     try {
+      String targetUrl = _activeUrl;
+      final channelId = _channelIdx < widget.channelIds.length
+          ? widget.channelIds[_channelIdx]
+          : (_activeChannelEntry?.id ?? '');
+
+      if (isLiveTarget) {
+        final backoffSec = switch (_stallRetryCount) {
+          1 => 1,
+          2 => 2,
+          _ => 4,
+        };
+        await _waitForLiveRetryBackoff(Duration(seconds: backoffSec));
+        if (!mounted || _exiting || _userPaused) return;
+        // Refresh the stream URL from the local catalog if the token changed.
+        if (channelId.trim().isNotEmpty) {
+          try {
+            final refreshed =
+                await FloxIptvDatabase.instance.getLiveChannelById(channelId);
+            if (refreshed != null && refreshed.streamUrl.trim().isNotEmpty) {
+              targetUrl = refreshed.streamUrl.trim();
+              _activeUrl = targetUrl;
+              _activeChannelEntry = refreshed;
+            }
+          } catch (e) {
+            debugPrint('[PlayerScreen] live URL refresh skipped: $e');
+          }
+        }
+        if (!mounted || _exiting || _userPaused) return;
+      }
+
       if (kIsWeb) {
         await _player.stop(ifOwnerId: _ownerId);
         if (!mounted || _exiting || _userPaused) return;
       }
       await _stopAndOpenStream(
-        rawUrl: _activeUrl,
+        rawUrl: targetUrl,
         ownerId: _ownerId,
-        channelId: _channelIdx < widget.channelIds.length
-            ? widget.channelIds[_channelIdx]
-            : (_activeChannelEntry?.id ?? ''),
+        channelId: channelId,
         isLive: isLiveTarget,
         headers: _mergedHeaders,
         customHeader: _activeCustomHeader,
@@ -1408,7 +1543,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
           !_exiting &&
           !_userPaused &&
           !_player.isCompleted.value) {
-        _startStallWatchdog();
+        _startStallWatchdog(resetPosition: isLiveTarget);
       }
     }
   }
@@ -1872,6 +2007,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
       _lastSkipCheckSec = -1;
       _restoredTracksForStream = false;
     });
+    _applySavedSubtitleOffsetForActiveMedia();
     _scheduleOsdHide();
     _resetWatchdogForNewStream();
 
@@ -2126,6 +2262,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
       _triedHdSiblingFallback = false;
       _sportsAutoLearnedCurrent = false;
     });
+    _applySavedSubtitleOffsetForActiveMedia();
     _scheduleSportsAutoLearn();
     widget.onChannelIndexChanged?.call(nextIdx);
     _revealOsd(requestControlsFocus: true);
@@ -2219,7 +2356,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
         setState(() => _showingModalSheet = false);
         _scheduleOsdHide();
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted || _showingModalSheet) return;
+          if (!mounted || _showingModalSheet || _showQuickSyncHud) return;
           final target = returnFocusNode != null &&
                   returnFocusNode.canRequestFocus
               ? returnFocusNode
@@ -2329,6 +2466,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
       _showingModalSheet = false;
       return;
     }
+    bool openQuickSyncAfter = false;
     await _showStickyOptionDialog(
       returnFocusNode: _osdSubFocusNode,
       builder: (ctx) => _SubtitlesPickerDialog(
@@ -2338,9 +2476,19 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
         selectedExternalSubUrl: _selectedExternalSubUrl,
         onSelectedExternalSubUrlChanged: (url) =>
             _selectedExternalSubUrl = url,
+        onSetSubtitleSyncOffset: (offset) =>
+            _setSubtitleSyncOffset(offset, showBadge: true),
+        onOpenQuickSyncHud: () {
+          openQuickSyncAfter = true;
+          Navigator.pop(ctx);
+        },
+        formatSyncOffset: _formatSubtitleSyncOffset,
         accentCyan: _accentCyan,
       ),
     );
+    if (openQuickSyncAfter && mounted) {
+      _openQuickSyncHud();
+    }
   }
 
   void _cycleAspectMode() {
@@ -2608,6 +2756,10 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
+        if (_showQuickSyncHud) {
+          _closeQuickSyncHud();
+          return;
+        }
         if (_resumePromptMs != null) {
           _dismissResumePrompt();
           return;
@@ -2861,34 +3013,77 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
                     },
                   ),
 
-                  // Subtitle Cues Overlay
-                  ValueListenableBuilder<List<String>>(
-                    valueListenable: _player.activeCues,
-                    builder: (context, lines, _) {
-                      if (lines.isEmpty) return const SizedBox.shrink();
+                  // Subtitle Cues Overlay (Top Below Clock by default, configurable to Bottom)
+                  ListenableBuilder(
+                    listenable: Listenable.merge([
+                      _player.activeCues,
+                      FloxExtendedSettingsStore.revision,
+                    ]),
+                    builder: (context, _) {
+                      final rawLines = _player.activeCues.value
+                          .map((l) => l.trim())
+                          .where((l) => l.isNotEmpty)
+                          .toList(growable: false);
+                      if (rawLines.isEmpty) return const SizedBox.shrink();
+                      final isTop =
+                          FloxExtendedSettingsStore.subtitlePosition != 'bottom';
+                      final maxLines = FloxExtendedSettingsStore.subtitleMaxLines
+                          .clamp(1, 2);
+                      final displayText = maxLines == 1
+                          ? rawLines
+                              .join(' ')
+                              .replaceAll(RegExp(r'\s+'), ' ')
+                              .trim()
+                          : rawLines.join('\n');
+                      final topOffset = _isLiveMode
+                          ? (_showOsd ? 88.0 : 74.0)
+                          : (_showOsd ? 86.0 : 58.0);
+                      final bottomOffset = _showOsd
+                          ? (_showSeekBar ? 132.0 : 104.0)
+                          : 34.0;
+                      final bgAlpha = FloxExtendedSettingsStore.subtitleBgOpacity
+                          .clamp(0.55, 0.90);
                       return Positioned(
                         left: 48,
                         right: 48,
-                        bottom: _showOsd
-                            ? (_showSeekBar ? 132 : 104)
-                            : 34,
-                        child: Center(
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 14, vertical: 6),
-                            decoration: BoxDecoration(
-                              color: Colors.black.withValues(alpha: 0.65),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Text(
-                              lines.join('\n'),
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: FloxExtendedSettingsStore.subtitleFontSize,
-                                fontWeight: FloxExtendedSettingsStore.subtitleBold
-                                    ? FontWeight.w700
-                                    : FontWeight.w500,
+                        top: isTop ? topOffset : null,
+                        bottom: isTop ? null : bottomOffset,
+                        child: IgnorePointer(
+                          child: Center(
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 6,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.black.withValues(alpha: bgAlpha),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: Colors.white.withValues(alpha: 0.14),
+                                  width: 0.8,
+                                ),
+                              ),
+                              child: Text(
+                                displayText,
+                                textAlign: TextAlign.center,
+                                maxLines: maxLines,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: FloxExtendedSettingsStore
+                                      .subtitleFontSize,
+                                  fontWeight: FloxExtendedSettingsStore
+                                          .subtitleBold
+                                      ? FontWeight.w700
+                                      : FontWeight.w500,
+                                  shadows: const [
+                                    Shadow(
+                                      color: Colors.black,
+                                      blurRadius: 4,
+                                      offset: Offset(0, 1),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
                           ),
@@ -2896,6 +3091,131 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
                       );
                     },
                   ),
+
+                  // Quick Subtitle Sync Nudge HUD (Fire TV D-pad)
+                  if (_showQuickSyncHud)
+                    Positioned(
+                      left: 28,
+                      right: 28,
+                      bottom: 36,
+                      child: Center(
+                        child: Focus(
+                          focusNode: _quickSyncHudFocusNode,
+                          autofocus: true,
+                          onKeyEvent: (_, event) {
+                            if (event is! KeyDownEvent &&
+                                event is! KeyRepeatEvent) {
+                              return KeyEventResult.ignored;
+                            }
+                            final key = event.logicalKey;
+                            final cur = _player.subtitleSyncOffset.value;
+                            if (key == LogicalKeyboardKey.arrowLeft) {
+                              _setSubtitleSyncOffset(
+                                cur - const Duration(milliseconds: 100),
+                                showBadge: false,
+                              );
+                              return KeyEventResult.handled;
+                            }
+                            if (key == LogicalKeyboardKey.arrowRight) {
+                              _setSubtitleSyncOffset(
+                                cur + const Duration(milliseconds: 100),
+                                showBadge: false,
+                              );
+                              return KeyEventResult.handled;
+                            }
+                            if (key == LogicalKeyboardKey.arrowUp) {
+                              _setSubtitleSyncOffset(
+                                cur + const Duration(milliseconds: 500),
+                                showBadge: false,
+                              );
+                              return KeyEventResult.handled;
+                            }
+                            if (key == LogicalKeyboardKey.arrowDown) {
+                              _setSubtitleSyncOffset(
+                                cur - const Duration(milliseconds: 500),
+                                showBadge: false,
+                              );
+                              return KeyEventResult.handled;
+                            }
+                            if (event is KeyDownEvent &&
+                                isTvSelectKey(key)) {
+                              _setSubtitleSyncOffset(
+                                Duration.zero,
+                                showBadge: false,
+                              );
+                              return KeyEventResult.handled;
+                            }
+                            if (event is KeyDownEvent &&
+                                (key == LogicalKeyboardKey.escape ||
+                                    key == LogicalKeyboardKey.goBack ||
+                                    key == LogicalKeyboardKey.browserBack)) {
+                              _closeQuickSyncHud();
+                              return KeyEventResult.handled;
+                            }
+                            return KeyEventResult.ignored;
+                          },
+                          child: ValueListenableBuilder<Duration>(
+                            valueListenable: _player.subtitleSyncOffset,
+                            builder: (_, offset, __) {
+                              return Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 18,
+                                  vertical: 12,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xEB0E131F),
+                                  borderRadius: BorderRadius.circular(18),
+                                  border: Border.all(
+                                    color: const Color(0xFF00D4FF),
+                                    width: 1.8,
+                                  ),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: const Color(0xFF00D4FF)
+                                          .withValues(alpha: 0.25),
+                                      blurRadius: 16,
+                                    ),
+                                  ],
+                                ),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        const Icon(
+                                          Icons.sync_rounded,
+                                          size: 18,
+                                          color: Color(0xFF00D4FF),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Text(
+                                          'Subtitle Sync: ${_formatSubtitleSyncOffset(offset)}',
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 14,
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 6),
+                                    const Text(
+                                      '←/→ ±0.1s  •  ↑/↓ ±0.5s  •  OK Reset  •  Back Done',
+                                      style: TextStyle(
+                                        color: Colors.white70,
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                      ),
+                    ),
 
                   // Live Clock Pill: Top-Center for IPTV/Live TV (keeps top-right broadcaster watermarks clear), Top-Right HH:mm for VOD
                   if (_isLiveMode)
@@ -4473,6 +4793,9 @@ class _SubtitlesPickerDialog extends StatefulWidget {
   final Map<String, String> mergedHeaders;
   final String? selectedExternalSubUrl;
   final ValueChanged<String?> onSelectedExternalSubUrlChanged;
+  final ValueChanged<Duration> onSetSubtitleSyncOffset;
+  final VoidCallback onOpenQuickSyncHud;
+  final String Function(Duration) formatSyncOffset;
   final Color accentCyan;
 
   const _SubtitlesPickerDialog({
@@ -4481,6 +4804,9 @@ class _SubtitlesPickerDialog extends StatefulWidget {
     required this.mergedHeaders,
     required this.selectedExternalSubUrl,
     required this.onSelectedExternalSubUrlChanged,
+    required this.onSetSubtitleSyncOffset,
+    required this.onOpenQuickSyncHud,
+    required this.formatSyncOffset,
     required this.accentCyan,
   });
 
@@ -4490,6 +4816,7 @@ class _SubtitlesPickerDialog extends StatefulWidget {
 
 class _SubtitlesPickerDialogState extends State<_SubtitlesPickerDialog> {
   final ScrollController _scrollController = ScrollController();
+  final FocusNode _syncQuickFocusNode = FocusNode(debugLabel: 'SubSyncQuickBtn');
   final FocusNode _reloadFocusNode = FocusNode(debugLabel: 'SubReloadBtn');
   final Map<String, FocusNode> _tileNodes = <String, FocusNode>{};
 
@@ -4506,6 +4833,7 @@ class _SubtitlesPickerDialogState extends State<_SubtitlesPickerDialog> {
   @override
   void dispose() {
     _scrollController.dispose();
+    _syncQuickFocusNode.dispose();
     _reloadFocusNode.dispose();
     for (final node in _tileNodes.values) {
       node.dispose();
@@ -4668,14 +4996,31 @@ class _SubtitlesPickerDialogState extends State<_SubtitlesPickerDialog> {
                 'off',
                 for (final t in embedded) 'emb_${t.groupIndex}_${t.trackIndex}',
                 for (final opt in externalOpts) 'ext_${opt.id}',
+                'sync_m5',
+                'sync_m1',
+                'sync_0',
+                'sync_p1',
+                'sync_p5',
+                'sub_pos',
+                'sub_lines',
                 if (activeNonEnglish != null) 'ai_translate',
                 'ai_generate',
               };
+              final syncNodes = <FocusNode>[
+                _nodeForKey('sync_m5'),
+                _nodeForKey('sync_m1'),
+                _nodeForKey('sync_0'),
+                _nodeForKey('sync_p1'),
+                _nodeForKey('sync_p5'),
+              ];
               final orderedTileNodes = <FocusNode>[
                 _nodeForKey('off'),
                 for (final t in embedded)
                   _nodeForKey('emb_${t.groupIndex}_${t.trackIndex}'),
                 for (final opt in externalOpts) _nodeForKey('ext_${opt.id}'),
+                _nodeForKey('sync_0'),
+                _nodeForKey('sub_pos'),
+                _nodeForKey('sub_lines'),
                 if (activeNonEnglish != null) _nodeForKey('ai_translate'),
                 _nodeForKey('ai_generate'),
               ];
@@ -4727,7 +5072,10 @@ class _SubtitlesPickerDialogState extends State<_SubtitlesPickerDialog> {
               final offIdx = 1;
               final embeddedBaseIdx = 2;
               final externalBaseIdx = embeddedBaseIdx + embedded.length;
-              final aiTranslateIdx = externalBaseIdx + externalOpts.length;
+              final syncRowIdx = externalBaseIdx + externalOpts.length;
+              final subPosIdx = syncRowIdx + 1;
+              final subLinesIdx = subPosIdx + 1;
+              final aiTranslateIdx = subLinesIdx + 1;
               final aiGenerateIdx =
                   aiTranslateIdx + (activeNonEnglish != null ? 1 : 0);
 
@@ -4762,19 +5110,66 @@ class _SubtitlesPickerDialogState extends State<_SubtitlesPickerDialog> {
                     ),
                     Focus(
                       canRequestFocus: false,
-                      onKeyEvent: (_, event) => _handleVerticalKey(
-                        event,
-                        orderedNodes: allNodes,
-                        index: 0,
-                        onActivate: _aiBusy
-                            ? null
-                            : () async {
-                                await widget.player.refreshTracks();
-                                await widget.player.discoverExternalSubtitles(
-                                  forceRefresh: true,
-                                );
-                              },
+                      onKeyEvent: (_, event) {
+                        if (event is! KeyDownEvent &&
+                            event is! KeyRepeatEvent) {
+                          return KeyEventResult.ignored;
+                        }
+                        if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
+                          _focusNodeSafely(_reloadFocusNode);
+                          return KeyEventResult.handled;
+                        }
+                        if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
+                          _focusNodeSafely(_nodeForKey('off'));
+                          return KeyEventResult.handled;
+                        }
+                        if (event is KeyDownEvent &&
+                            isTvSelectKey(event.logicalKey)) {
+                          widget.onOpenQuickSyncHud();
+                          return KeyEventResult.handled;
+                        }
+                        return KeyEventResult.ignored;
+                      },
+                      child: TextButton.icon(
+                        focusNode: _syncQuickFocusNode,
+                        onPressed: widget.onOpenQuickSyncHud,
+                        icon: const Icon(
+                          Icons.sync_rounded,
+                          size: 16,
+                          color: Color(0xFF00D4FF),
+                        ),
+                        label: const Text(
+                          'Sync',
+                          style: TextStyle(
+                            color: Color(0xFF00D4FF),
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
                       ),
+                    ),
+                    Focus(
+                      canRequestFocus: false,
+                      onKeyEvent: (_, event) {
+                        if (event is KeyDownEvent &&
+                            event.logicalKey == LogicalKeyboardKey.arrowLeft) {
+                          _focusNodeSafely(_syncQuickFocusNode);
+                          return KeyEventResult.handled;
+                        }
+                        return _handleVerticalKey(
+                          event,
+                          orderedNodes: allNodes,
+                          index: 0,
+                          onActivate: _aiBusy
+                              ? null
+                              : () async {
+                                  await widget.player.refreshTracks();
+                                  await widget.player.discoverExternalSubtitles(
+                                    forceRefresh: true,
+                                  );
+                                },
+                        );
+                      },
                       child: TextButton.icon(
                         focusNode: _reloadFocusNode,
                         onPressed: _aiBusy
@@ -4791,7 +5186,7 @@ class _SubtitlesPickerDialogState extends State<_SubtitlesPickerDialog> {
                           color: widget.accentCyan,
                         ),
                         label: Text(
-                          'Reload Subtitles',
+                          'Reload',
                           style: TextStyle(
                             color: widget.accentCyan,
                             fontSize: 12,
@@ -4974,6 +5369,203 @@ class _SubtitlesPickerDialogState extends State<_SubtitlesPickerDialog> {
                             );
                           },
                         ),
+                      const Divider(color: Colors.white12),
+                      ValueListenableBuilder<Duration>(
+                        valueListenable: widget.player.subtitleSyncOffset,
+                        builder: (_, curOffset, __) {
+                          final syncSteps = <(String, String, VoidCallback)>[
+                            (
+                              'sync_m5',
+                              '-0.5s',
+                              () => widget.onSetSubtitleSyncOffset(
+                                    curOffset -
+                                        const Duration(milliseconds: 500),
+                                  ),
+                            ),
+                            (
+                              'sync_m1',
+                              '-0.1s',
+                              () => widget.onSetSubtitleSyncOffset(
+                                    curOffset -
+                                        const Duration(milliseconds: 100),
+                                  ),
+                            ),
+                            (
+                              'sync_0',
+                              'Reset (0.0s)',
+                              () =>
+                                  widget.onSetSubtitleSyncOffset(Duration.zero),
+                            ),
+                            (
+                              'sync_p1',
+                              '+0.1s',
+                              () => widget.onSetSubtitleSyncOffset(
+                                    curOffset +
+                                        const Duration(milliseconds: 100),
+                                  ),
+                            ),
+                            (
+                              'sync_p5',
+                              '+0.5s',
+                              () => widget.onSetSubtitleSyncOffset(
+                                    curOffset +
+                                        const Duration(milliseconds: 500),
+                                  ),
+                            ),
+                          ];
+                          return Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 6,
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  'Subtitle Delay / Sync: ${widget.formatSyncOffset(curOffset)}',
+                                  style: const TextStyle(
+                                    color: Colors.white70,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  alignment: Alignment.centerLeft,
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      for (int i = 0;
+                                          i < syncSteps.length;
+                                          i++) ...[
+                                        if (i > 0) const SizedBox(width: 6),
+                                        _OsdChipButton(
+                                          focusNode: syncNodes[i],
+                                          label: syncSteps[i].$2,
+                                          highlight: i == 2 &&
+                                              curOffset != Duration.zero,
+                                          onKeyEvent: (_, event) {
+                                            if (event is! KeyDownEvent &&
+                                                event is! KeyRepeatEvent) {
+                                              return KeyEventResult.ignored;
+                                            }
+                                            final k = event.logicalKey;
+                                            if (k ==
+                                                LogicalKeyboardKey.arrowRight) {
+                                              if (i + 1 < syncNodes.length) {
+                                                _focusNodeSafely(
+                                                  syncNodes[i + 1],
+                                                );
+                                              }
+                                              return KeyEventResult.handled;
+                                            }
+                                            if (k ==
+                                                LogicalKeyboardKey.arrowLeft) {
+                                              if (i - 1 >= 0) {
+                                                _focusNodeSafely(
+                                                  syncNodes[i - 1],
+                                                );
+                                              }
+                                              return KeyEventResult.handled;
+                                            }
+                                            if (k ==
+                                                LogicalKeyboardKey.arrowUp) {
+                                              if (syncRowIdx - 1 >= 0) {
+                                                _focusNodeSafely(
+                                                  allNodes[syncRowIdx - 1],
+                                                );
+                                              }
+                                              return KeyEventResult.handled;
+                                            }
+                                            if (k ==
+                                                LogicalKeyboardKey.arrowDown) {
+                                              if (syncRowIdx + 1 <
+                                                  allNodes.length) {
+                                                _focusNodeSafely(
+                                                  allNodes[syncRowIdx + 1],
+                                                );
+                                              }
+                                              return KeyEventResult.handled;
+                                            }
+                                            if (event is KeyDownEvent &&
+                                                isTvSelectKey(k)) {
+                                              syncSteps[i].$3();
+                                              return KeyEventResult.handled;
+                                            }
+                                            return KeyEventResult.ignored;
+                                          },
+                                          onPressed: syncSteps[i].$3,
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+                      ListenableBuilder(
+                        listenable: FloxExtendedSettingsStore.revision,
+                        builder: (_, __) {
+                          final isTop =
+                              FloxExtendedSettingsStore.subtitlePosition !=
+                                  'bottom';
+                          final maxLines =
+                              FloxExtendedSettingsStore.subtitleMaxLines == 1
+                                  ? 1
+                                  : 2;
+                          void togglePos() {
+                            FloxExtendedSettingsStore.subtitlePosition =
+                                isTop ? 'bottom' : 'top';
+                            FloxExtendedSettingsStore.notifyChanged();
+                            FloxProfileStorage.saveExtendedSettings();
+                          }
+
+                          void toggleMaxLines() {
+                            FloxExtendedSettingsStore.subtitleMaxLines =
+                                maxLines == 1 ? 2 : 1;
+                            FloxExtendedSettingsStore.notifyChanged();
+                            FloxProfileStorage.saveExtendedSettings();
+                          }
+
+                          return Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              _StickyOptionTile(
+                                focusNode: _nodeForKey('sub_pos'),
+                                leadingIcon: Icons.vertical_align_top_rounded,
+                                title:
+                                    'Position: ${isTop ? 'Top (Below Clock)' : 'Bottom'}',
+                                subtitle: 'Press OK to switch Top / Bottom',
+                                onKeyEvent: (_, event) => _handleVerticalKey(
+                                  event,
+                                  orderedNodes: allNodes,
+                                  index: subPosIdx,
+                                  onActivate: togglePos,
+                                ),
+                                onActivate: togglePos,
+                              ),
+                              _StickyOptionTile(
+                                focusNode: _nodeForKey('sub_lines'),
+                                leadingIcon: Icons.short_text_rounded,
+                                title:
+                                    'Max Lines: $maxLines ${maxLines == 1 ? 'Line' : 'Lines'}',
+                                subtitle: 'Press OK to switch 1 / 2 lines',
+                                onKeyEvent: (_, event) => _handleVerticalKey(
+                                  event,
+                                  orderedNodes: allNodes,
+                                  index: subLinesIdx,
+                                  onActivate: toggleMaxLines,
+                                ),
+                                onActivate: toggleMaxLines,
+                              ),
+                            ],
+                          );
+                        },
+                      ),
                       const Divider(color: Colors.white12),
                       if (activeNonEnglish != null)
                         _StickyOptionTile(

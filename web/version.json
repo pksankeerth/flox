@@ -1,11 +1,11 @@
 {
   "app_name": "OmiaTV",
-  "version": "1.7.41",
-  "build_number": "174",
-  "buildNumber": 174,
+  "version": "1.7.42",
+  "build_number": "175",
+  "buildNumber": 175,
   "package_name": "flox",
   "apkUrl": "https://github.com/pksankeerth/flox/releases/latest/download/app-release.apk",
   "apk_url": "https://github.com/pksankeerth/flox/releases/latest/download/app-release.apk",
   "downloadUrl": "https://github.com/pksankeerth/flox/releases/latest/download/app-release.apk",
-  "notes": "v1.7.41+174: Always show the D-pad-focusable Pin/Verified button on Live IPTV playback (inferring the broadcaster key when launched outside SportsHub) and add a Favourite toggle button wired to Live TV favourites storage."
+  "notes": "v1.7.42+175: Tune Live IPTV buffering, flush buffers and snap to live edge on silent exponential backoff reconnect (1s -> 2s -> 4s), add Subtitle Sync Offset controls + D-pad Quick Sync HUD, and move default subtitles to Top (Below Clock) with configurable Position and Max Lines."
 }

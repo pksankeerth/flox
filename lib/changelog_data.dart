@@ -13,6 +13,16 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.7.42',
+      title: 'Live TV Reconnect/Buffer Stability, Subtitle Sync Offset & Top-Below-Clock Subtitles',
+      changes: [
+        'Tuned Live IPTV buffering (minBufferMs 15000, maxBufferMs 45000, bufferForPlaybackMs 2500, bufferForPlaybackAfterRebufferMs 5000, zero stale back-buffer) to reduce micro-stuttering on transient ISP jitter',
+        'Fixed Live TV reconnect/replay loops and overlapping audio/video by cleanly flushing buffers before re-preparing, resetting to live edge on reconnect/behind-live-window recovery, preventing duplicate Dart/native retry timers, and using silent exponential backoff (1s -> 2s -> 4s) with playlist URL refresh',
+        'Added Subtitle Delay / Sync Offset controls (-0.5s, -0.1s, Reset (0.0s), +0.1s, +0.5s) and a lightweight Sync quick-nudge HUD inside the Subtitles menu, persisted per channel/title for the session and applied dynamically without restarting playback',
+        'Moved default subtitles to Top (Below Clock) with high-contrast pill styling and added Subtitle Position (Top / Bottom) and Subtitle Max Lines (1 / 2 lines) settings persisted via extended settings storage',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.7.41',
       title: 'Always-Visible Pin/Verify & Favourite Buttons on Live IPTV Player Overlay',
       changes: [
