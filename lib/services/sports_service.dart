@@ -229,17 +229,16 @@ class SportsCatalog {
     ),
   ];
 
+  static final Map<String, SportsLeagueConfig> _leagueMap = {
+    for (final l in leagues) l.key: l,
+  };
+
   static List<SportsLeagueConfig> leaguesForCountry(String countryCode) {
     if (countryCode == 'ALL') return leagues;
     return leagues.where((l) => l.countries.contains(countryCode)).toList();
   }
 
-  static SportsLeagueConfig? byKey(String key) {
-    for (final l in leagues) {
-      if (l.key == key) return l;
-    }
-    return null;
-  }
+  static SportsLeagueConfig? byKey(String key) => _leagueMap[key];
 }
 
 class SportsFixture {
@@ -735,15 +734,21 @@ class FloxSportsService {
   Future<List<SportsFixture>> queryAllCachedFixtures() async {
     final buckets = ['live', 'today', 'tomorrow', 'upcoming'];
     final merged = <String, SportsFixture>{};
-    for (final b in buckets) {
-      final rows = await FloxIptvDatabase.instance.querySportsFixtures(
-        dateBucket: b,
-        sport: 'All Sports',
-      );
-      for (final r in rows) {
-        final f = SportsFixture.fromSqlRow(r);
-        merged[f.id] = f;
+    try {
+      for (final b in buckets) {
+        final rows = await FloxIptvDatabase.instance
+            .querySportsFixtures(
+              dateBucket: b,
+              sport: 'All Sports',
+            )
+            .timeout(const Duration(seconds: 3));
+        for (final r in rows) {
+          final f = SportsFixture.fromSqlRow(r);
+          merged[f.id] = f;
+        }
       }
+    } catch (e) {
+      debugPrint('[FloxSportsService] Cache query warning: $e');
     }
     final list = merged.values.toList();
     list.sort((a, b) {
@@ -759,15 +764,15 @@ class FloxSportsService {
           ? await FloxIptvIngestionService.resilientGet(
               url,
               extraHeaders: const {'Accept': 'application/json'},
-              timeout: const Duration(seconds: 8),
+              timeout: const Duration(seconds: 4),
             )
           : await client.get(
               Uri.parse(url),
               headers: const {
                 'Accept': 'application/json',
-                'User-Agent': 'Mozilla/5.0 FLOX-TV/1.0',
+                'User-Agent': 'Mozilla/5.0 OmiaTV/1.0',
               },
-            ).timeout(const Duration(seconds: 8));
+            ).timeout(const Duration(seconds: 4));
       if (res.statusCode != 200 || res.bodyBytes.isEmpty) {
         _lastFeedError = 'HTTP ${res.statusCode}';
         debugPrint('[FloxSportsService] Feed $url returned HTTP ${res.statusCode}');
@@ -817,11 +822,11 @@ class FloxSportsService {
 
     final allParsed = <String, SportsFixture>{};
     final client = FloxIptvIngestionService.createClient(
-      connectionTimeout: const Duration(seconds: 7),
+      connectionTimeout: const Duration(seconds: 4),
     );
 
     try {
-      await Future.wait([
+      await Future.wait<void>([
         // 1. Standard ESPN scoreboards
         ...espnFeeds.map((feed) async {
           final text = await _fetchJsonText(client, feed.url);
@@ -867,9 +872,11 @@ class FloxSportsService {
 
         // 4. Local IPTV EPG Sports Bridge (`epg_programs` with exact `channelId`)
         () async {
-          final epgEvents =
-              await FloxIptvDatabase.instance.querySportsEpgEvents(limit: 50);
-          final accurateNow = FloxNetworkTime.nowLocal;
+          try {
+            final epgEvents = await FloxIptvDatabase.instance
+                .querySportsEpgEvents(limit: 50)
+                .timeout(const Duration(seconds: 3));
+            final accurateNow = FloxNetworkTime.nowLocal;
           final nowMs = FloxNetworkTime.nowUtc.millisecondsSinceEpoch;
           final todayStart =
               DateTime(accurateNow.year, accurateNow.month, accurateNow.day);
@@ -919,17 +926,26 @@ class FloxSportsService {
             );
             allParsed[f.id] = f;
           }
+          } catch (e) {
+            debugPrint('[FloxSportsService] EPG sports bridge warning: $e');
+          }
         }(),
-      ]);
+      ]).timeout(const Duration(seconds: 5), onTimeout: () => const <void>[]);
     } finally {
       client.close();
     }
 
     _lastFeedSuccessCount = feedSuccessCount;
     if (allParsed.isNotEmpty) {
-      await FloxIptvDatabase.instance.replaceSportsFixtures(
-        allParsed.values.map((e) => e.toSqlRow()).toList(),
-      );
+      try {
+        await FloxIptvDatabase.instance
+            .replaceSportsFixtures(
+              allParsed.values.map((e) => e.toSqlRow()).toList(),
+            )
+            .timeout(const Duration(seconds: 2));
+      } catch (e) {
+        debugPrint('[FloxSportsService] Cache replace warning: $e');
+      }
     }
     return allParsed.length;
   }

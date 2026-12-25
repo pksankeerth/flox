@@ -46,8 +46,12 @@ class _FloxSportsHubScreenState extends State<FloxSportsHubScreen>
   bool _refreshInFlight = false;
   bool _lastRefreshFailed = false;
   String _lastUpdatedLabel = '';
+  int _loadToken = 0;
 
   List<SportsFixture> _allFixtures = const [];
+  List<SportsFixture> _cachedVisibleFixtures = const [];
+  Map<String, int> _cachedLeagueCounts = const {};
+  int _cachedAllCount = 0;
 
   Timer? _refreshTimer;
   Timer? _secondTickTimer;
@@ -68,6 +72,10 @@ class _FloxSportsHubScreenState extends State<FloxSportsHubScreen>
       FocusNode(debugLabel: 'sports_multiview');
   final FocusNode _refreshFocus =
       FocusNode(debugLabel: 'sports_refresh');
+  final FocusNode _emptyRetryFocus =
+      FocusNode(debugLabel: 'sports_empty_retry');
+  final FocusNode _emptyBackFocus =
+      FocusNode(debugLabel: 'sports_empty_back');
   final ScrollController _railScrollController = ScrollController();
   final ScrollController _gridScrollController = ScrollController();
   final ScrollController _timeTabsScrollController = ScrollController();
@@ -85,6 +93,10 @@ class _FloxSportsHubScreenState extends State<FloxSportsHubScreen>
       if (mounted) {
         _clockTick.value = DateTime.now();
       }
+    });
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _assignInitialFocus();
     });
 
     _loadFromCacheThenRefresh();
@@ -108,10 +120,31 @@ class _FloxSportsHubScreenState extends State<FloxSportsHubScreen>
     _leaguePickerFocus.dispose();
     _multiviewFocus.dispose();
     _refreshFocus.dispose();
+    _emptyRetryFocus.dispose();
+    _emptyBackFocus.dispose();
     _railScrollController.dispose();
     _gridScrollController.dispose();
     _timeTabsScrollController.dispose();
     super.dispose();
+  }
+
+  void _assignInitialFocus() {
+    if (!mounted) return;
+    if (_focusSafe(_firstCountryFocus)) return;
+    if (_timeTabFocusNodes.isNotEmpty && _focusSafe(_timeTabFocusNodes.first)) {
+      return;
+    }
+    _focusSafe(_refreshFocus);
+  }
+
+  void _handleBackExit() {
+    if (widget.onBackToChannels != null) {
+      widget.onBackToChannels!();
+      return;
+    }
+    if (mounted) {
+      Navigator.of(context).maybePop();
+    }
   }
 
   bool _focusSafe(FocusNode node) {
@@ -129,33 +162,57 @@ class _FloxSportsHubScreenState extends State<FloxSportsHubScreen>
   }
 
   Future<void> _loadFromCacheThenRefresh() async {
-    final cached = await FloxSportsService.instance.queryAllCachedFixtures();
-    if (!mounted) return;
-    if (cached.isNotEmpty) {
-      setState(() => _allFixtures = cached);
+    final token = ++_loadToken;
+    try {
+      final cached = await FloxSportsService.instance
+          .queryAllCachedFixtures()
+          .timeout(const Duration(seconds: 3));
+      if (!mounted || token != _loadToken) return;
+      if (cached.isNotEmpty) {
+        setState(() {
+          _allFixtures = cached;
+          _recomputeFilterCache();
+        });
+      }
+    } catch (_) {
+      // Cache read is best-effort; continue to live refresh.
     }
+    if (!mounted || token != _loadToken) return;
     await _refreshScoreboards();
   }
 
   Future<void> _refreshScoreboards({bool silent = false}) async {
-    if (_refreshInFlight) return;
+    if (silent && _refreshInFlight) return;
+    final token = ++_loadToken;
     _refreshInFlight = true;
     if (!silent && mounted) {
       setState(() => _isRefreshing = true);
     }
     try {
-      await FloxSportsService.instance.refreshAllFixtures();
-      if (!mounted) return;
-      final fresh = await FloxSportsService.instance.queryAllCachedFixtures();
-      if (!mounted) return;
+      await FloxSportsService.instance
+          .refreshAllFixtures()
+          .timeout(const Duration(seconds: 6));
+      if (!mounted || token != _loadToken) return;
+      final fresh = await FloxSportsService.instance
+          .queryAllCachedFixtures()
+          .timeout(const Duration(seconds: 3));
+      if (!mounted || token != _loadToken) return;
       final now = DateTime.now();
       final hh = now.hour.toString().padLeft(2, '0');
       final mm = now.minute.toString().padLeft(2, '0');
       setState(() {
         _allFixtures = fresh;
+        _recomputeFilterCache();
         _lastRefreshFailed = FloxSportsService.instance.lastRefreshFailed;
         _lastUpdatedLabel = 'Updated $hh:$mm';
       });
+    } catch (_) {
+      if (mounted && token == _loadToken) {
+        setState(() {
+          _lastRefreshFailed =
+              _allFixtures.isEmpty || FloxSportsService.instance.lastRefreshFailed;
+        });
+      }
     } finally {
       _refreshInFlight = false;
       if (mounted && _isRefreshing) {
@@ -164,7 +221,35 @@ class _FloxSportsHubScreenState extends State<FloxSportsHubScreen>
     }
   }
 
-  bool _matchesTimeWindow(SportsFixture f) {
+  void _recomputeFilterCache() {
+    final now = FloxNetworkTime.nowLocal;
+    final counts = <String, int>{};
+    final visible = <SportsFixture>[];
+    var allCount = 0;
+
+    for (final f in _allFixtures) {
+      if (!_matchesTimeWindow(f, now: now)) continue;
+      if (!_matchesCountry(f, _selectedCountry)) continue;
+      allCount++;
+      if (f.leagueKey.isNotEmpty) {
+        counts[f.leagueKey] = (counts[f.leagueKey] ?? 0) + 1;
+      }
+      if (_selectedLeagueKey == 'all' || f.leagueKey == _selectedLeagueKey) {
+        visible.add(f);
+      }
+    }
+
+    visible.sort((a, b) {
+      if (a.isLive != b.isLive) return a.isLive ? -1 : 1;
+      return a.kickoffMs.compareTo(b.kickoffMs);
+    });
+
+    _cachedAllCount = allCount;
+    _cachedLeagueCounts = counts;
+    _cachedVisibleFixtures = visible;
+  }
+
+  bool _matchesTimeWindow(SportsFixture f, {DateTime? now}) {
     switch (_selectedTimeWindow) {
       case 'live':
         return f.isLive;
@@ -173,10 +258,10 @@ class _FloxSportsHubScreenState extends State<FloxSportsHubScreen>
         if (f.dateBucket == 'tomorrow' &&
             f.kickoffMs > 0 &&
             f.countryCodes.contains('US')) {
-          final now = FloxNetworkTime.nowLocal;
+          final current = now ?? FloxNetworkTime.nowLocal;
           final kickoff =
               DateTime.fromMillisecondsSinceEpoch(f.kickoffMs).toLocal();
-          final diff = kickoff.difference(now);
+          final diff = kickoff.difference(current);
           if (!diff.isNegative && diff.inHours <= 18 && kickoff.hour < 12) {
             return true;
           }
@@ -199,29 +284,11 @@ class _FloxSportsHubScreenState extends State<FloxSportsHubScreen>
   }
 
   int _countForLeague(String leagueKey) {
-    return _allFixtures.where((f) {
-      if (!_matchesTimeWindow(f)) return false;
-      if (!_matchesCountry(f, _selectedCountry)) return false;
-      if (leagueKey == 'all') return true;
-      return f.leagueKey == leagueKey;
-    }).length;
+    if (leagueKey == 'all') return _cachedAllCount;
+    return _cachedLeagueCounts[leagueKey] ?? 0;
   }
 
-  List<SportsFixture> get _visibleFixtures {
-    final list = _allFixtures.where((f) {
-      if (!_matchesTimeWindow(f)) return false;
-      if (!_matchesCountry(f, _selectedCountry)) return false;
-      if (_selectedLeagueKey != 'all' && f.leagueKey != _selectedLeagueKey) {
-        return false;
-      }
-      return true;
-    }).toList();
-    list.sort((a, b) {
-      if (a.isLive != b.isLive) return a.isLive ? -1 : 1;
-      return a.kickoffMs.compareTo(b.kickoffMs);
-    });
-    return list;
-  }
+  List<SportsFixture> get _visibleFixtures => _cachedVisibleFixtures;
 
   IconData _iconForLeague(String iconKey) {
     switch (iconKey) {
@@ -267,6 +334,7 @@ class _FloxSportsHubScreenState extends State<FloxSportsHubScreen>
       setState(() {
         _selectedCountry = chosen;
         _selectedLeagueKey = 'all';
+        _recomputeFilterCache();
       });
       _safeJumpToTop(_gridScrollController);
       _safeJumpToTop(_railScrollController);
@@ -301,6 +369,7 @@ class _FloxSportsHubScreenState extends State<FloxSportsHubScreen>
             !match.countries.contains(_selectedCountry)) {
           _selectedCountry = 'ALL';
         }
+        _recomputeFilterCache();
       });
       _safeJumpToTop(_gridScrollController);
     }
@@ -328,11 +397,20 @@ class _FloxSportsHubScreenState extends State<FloxSportsHubScreen>
     IptvChannelEntry? secondary;
     final seenIds = <String>{};
 
-    for (final fixture in liveList.take(6)) {
-      try {
-        final verified = await FloxSportsService.instance
-            .verifyLiveChannelsForFixture(fixture)
-            .timeout(const Duration(seconds: 4));
+    try {
+      final batches = await Future.wait(
+        liveList.take(4).map((fixture) async {
+          try {
+            return await FloxSportsService.instance
+                .verifyLiveChannelsForFixture(fixture)
+                .timeout(const Duration(seconds: 4));
+          } catch (_) {
+            return const <VerifiedIptvChannel>[];
+          }
+        }),
+      ).timeout(const Duration(seconds: 4), onTimeout: () => const []);
+
+      for (final verified in batches) {
         final candidates = verified
             .map((v) => v.channel)
             .where((c) => !seenIds.contains(c.id))
@@ -347,8 +425,8 @@ class _FloxSportsHubScreenState extends State<FloxSportsHubScreen>
             break;
           }
         }
-      } catch (_) {}
-    }
+      }
+    } catch (_) {}
 
     await FloxPlayerService.instance.safeStopAndRelease();
     if (!mounted) return;
@@ -370,21 +448,27 @@ class _FloxSportsHubScreenState extends State<FloxSportsHubScreen>
     final width = MediaQuery.of(context).size.width;
     final isNarrow = width < 760;
 
-    return Focus(
-      canRequestFocus: false,
-      onKeyEvent: (_, event) {
-        if (event is KeyDownEvent &&
-            isTvBackKey(event.logicalKey) &&
-            widget.onBackToChannels != null) {
+    return PopScope(
+      canPop: widget.onBackToChannels == null,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && widget.onBackToChannels != null) {
           widget.onBackToChannels!();
-          return KeyEventResult.handled;
         }
-        return KeyEventResult.ignored;
       },
-      child: Scaffold(
-        backgroundColor: _bg,
-        body: SafeArea(
-          child: isNarrow ? _buildMobileLayout() : _buildTwoFrameLayout(),
+      child: Focus(
+        canRequestFocus: false,
+        onKeyEvent: (_, event) {
+          if (event is KeyDownEvent && isTvBackKey(event.logicalKey)) {
+            _handleBackExit();
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.ignored;
+        },
+        child: Scaffold(
+          backgroundColor: _bg,
+          body: SafeArea(
+            child: isNarrow ? _buildMobileLayout() : _buildTwoFrameLayout(),
+          ),
         ),
       ),
     );
@@ -540,11 +624,11 @@ class _FloxSportsHubScreenState extends State<FloxSportsHubScreen>
     return Expanded(
       child: FloxTvFocusable(
         focusNode: index == 0 ? _firstCountryFocus : null,
-        autofocus: index == 0,
         onTap: () {
           setState(() {
             _selectedCountry = code;
             _selectedLeagueKey = 'all';
+            _recomputeFilterCache();
           });
           _safeJumpToTop(_gridScrollController);
           _safeJumpToTop(_railScrollController);
@@ -587,6 +671,7 @@ class _FloxSportsHubScreenState extends State<FloxSportsHubScreen>
         setState(() {
           _selectedLeagueKey = keyId;
           _mobileRailExpanded = false;
+          _recomputeFilterCache();
         });
         _safeJumpToTop(_gridScrollController);
       },
@@ -778,7 +863,10 @@ class _FloxSportsHubScreenState extends State<FloxSportsHubScreen>
                               return KeyEventResult.ignored;
                             },
                             onTap: () {
-                              setState(() => _selectedTimeWindow = tw.id);
+                              setState(() {
+                                _selectedTimeWindow = tw.id;
+                                _recomputeFilterCache();
+                              });
                               _safeJumpToTop(_gridScrollController);
                             },
                             borderRadius: BorderRadius.circular(10),
@@ -1084,7 +1172,7 @@ class _FloxSportsHubScreenState extends State<FloxSportsHubScreen>
   Widget _buildEmptyState() {
     final String message;
     if (_isRefreshing) {
-      message = 'Fetching live ESPN schedules...';
+      message = 'Fetching live schedules...';
     } else if (_lastRefreshFailed) {
       message = 'Unable to load schedules — press OK to retry';
     } else if (_selectedTimeWindow == 'today') {
@@ -1093,89 +1181,130 @@ class _FloxSportsHubScreenState extends State<FloxSportsHubScreen>
       message = 'No fixtures found for this filter.';
     }
 
+    final canGoBack =
+        widget.onBackToChannels != null || Navigator.of(context).canPop();
+
     return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            _lastRefreshFailed && !_isRefreshing
-                ? Icons.cloud_off_rounded
-                : Icons.sports_score_rounded,
-            size: 46,
-            color: Colors.white.withValues(alpha: 0.28),
-          ),
-          const SizedBox(height: 12),
-          Text(
-            message,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              color: Colors.white.withValues(alpha: 0.72),
-              fontSize: 14.5,
-              fontWeight: FontWeight.w600,
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 520),
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 22),
+        decoration: BoxDecoration(
+          color: _panelBg,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              _lastRefreshFailed && !_isRefreshing
+                  ? Icons.cloud_off_rounded
+                  : Icons.sports_score_rounded,
+              size: 46,
+              color: Colors.white.withValues(alpha: 0.34),
             ),
-          ),
-          const SizedBox(height: 14),
-          Wrap(
-            spacing: 10,
-            runSpacing: 8,
-            alignment: WrapAlignment.center,
-            children: [
-              if (_lastRefreshFailed && !_isRefreshing)
-                FloxTvFocusable(
-                  onTap: () => _refreshScoreboards(),
-                  borderRadius: BorderRadius.circular(10),
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
-                  idleFillColor: _accentCyan.withValues(alpha: 0.16),
-                  idleBorderColor: _accentCyan.withValues(alpha: 0.6),
-                  child: const Text(
-                    'Retry',
-                    style: TextStyle(
-                      color: _accentCyan,
-                      fontWeight: FontWeight.w800,
-                      fontSize: 13,
-                    ),
-                  ),
-                ),
-              if (!_lastRefreshFailed && _selectedTimeWindow == 'today')
-                FloxTvFocusable(
-                  onTap: () => setState(() => _selectedTimeWindow = 'tomorrow'),
-                  borderRadius: BorderRadius.circular(10),
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
-                  idleFillColor: Colors.white.withValues(alpha: 0.08),
-                  idleBorderColor: Colors.white.withValues(alpha: 0.22),
-                  child: const Text(
-                    'Show Tomorrow',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w800,
-                      fontSize: 13,
-                    ),
-                  ),
-                ),
-              FloxTvFocusable(
-                onTap: () => setState(() {
-                  _selectedLeagueKey = 'all';
-                  _selectedTimeWindow = 'week';
-                }),
-                borderRadius: BorderRadius.circular(10),
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
-                idleFillColor: _accentCyan.withValues(alpha: 0.16),
-                idleBorderColor: _accentCyan.withValues(alpha: 0.6),
-                child: const Text(
-                  'Show This Week',
-                  style: TextStyle(
-                    color: _accentCyan,
-                    fontWeight: FontWeight.w800,
-                    fontSize: 13,
-                  ),
-                ),
+            const SizedBox(height: 12),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: Colors.white.withValues(alpha: 0.8),
+                fontSize: 14.5,
+                fontWeight: FontWeight.w600,
               ),
-            ],
-          ),
-        ],
+            ),
+            const SizedBox(height: 16),
+            Wrap(
+              spacing: 10,
+              runSpacing: 8,
+              alignment: WrapAlignment.center,
+              children: [
+                if (!_isRefreshing)
+                  FloxTvFocusable(
+                    focusNode: _emptyRetryFocus,
+                    onTap: () => _refreshScoreboards(),
+                    borderRadius: BorderRadius.circular(10),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 16, vertical: 9),
+                    idleFillColor: _accentCyan.withValues(alpha: 0.16),
+                    idleBorderColor: _accentCyan.withValues(alpha: 0.6),
+                    focusBorderColor: _accentCyan,
+                    child: const Text(
+                      'Retry',
+                      style: TextStyle(
+                        color: _accentCyan,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ),
+                if (!_lastRefreshFailed && _selectedTimeWindow == 'today')
+                  FloxTvFocusable(
+                    onTap: () => setState(() {
+                      _selectedTimeWindow = 'tomorrow';
+                      _recomputeFilterCache();
+                    }),
+                    borderRadius: BorderRadius.circular(10),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 16, vertical: 9),
+                    idleFillColor: Colors.white.withValues(alpha: 0.08),
+                    idleBorderColor: Colors.white.withValues(alpha: 0.22),
+                    focusBorderColor: _accentCyan,
+                    child: const Text(
+                      'Show Tomorrow',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ),
+                if (_selectedLeagueKey != 'all' ||
+                    _selectedTimeWindow != 'week')
+                  FloxTvFocusable(
+                    onTap: () => setState(() {
+                      _selectedLeagueKey = 'all';
+                      _selectedTimeWindow = 'week';
+                      _recomputeFilterCache();
+                    }),
+                    borderRadius: BorderRadius.circular(10),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 16, vertical: 9),
+                    idleFillColor: _accentCyan.withValues(alpha: 0.16),
+                    idleBorderColor: _accentCyan.withValues(alpha: 0.6),
+                    focusBorderColor: _accentCyan,
+                    child: const Text(
+                      'Show This Week',
+                      style: TextStyle(
+                        color: _accentCyan,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ),
+                if (canGoBack)
+                  FloxTvFocusable(
+                    focusNode: _emptyBackFocus,
+                    onTap: _handleBackExit,
+                    borderRadius: BorderRadius.circular(10),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 16, vertical: 9),
+                    idleFillColor: Colors.white.withValues(alpha: 0.08),
+                    idleBorderColor: Colors.white.withValues(alpha: 0.24),
+                    focusBorderColor: _accentCyan,
+                    child: const Text(
+                      '← Back',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1230,7 +1359,9 @@ class _SportsMatchPosterCard extends StatelessWidget {
     final homeAlt = _parseColor(fixture.homeAlternateColor, homeAccent);
 
     return AnimatedBuilder(
-      animation: pulseAnimation,
+      animation: fixture.isLive
+          ? pulseAnimation
+          : const AlwaysStoppedAnimation<double>(0.0),
       builder: (context, child) {
         final liveGlowAlpha =
             fixture.isLive ? (0.45 + 0.45 * pulseAnimation.value) : 0.24;

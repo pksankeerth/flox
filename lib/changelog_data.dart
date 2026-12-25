@@ -13,6 +13,15 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.7.23',
+      title: 'SportsHub Hang, Timeout & D-Pad Safety Fix',
+      changes: [
+        'Added strict 4s per-feed and 6s overall hard deadlines with try/finally spinner dismissal and monotonic request tokens so SportsHub never hangs on stalled endpoints',
+        'Pre-computed single-pass league counts and fixture filters outside build() and limited live-card pulse animations to active live fixtures to eliminate Fire TV UI freezes',
+        'Hardened SportsHub D-pad initial focus assignment, PopScope/Back-button exit handling, and focusable Retry / Back offline fallback actions',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.7.22',
       title: 'Instant Similar Series / Similar Movies Rendering',
       changes: [
