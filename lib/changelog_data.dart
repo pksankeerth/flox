@@ -13,6 +13,15 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.7.30',
+      title: 'Aurora Split 3-Column Navigation Shell',
+      changes: [
+        'Standardized the main menu and flyout sub-menus onto the Aurora Split 3-column design with a deep navy-to-indigo gradient surface, frosted glass panels, OmiaTV wordmark header, network status icon, and live 24-hour clock',
+        'Styled Column 1 with a crisp vertical cyan (#00D4FF) accent bar and soft translucent highlight across all 9 top-level items, plus Column 2 flyout sub-menus for OTT Hub, IPTV (Live TV, Movies VOD, Series VOD, Catchup, MultiView), and Watchlist with Back to Menu pinned at the bottom',
+        'Added Column 3 live preview pane updating dynamically with D-pad focus across Column 1 and Column 2 items, complete with feature highlights, live IPTV counts, and Press OK to Launch indicator',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.7.29',
       title: 'IPTV VOD Back Navigation & Search-to-Back D-Pad Focus Fix',
       changes: [
