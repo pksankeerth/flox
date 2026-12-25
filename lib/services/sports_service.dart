@@ -6,6 +6,7 @@ import '../iptv_ingestion.dart';
 import '../iptv_service.dart';
 import '../profile_storage.dart';
 import 'sports_channel_matcher.dart';
+import 'verified_sports_match_store.dart';
 
 /// Country & League catalog entry for the 2-frame Sports HUB left rail.
 class SportsLeagueConfig {
@@ -579,6 +580,8 @@ class VerifiedIptvChannel {
   final String providerName;
   final String qualityTag;
   final bool isPriorityGroup;
+  final bool isVerifiedMatch;
+  final String broadcasterKey;
 
   const VerifiedIptvChannel({
     required this.channel,
@@ -592,6 +595,8 @@ class VerifiedIptvChannel {
     this.providerName = '',
     this.qualityTag = '',
     this.isPriorityGroup = false,
+    this.isVerifiedMatch = false,
+    this.broadcasterKey = '',
   });
 
   String get displayProvider =>
@@ -599,15 +604,17 @@ class VerifiedIptvChannel {
         providerName.isNotEmpty ? providerName : channel.sourceName,
       );
 
-  /// Clean combined match/quality pill (e.g., `EPG Match • 4K`, `FHD`, `Broadcaster`).
+  /// Clean combined match/quality pill (e.g., `Verified • 4K`, `EPG Match • 4K`, `FHD`).
   String get pillLabel {
-    final label = badgeTag == 'EPG Match'
-        ? 'EPG Match'
-        : badgeTag == 'Event Match'
-            ? 'Event Match'
-            : badgeTag == 'Unverified'
-                ? 'Unverified'
-                : 'Broadcaster';
+    final label = (isVerifiedMatch || badgeTag == 'Verified')
+        ? 'Verified'
+        : badgeTag == 'EPG Match'
+            ? 'EPG Match'
+            : badgeTag == 'Event Match'
+                ? 'Event Match'
+                : badgeTag == 'Unverified'
+                    ? 'Unverified'
+                    : 'Broadcaster';
     if (qualityTag.isNotEmpty) {
       return label == 'Broadcaster' ? qualityTag : '$label • $qualityTag';
     }
@@ -1533,6 +1540,8 @@ class FloxSportsService {
     List<String> extraBroadcastNetworks = const [],
   }) async {
     final db = FloxIptvDatabase.instance;
+    final matchStore = VerifiedSportsMatchStore.instance;
+    await matchStore.ensureLoaded();
 
     final cfg = SportsCatalog.byKey(fixture.leagueKey);
     final isCricket = fixture.sport.toLowerCase() == 'cricket' ||
@@ -1569,6 +1578,13 @@ class FloxSportsService {
       ..._buildTeamAliases(fixture.awayTeam),
     }.toList();
     final leagueAliases = _buildLeagueAliases(fixture);
+    final broadcasterKeys = <String>{
+      for (final net in primaryNetworks)
+        if (SportsChannelMatcher.canonicalBroadcasterKey(net).isNotEmpty)
+          SportsChannelMatcher.canonicalBroadcasterKey(net),
+    }.toList();
+    final verifiedMatchesMap = matchStore.getForBroadcasters(broadcasterKeys);
+    final pinnedChannelIds = matchStore.getPinnedChannelIds(broadcasterKeys);
 
     final byId = <String, IptvChannelEntry>{};
     final candidateMaps = <Map<String, Object?>>[];
@@ -1634,6 +1650,7 @@ class FloxSportsService {
       final pool = await db.querySportsCandidatePool(
         searchKeywords: searchKeywords,
         epgKeywords: epgKeywords,
+        pinnedChannelIds: pinnedChannelIds,
       );
       for (final item in pool) {
         final ch = item.channel;
@@ -1667,6 +1684,7 @@ class FloxSportsService {
       'fallbackNetworks': fallbackNetworks,
       'leagueAliases': leagueAliases,
       'countryCodes': fixture.countryCodes,
+      'verifiedMatches': verifiedMatchesMap,
       'maxResults': 32,
       'candidates': candidateMaps,
     };
@@ -1680,6 +1698,8 @@ class FloxSportsService {
       final id = (m['id'] ?? '').toString();
       final ch = byId[id];
       if (ch == null) continue;
+      final isVerified = (m['isVerifiedMatch'] as bool?) ?? false;
+      final matchedKey = (m['matchedBroadcasterKey'] ?? '').toString();
       verified.add(VerifiedIptvChannel(
         channel: ch,
         epgProgramTitle: (m['epgTitle'] ?? '').toString(),
@@ -1692,6 +1712,10 @@ class FloxSportsService {
         providerName: (m['sourceName'] ?? ch.sourceName).toString(),
         qualityTag: (m['qualityTag'] ?? '').toString(),
         isPriorityGroup: (m['isPriorityGroup'] as bool?) ?? false,
+        isVerifiedMatch: isVerified,
+        broadcasterKey: matchedKey.isNotEmpty
+            ? matchedKey
+            : (broadcasterKeys.isNotEmpty ? broadcasterKeys.first : ''),
       ));
     }
     return verified;
@@ -1784,6 +1808,8 @@ class FloxSportsService {
     SportsFixture match,
   ) async {
     final db = FloxIptvDatabase.instance;
+    final matchStore = VerifiedSportsMatchStore.instance;
+    await matchStore.ensureLoaded();
 
     if (match.channelId.trim().isNotEmpty) {
       final exact = await db.getLiveChannelById(match.channelId);

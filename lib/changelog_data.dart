@@ -13,6 +13,16 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.7.38',
+      title: 'Expanded Sports Call Signs, Broad Group Scan & Verified Match Memory',
+      changes: [
+        'Expanded SportsChannelMatcher broadcaster alias & call-sign dictionary (NBC: wbts/wrc, CBS: ktvt/wbz/wusa/paramount, FOX: kdfw/wfxp/wttg, ABC: wfaa/wcvb/wjla/espn, plus espn/tnt/prime and uk/global sports bundles) and added canonicalBroadcasterKey()',
+        'Expanded parallel multi-provider querySportsCandidatePool() and priority ranking groups to include US Local, USA, Entertainment, Sports, PPV, and Live Events while keeping VOD movies/series strictly excluded',
+        'Added VerifiedSportsMatchStore local memory backed by SharedPreferences: auto-learns any SportsHub live stream that plays continuously for >15s without error, never overwrites explicit manual pins, and guarantees pinned channels are fetched into the candidate pool',
+        'Added a D-pad-focusable Pin / Verified toggle button on the live player overlay when launched from SportsHub, and pinned saved Verified Match channels at #1 with a crisp #00D4FF Verified badge and provider tag on Sports Match Detail',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.7.37',
       title: 'SportsHub Live Channel Matching & Parallel Multi-Provider Search',
       changes: [

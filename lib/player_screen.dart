@@ -13,7 +13,9 @@ import 'services/content_rating_service.dart';
 import 'services/flox_nav_shell.dart';
 import 'services/parental_control_service.dart';
 import 'services/playback_context_store.dart';
+import 'services/sports_channel_matcher.dart';
 import 'services/subtitle_autoselect_service.dart';
+import 'services/verified_sports_match_store.dart';
 import 'services/watchlist_repository.dart';
 import 'settings_screen.dart';
 import 'settings_theme_store.dart';
@@ -64,6 +66,8 @@ class FloxPlayerScreen extends StatefulWidget {
   final IptvChannelEntry? iptvChannel;
   final List<IptvChannelEntry> channelEntries;
   final String? guideSummary;
+  final String sportsBroadcasterKey;
+  final String sportsProviderName;
   final bool promoteActivePreview;
   final bool forceInternalPlayer;
   final String? returnToPreviewOwnerId;
@@ -118,6 +122,8 @@ class FloxPlayerScreen extends StatefulWidget {
     this.iptvChannel,
     this.channelEntries = const [],
     this.guideSummary,
+    this.sportsBroadcasterKey = '',
+    this.sportsProviderName = '',
     this.promoteActivePreview = false,
     this.forceInternalPlayer = false,
     this.returnToPreviewOwnerId,
@@ -213,6 +219,8 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
   Timer? _upNextCountdownTimer;
   Timer? _stallWatchdogTimer;
   Timer? _actionBadgeTimer;
+  Timer? _sportsVerifyTimer;
+  bool _sportsAutoLearnedCurrent = false;
   int _upNextSecondsLeft = 0;
   String? _actionBadgeText;
   IconData? _actionBadgeIcon;
@@ -247,6 +255,8 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
   final FocusNode _osdVolDownFocusNode = FocusNode(debugLabel: 'OsdVolDownButton');
   final FocusNode _osdVolUpFocusNode = FocusNode(debugLabel: 'OsdVolUpButton');
   final FocusNode _osdSourcesFocusNode = FocusNode(debugLabel: 'OsdSourcesButton');
+  final FocusNode _osdPinVerifyFocusNode =
+      FocusNode(debugLabel: 'OsdPinVerifyButton');
   final FocusNode _osdWatchlistFocusNode = FocusNode(debugLabel: 'OsdWatchlistButton');
   final FocusNode _osdAudioFocusNode = FocusNode(debugLabel: 'OsdAudioButton');
   final FocusNode _osdSubFocusNode = FocusNode(debugLabel: 'OsdSubButton');
@@ -388,7 +398,12 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
 
     _player.isCompleted.addListener(_onPlayerCompleted);
     _player.errorMessage.addListener(_onPlayerError);
+    _player.isPlaying.addListener(_onPlayingChangedForSportsVerify);
     _player.position.addListener(_onPositionForSkipSegments);
+    if (_hasSportsVerifyTarget) {
+      unawaited(VerifiedSportsMatchStore.instance.ensureLoaded());
+      _scheduleSportsAutoLearn();
+    }
     if (!FloxWatchlistRepository.instance.isLoaded) {
       unawaited(FloxWatchlistRepository.instance.load());
     }
@@ -480,10 +495,13 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
     _clockTimer?.cancel();
     _historyTimer?.cancel();
     _upNextCountdownTimer?.cancel();
+    _stallWatchdogTimer?.cancel();
+    _sportsVerifyTimer?.cancel();
     _actionBadgeTimer?.cancel();
     _stopStallWatchdog();
     _player.isCompleted.removeListener(_onPlayerCompleted);
     _player.errorMessage.removeListener(_onPlayerError);
+    _player.isPlaying.removeListener(_onPlayingChangedForSportsVerify);
     _player.position.removeListener(_onPositionForSkipSegments);
     _player.cancelPendingOpens();
     _activeUrl = '';
@@ -503,6 +521,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
     _osdVolDownFocusNode.dispose();
     _osdVolUpFocusNode.dispose();
     _osdSourcesFocusNode.dispose();
+    _osdPinVerifyFocusNode.dispose();
     _osdWatchlistFocusNode.dispose();
     _osdAudioFocusNode.dispose();
     _osdSubFocusNode.dispose();
@@ -754,6 +773,100 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
       return _osdSourcesFocusNode;
     }
     return _topLeftBackFocus;
+  }
+
+  String get _sportsBroadcasterKey =>
+      SportsChannelMatcher.canonicalBroadcasterKey(widget.sportsBroadcasterKey);
+
+  bool get _hasSportsVerifyTarget =>
+      _isLiveMode && _sportsBroadcasterKey.isNotEmpty;
+
+  String get _activeChannelIdForVerify {
+    final entryId = _activeChannelEntry?.id.trim() ?? '';
+    if (entryId.isNotEmpty) return entryId;
+    if (_channelIdx >= 0 && _channelIdx < widget.channelIds.length) {
+      return widget.channelIds[_channelIdx].trim();
+    }
+    return widget.mediaId.trim();
+  }
+
+  String get _activeProviderForVerify {
+    final entryProv = _activeChannelEntry?.sourceName.trim() ?? '';
+    if (entryProv.isNotEmpty) return entryProv;
+    return widget.sportsProviderName.trim();
+  }
+
+  void _onPlayingChangedForSportsVerify() {
+    if (!_hasSportsVerifyTarget) return;
+    if (_player.isPlaying.value &&
+        !_userPaused &&
+        _player.errorMessage.value == null) {
+      _scheduleSportsAutoLearn();
+    } else {
+      _sportsVerifyTimer?.cancel();
+      _sportsVerifyTimer = null;
+    }
+  }
+
+  void _scheduleSportsAutoLearn() {
+    _sportsVerifyTimer?.cancel();
+    _sportsVerifyTimer = null;
+    if (!_hasSportsVerifyTarget ||
+        _sportsAutoLearnedCurrent ||
+        _exiting ||
+        _userPaused ||
+        _player.errorMessage.value != null) {
+      return;
+    }
+    _sportsVerifyTimer = Timer(const Duration(seconds: 15), () {
+      if (!mounted ||
+          _exiting ||
+          _userPaused ||
+          !_player.isPlaying.value ||
+          _player.errorMessage.value != null ||
+          _sportsAutoLearnedCurrent) {
+        return;
+      }
+      _sportsAutoLearnedCurrent = true;
+      unawaited(
+        VerifiedSportsMatchStore.instance.saveMatch(
+          rawBroadcasterKey: _sportsBroadcasterKey,
+          channelId: _activeChannelIdForVerify,
+          providerName: _activeProviderForVerify,
+          channelTitle: _activeTitle,
+          manualPin: false,
+        ),
+      );
+    });
+  }
+
+  Future<void> _togglePinSportsMatch() async {
+    if (!_hasSportsVerifyTarget) return;
+    final store = VerifiedSportsMatchStore.instance;
+    await store.ensureLoaded();
+    final key = _sportsBroadcasterKey;
+    final label = key.toUpperCase();
+    final currentlyPinned = store.isPinned(
+      key,
+      channelId: _activeChannelIdForVerify,
+      providerName: _activeProviderForVerify,
+      channelTitle: _activeTitle,
+    );
+    if (currentlyPinned) {
+      await store.removeMatch(key);
+      _showActionBadge('Unpinned from $label', Icons.push_pin_outlined);
+    } else {
+      await store.saveMatch(
+        rawBroadcasterKey: key,
+        channelId: _activeChannelIdForVerify,
+        providerName: _activeProviderForVerify,
+        channelTitle: _activeTitle,
+        manualPin: true,
+      );
+      _sportsAutoLearnedCurrent = true;
+      _showActionBadge('Verified for $label', Icons.push_pin_rounded);
+    }
+    _scheduleOsdHide();
   }
 
   void _showActionBadge(String text, IconData icon) {
@@ -1412,6 +1525,8 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
       }
 
       if (mounted) {
+        _sportsVerifyTimer?.cancel();
+        _sportsVerifyTimer = null;
         setState(() => _showOsd = true);
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted || _player.errorMessage.value == null) return;
@@ -1917,7 +2032,9 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
           : _activeSubtitle;
       _triedFallbackUrl = false;
       _triedHdSiblingFallback = false;
+      _sportsAutoLearnedCurrent = false;
     });
+    _scheduleSportsAutoLearn();
     widget.onChannelIndexChanged?.call(nextIdx);
     _revealOsd(requestControlsFocus: true);
     if (kIsWeb) {
@@ -3365,13 +3482,29 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
                 ValueListenableBuilder<bool>(
                   valueListenable: _player.isPlaying,
                   builder: (context, playing, _) => ListenableBuilder(
-                    listenable: FloxWatchlistRepository.instance,
+                    listenable: Listenable.merge([
+                      FloxWatchlistRepository.instance,
+                      VerifiedSportsMatchStore.instance.revision,
+                    ]),
                     builder: (context, _) {
                       final showWatchlist =
                           !_isLiveMode && _watchlistId.isNotEmpty;
                       final inWatchlist = showWatchlist &&
                           FloxWatchlistRepository.instance
                               .contains(_watchlistId, _watchlistMediaType);
+                      final showPinVerify = _hasSportsVerifyTarget;
+                      final isPinnedForNetwork = showPinVerify &&
+                          VerifiedSportsMatchStore.instance.isPinned(
+                            _sportsBroadcasterKey,
+                            channelId: _activeChannelIdForVerify,
+                            providerName: _activeProviderForVerify,
+                            channelTitle: _activeTitle,
+                          );
+                      final pinVerifyLabel = showPinVerify
+                          ? (isPinnedForNetwork
+                              ? 'Verified ${_sportsBroadcasterKey.toUpperCase()}'
+                              : 'Pin ${_sportsBroadcasterKey.toUpperCase()}')
+                          : '';
                       return FloxPlayerBottomControlBar(
                         isLiveMode: _isLiveMode,
                         showLiveZap: _isLiveMode &&
@@ -3384,6 +3517,9 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
                         isMuted: _isMuted,
                         showWatchlist: showWatchlist,
                         inWatchlist: inWatchlist,
+                        showPinVerify: showPinVerify,
+                        isPinnedForNetwork: isPinnedForNetwork,
+                        pinVerifyLabel: pinVerifyLabel,
                         aspectLabel: aspectLabel,
                         showTransportAndVolume: false,
                         playFocusNode: _osdPlayFocusNode,
@@ -3395,6 +3531,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
                         volDownFocusNode: _osdVolDownFocusNode,
                         volUpFocusNode: _osdVolUpFocusNode,
                         sourcesFocusNode: _osdSourcesFocusNode,
+                        pinVerifyFocusNode: _osdPinVerifyFocusNode,
                         watchlistFocusNode: _osdWatchlistFocusNode,
                         audioFocusNode: _osdAudioFocusNode,
                         subFocusNode: _osdSubFocusNode,
@@ -3408,10 +3545,12 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
                           if (playing) {
                             _userPaused = true;
                             _stopStallWatchdog();
+                            _sportsVerifyTimer?.cancel();
                             _player.pause();
                           } else {
                             _userPaused = false;
                             _startStallWatchdog();
+                            _scheduleSportsAutoLearn();
                             _player.play();
                           }
                           _scheduleOsdHide();
@@ -3445,6 +3584,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
                         onVolumeDown: () => _adjustVolume(-0.1),
                         onVolumeUp: () => _adjustVolume(0.1),
                         onOpenSources: _openSourcesPicker,
+                        onTogglePinVerify: () => unawaited(_togglePinSportsMatch()),
                         onToggleWatchlist: _toggleWatchlist,
                         onOpenAudio: _openAudioTrackPicker,
                         onOpenSubtitles: _openSubtitlePicker,
@@ -3475,6 +3615,9 @@ class FloxPlayerBottomControlBar extends StatelessWidget {
   final bool isMuted;
   final bool showWatchlist;
   final bool inWatchlist;
+  final bool showPinVerify;
+  final bool isPinnedForNetwork;
+  final String pinVerifyLabel;
   final String aspectLabel;
   final bool showTransportAndVolume;
 
@@ -3487,6 +3630,7 @@ class FloxPlayerBottomControlBar extends StatelessWidget {
   final FocusNode volDownFocusNode;
   final FocusNode volUpFocusNode;
   final FocusNode sourcesFocusNode;
+  final FocusNode? pinVerifyFocusNode;
   final FocusNode watchlistFocusNode;
   final FocusNode audioFocusNode;
   final FocusNode subFocusNode;
@@ -3507,6 +3651,7 @@ class FloxPlayerBottomControlBar extends StatelessWidget {
   final VoidCallback onVolumeDown;
   final VoidCallback onVolumeUp;
   final VoidCallback onOpenSources;
+  final VoidCallback? onTogglePinVerify;
   final VoidCallback onToggleWatchlist;
   final VoidCallback onOpenAudio;
   final VoidCallback onOpenSubtitles;
@@ -3524,6 +3669,9 @@ class FloxPlayerBottomControlBar extends StatelessWidget {
     required this.isMuted,
     required this.showWatchlist,
     required this.inWatchlist,
+    this.showPinVerify = false,
+    this.isPinnedForNetwork = false,
+    this.pinVerifyLabel = 'Pin',
     required this.aspectLabel,
     this.showTransportAndVolume = true,
     required this.playFocusNode,
@@ -3535,6 +3683,7 @@ class FloxPlayerBottomControlBar extends StatelessWidget {
     required this.volDownFocusNode,
     required this.volUpFocusNode,
     required this.sourcesFocusNode,
+    this.pinVerifyFocusNode,
     required this.watchlistFocusNode,
     required this.audioFocusNode,
     required this.subFocusNode,
@@ -3554,6 +3703,7 @@ class FloxPlayerBottomControlBar extends StatelessWidget {
     required this.onVolumeDown,
     required this.onVolumeUp,
     required this.onOpenSources,
+    this.onTogglePinVerify,
     required this.onToggleWatchlist,
     required this.onOpenAudio,
     required this.onOpenSubtitles,
@@ -3576,6 +3726,7 @@ class FloxPlayerBottomControlBar extends StatelessWidget {
       if (showTransportAndVolume) volDownFocusNode,
       if (showTransportAndVolume) volUpFocusNode,
       sourcesFocusNode,
+      if (showPinVerify && pinVerifyFocusNode != null) pinVerifyFocusNode!,
       if (showWatchlist) watchlistFocusNode,
       audioFocusNode,
       subFocusNode,
@@ -3736,6 +3887,19 @@ class FloxPlayerBottomControlBar extends StatelessWidget {
           onPressed: onOpenSources,
         ),
       ),
+      if (showPinVerify && pinVerifyFocusNode != null)
+        wrapOrder(
+          _OsdChipButton(
+            focusNode: pinVerifyFocusNode,
+            icon: isPinnedForNetwork
+                ? Icons.push_pin_rounded
+                : Icons.push_pin_outlined,
+            label: pinVerifyLabel,
+            highlight: isPinnedForNetwork,
+            onKeyEvent: (n, ev) => handleDeckKey(n, ev),
+            onPressed: onTogglePinVerify ?? () {},
+          ),
+        ),
       if (showWatchlist)
         wrapOrder(
           _OsdChipButton(

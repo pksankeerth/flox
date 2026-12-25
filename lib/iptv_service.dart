@@ -4681,7 +4681,8 @@ class FloxIptvDatabase {
       querySportsCandidatePool({
     required List<String> searchKeywords,
     required List<String> epgKeywords,
-    int perProviderPriorityLimit = 320,
+    List<String> pinnedChannelIds = const [],
+    int perProviderPriorityLimit = 450,
     int perKeywordLimit = 45,
   }) async {
     final nowUtc = DateTime.now().toUtc();
@@ -4729,9 +4730,14 @@ class FloxIptvDatabase {
           .where((k) => k.length >= 3)
           .toList();
 
+      final pinnedSet = pinnedChannelIds
+          .map((id) => id.trim())
+          .where((id) => id.isNotEmpty)
+          .toSet();
       final out = <({IptvChannelEntry channel, String epgTitle, String epgDesc})>[];
       for (final r in _memLive) {
         if (!isAllowedRow(r)) continue;
+        final id = (r['id'] ?? '').toString();
         final nameL = (r['name_lower'] ?? '').toString();
         final groupL = (r['group_lower'] ?? '').toString();
         final tags = (r['sports_tags'] ?? '').toString();
@@ -4739,15 +4745,18 @@ class FloxIptvDatabase {
         final prog = epgByKey[epgId] ?? epgByKey[nameL];
         final progL = prog != null ? '${prog.title} ${prog.desc}'.toLowerCase() : '';
 
+        final isPinned = pinnedSet.contains(id);
         final isPriority = tags.contains('SPORTS') ||
             groupL.contains('sport') ||
             groupL.contains('ppv') ||
             groupL.contains('event') ||
-            groupL.contains('local');
+            groupL.contains('local') ||
+            groupL.contains('usa') ||
+            groupL.contains('entertainment');
         final kwHit = cleanKw.any((k) => nameL.contains(k) || groupL.contains(k));
         final epgHit =
             progL.isNotEmpty && cleanEpgKw.any((k) => progL.contains(k));
-        if (!isPriority && !kwHit && !epgHit) continue;
+        if (!isPinned && !isPriority && !kwHit && !epgHit) continue;
 
         final entry = _mapLiveRowToEntry(r, const {}, nowUtc);
         out.add((
@@ -4772,7 +4781,29 @@ class FloxIptvDatabase {
 
     final futures = <Future<void>>[];
 
-    // 2. Per-provider priority live groups (Sports, PPV, Live Events, US Local)
+    // 1b. Explicitly fetch any pinned Verified Match channels regardless of group/offset
+    final cleanPinnedIds = pinnedChannelIds
+        .map((id) => id.trim())
+        .where((id) => id.isNotEmpty)
+        .toSet()
+        .toList();
+    if (cleanPinnedIds.isNotEmpty) {
+      final placeholders = List.filled(cleanPinnedIds.length, '?').join(',');
+      futures.add(
+        db.rawQuery(
+          'SELECT * FROM live_channels WHERE id IN ($placeholders)',
+          cleanPinnedIds,
+        ).then((rows) {
+          for (final r in rows) {
+            if (!isAllowedRow(r)) continue;
+            final id = (r['id'] ?? '').toString();
+            if (id.isNotEmpty) rowById[id] = r;
+          }
+        }).catchError((_) {}),
+      );
+    }
+
+    // 2. Per-provider broad priority live groups (US Local, USA, Entertainment, Sports, PPV, Live Events)
     for (final rawName in rawProviders) {
       futures.add(
         db.rawQuery(
@@ -4785,6 +4816,8 @@ class FloxIptvDatabase {
               OR group_lower LIKE '%ppv%'
               OR group_lower LIKE '%event%'
               OR group_lower LIKE '%local%'
+              OR group_lower LIKE '%usa%'
+              OR group_lower LIKE '%entertainment%'
             )
           LIMIT ?
           ''',

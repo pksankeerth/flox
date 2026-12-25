@@ -373,6 +373,15 @@ class _SportsMatchDetailScreenState extends State<SportsMatchDetailScreen>
       _launchingFullscreen = false;
       return;
     }
+    final fallbackKey = (_detail?.broadcastNetworks.isNotEmpty == true)
+        ? _detail!.broadcastNetworks.first
+        : (widget.fixture.broadcastNetworks.isNotEmpty
+            ? widget.fixture.broadcastNetworks.first
+            : widget.fixture.broadcastHint.split(RegExp(r'[,|/]+')).first);
+    final resolvedBroadcasterKey = item.broadcasterKey.isNotEmpty
+        ? item.broadcasterKey
+        : SportsChannelMatcher.canonicalBroadcasterKey(fallbackKey);
+
     await Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => FloxPlayerScreen(
@@ -395,6 +404,8 @@ class _SportsMatchDetailScreenState extends State<SportsMatchDetailScreen>
           fallbackHttpHeaders: backupHeaders,
           iptvChannel: ch,
           channelEntries: entries,
+          sportsBroadcasterKey: resolvedBroadcasterKey,
+          sportsProviderName: item.displayProvider,
         ),
       ),
     );
@@ -403,6 +414,8 @@ class _SportsMatchDetailScreenState extends State<SportsMatchDetailScreen>
     await _stopPreview();
     await Future<void>.delayed(const Duration(milliseconds: 300));
     if (!mounted) return;
+    // Refresh matching so any auto-learned or manually pinned Verified Match pops to #1.
+    unawaited(_runChannelVerification());
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _focusFirstChannelOrRecheck();
     });
@@ -1265,35 +1278,65 @@ class _SportsMatchDetailScreenState extends State<SportsMatchDetailScreen>
                                                       horizontal: 5,
                                                       vertical: 1),
                                                   decoration: BoxDecoration(
-                                                    color: (isPreviewing
+                                                    color: (isPreviewing ||
+                                                            item.isVerifiedMatch
                                                             ? _accentCyan
                                                             : item.tier == 1
                                                                 ? _accentGreen
                                                                 : _accentCyan)
                                                         .withValues(
-                                                            alpha: 0.18),
+                                                            alpha: item
+                                                                    .isVerifiedMatch
+                                                                ? 0.24
+                                                                : 0.18),
                                                     borderRadius:
                                                         BorderRadius.circular(
                                                             4),
+                                                    border: item.isVerifiedMatch
+                                                        ? Border.all(
+                                                            color: _accentCyan
+                                                                .withValues(
+                                                                    alpha:
+                                                                        0.75),
+                                                            width: 0.8,
+                                                          )
+                                                        : null,
                                                   ),
-                                                  child: Text(
-                                                    isPreviewing
-                                                        ? (item.qualityTag
-                                                                .isNotEmpty
-                                                            ? 'PREVIEWING • ${item.qualityTag}'
-                                                            : 'PREVIEWING')
-                                                        : item.pillLabel
-                                                            .toUpperCase(),
-                                                    style: TextStyle(
-                                                      color: isPreviewing
-                                                          ? _accentCyan
-                                                          : item.tier == 1
-                                                              ? _accentGreen
-                                                              : _accentCyan,
-                                                      fontSize: 9,
-                                                      fontWeight:
-                                                          FontWeight.w900,
-                                                    ),
+                                                  child: Row(
+                                                    mainAxisSize:
+                                                        MainAxisSize.min,
+                                                    children: [
+                                                      if (item
+                                                          .isVerifiedMatch) ...[
+                                                        const Icon(
+                                                          Icons.verified_rounded,
+                                                          color: _accentCyan,
+                                                          size: 9.5,
+                                                        ),
+                                                        const SizedBox(
+                                                            width: 3),
+                                                      ],
+                                                      Text(
+                                                        isPreviewing
+                                                            ? (item.qualityTag
+                                                                    .isNotEmpty
+                                                                ? 'PREVIEWING • ${item.qualityTag}'
+                                                                : 'PREVIEWING')
+                                                            : item.pillLabel
+                                                                .toUpperCase(),
+                                                        style: TextStyle(
+                                                          color: isPreviewing ||
+                                                                  item.isVerifiedMatch
+                                                              ? _accentCyan
+                                                              : item.tier == 1
+                                                                  ? _accentGreen
+                                                                  : _accentCyan,
+                                                          fontSize: 9,
+                                                          fontWeight:
+                                                              FontWeight.w900,
+                                                        ),
+                                                      ),
+                                                    ],
                                                   ),
                                                 ),
                                                 if (item.epgProgramTitle

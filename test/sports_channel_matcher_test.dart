@@ -5,6 +5,8 @@ void main() {
   group('SportsChannelMatcher.normalize', () {
     test('strips leading region prefixes, quality/codec/fps tags, and punctuation', () {
       expect(SportsChannelMatcher.normalize('US: WMAQ Chicago 4K HEVC 60fps'), 'wmaq chicago');
+      expect(SportsChannelMatcher.normalize('NBC 5 (WMAQ)'), 'nbc 5 wmaq');
+      expect(SportsChannelMatcher.normalize('US | NBC 5 (WMAQ) FHD RAW'), 'nbc 5 wmaq');
       expect(SportsChannelMatcher.normalize('US | NBC Sports FHD RAW VIP'), 'nbc sports');
       expect(SportsChannelMatcher.normalize('UK: Sky Sp Main Event H.265 50fps'), 'sky sp main event');
       expect(SportsChannelMatcher.normalize('[US] (EN) ESPN+ Backup UHD'), 'espn plus');
@@ -33,22 +35,77 @@ void main() {
   group('SportsChannelMatcher.expandBroadcasterAliases', () {
     test('expands US local call signs and global equivalents', () {
       final nbc = SportsChannelMatcher.expandBroadcasterAliases('NBC');
-      expect(nbc, containsAll(['nbc', 'wmaq', 'kxas', 'wnbc', 'knbc', 'peacock']));
+      expect(
+        nbc,
+        containsAll(['nbc', 'wmaq', 'kxas', 'wnbc', 'knbc', 'wbts', 'wrc', 'peacock']),
+      );
 
       final cbs = SportsChannelMatcher.expandBroadcasterAliases('CBS');
-      expect(cbs, containsAll(['cbs', 'wcbs', 'kcbs', 'wbbm', 'paramount plus']));
+      expect(
+        cbs,
+        containsAll(['cbs', 'wcbs', 'kcbs', 'wbbm', 'ktvt', 'wbz', 'wusa', 'paramount', 'paramount plus']),
+      );
 
       final abc = SportsChannelMatcher.expandBroadcasterAliases('ABC');
-      expect(abc, containsAll(['abc', 'wabc', 'kabc', 'wls', 'espn plus']));
+      expect(
+        abc,
+        containsAll(['abc', 'wabc', 'kabc', 'wls', 'wfaa', 'wcvb', 'wjla', 'espn']),
+      );
 
       final fox = SportsChannelMatcher.expandBroadcasterAliases('FOX');
-      expect(fox, containsAll(['fox', 'wnyw', 'kttv', 'wfld', 'fs1', 'fs2']));
+      expect(
+        fox,
+        containsAll(['fox', 'wnyw', 'kttv', 'wfld', 'kdfw', 'wfxp', 'wttg', 'fs1', 'fs2']),
+      );
+
+      final espnTntPrime =
+          SportsChannelMatcher.expandBroadcasterAliases('espn / tnt / prime');
+      expect(
+        espnTntPrime,
+        containsAll(['espn', 'espn2', 'tnt', 'tbs', 'trutv', 'nfl network', 'nba tv', 'prime video', 'tnf']),
+      );
+
+      final ukGlobal =
+          SportsChannelMatcher.expandBroadcasterAliases('uk / global sports');
+      expect(
+        ukGlobal,
+        containsAll(['sky sports', 'sky sp', 'sspl', 'tnt sports', 'bt sport', 'supersport', 'willow', 'star sports', 'dazn', 'bein', 'tnt']),
+      );
 
       final sky = SportsChannelMatcher.expandBroadcasterAliases('Sky Sports');
       expect(sky, containsAll(['sky sports', 'sky sp', 'sspl', 'sky sport']));
 
       final tnt = SportsChannelMatcher.expandBroadcasterAliases('TNT Sports');
       expect(tnt, containsAll(['tnt sports', 'bt sport', 'tnt sp']));
+    });
+
+    test('canonicalBroadcasterKey resolves call signs and network variants', () {
+      expect(SportsChannelMatcher.canonicalBroadcasterKey('NBC 5 (WMAQ)'), 'nbc');
+      expect(SportsChannelMatcher.canonicalBroadcasterKey('CBS Sports'), 'cbs');
+      expect(SportsChannelMatcher.canonicalBroadcasterKey('FS1'), 'fox');
+      expect(SportsChannelMatcher.canonicalBroadcasterKey('BT Sport 1'), 'tnt sports');
+      expect(SportsChannelMatcher.canonicalBroadcasterKey('WABC'), 'abc');
+    });
+  });
+
+  group('SportsChannelMatcher.isPrioritySportsGroup', () {
+    test('includes US Local, USA, Entertainment, Sports, PPV, and Live Events', () {
+      for (final grp in [
+        'US Local',
+        'USA',
+        'Entertainment',
+        'Sports',
+        'PPV',
+        'Live Events',
+      ]) {
+        expect(
+          SportsChannelMatcher.isPrioritySportsGroup(
+            SportsChannelMatcher.normalize(grp),
+          ),
+          isTrue,
+          reason: 'Expected "$grp" to be treated as a priority live group',
+        );
+      }
     });
   });
 
@@ -139,7 +196,7 @@ void main() {
           {
             'id': 'other_net',
             'name': 'US: Peacock FHD',
-            'group': 'Entertainment',
+            'group': 'Streaming',
             'sourceName': 'PrimeReserve',
             'streamUrl': 'http://example.com/peacock.m3u8',
             'epgTitle': '',
@@ -156,6 +213,75 @@ void main() {
       expect(ids.indexOf('loc_4k'), lessThan(ids.indexOf('loc_hd')));
       expect(ids, contains('loc_4k_other'));
       expect(ids.last, 'other_net');
+    });
+
+    test('pins saved Verified Match at #1 ahead of EPG and priority backups', () {
+      final ranked = matchAndRankSportsChannels({
+        'homeTeam': 'New York Knicks',
+        'awayTeam': 'San Antonio Spurs',
+        'league': 'NBA',
+        'directChannelId': '',
+        'primaryNetworks': ['NBC'],
+        'fallbackNetworks': <String>[],
+        'leagueAliases': ['nba'],
+        'countryCodes': ['US'],
+        'verifiedMatches': {
+          'nbc': {
+            'channelId': 'saved_nbc_5',
+            'providerName': 'PrimeReserve',
+            'channelTitle': 'NBC 5 (WMAQ)',
+            'savedAt': 1735170000000,
+          },
+        },
+        'maxResults': 20,
+        'candidates': [
+          {
+            'id': 'epg_exact',
+            'name': 'US: Sports Feed 7 4K',
+            'group': 'Live Events',
+            'sourceName': 'BackupReserve',
+            'streamUrl': 'http://example.com/epg_exact.m3u8',
+            'epgTitle': 'San Antonio Spurs at New York Knicks',
+            'epgDesc': 'Live NBA coverage',
+          },
+          {
+            'id': 'ent_backup',
+            'name': 'US: WBTS Boston HD',
+            'group': 'Entertainment',
+            'sourceName': 'BackupReserve',
+            'streamUrl': 'http://example.com/wbts.m3u8',
+            'epgTitle': 'No Information',
+            'epgDesc': '',
+          },
+          {
+            'id': 'usa_backup',
+            'name': 'US: WRC DC FHD',
+            'group': 'USA',
+            'sourceName': 'BackupReserve',
+            'streamUrl': 'http://example.com/wrc.m3u8',
+            'epgTitle': 'No Information',
+            'epgDesc': '',
+          },
+          {
+            'id': 'saved_nbc_5',
+            'name': 'NBC 5 (WMAQ)',
+            'group': 'US Local',
+            'sourceName': 'PrimeReserve',
+            'streamUrl': 'http://example.com/wmaq5.m3u8',
+            'epgTitle': 'No Information',
+            'epgDesc': '',
+          },
+        ],
+      });
+
+      expect(ranked.first['id'], 'saved_nbc_5');
+      expect(ranked.first['isVerifiedMatch'], isTrue);
+      expect(ranked.first['badgeTag'], 'Verified');
+      expect(ranked.first['matchedBroadcasterKey'], 'nbc');
+      // Backup feeds follow in order: EPG exact -> USA FHD -> Entertainment HD
+      expect(ranked[1]['id'], 'epg_exact');
+      expect(ranked[2]['id'], 'usa_backup');
+      expect(ranked[3]['id'], 'ent_backup');
     });
   });
 }

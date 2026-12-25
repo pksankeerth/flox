@@ -34,6 +34,8 @@ class SportsChannelMatcher {
       'kxas',
       'wnbc',
       'knbc',
+      'wbts',
+      'wrc',
       'peacock',
       'nbcsn',
       'nbc sports',
@@ -43,6 +45,10 @@ class SportsChannelMatcher {
       'wcbs',
       'kcbs',
       'wbbm',
+      'ktvt',
+      'wbz',
+      'wusa',
+      'paramount',
       'paramount+',
       'cbs sports',
     ],
@@ -51,6 +57,10 @@ class SportsChannelMatcher {
       'wabc',
       'kabc',
       'wls',
+      'wfaa',
+      'wcvb',
+      'wjla',
+      'espn',
       'espn+',
     ],
     'fox': [
@@ -58,10 +68,24 @@ class SportsChannelMatcher {
       'wnyw',
       'kttv',
       'wfld',
+      'kdfw',
+      'wfxp',
+      'wttg',
       'fs1',
       'fs2',
       'fox sports',
       'fox soccer',
+    ],
+    'espn / tnt / prime': [
+      'espn',
+      'espn2',
+      'tnt',
+      'tbs',
+      'trutv',
+      'nfl network',
+      'nba tv',
+      'prime video',
+      'tnf',
     ],
     'espn': [
       'espn',
@@ -76,6 +100,7 @@ class SportsChannelMatcher {
     'usa network': ['usa network', 'usa net', 'usa'],
     'tnt': ['tnt', 'tnt sports'],
     'tbs': ['tbs'],
+    'trutv': ['trutv', 'tru tv'],
     'nfl network': ['nfl network', 'nfl net', 'nfl'],
     'redzone': ['redzone', 'red zone', 'nfl redzone'],
     'nba tv': ['nba tv', 'nbatv'],
@@ -88,7 +113,20 @@ class SportsChannelMatcher {
     'apple tv': ['apple tv', 'mls season pass'],
     'fubo': ['fubo', 'fubo sports'],
 
-    // UK & Ireland
+    // UK & Global Sports
+    'uk / global sports': [
+      'sky sports',
+      'sky sp',
+      'sspl',
+      'tnt sports',
+      'bt sport',
+      'supersport',
+      'willow',
+      'star sports',
+      'dazn',
+      'bein',
+      'tnt',
+    ],
     'sky sports': ['sky sports', 'sky sp', 'sspl', 'sky sport'],
     'sky sport nz': ['sky sport nz', 'sky sport'],
     'tnt sports': ['tnt sports', 'bt sport', 'tnt sp'],
@@ -286,8 +324,8 @@ class SportsChannelMatcher {
     return false;
   }
 
-  /// Returns true when the channel belongs to a priority live-sports group:
-  /// `PPV`, `Live Events`, `Sports`, or `US Local`.
+  /// Returns true when the channel belongs to a broad priority live group:
+  /// `US Local`, `USA`, `Entertainment`, `Sports`, `PPV`, or `Live Events`.
   static bool isPrioritySportsGroup(String normGroup) {
     if (normGroup.isEmpty) return false;
     const priorityPhrases = [
@@ -309,6 +347,9 @@ class SportsChannelMatcher {
       'local channels',
       'locals',
       'local',
+      'usa',
+      'us entertainment',
+      'entertainment',
       'cricket',
       'football',
       'soccer',
@@ -327,6 +368,41 @@ class SportsChannelMatcher {
       if (containsTokenPhrase(normGroup, p)) return true;
     }
     return false;
+  }
+
+  /// Resolves a broadcaster name or call sign (e.g., `"NBC 5 (WMAQ)"`,
+  /// `"CBS Sports"`, `"FS1"`, `"BT Sport"`) into a stable lowercase
+  /// `broadcasterKey` (e.g., `"nbc"`, `"cbs"`, `"fox"`, `"tnt sports"`)
+  /// for Verified Match memory lookup and pinning.
+  static String canonicalBroadcasterKey(String rawNetwork) {
+    final norm = normalize(rawNetwork);
+    if (norm.isEmpty) return '';
+    // Direct key hit first (skip broad bundle keys)
+    for (final entry in broadcasterAliases.entries) {
+      if (entry.key.contains('/')) continue;
+      final normKey = normalize(entry.key);
+      if (norm == normKey) return normKey;
+    }
+    // Root key hit (e.g. "sky sports premier league" -> "sky sports")
+    for (final entry in broadcasterAliases.entries) {
+      if (entry.key.contains('/')) continue;
+      final normKey = normalize(entry.key);
+      if (normKey.length >= 3 && containsTokenPhrase(norm, normKey)) {
+        return normKey;
+      }
+    }
+    // Call-sign / alias hit (e.g. "wmaq" -> "nbc", "bt sport" -> "tnt sports")
+    for (final entry in broadcasterAliases.entries) {
+      if (entry.key.contains('/')) continue;
+      final normKey = normalize(entry.key);
+      for (final val in entry.value) {
+        final nv = normalize(val);
+        if (nv.length >= 3 && containsTokenPhrase(norm, nv)) {
+          return normKey;
+        }
+      }
+    }
+    return norm;
   }
 
   /// Guards short broadcaster aliases from matching news/business channels
@@ -484,6 +560,27 @@ List<Map<String, Object?>> matchAndRankSportsChannels(
       .where((e) => e.isNotEmpty && e != 'all')
       .toSet();
   final maxResults = (payload['maxResults'] as int?) ?? 40;
+  final rawVerifiedMatches = payload['verifiedMatches'];
+  final verifiedMatches = <String, Map<String, Object?>>{};
+  if (rawVerifiedMatches is Map) {
+    rawVerifiedMatches.forEach((k, v) {
+      final key = SportsChannelMatcher.canonicalBroadcasterKey(k.toString());
+      if (key.isNotEmpty && v is Map) {
+        verifiedMatches[key] = {
+          'channelId': (v['channelId'] ?? '').toString().trim(),
+          'providerName': SportsChannelMatcher.sanitizeProviderLabel(
+            (v['providerName'] ?? '').toString(),
+          ).toLowerCase(),
+          'channelTitle': SportsChannelMatcher.normalize(
+            (v['channelTitle'] ?? '').toString(),
+          ),
+        };
+      }
+    });
+  }
+  final defaultBroadcasterKey = primaryNetworks.isNotEmpty
+      ? SportsChannelMatcher.canonicalBroadcasterKey(primaryNetworks.first)
+      : '';
   final candidates =
       (payload['candidates'] as List? ?? const []).cast<Map<String, Object?>>();
 
@@ -541,6 +638,27 @@ List<Map<String, Object?>> matchAndRankSportsChannels(
 
     final isDirectId =
         directChannelId.isNotEmpty && id == directChannelId;
+    final normProvider =
+        SportsChannelMatcher.sanitizeProviderLabel(sourceName).toLowerCase();
+
+    // Check saved Verified Match memory first (pins matching channel at #1)
+    String verifiedBroadcasterKey = '';
+    if (verifiedMatches.isNotEmpty) {
+      for (final vm in verifiedMatches.entries) {
+        final savedId = (vm.value['channelId'] ?? '').toString();
+        final savedProv = (vm.value['providerName'] ?? '').toString();
+        final savedTitle = (vm.value['channelTitle'] ?? '').toString();
+        final idMatch = savedId.isNotEmpty && id == savedId;
+        final titleProvMatch = savedTitle.isNotEmpty &&
+            savedProv == normProvider &&
+            normName == savedTitle;
+        if (idMatch || titleProvMatch) {
+          verifiedBroadcasterKey = vm.key;
+          break;
+        }
+      }
+    }
+    final isVerifiedMatch = verifiedBroadcasterKey.isNotEmpty;
 
     // --- Layer 1: Exact Event / Team Match in Active EPG or Channel Title ---
     bool homeInEpg = false;
@@ -644,7 +762,8 @@ List<Map<String, Object?>> matchAndRankSportsChannels(
     }
 
     // Require a meaningful match
-    final hasAnySignal = isDirectId ||
+    final hasAnySignal = isVerifiedMatch ||
+        isDirectId ||
         fullEventInEpg ||
         fullEventInTitle ||
         anyTeamInEpg ||
@@ -657,8 +776,9 @@ List<Map<String, Object?>> matchAndRankSportsChannels(
     if (!hasAnySignal) continue;
 
     // --- Exact Ranking Tier (per spec) ---
+    // Tier 0: Saved Verified Match for the fixture's broadcasterKey (pinned #1)
     // Tier 1: Exact event / team name matched in channel title or active EPG
-    // Tier 2: Matched broadcaster alias inside Sports, PPV, Live Events, or US Local
+    // Tier 2: Matched broadcaster alias inside US Local, USA, Entertainment, Sports, PPV, or Live Events
     // Tier 3: Other matched broadcaster alias / league feed
     // Tier 4: Unreachable stream URL
     final int tier;
@@ -672,6 +792,11 @@ List<Map<String, Object?>> matchAndRankSportsChannels(
       tier = 4;
       badgeTag = 'Unverified';
       reason = 'Stream URL unavailable';
+    } else if (isVerifiedMatch) {
+      tier = 0;
+      badgeTag = 'Verified';
+      reason = 'Verified match for ${verifiedBroadcasterKey.toUpperCase()}';
+      subScore = 120;
     } else if (isDirectId ||
         fullEventInEpg ||
         fullEventInTitle ||
@@ -743,10 +868,18 @@ List<Map<String, Object?>> matchAndRankSportsChannels(
       }
     }
 
+    final resolvedBroadcasterKey = isVerifiedMatch
+        ? verifiedBroadcasterKey
+        : (matchedPrimaryNet.isNotEmpty
+            ? SportsChannelMatcher.canonicalBroadcasterKey(matchedPrimaryNet)
+            : (matchedFallbackNet.isNotEmpty
+                ? SportsChannelMatcher.canonicalBroadcasterKey(matchedFallbackNet)
+                : defaultBroadcasterKey));
+
     rawMatches.add({
       'id': id,
       'sourceName': sourceName,
-      'normProvider': SportsChannelMatcher.sanitizeProviderLabel(sourceName).toLowerCase(),
+      'normProvider': normProvider,
       'normName': normName,
       'streamUrl': streamUrl.toLowerCase(),
       'epgTitle': epgIsStale ? '' : rawEpgTitle,
@@ -758,6 +891,8 @@ List<Map<String, Object?>> matchAndRankSportsChannels(
       'qualityRank': quality.rank,
       'qualityTag': quality.tag,
       'isPriorityGroup': isPriorityGroup,
+      'isVerifiedMatch': isVerifiedMatch,
+      'matchedBroadcasterKey': resolvedBroadcasterKey,
       'badgeTag': badgeTag,
       'reason': reason,
       'score': (4 - tier) * 100 + subScore + quality.rank * 5 + countryBonus,
