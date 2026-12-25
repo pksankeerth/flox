@@ -13,6 +13,15 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.7.21',
+      title: 'True Similarity Matching on Details Screen',
+      changes: [
+        'Upgraded Similar Movies / Similar Series to merge TMDB recommendations, similar titles, and genre-matched discovery fallback',
+        'Enforced strict media-type matching, overlapping genre scoring, language/era boosts, and maturity-tier matching',
+        'Strictly respects active profile PIN-lock, max maturity cap, and blocked genres before displaying similar titles',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.7.11',
       title: 'Discover Navigation & Font Chip, Standardized Ratings, IPTV 2-Level Parser & Drawer Actions',
       changes: [

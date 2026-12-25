@@ -16,6 +16,7 @@ import 'iptv_ingestion.dart';
 import 'iptv_service.dart';
 import 'playback_provider_service.dart';
 import 'profile_storage.dart';
+import 'services/content_rating_service.dart';
 import 'services/flox_nav_shell.dart';
 import 'services/parental_control_service.dart';
 import 'services/playback_context_store.dart';
@@ -383,6 +384,7 @@ class SimilarTitleEntry {
   final String meta;
   final String synopsis;
   final String backdropUrl;
+  final String maturityRating;
   final bool isRestricted;
 
   const SimilarTitleEntry({
@@ -393,6 +395,7 @@ class SimilarTitleEntry {
     required this.meta,
     required this.synopsis,
     required this.backdropUrl,
+    this.maturityRating = '',
     this.isRestricted = false,
   });
 }
@@ -478,6 +481,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
   int selectedSeason = 1;
   EpisodeEntry? selectedEpisode;
   String? _resolvedTmdbSeriesId;
+  bool _tmdbSimilarStarted = false;
   final Set<int> _fetchedTmdbSeasons = {};
   Map<String, FloxWatchHistoryItem> _episodeWatchHistory = {};
   String _nextEpisodeAirDate = '';
@@ -1138,9 +1142,10 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
 
       final detailReq = FloxIptvIngestionService.buildTmdbRequest(
         '/3/$tmdbType/$tmdbId',
-        queryParameters: const {
-          'append_to_response':
-              'external_ids,credits,videos,reviews,watch/providers',
+        queryParameters: {
+          'append_to_response': isSeries
+              ? 'external_ids,credits,videos,reviews,watch/providers,content_ratings'
+              : 'external_ids,credits,videos,reviews,watch/providers,release_dates',
         },
         apiKeyOrToken: apiKey,
       );
@@ -1379,6 +1384,37 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
       final lang = (detail['original_language'] ?? '').toString().toUpperCase();
       final status = (detail['status'] ?? '').toString().trim();
 
+      final sourceGenreIds = <int>[];
+      final rawDetailGenres = detail['genres'];
+      if (rawDetailGenres is List) {
+        for (final g in rawDetailGenres) {
+          if (g is Map) {
+            final gid = (g['id'] as num?)?.toInt();
+            if (gid != null && gid > 0) sourceGenreIds.add(gid);
+          }
+        }
+      }
+      final rawDate =
+          (detail[isSeries ? 'first_air_date' : 'release_date'] ?? '')
+              .toString()
+              .trim();
+      final sourceYear =
+          rawDate.length >= 4 ? (int.tryParse(rawDate.substring(0, 4)) ?? 0) : 0;
+      String? tmdbCert;
+      final certPayload = isSeries
+          ? detail['content_ratings']
+          : detail['release_dates'];
+      if (certPayload is Map<String, dynamic>) {
+        tmdbCert = isSeries
+            ? FloxContentRatingService.parseTvContentRatings(certPayload)
+            : FloxContentRatingService.parseMovieReleaseDates(certPayload);
+      } else if (certPayload is Map) {
+        final casted = Map<String, dynamic>.from(certPayload);
+        tmdbCert = isSeries
+            ? FloxContentRatingService.parseTvContentRatings(casted)
+            : FloxContentRatingService.parseMovieReleaseDates(casted);
+      }
+
       if (!mounted) return;
       setState(() {
         if (tmdbCastCards.isNotEmpty) {
@@ -1405,6 +1441,9 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
           );
         }
         if (lang.isNotEmpty) originalLanguage = lang;
+        if (tmdbCert != null && tmdbCert.isNotEmpty) {
+          maturityRating = tmdbCert;
+        }
         if (parsedCountries.isNotEmpty) {
           productionCountriesText = parsedCountries.take(3).join(', ');
         }
@@ -1447,6 +1486,17 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
       if (isSeries) {
         unawaited(_fetchTmdbSeasonEpisodes(selectedSeason));
       }
+      _tmdbSimilarStarted = true;
+      unawaited(
+        _loadSimilarTitlesFromTmdb(
+          tmdbId: tmdbId,
+          isSeries: isSeries,
+          sourceGenreIds: sourceGenreIds,
+          sourceLanguage: lang.toLowerCase(),
+          sourceYear: sourceYear,
+          sourceCertification: tmdbCert ?? maturityRating,
+        ),
+      );
     } catch (_) {}
   }
 
@@ -1928,10 +1978,6 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
             ),
             if (FloxPlaybackProviderService.isValidImdbId(targetImdb))
               _enrichFromImdbPages(targetImdb),
-            _loadSimilarTitles(
-              mediaType: normalizedType,
-              genres: parsedGenres,
-            ),
           ]);
         }
       } else if (FloxPlaybackProviderService.isValidImdbId(effectiveImdb) ||
@@ -1945,10 +1991,6 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
           ),
           if (FloxPlaybackProviderService.isValidImdbId(targetId))
             _enrichFromImdbPages(targetId),
-          _loadSimilarTitles(
-            mediaType: normalizedType,
-            genres: genresList,
-          ),
         ]);
       } else {
         if (mounted) setState(() => isLoadingMeta = false);
@@ -1962,6 +2004,14 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
       _fetchExternalSubtitles(normalizedType: normalizedType),
       enrichmentFuture,
     ]);
+    if (!_tmdbSimilarStarted && mounted) {
+      unawaited(
+        _loadSimilarTitles(
+          mediaType: normalizedType,
+          genres: genresList,
+        ),
+      );
+    }
   }
 
   Future<void> _fetchExternalSubtitles({required String normalizedType}) async {
@@ -2031,12 +2081,413 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
     }
   }
 
+  static final Map<String, List<SimilarTitleEntry>> _similarTmdbCache = {};
+
+  static const Map<int, String> _tmdbGenreLabels = {
+    28: 'Action',
+    12: 'Adventure',
+    16: 'Animation',
+    35: 'Comedy',
+    80: 'Crime',
+    99: 'Documentary',
+    18: 'Drama',
+    10751: 'Family',
+    14: 'Fantasy',
+    36: 'History',
+    27: 'Horror',
+    10402: 'Music',
+    9648: 'Mystery',
+    10749: 'Romance',
+    878: 'Sci-Fi',
+    53: 'Thriller',
+    10752: 'War',
+    37: 'Western',
+    10759: 'Action & Adventure',
+    10762: 'Kids',
+    10763: 'News',
+    10764: 'Reality',
+    10765: 'Sci-Fi & Fantasy',
+    10766: 'Soap',
+    10767: 'Talk',
+    10768: 'War & Politics',
+  };
+
+  static int _maturityTierRank(String rawCert) {
+    final c = FloxContentRatingService.normalizeCertification(rawCert) ?? '';
+    if (c.isEmpty) return 0;
+    const kids = {'G', 'TV-Y', 'TV-G', 'U', 'ALL', 'KIDS', 'AL', '0', 'TP'};
+    if (kids.contains(c)) return 1;
+    const pg = {'PG', 'TV-Y7', 'TV-Y7-FV', 'TV-PG', 'UA 7+', '7+', '7', '6'};
+    if (pg.contains(c)) return 2;
+    const teen = {
+      'PG-13',
+      'TV-14',
+      'UA 13+',
+      'UA 16+',
+      'UA',
+      '12',
+      '12A',
+      '13',
+      '13+',
+      '14',
+      '15',
+      '16',
+      '16+',
+    };
+    if (teen.contains(c)) return 3;
+    const mature = {
+      'R',
+      'TV-MA',
+      'NC-17',
+      'A',
+      '18',
+      '18+',
+      '21',
+      '21+',
+      'X',
+      'XXX',
+      'MA15+',
+      'R18+',
+      'ADULT',
+    };
+    if (mature.contains(c)) return 4;
+    if (c.contains('18') ||
+        c.contains('21') ||
+        c.contains('MA') ||
+        c.contains('NC-17')) {
+      return 4;
+    }
+    if (c.contains('16') ||
+        c.contains('14') ||
+        c.contains('13') ||
+        c.contains('12') ||
+        c.contains('15')) {
+      return 3;
+    }
+    if (c.contains('7') || c.contains('PG')) return 2;
+    return 0;
+  }
+
+  Future<List<Map<String, dynamic>>> _fetchTmdbSimilarPool(
+    String path, {
+    required Map<String, String> queryParameters,
+    required String apiKey,
+  }) async {
+    try {
+      final req = FloxIptvIngestionService.buildTmdbRequest(
+        path,
+        queryParameters: queryParameters,
+        apiKeyOrToken: apiKey,
+      );
+      final res = await FloxIptvIngestionService.resilientGet(
+        req.uri.toString(),
+        extraHeaders: req.headers,
+        timeout: const Duration(seconds: 6),
+      );
+      if (res.statusCode != 200) return const [];
+      final dec = jsonDecode(res.body);
+      if (dec is! Map<String, dynamic>) return const [];
+      final results = dec['results'];
+      if (results is! List) return const [];
+      return results.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<void> _loadSimilarTitlesFromTmdb({
+    required String tmdbId,
+    required bool isSeries,
+    required List<int> sourceGenreIds,
+    required String sourceLanguage,
+    required int sourceYear,
+    required String sourceCertification,
+  }) async {
+    final apiKey = FloxSettingsStore.tmdbApiKey.trim();
+    if (apiKey.isEmpty) {
+      await _loadSimilarTitles(
+        mediaType: isSeries ? 'series' : 'movie',
+        genres: genresList,
+      );
+      return;
+    }
+
+    final tmdbType = isSeries ? 'tv' : 'movie';
+    final parental = ParentalControlService.instance;
+    final cacheKey =
+        '${tmdbType}_${tmdbId}_${parental.isAdultUnlocked}_${parental.effectiveMaxRating}';
+    final cached = _similarTmdbCache[cacheKey];
+    if (cached != null && cached.isNotEmpty) {
+      if (mounted) {
+        setState(() {
+          similarTitles = cached;
+          isLoadingSimilar = false;
+        });
+      }
+      return;
+    }
+
+    if (mounted) setState(() => isLoadingSimilar = true);
+
+    try {
+      final sourceIdInt = int.tryParse(tmdbId) ?? -1;
+      final sourceGenreSet = sourceGenreIds.toSet();
+      final sourceTier = _maturityTierRank(sourceCertification);
+      final baseParams = parental.enforceTmdbDiscoverParams(
+        const {'page': '1'},
+        isDiscoverEndpoint: false,
+        isTv: isSeries,
+      );
+
+      final responses = await Future.wait([
+        _fetchTmdbSimilarPool(
+          '/3/$tmdbType/$tmdbId/recommendations',
+          queryParameters: baseParams,
+          apiKey: apiKey,
+        ),
+        _fetchTmdbSimilarPool(
+          '/3/$tmdbType/$tmdbId/similar',
+          queryParameters: baseParams,
+          apiKey: apiKey,
+        ),
+      ]);
+
+      final Map<int, Map<String, dynamic>> deduped = {};
+
+      void absorb(List<Map<String, dynamic>> items) {
+        for (final raw in items) {
+          final candId = (raw['id'] as num?)?.toInt();
+          if (candId == null || candId <= 0 || candId == sourceIdInt) continue;
+          final rawMediaType =
+              (raw['media_type'] ?? '').toString().trim().toLowerCase();
+          if (rawMediaType.isNotEmpty && rawMediaType != tmdbType) continue;
+          if (deduped.containsKey(candId)) continue;
+          if (parental.isAdultTmdbItem(raw)) continue;
+
+          final candTitle =
+              (raw['title'] ?? raw['name'] ?? raw['original_title'] ?? raw['original_name'] ?? '')
+                  .toString()
+                  .trim();
+          final overview = (raw['overview'] ?? '').toString().trim();
+          if (candTitle.isEmpty) continue;
+          if (_isRestrictedText(candTitle) || _isRestrictedText(overview)) {
+            continue;
+          }
+
+          final candGenres = ((raw['genre_ids'] as List?) ?? const [])
+              .map((g) => g is num ? g.toInt() : int.tryParse(g.toString()) ?? 0)
+              .where((g) => g > 0)
+              .toList();
+          if (sourceGenreSet.isNotEmpty) {
+            final overlap = candGenres.where(sourceGenreSet.contains).length;
+            if (overlap == 0) continue;
+          }
+          deduped[candId] = raw;
+        }
+      }
+
+      absorb(responses[0]);
+      absorb(responses[1]);
+
+      if (deduped.length < 8) {
+        final discoverParams = parental.enforceTmdbDiscoverParams(
+          {
+            'sort_by': 'popularity.desc',
+            'page': '1',
+            if (sourceGenreIds.isNotEmpty)
+              'with_genres': sourceGenreIds.take(2).join(','),
+            if (sourceLanguage.isNotEmpty)
+              'with_original_language': sourceLanguage,
+          },
+          isDiscoverEndpoint: true,
+          isTv: isSeries,
+        );
+        final discovered = await _fetchTmdbSimilarPool(
+          '/3/discover/$tmdbType',
+          queryParameters: discoverParams,
+          apiKey: apiKey,
+        );
+        absorb(discovered);
+
+        // If strict 2-genre + language discover was still too narrow, relax language filter.
+        if (deduped.length < 8 && sourceLanguage.isNotEmpty) {
+          final relaxedParams = parental.enforceTmdbDiscoverParams(
+            {
+              'sort_by': 'popularity.desc',
+              'page': '1',
+              if (sourceGenreIds.isNotEmpty)
+                'with_genres': sourceGenreIds.take(2).join(','),
+            },
+            isDiscoverEndpoint: true,
+            isTv: isSeries,
+          );
+          final relaxed = await _fetchTmdbSimilarPool(
+            '/3/discover/$tmdbType',
+            queryParameters: relaxedParams,
+            apiKey: apiKey,
+          );
+          absorb(relaxed);
+        }
+      }
+
+      if (deduped.isEmpty) {
+        await _loadSimilarTitles(
+          mediaType: isSeries ? 'series' : 'movie',
+          genres: genresList,
+        );
+        return;
+      }
+
+      final preScored = deduped.values.map((raw) {
+        final candGenres = ((raw['genre_ids'] as List?) ?? const [])
+            .map((g) => g is num ? g.toInt() : int.tryParse(g.toString()) ?? 0)
+            .where((g) => g > 0)
+            .toList();
+        final overlap = sourceGenreSet.isEmpty
+            ? 0
+            : candGenres.where(sourceGenreSet.contains).length;
+        final candLang =
+            (raw['original_language'] ?? '').toString().trim().toLowerCase();
+        final rawDate =
+            (raw[isSeries ? 'first_air_date' : 'release_date'] ?? '')
+                .toString()
+                .trim();
+        final candYear = rawDate.length >= 4
+            ? (int.tryParse(rawDate.substring(0, 4)) ?? 0)
+            : 0;
+        int preScore = overlap * 3;
+        if (sourceLanguage.isNotEmpty && candLang == sourceLanguage) {
+          preScore += 2;
+        }
+        if (sourceYear > 0 &&
+            candYear > 0 &&
+            (candYear - sourceYear).abs() <= 8) {
+          preScore += 1;
+        }
+        final voteAvg = (raw['vote_average'] as num?)?.toDouble() ?? 0.0;
+        final pop = (raw['popularity'] as num?)?.toDouble() ?? 0.0;
+        return (
+          raw: raw,
+          candGenres: candGenres,
+          candYear: candYear,
+          preScore: preScore,
+          voteAvg: voteAvg,
+          pop: pop,
+        );
+      }).toList()
+        ..sort((a, b) {
+          final cmpScore = b.preScore.compareTo(a.preScore);
+          if (cmpScore != 0) return cmpScore;
+          final cmpVote = b.voteAvg.compareTo(a.voteAvg);
+          if (cmpVote != 0) return cmpVote;
+          return b.pop.compareTo(a.pop);
+        });
+
+      final topCandidates = preScored.take(20).toList();
+      final resolvedCerts = await Future.wait(
+        topCandidates.map(
+          (c) => FloxContentRatingService.instance.resolveRating(
+            '${(c.raw['id'] as num).toInt()}',
+            isTv: isSeries,
+          ),
+        ),
+      );
+
+      final scoredFinal = <({SimilarTitleEntry entry, int score, double voteAvg, double pop})>[];
+      for (int i = 0; i < topCandidates.length; i++) {
+        final item = topCandidates[i];
+        final raw = item.raw;
+        final cert = resolvedCerts[i];
+
+        int totalScore = item.preScore;
+        if (cert != null && cert.isNotEmpty) {
+          if (parental.isRatingBlocked(cert)) continue;
+          final candTier = _maturityTierRank(cert);
+          if (sourceTier > 0 && candTier > 0) {
+            if ((sourceTier - candTier).abs() >= 2) continue;
+            if (candTier == sourceTier) totalScore += 4;
+          }
+        }
+
+        final candId = (raw['id'] as num).toInt();
+        final candTitle =
+            (raw['title'] ?? raw['name'] ?? raw['original_title'] ?? raw['original_name'] ?? 'Untitled')
+                .toString()
+                .trim();
+        final overview =
+            (raw['overview'] ?? 'No synopsis available.').toString().trim();
+        final gLabels = item.candGenres
+            .map((gid) => _tmdbGenreLabels[gid])
+            .whereType<String>()
+            .take(2)
+            .join(' • ');
+        final simMeta = [
+          isSeries ? 'Series' : 'Movie',
+          if (gLabels.isNotEmpty) gLabels,
+          if (item.candYear > 0) '${item.candYear}',
+        ].join(' • ');
+        final bPath = (raw['backdrop_path'] ?? '').toString().trim();
+        final pPath = (raw['poster_path'] ?? '').toString().trim();
+        final imgUrl = bPath.isNotEmpty
+            ? FloxPosterArtwork.normalizeImageUrl(bPath, isBackdrop: true)
+            : (pPath.isNotEmpty
+                ? FloxPosterArtwork.normalizeImageUrl(pPath, isBackdrop: false)
+                : '');
+
+        scoredFinal.add((
+          entry: SimilarTitleEntry(
+            id: 'tmdb:$candId',
+            mediaType: isSeries ? 'series' : 'movie',
+            title: candTitle,
+            rating: item.voteAvg > 0 ? item.voteAvg.toStringAsFixed(1) : '',
+            meta: simMeta,
+            synopsis: overview.isNotEmpty ? overview : 'No synopsis available.',
+            backdropUrl: imgUrl,
+            maturityRating: cert ?? '',
+            isRestricted: false,
+          ),
+          score: totalScore,
+          voteAvg: item.voteAvg,
+          pop: item.pop,
+        ));
+      }
+
+      scoredFinal.sort((a, b) {
+        final cmpScore = b.score.compareTo(a.score);
+        if (cmpScore != 0) return cmpScore;
+        final cmpVote = b.voteAvg.compareTo(a.voteAvg);
+        if (cmpVote != 0) return cmpVote;
+        return b.pop.compareTo(a.pop);
+      });
+
+      final finalEntries =
+          scoredFinal.take(10).map((e) => e.entry).toList(growable: false);
+      if (finalEntries.isNotEmpty) {
+        _similarTmdbCache[cacheKey] = finalEntries;
+      }
+
+      if (mounted) {
+        setState(() {
+          similarTitles = finalEntries;
+          isLoadingSimilar = false;
+        });
+      }
+    } catch (_) {
+      await _loadSimilarTitles(
+        mediaType: isSeries ? 'series' : 'movie',
+        genres: genresList,
+      );
+    }
+  }
+
   Future<void> _loadSimilarTitles({
     required String mediaType,
     required List<String> genres,
   }) async {
     if (mounted) setState(() => isLoadingSimilar = true);
     try {
+      final sourceGenresLower =
+          genres.map((g) => g.trim().toLowerCase()).where((g) => g.isNotEmpty).toSet();
       final primaryGenre = genres.isNotEmpty ? genres.first : '';
       final uri = primaryGenre.isNotEmpty && !_isRestrictedText(primaryGenre)
           ? Uri.https(
@@ -2051,8 +2502,9 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
       if (res.statusCode == 200) {
         final decoded = jsonDecode(res.body) as Map<String, dynamic>;
         final metas = (decoded['metas'] as List?) ?? [];
+        final parental = ParentalControlService.instance;
 
-        final candidates = <SimilarTitleEntry>[];
+        final scored = <({SimilarTitleEntry entry, int overlap, double ratingVal})>[];
         for (final raw in metas) {
           if (raw is! Map) continue;
           final id = (raw['id'] ?? '').toString();
@@ -2068,7 +2520,21 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
               _isRestrictedText(desc) ||
               simGenres.any((g) => _isRestrictedText(g));
 
-          if (!_canAccessRestricted && restricted) continue;
+          if ((!_canAccessRestricted && restricted) ||
+              parental.shouldHideItem(
+                isAdult: restricted,
+                title: name,
+                genres: simGenres,
+              )) {
+            continue;
+          }
+
+          final overlap = sourceGenresLower.isEmpty
+              ? 0
+              : simGenres
+                  .where((g) => sourceGenresLower.contains(g.trim().toLowerCase()))
+                  .length;
+          if (sourceGenresLower.isNotEmpty && overlap == 0) continue;
 
           final year = (raw['releaseInfo'] ?? '').toString();
           final gLabel = simGenres.take(2).join(' • ');
@@ -2077,13 +2543,15 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
             if (gLabel.isNotEmpty) gLabel,
             if (year.isNotEmpty) year,
           ].join(' • ');
+          final ratingStr = (raw['imdbRating'] ?? '').toString();
+          final ratingVal = double.tryParse(ratingStr) ?? 0.0;
 
-          candidates.add(
-            SimilarTitleEntry(
+          scored.add((
+            entry: SimilarTitleEntry(
               id: id,
               mediaType: mediaType,
               title: name,
-              rating: (raw['imdbRating'] ?? '').toString(),
+              rating: ratingStr,
               meta: simMeta,
               synopsis: desc,
               backdropUrl: (raw['background'] ??
@@ -2094,9 +2562,19 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                   .toString(),
               isRestricted: restricted,
             ),
-          );
-          if (candidates.length >= 10) break;
+            overlap: overlap,
+            ratingVal: ratingVal,
+          ));
         }
+
+        scored.sort((a, b) {
+          final cmp = b.overlap.compareTo(a.overlap);
+          if (cmp != 0) return cmp;
+          return b.ratingVal.compareTo(a.ratingVal);
+        });
+
+        final candidates =
+            scored.take(10).map((e) => e.entry).toList(growable: false);
 
         if (mounted) {
           setState(() {
@@ -4358,6 +4836,14 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                                   WebHtmlElementStrategy.prefer,
                               errorBuilder: (_, __, ___) =>
                                   const SizedBox.shrink(),
+                            ),
+                          if (sim.maturityRating.isNotEmpty)
+                            Positioned(
+                              top: 8,
+                              right: 8,
+                              child: FloxMaturityBadge(
+                                rating: sim.maturityRating,
+                              ),
                             ),
                           Container(
                             decoration: BoxDecoration(
