@@ -10,6 +10,7 @@ import 'package:video_player/video_player.dart';
 import 'player_screen.dart';
 import 'addons_screen.dart';
 import 'flox_media_engine.dart';
+import 'flox_platform_io.dart';
 import 'flox_services_rail.dart';
 import 'flox_typography.dart';
 import 'iptv_ingestion.dart';
@@ -190,24 +191,68 @@ class ResolvedStreamOption {
     caseSensitive: false,
   );
 
-  static final RegExp _kEnglishSubMarkerRegex = RegExp(
-    r'\b(ENG|ENGLISH|EN)\b',
-    caseSensitive: false,
-  );
+  String get _combinedMetaText =>
+      '$providerName $addonName $title $description ${qualityBadges.join(' ')}';
 
-  bool get hasSubtitlesOrCc {
-    final text = '$title $description ${qualityBadges.join(' ')}';
-    return _kSubtitleMarkerRegex.hasMatch(text);
-  }
+  bool get hasSubtitlesOrCc =>
+      _kSubtitleMarkerRegex.hasMatch(_combinedMetaText);
 
-  bool get hasEnglishSubtitlesOrCc {
-    if (!hasSubtitlesOrCc) return false;
-    final text = '$title $description ${qualityBadges.join(' ')}';
-    if (detectedLanguages.contains('English') ||
-        _kEnglishSubMarkerRegex.hasMatch(text)) {
-      return true;
+  bool get hasEnglishAudio =>
+      FloxPlaybackProviderService.hasEnglishAudioMatch(_combinedMetaText);
+
+  bool get hasEnglishSubtitlesOrCc =>
+      FloxPlaybackProviderService.hasEnglishSubtitlesMatch(_combinedMetaText);
+
+  int get defaultPreferenceRank =>
+      FloxPlaybackProviderService.defaultPreferenceRank(_combinedMetaText);
+
+  int get sourcePriorityTier =>
+      FloxPlaybackProviderService.sourcePriorityTierForMetadata(
+        providerName: providerName,
+        addonName: addonName,
+        trackerName: trackerName,
+        sourceCategory: sourceCategory,
+        qualityBadges: qualityBadges,
+        isCachedDebrid: isCachedDebrid,
+      );
+
+  List<String> get conciseMatchBadges {
+    final badges = <String>[];
+    final res = resolutionRank;
+    if (res >= 4) {
+      badges.add('4K');
+    } else if (res == 3) {
+      badges.add('1080p');
+    } else if (res == 2) {
+      badges.add('720p');
+    } else if (res == 1) {
+      badges.add('SD');
     }
-    return false;
+    if (hasEnglishAudio) {
+      badges.add('EN Audio');
+    }
+    if (hasEnglishSubtitlesOrCc) {
+      badges.add('EN Sub');
+    }
+    final cat = effectiveSourceCategory;
+    if (cat == 'RD') {
+      badges.add(isCachedDebrid ? 'RD+' : 'RD');
+    } else if (cat == 'TB') {
+      badges.add(isCachedDebrid ? 'TB+' : 'TB');
+    } else if (cat == 'AD') {
+      badges.add(isCachedDebrid ? 'AD+' : 'AD');
+    } else if (cat == 'PM') {
+      badges.add(isCachedDebrid ? 'PM+' : 'PM');
+    } else if (sourcePriorityTier == 1) {
+      badges.add('FlixStreams');
+    } else if (sourcePriorityTier == 2) {
+      badges.add('Easynews');
+    } else if (sourcePriorityTier == 3) {
+      badges.add('HDHub');
+    } else if (providerName.trim().isNotEmpty) {
+      badges.add(providerName.trim());
+    }
+    return badges;
   }
 
   ResolvedStreamOption copyWith({
@@ -6961,6 +7006,8 @@ class FloxChooseSourceScreen extends StatefulWidget {
   State<FloxChooseSourceScreen> createState() => _FloxChooseSourceScreenState();
 }
 
+enum _BestStreamProbeState { idle, checking, verified, fallback }
+
 class _FloxChooseSourceScreenState extends State<FloxChooseSourceScreen> {
   static const List<String> languageOptions = [
     'All',
@@ -6985,6 +7032,13 @@ class _FloxChooseSourceScreenState extends State<FloxChooseSourceScreen> {
   String selectedSubtitleFilter = 'All';
   bool exactTitleOnly = false;
   bool showDiagnostics = false;
+  bool _showZeroStreamProviders = false;
+
+  _BestStreamProbeState _bestProbeState = _BestStreamProbeState.idle;
+  ResolvedStreamOption? _verifiedBestStream;
+  String _lastProbedSignature = '';
+  int _probeRunId = 0;
+  FloxHttpProbeCancelToken? _activeProbeCancel;
 
   final FocusNode _detailsBackNode = FocusNode(debugLabel: 'choose_source_back');
   final FocusNode _diagnosticsBtnNode =
@@ -7007,11 +7061,91 @@ class _FloxChooseSourceScreenState extends State<FloxChooseSourceScreen> {
 
   @override
   void dispose() {
+    _activeProbeCancel?.cancel();
     _detailsBackNode.dispose();
     _diagnosticsBtnNode.dispose();
     _sortBtnNode.dispose();
     _filterBtnNode.dispose();
     super.dispose();
+  }
+
+  void _scheduleBestStreamVerification(List<ResolvedStreamOption> candidates) {
+    if (candidates.isEmpty) {
+      if (_lastProbedSignature.isNotEmpty) {
+        _activeProbeCancel?.cancel();
+        _probeRunId++;
+        _lastProbedSignature = '';
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          setState(() {
+            _bestProbeState = _BestStreamProbeState.idle;
+            _verifiedBestStream = null;
+          });
+        });
+      }
+      return;
+    }
+
+    final topCandidates = candidates.take(3).toList();
+    final sig = topCandidates
+        .map((c) => '${c.providerName}|${c.url}|${c.title}')
+        .join('||');
+    if (sig == _lastProbedSignature) return;
+
+    _lastProbedSignature = sig;
+    _activeProbeCancel?.cancel();
+    final cancelToken = FloxHttpProbeCancelToken();
+    _activeProbeCancel = cancelToken;
+    final runId = ++_probeRunId;
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || runId != _probeRunId) return;
+      setState(() {
+        _bestProbeState = _BestStreamProbeState.checking;
+        _verifiedBestStream = topCandidates.first;
+      });
+      unawaited(
+        _runBestStreamProbe(
+          candidates: topCandidates,
+          runId: runId,
+          cancelToken: cancelToken,
+        ),
+      );
+    });
+  }
+
+  Future<void> _runBestStreamProbe({
+    required List<ResolvedStreamOption> candidates,
+    required int runId,
+    required FloxHttpProbeCancelToken cancelToken,
+  }) async {
+    for (final cand in candidates) {
+      if (!mounted || runId != _probeRunId || cancelToken.isCancelled) return;
+      final url = cand.url.trim();
+      if (!url.startsWith('http') || cand.needsDebridResolution) {
+        continue;
+      }
+      final ok = await probePlayableStreamUrl(
+        url,
+        headers: cand.httpHeaders.isNotEmpty ? cand.httpHeaders : null,
+        timeout: const Duration(milliseconds: 2800),
+        cancelToken: cancelToken,
+      );
+      if (!mounted || runId != _probeRunId || cancelToken.isCancelled) return;
+      if (ok) {
+        setState(() {
+          _verifiedBestStream = cand;
+          _bestProbeState = _BestStreamProbeState.verified;
+        });
+        return;
+      }
+    }
+
+    if (!mounted || runId != _probeRunId || cancelToken.isCancelled) return;
+    setState(() {
+      _verifiedBestStream = candidates.first;
+      _bestProbeState = _BestStreamProbeState.fallback;
+    });
   }
 
   static String _shortProviderError(String? rawError) {
@@ -7520,8 +7654,37 @@ class _FloxChooseSourceScreenState extends State<FloxChooseSourceScreen> {
         );
       }
     }
-    // Sort Sources sidebar by stream count descending so populated addons appear at the top.
+    // Sort Sources sidebar by Source Priority Order:
+    // Tier 1 (Cached RD/TB) -> Tier 2 (FlixStreams, Easynews, HDHub) -> Tier 3 (by stream count desc).
+    // 0-stream finished providers move to the bottom.
+    final bestTierByProvider = <String, int>{};
+    for (final s in activeStreams) {
+      final t = s.sourcePriorityTier;
+      final prev = bestTierByProvider[s.providerName];
+      if (prev == null || t < prev) {
+        bestTierByProvider[s.providerName] = t;
+      }
+    }
+
+    int providerTier(FloxProviderSourceStatus p) {
+      final fromStreams = bestTierByProvider[p.name];
+      if (fromStreams != null) return fromStreams;
+      return FloxPlaybackProviderService.sourcePriorityTierForMetadata(
+        providerName: p.name,
+      );
+    }
+
     merged.sort((a, b) {
+      final aHasStreams = a.count > 0 || a.isLoading;
+      final bHasStreams = b.count > 0 || b.isLoading;
+      if (aHasStreams != bHasStreams) return aHasStreams ? -1 : 1;
+
+      if (aHasStreams) {
+        final aTier = providerTier(a);
+        final bTier = providerTier(b);
+        if (aTier != bTier) return aTier.compareTo(bTier);
+      }
+
       final countCmp = b.count.compareTo(a.count);
       if (countCmp != 0) return countCmp;
       if (a.isLoading != b.isLoading) return a.isLoading ? -1 : 1;
@@ -7658,32 +7821,111 @@ class _FloxChooseSourceScreenState extends State<FloxChooseSourceScreen> {
               ),
             ),
             Expanded(
-              child: ListView(
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                children: [
-                  _SidebarSourceRow(
-                    label: 'All sources',
-                    count: activeStreams.length,
-                    isSelected: selectedSourceName == 'All',
-                    isLoading: false,
-                    leadingIcon: Icons.layers_rounded,
-                    onTap: () => setState(() => selectedSourceName = 'All'),
-                  ),
-                  const SizedBox(height: 4),
-                  for (final prov in providerRows) ...[
-                    _SidebarSourceRow(
-                      label: prov.name,
-                      count: prov.count,
-                      isSelected: selectedSourceName == prov.name,
-                      isLoading: prov.isLoading,
-                      hasError: prov.isRealError,
-                      errorText: prov.isNotFound ? null : prov.error,
-                      onTap: () =>
-                          setState(() => selectedSourceName = prov.name),
-                    ),
-                    const SizedBox(height: 3),
-                  ],
-                ],
+              child: Builder(
+                builder: (context) {
+                  final activeRows = providerRows
+                      .where((p) => p.count > 0 || p.isLoading)
+                      .toList();
+                  final zeroRows = providerRows
+                      .where((p) => !p.isLoading && p.count == 0)
+                      .toList();
+                  return ListView(
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    children: [
+                      _SidebarSourceRow(
+                        label: 'All sources',
+                        count: activeStreams.length,
+                        isSelected: selectedSourceName == 'All',
+                        isLoading: false,
+                        leadingIcon: Icons.layers_rounded,
+                        onTap: () => setState(() => selectedSourceName = 'All'),
+                      ),
+                      const SizedBox(height: 4),
+                      for (final prov in activeRows) ...[
+                        _SidebarSourceRow(
+                          label: prov.name,
+                          count: prov.count,
+                          isSelected: selectedSourceName == prov.name,
+                          isLoading: prov.isLoading,
+                          hasError: prov.isRealError,
+                          errorText: prov.isNotFound ? null : prov.error,
+                          onTap: () =>
+                              setState(() => selectedSourceName = prov.name),
+                        ),
+                        const SizedBox(height: 3),
+                      ],
+                      if (zeroRows.isNotEmpty) ...[
+                        const SizedBox(height: 6),
+                        FloxTvFocusable(
+                          borderRadius: BorderRadius.circular(10),
+                          onTap: () => setState(
+                            () => _showZeroStreamProviders =
+                                !_showZeroStreamProviders,
+                          ),
+                          builder: (_, focused) => Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 11,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: focused
+                                  ? kFloxTvFocusFill
+                                  : Colors.white.withValues(alpha: 0.03),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: focused
+                                    ? kFloxTvAccent
+                                    : Colors.white.withValues(alpha: 0.06),
+                                width: focused ? 2.0 : 1.0,
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  _showZeroStreamProviders
+                                      ? Icons.expand_less_rounded
+                                      : Icons.expand_more_rounded,
+                                  size: 16,
+                                  color: Colors.white54,
+                                ),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(
+                                    'No streams returned (${zeroRows.length})',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: Colors.white54,
+                                      fontSize: FloxTypography.badgeSize,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        if (_showZeroStreamProviders) ...[
+                          const SizedBox(height: 4),
+                          for (final prov in zeroRows) ...[
+                            _SidebarSourceRow(
+                              label: prov.name,
+                              count: prov.count,
+                              isSelected: selectedSourceName == prov.name,
+                              isLoading: prov.isLoading,
+                              hasError: prov.isRealError,
+                              errorText: prov.isNotFound ? null : prov.error,
+                              onTap: () => setState(
+                                () => selectedSourceName = prov.name,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                          ],
+                        ],
+                      ],
+                    ],
+                  );
+                },
               ),
             ),
             Container(
@@ -7800,6 +8042,7 @@ class _FloxChooseSourceScreenState extends State<FloxChooseSourceScreen> {
       }).toList();
 
       final visibleStreams = _applySort(filteredStreams);
+      _scheduleBestStreamVerification(visibleStreams);
       if (!_requestedInitialCardFocus && visibleStreams.isNotEmpty) {
         _requestedInitialCardFocus = true;
       }
@@ -8440,11 +8683,34 @@ class _FloxChooseSourceScreenState extends State<FloxChooseSourceScreen> {
                                             ),
                                     )
                                   : ListView.separated(
-                                      itemCount: visibleStreams.length,
+                                      itemCount: visibleStreams.length + 1,
                                       separatorBuilder: (ctx, idx) =>
                                           const SizedBox(height: 10),
                                       itemBuilder: (context, index) {
-                                        final stream = visibleStreams[index];
+                                        if (index == 0) {
+                                          final bestStream =
+                                              _verifiedBestStream ??
+                                                  visibleStreams.first;
+                                          final bestPinned =
+                                              widget.pinnedStream?.url ==
+                                                      bestStream.url &&
+                                                  widget.pinnedStream?.title ==
+                                                      bestStream.title;
+                                          return _PinnedBestStreamCard(
+                                            stream: bestStream,
+                                            probeState: _bestProbeState,
+                                            autofocus: true,
+                                            onPlay: () => widget
+                                                .onSelectStream(bestStream),
+                                            onOpenOptions: () =>
+                                                _openTvStreamActionDialog(
+                                              bestStream,
+                                              bestPinned,
+                                            ),
+                                          );
+                                        }
+                                        final stream =
+                                            visibleStreams[index - 1];
                                         final isPinned =
                                             widget.pinnedStream?.url ==
                                                     stream.url &&
@@ -8456,7 +8722,7 @@ class _FloxChooseSourceScreenState extends State<FloxChooseSourceScreen> {
                                           isPinned: isPinned,
                                           showProviderName:
                                               effectiveSource == 'All',
-                                          autofocus: index == 0,
+                                          autofocus: false,
                                           onPlay: () =>
                                               widget.onSelectStream(stream),
                                           onOpenOptions: () =>
@@ -8753,6 +9019,257 @@ class _FilterChipFocusable extends StatelessWidget {
   }
 }
 
+class _PinnedBestStreamCard extends StatefulWidget {
+  final ResolvedStreamOption stream;
+  final _BestStreamProbeState probeState;
+  final bool autofocus;
+  final VoidCallback onPlay;
+  final VoidCallback onOpenOptions;
+
+  const _PinnedBestStreamCard({
+    required this.stream,
+    required this.probeState,
+    this.autofocus = true,
+    required this.onPlay,
+    required this.onOpenOptions,
+  });
+
+  @override
+  State<_PinnedBestStreamCard> createState() => _PinnedBestStreamCardState();
+}
+
+class _PinnedBestStreamCardState extends State<_PinnedBestStreamCard> {
+  bool isFocused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final isChecking = widget.probeState == _BestStreamProbeState.checking;
+    final isVerified = widget.probeState == _BestStreamProbeState.verified;
+    final statusColor = isVerified
+        ? const Color(0xFF34D399)
+        : (isChecking ? const Color(0xFF38BDF8) : const Color(0xFF7DD3FC));
+
+    final badges = widget.stream.conciseMatchBadges;
+    final sizeLabel = widget.stream.effectiveFileSizeLabel;
+
+    return Focus(
+      autofocus: widget.autofocus,
+      onFocusChange: (f) {
+        setState(() => isFocused = f);
+        if (f) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted ||
+                !isFocused ||
+                Focus.maybeOf(context)?.hasFocus != true) {
+              return;
+            }
+            Scrollable.ensureVisible(
+              context,
+              alignment: 0.25,
+              duration: const Duration(milliseconds: 100),
+              curve: Curves.easeOut,
+            );
+          });
+        }
+      },
+      onKeyEvent: (_, event) {
+        if (event is! KeyDownEvent) return KeyEventResult.ignored;
+        final key = event.logicalKey;
+        if (isTvSelectKey(key)) {
+          widget.onPlay();
+          return KeyEventResult.handled;
+        }
+        if (key == LogicalKeyboardKey.contextMenu ||
+            key == LogicalKeyboardKey.info ||
+            key == LogicalKeyboardKey.keyM) {
+          widget.onOpenOptions();
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+      child: GestureDetector(
+        onTap: widget.onPlay,
+        onLongPress: widget.onOpenOptions,
+        onSecondaryTap: widget.onOpenOptions,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 110),
+          curve: Curves.easeOut,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              colors: isFocused
+                  ? const [Color(0xFF162844), Color(0xFF102438)]
+                  : const [Color(0xFF0F1B2E), Color(0xFF0B1524)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: isFocused
+                  ? Colors.white
+                  : statusColor.withValues(alpha: isVerified ? 0.72 : 0.45),
+              width: isFocused ? 2.2 : 1.5,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: statusColor.withValues(alpha: isFocused ? 0.22 : 0.10),
+                blurRadius: isFocused ? 18 : 10,
+                offset: const Offset(0, 4),
+              ),
+            ],
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: isFocused
+                      ? statusColor
+                      : statusColor.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(11),
+                ),
+                child: Icon(
+                  isVerified
+                      ? Icons.verified_rounded
+                      : Icons.play_arrow_rounded,
+                  color: isFocused ? const Color(0xFF090B10) : statusColor,
+                  size: 26,
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Text(
+                          isVerified
+                              ? 'Best Stream Available • Verified'
+                              : (isChecking
+                                  ? 'Best Stream Available • Checking…'
+                                  : 'Best Stream Available'),
+                          style: TextStyle(
+                            color: statusColor,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 0.3,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: statusColor.withValues(alpha: 0.16),
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(
+                              color: statusColor.withValues(alpha: 0.45),
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (isChecking) ...[
+                                SizedBox(
+                                  width: 10,
+                                  height: 10,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 1.6,
+                                    color: statusColor,
+                                  ),
+                                ),
+                                const SizedBox(width: 5),
+                              ] else if (isVerified) ...[
+                                Icon(
+                                  Icons.check_circle_rounded,
+                                  size: 12,
+                                  color: statusColor,
+                                ),
+                                const SizedBox(width: 4),
+                              ],
+                              Text(
+                                isVerified
+                                    ? 'Verified'
+                                    : (isChecking ? 'Checking…' : 'Best Match'),
+                                style: TextStyle(
+                                  color: statusColor,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 5),
+                    Text(
+                      sanitizeFloxDisplayText(widget.stream.releaseDisplayName),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        for (final badge in badges)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.08),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              badge,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                        if (sizeLabel.isNotEmpty)
+                          Text(
+                            sizeLabel,
+                            style: TextStyle(
+                              color: Colors.white.withValues(alpha: 0.68),
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              Icon(
+                Icons.play_circle_filled_rounded,
+                size: 28,
+                color: isFocused ? Colors.white : statusColor,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _TvStreamSourceCard extends StatefulWidget {
   final ResolvedStreamOption stream;
   final bool isPinned;
@@ -8895,7 +9412,9 @@ class _TvStreamSourceCardState extends State<_TvStreamSourceCard> {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (!mounted ||
                 !isFocused ||
-                Focus.maybeOf(context)?.hasFocus != true) return;
+                Focus.maybeOf(context)?.hasFocus != true) {
+              return;
+            }
             Scrollable.ensureVisible(
               context,
               alignment: 0.45,

@@ -1997,6 +1997,223 @@ class FloxPlaybackProviderService {
     );
   }
 
+  static final RegExp _kEnAudioTokenRegex = RegExp(
+    r'(?<![A-Z0-9])(ENGLISH|ENG|EN|EN-US|EN-GB)(?![A-Z0-9])',
+    caseSensitive: false,
+  );
+
+  static final RegExp _kDualOrMultiAudioRegex = RegExp(
+    r'(?<![A-Z0-9])(DUAL[\s._-]*AUDIO|MULTI(?:[\s._-]*AUDIO)?)(?![A-Z0-9])',
+    caseSensitive: false,
+  );
+
+  static final RegExp _kNonEnglishAudioOnlyRegex = RegExp(
+    r'(?<![A-Z0-9])(FRENCH|TRUEFRENCH|VOSTFR|FRE|FRA|GERMAN|GER|DEU|SPANISH|SPA|ESP|LATINO|CASTELLANO|ITALIAN|ITA|RUSSIAN|RUS|HINDI|HIN|TAMIL|TAM|TELUGU|TEL|JAPANESE|JPN|KOREAN|KOR|CHINESE|CHI|ARABIC|ARA|CZECH|POLISH|POL|TURKISH|TUR|PORTUGUESE|POR|DUTCH|DUT|NLD)(?![A-Z0-9])',
+    caseSensitive: false,
+  );
+
+  static final RegExp _kSubtitleIndicatorRegex = RegExp(
+    r'(?<![A-Z0-9])(SUB|SUBS|SUBBED|SUBTITLE|SUBTITLES|ESUB|ESUBS|MSUB|MSUBS|MULTISUB|MULTI[\s._-]*SUB|CC|SDH|CAPTIONS?|SOFTSUB|SOFT[\s._-]*SUB|HARDSUB|HC|SRT|VTT)(?![A-Z0-9])',
+    caseSensitive: false,
+  );
+
+  static final RegExp _kExplicitEnSubRegex = RegExp(
+    r'(?<![A-Z0-9])(ENG|ENGLISH|EN|EN-US|EN-GB)[\s._-]*(SUB|SUBS|SUBTITLE|SUBTITLES|CC|SDH)(?![A-Z0-9])',
+    caseSensitive: false,
+  );
+
+  static int resolutionRankOf(String combinedText) {
+    final upper = combinedText.toUpperCase();
+    if (upper.contains('2160P') ||
+        upper.contains('4K') ||
+        upper.contains('UHD')) {
+      return 4;
+    }
+    if (upper.contains('1080P') || upper.contains('FHD')) return 3;
+    if (upper.contains('720P')) return 2;
+    if (upper.contains('480P') || upper.contains('SD')) return 1;
+    return 0;
+  }
+
+  static bool hasExplicitEnglishAudio(String combinedText) {
+    if (_kEnAudioTokenRegex.hasMatch(combinedText)) return true;
+    if (_kDualOrMultiAudioRegex.hasMatch(combinedText) &&
+        !_kNonEnglishAudioOnlyRegex.hasMatch(combinedText)) {
+      return true;
+    }
+    return false;
+  }
+
+  static bool hasEnglishAudioMatch(String combinedText) {
+    if (hasExplicitEnglishAudio(combinedText)) return true;
+    // Standard releases without explicit foreign language tags default to EN.
+    return !_kNonEnglishAudioOnlyRegex.hasMatch(combinedText);
+  }
+
+  static bool hasEnglishSubtitlesMatch(
+    String combinedText, {
+    List<String> subtitles = const [],
+  }) {
+    if (_kExplicitEnSubRegex.hasMatch(combinedText)) return true;
+    for (final s in subtitles) {
+      final low = s.toLowerCase();
+      if (low.startsWith('en') ||
+          low.contains('english') ||
+          low.contains(': en')) {
+        return true;
+      }
+    }
+    if (!_kSubtitleIndicatorRegex.hasMatch(combinedText)) return false;
+    // Subtitle marker is present; confirm English or no non-English-only lock.
+    return _kEnAudioTokenRegex.hasMatch(combinedText) ||
+        !_kNonEnglishAudioOnlyRegex.hasMatch(combinedText);
+  }
+
+  /// Default "4K | EN Audio | EN Subtitles" preference rank with graceful fallback:
+  /// 4: 4K + EN Audio + EN Subtitles
+  /// 3: 4K + EN Audio (no EN sub tag)
+  /// 2: 1080p + EN Audio + EN Subtitles
+  /// 1: 4K (any audio)
+  /// 0: Best remaining stream
+  static int defaultPreferenceRank(
+    String combinedText, {
+    List<String> subtitles = const [],
+  }) {
+    final res = resolutionRankOf(combinedText);
+    final hasEnAudio = hasEnglishAudioMatch(combinedText);
+    final hasEnSubs = hasEnglishSubtitlesMatch(
+      combinedText,
+      subtitles: subtitles,
+    );
+    if (res >= 4 && hasEnAudio && hasEnSubs) return 4;
+    if (res >= 4 && hasEnAudio) return 3;
+    if (res == 3 && hasEnAudio && hasEnSubs) return 2;
+    if (res >= 4) return 1;
+    return 0;
+  }
+
+  /// Strict Source Priority Hierarchy:
+  /// Tier 1 (0): Cached Real-Debrid (RD/RD+) and TorBox (TB/TB+)
+  /// Tier 2 (1..3): FlixStreams (1) -> Easynews (2) -> HDHub (3)
+  /// Tier 3 (4): Remaining External Add-ons (sorted dynamically by stream count desc)
+  static int sourcePriorityTierForMetadata({
+    required String providerName,
+    String addonName = '',
+    String trackerName = '',
+    String sourceCategory = '',
+    List<String> qualityBadges = const [],
+    bool isCachedDebrid = false,
+  }) {
+    final cat = sourceCategory.trim().toUpperCase();
+    final upper =
+        '$providerName $addonName $trackerName ${qualityBadges.join(' ')}'
+            .toUpperCase();
+
+    final isRdOrTb = cat == 'RD' ||
+        cat == 'TB' ||
+        upper.contains('RD+') ||
+        upper.contains('TB+') ||
+        upper.contains('REAL-DEBRID') ||
+        upper.contains('REALDEBRID') ||
+        upper.contains('TORBOX') ||
+        upper.contains('(RD)') ||
+        upper.contains('(TB)');
+
+    final hasExplicitCachedMarker = isCachedDebrid ||
+        upper.contains('RD+') ||
+        upper.contains('TB+') ||
+        upper.contains('CACHED') ||
+        upper.contains('INSTANT') ||
+        upper.contains('CLOUD');
+
+    if (isRdOrTb && hasExplicitCachedMarker) {
+      return 0; // Tier 1: Cached RD / TB
+    }
+    if (upper.contains('FLIXSTREAMS')) return 1; // Tier 2.1
+    if (upper.contains('EASYNEWS')) return 2; // Tier 2.2
+    if (upper.contains('HDHUB')) return 3; // Tier 2.3
+    return 4; // Tier 3: Remaining External Add-ons
+  }
+
+  static void sortUnifiedStreamCandidates(
+    List<FloxUnifiedStreamCandidate> items,
+  ) {
+    if (items.length <= 1) return;
+    final providerCounts = <String, int>{};
+    for (final c in items) {
+      providerCounts[c.providerName] =
+          (providerCounts[c.providerName] ?? 0) + 1;
+    }
+
+    items.sort((a, b) {
+      final aText =
+          '${a.providerName} ${a.addonName} ${a.title} ${a.description} ${a.qualityBadges.join(' ')}';
+      final bText =
+          '${b.providerName} ${b.addonName} ${b.title} ${b.description} ${b.qualityBadges.join(' ')}';
+
+      final aTier = sourcePriorityTierForMetadata(
+        providerName: a.providerName,
+        addonName: a.addonName,
+        trackerName: a.trackerName,
+        sourceCategory: a.sourceCategory,
+        qualityBadges: a.qualityBadges,
+        isCachedDebrid: a.isCachedDebrid,
+      );
+      final bTier = sourcePriorityTierForMetadata(
+        providerName: b.providerName,
+        addonName: b.addonName,
+        trackerName: b.trackerName,
+        sourceCategory: b.sourceCategory,
+        qualityBadges: b.qualityBadges,
+        isCachedDebrid: b.isCachedDebrid,
+      );
+      final tierCmp = aTier.compareTo(bTier);
+      if (tierCmp != 0) return tierCmp;
+
+      // Tier 3: Remaining External Add-ons sorted dynamically by available stream count (descending).
+      if (aTier == 4) {
+        final aCount = providerCounts[a.providerName] ?? 0;
+        final bCount = providerCounts[b.providerName] ?? 0;
+        final cntCmp = bCount.compareTo(aCount);
+        if (cntCmp != 0) return cntCmp;
+      }
+
+      // Intra-Tier Sort:
+      // 1) Default "4K | EN Audio | EN Subtitles" preference score
+      final aPref = defaultPreferenceRank(aText, subtitles: a.subtitles);
+      final bPref = defaultPreferenceRank(bText, subtitles: b.subtitles);
+      final prefCmp = bPref.compareTo(aPref);
+      if (prefCmp != 0) return prefCmp;
+
+      // Explicit EN audio tie-breaker within same preference tier
+      final aExpEn = hasExplicitEnglishAudio(aText) ? 1 : 0;
+      final bExpEn = hasExplicitEnglishAudio(bText) ? 1 : 0;
+      if (aExpEn != bExpEn) return bExpEn.compareTo(aExpEn);
+
+      // 2) Cached / direct playable status
+      final aCached = a.isCachedDebrid ? 1 : 0;
+      final bCached = b.isCachedDebrid ? 1 : 0;
+      if (aCached != bCached) return bCached.compareTo(aCached);
+
+      final aDirect = a.url.startsWith('http') ? 1 : 0;
+      final bDirect = b.url.startsWith('http') ? 1 : 0;
+      if (aDirect != bDirect) return bDirect.compareTo(aDirect);
+
+      // 3) Resolution (4K -> 1080p -> 720p -> SD)
+      final resCmp = resolutionRankOf(bText).compareTo(resolutionRankOf(aText));
+      if (resCmp != 0) return resCmp;
+
+      // 4) Size / bitrate & seeders
+      final sizeCmp = b.sizeBytes.compareTo(a.sizeBytes);
+      if (sizeCmp != 0) return sizeCmp;
+
+      final seedCmp = (b.seeders ?? -1).compareTo(a.seeders ?? -1);
+      if (seedCmp != 0) return seedCmp;
+
+      return b.score.compareTo(a.score);
+    });
+  }
+
   static int scoreStreamCandidate(
     String combinedText, {
     required bool isDirect,
@@ -4121,7 +4338,7 @@ class FloxPlaybackProviderService {
         }
       }
       if (changed) {
-        results.sort((a, b) => b.score.compareTo(a.score));
+        sortUnifiedStreamCandidates(results);
         onProgress?.call(List<FloxUnifiedStreamCandidate>.from(results));
         onStatus?.call(buildLiveCountsSummary());
       }
@@ -4596,6 +4813,8 @@ class FloxPlaybackProviderService {
     debugPrint(
       '[StreamAggregator] Completed: ${results.length} total streams from $providersCompleted provider(s)',
     );
+
+    sortUnifiedStreamCandidates(results);
 
     if (collectedSubs.isNotEmpty && results.isNotEmpty) {
       return results

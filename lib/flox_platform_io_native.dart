@@ -933,3 +933,172 @@ void exitFloxApp() {
     exit(0);
   }
 }
+
+class FloxHttpProbeCancelToken {
+  bool _cancelled = false;
+  final List<void Function()> _listeners = [];
+
+  bool get isCancelled => _cancelled;
+
+  void addListener(void Function() listener) {
+    if (_cancelled) {
+      listener();
+    } else {
+      _listeners.add(listener);
+    }
+  }
+
+  void cancel() {
+    if (_cancelled) return;
+    _cancelled = true;
+    for (final fn in List<void Function()>.from(_listeners)) {
+      try {
+        fn();
+      } catch (_) {}
+    }
+    _listeners.clear();
+  }
+}
+
+/// Fast non-blocking background stream verification probe.
+/// Sends `HEAD` first (falling back to `GET` with `Range: bytes=0-1` if
+/// rejected), accepts HTTP `200`, `206`, or `302` resolving to a playable
+/// stream, and aborts the request on timeout or cancellation so slow hosts
+/// never leak connections.
+Future<bool> probePlayableStreamUrl(
+  String rawUrl, {
+  Map<String, String>? headers,
+  Duration timeout = const Duration(milliseconds: 2800),
+  FloxHttpProbeCancelToken? cancelToken,
+}) async {
+  final trimmed = rawUrl.trim();
+  if (trimmed.isEmpty ||
+      trimmed.startsWith('magnet:') ||
+      !trimmed.startsWith('http') ||
+      trimmed.contains('ForBiggerBlazes.mp4')) {
+    return false;
+  }
+  final initialUri = Uri.tryParse(trimmed);
+  if (initialUri == null || initialUri.host.isEmpty) return false;
+  if (cancelToken?.isCancelled == true) return false;
+
+  final client = HttpClient()
+    ..connectionTimeout = timeout
+    ..idleTimeout = const Duration(seconds: 2)
+    ..autoUncompress = false
+    ..badCertificateCallback = (_, _, _) => true;
+
+  HttpClientRequest? activeReq;
+  cancelToken?.addListener(() {
+    try {
+      activeReq?.abort();
+    } catch (_) {}
+    try {
+      client.close(force: true);
+    } catch (_) {}
+  });
+
+  final deadline = DateTime.now().add(timeout);
+
+  Future<bool> sendProbe(
+    String method,
+    Uri uri,
+    int redirectsLeft,
+  ) async {
+    if (cancelToken?.isCancelled == true) return false;
+    final remaining = deadline.difference(DateTime.now());
+    if (remaining <= Duration.zero) return false;
+
+    HttpClientRequest? req;
+    try {
+      req = await client.openUrl(method, uri).timeout(remaining);
+      activeReq = req;
+      req.followRedirects = false;
+      req.headers.set(
+        HttpHeaders.userAgentHeader,
+        headers?['User-Agent'] ??
+            headers?['user-agent'] ??
+            'VLC/3.0.20 LibVLC/3.0.20',
+      );
+      headers?.forEach((k, v) {
+        if (k.toLowerCase() != 'user-agent' && v.trim().isNotEmpty) {
+          req!.headers.set(k, v);
+        }
+      });
+      if (method == 'GET') {
+        req.headers.set(HttpHeaders.rangeHeader, 'bytes=0-1');
+      }
+
+      final rem2 = deadline.difference(DateTime.now());
+      if (rem2 <= Duration.zero) {
+        req.abort();
+        return false;
+      }
+
+      final res = await req.close().timeout(
+        rem2,
+        onTimeout: () {
+          try {
+            req?.abort();
+          } catch (_) {}
+          throw TimeoutException('Probe timeout');
+        },
+      );
+      activeReq = null;
+
+      final code = res.statusCode;
+      final ct = (res.headers.contentType?.mimeType ?? '').toLowerCase();
+      final location = res.headers.value(HttpHeaders.locationHeader) ?? '';
+
+      // Drain/cancel body stream immediately without buffering payload.
+      try {
+        await res.listen((_) {}).cancel();
+      } catch (_) {}
+
+      if (code == HttpStatus.movedTemporarily ||
+          code == HttpStatus.movedPermanently ||
+          code == HttpStatus.temporaryRedirect ||
+          code == HttpStatus.permanentRedirect ||
+          code == HttpStatus.seeOther) {
+        if (location.trim().isNotEmpty && redirectsLeft > 0) {
+          final nextUri = uri.resolve(location.trim());
+          return await sendProbe(method, nextUri, redirectsLeft - 1);
+        }
+        return code == HttpStatus.movedTemporarily;
+      }
+
+      if (code == HttpStatus.ok || code == HttpStatus.partialContent) {
+        if (ct.contains('text/html') &&
+            !uri.path.toLowerCase().endsWith('.m3u8')) {
+          return false;
+        }
+        return true;
+      }
+
+      if (method == 'HEAD' &&
+          (code == HttpStatus.methodNotAllowed ||
+              code == HttpStatus.forbidden ||
+              code == HttpStatus.unauthorized ||
+              code == HttpStatus.notImplemented ||
+              code == HttpStatus.badRequest)) {
+        return await sendProbe('GET', initialUri, 3);
+      }
+      return false;
+    } catch (_) {
+      try {
+        req?.abort();
+      } catch (_) {}
+      return false;
+    } finally {
+      activeReq = null;
+    }
+  }
+
+  try {
+    return await sendProbe('HEAD', initialUri, 3);
+  } finally {
+    try {
+      client.close(force: true);
+    } catch (_) {}
+  }
+}

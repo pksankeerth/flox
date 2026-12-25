@@ -13,6 +13,15 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.7.33',
+      title: 'Source Priority Hierarchy & Verified Best Stream Card',
+      changes: [
+        'Enforced strict 3-tier stream source priority: Tier 1 Cached Real-Debrid (RD/RD+) and TorBox (TB/TB+), Tier 2 Priority External Add-ons (FlixStreams, Easynews, HDHub), and Tier 3 remaining add-ons sorted dynamically by stream count descending with zero-result sources collapsed',
+        'Applied default 4K | EN Audio | EN Subtitles preference scoring with graceful fallback across 4K+EN, 1080p+EN+Sub, and 4K tiers',
+        'Added pinned "Best Stream Available • Verified" top card with non-blocking 2.8s HEAD/Range background verification probe, connection abort on timeout/cancel, Checking/Verified status badges, and default D-pad focus',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.7.32',
       title: 'Remove Legacy IPTV Side Drawer Overlay',
       changes: [

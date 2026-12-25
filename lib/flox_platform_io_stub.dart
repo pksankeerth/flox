@@ -469,3 +469,99 @@ Future<String?> readExternalConnectionsBackup() async {
 }
 
 void exitFloxApp() {}
+
+class FloxHttpProbeCancelToken {
+  bool _cancelled = false;
+  final List<void Function()> _listeners = [];
+
+  bool get isCancelled => _cancelled;
+
+  void addListener(void Function() listener) {
+    if (_cancelled) {
+      listener();
+    } else {
+      _listeners.add(listener);
+    }
+  }
+
+  void cancel() {
+    if (_cancelled) return;
+    _cancelled = true;
+    for (final fn in List<void Function()>.from(_listeners)) {
+      try {
+        fn();
+      } catch (_) {}
+    }
+    _listeners.clear();
+  }
+}
+
+Future<bool> probePlayableStreamUrl(
+  String rawUrl, {
+  Map<String, String>? headers,
+  Duration timeout = const Duration(milliseconds: 2800),
+  FloxHttpProbeCancelToken? cancelToken,
+}) async {
+  final trimmed = rawUrl.trim();
+  if (trimmed.isEmpty ||
+      trimmed.startsWith('magnet:') ||
+      !trimmed.startsWith('http') ||
+      trimmed.contains('ForBiggerBlazes.mp4')) {
+    return false;
+  }
+  final uri = Uri.tryParse(trimmed);
+  if (uri == null || uri.host.isEmpty) return false;
+  if (cancelToken?.isCancelled == true) return false;
+
+  final client = http.Client();
+  cancelToken?.addListener(() {
+    try {
+      client.close();
+    } catch (_) {}
+  });
+
+  try {
+    final headReq = http.Request('HEAD', uri);
+    if (headers != null && headers.isNotEmpty) {
+      headReq.headers.addAll(headers);
+    }
+    final headRes = await client.send(headReq).timeout(timeout);
+    await headRes.stream.drain<void>();
+    if (headRes.statusCode == 200 ||
+        headRes.statusCode == 206 ||
+        headRes.statusCode == 302) {
+      final ct = (headRes.headers['content-type'] ?? '').toLowerCase();
+      if (ct.contains('text/html') && !trimmed.toLowerCase().endsWith('.m3u8')) {
+        return false;
+      }
+      return true;
+    }
+    if (headRes.statusCode == 405 ||
+        headRes.statusCode == 403 ||
+        headRes.statusCode == 401 ||
+        headRes.statusCode == 501 ||
+        headRes.statusCode == 400) {
+      final getReq = http.Request('GET', uri);
+      if (headers != null && headers.isNotEmpty) {
+        getReq.headers.addAll(headers);
+      }
+      getReq.headers['Range'] = 'bytes=0-1';
+      final getRes = await client.send(getReq).timeout(timeout);
+      await getRes.stream.drain<void>();
+      if (getRes.statusCode == 200 ||
+          getRes.statusCode == 206 ||
+          getRes.statusCode == 302) {
+        final ct = (getRes.headers['content-type'] ?? '').toLowerCase();
+        if (ct.contains('text/html') &&
+            !trimmed.toLowerCase().endsWith('.m3u8')) {
+          return false;
+        }
+        return true;
+      }
+    }
+  } catch (_) {
+  } finally {
+    client.close();
+  }
+  return false;
+}
