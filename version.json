@@ -1,11 +1,11 @@
 {
   "app_name": "OmiaTV",
-  "version": "1.7.35",
-  "build_number": "168",
-  "buildNumber": 168,
+  "version": "1.7.36",
+  "build_number": "169",
+  "buildNumber": 169,
   "package_name": "flox",
   "apkUrl": "https://github.com/pksankeerth/flox/releases/latest/download/app-release.apk",
   "apk_url": "https://github.com/pksankeerth/flox/releases/latest/download/app-release.apk",
   "downloadUrl": "https://github.com/pksankeerth/flox/releases/latest/download/app-release.apk",
-  "notes": "v1.7.35+168: Instant auto-play in-app trailers (Android WebView autoplay, controls=0, redirect blocking, immediate Details preview start) and remaining legacy Settings label cleanup to OmiaTV."
+  "notes": "v1.7.36+169: Clean Live IPTV player overlay (no seek bar on live streams, compact floating pill bar) and reliable auto-hide for the bottom key-hint bar."
 }

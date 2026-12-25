@@ -267,6 +267,14 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
       (widget.iptvChannel?.isLive == true ||
           widget.mediaType.trim().toLowerCase() == 'iptv');
 
+  bool get _isCatchupPlayback {
+    final type = widget.mediaType.trim().toLowerCase();
+    final sub = widget.subtitle.trim().toLowerCase();
+    return type == 'catchup' || sub.endsWith('• catch-up');
+  }
+
+  bool get _showSeekBar => !_isLiveMode || _isCatchupPlayback;
+
   bool get _isLiveStreamUrl {
     final lower = _activeUrl.trim().toLowerCase();
     final isHlsOrTs = lower.contains('.m3u8') ||
@@ -335,7 +343,9 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    FloxNavShell.instance.pushFullScreenVideo();
+    FloxNavShell.instance.pushFullScreenVideo(
+      isLive: _isLiveMode && !_isCatchupPlayback,
+    );
     _activeTitle = sanitizeFloxDisplayText(widget.title);
     _activeSubtitle = sanitizeFloxDisplayText(widget.subtitle);
     _activeUrl = widget.streamUrl;
@@ -774,6 +784,17 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
     }
   }
 
+  void _hideOsdNow() {
+    _osdTimer?.cancel();
+    if (_showOsd && mounted) {
+      setState(() => _showOsd = false);
+    }
+    FloxNavShell.instance.hideBottomHint();
+    if (_rootFocus.canRequestFocus) {
+      _rootFocus.requestFocus();
+    }
+  }
+
   void _scheduleOsdHide() {
     _osdTimer?.cancel();
     if (_showingModalSheet || _resumePromptMs != null) return;
@@ -782,10 +803,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
           !_showingModalSheet &&
           _resumePromptMs == null &&
           _player.errorMessage.value == null) {
-        setState(() => _showOsd = false);
-        if (_rootFocus.canRequestFocus) {
-          _rootFocus.requestFocus();
-        }
+        _hideOsdNow();
       }
     });
   }
@@ -2386,10 +2404,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
           return;
         }
         if (_showOsd && _player.errorMessage.value == null) {
-          setState(() => _showOsd = false);
-          if (_rootFocus.canRequestFocus) {
-            _rootFocus.requestFocus();
-          }
+          _hideOsdNow();
           return;
         }
         _exitPlayer();
@@ -2402,7 +2417,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
             behavior: HitTestBehavior.opaque,
             onTap: () {
               if (_showOsd) {
-                setState(() => _showOsd = false);
+                _hideOsdNow();
               } else {
                 _revealOsd();
               }
@@ -2491,10 +2506,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
                 }
                 if (isTvBackKey(key)) {
                   if (_showOsd && _player.errorMessage.value == null) {
-                    setState(() => _showOsd = false);
-                    if (_rootFocus.canRequestFocus) {
-                      _rootFocus.requestFocus();
-                    }
+                    _hideOsdNow();
                   } else {
                     _exitPlayer();
                   }
@@ -2648,7 +2660,9 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
                       return Positioned(
                         left: 48,
                         right: 48,
-                        bottom: _showOsd ? 132 : 34,
+                        bottom: _showOsd
+                            ? (_showSeekBar ? 132 : 104)
+                            : 34,
                         child: Center(
                           child: Container(
                             padding: const EdgeInsets.symmetric(
@@ -3224,7 +3238,8 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
                         if (event is! KeyDownEvent) return KeyEventResult.ignored;
                         _scheduleOsdHide();
                         if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
-                          final target = (_player.duration.value > Duration.zero &&
+                          final target = (_showSeekBar &&
+                                  _player.duration.value > Duration.zero &&
                                   _osdSeekBarFocusNode.canRequestFocus)
                               ? _osdSeekBarFocusNode
                               : (_osdPlayFocusNode.canRequestFocus
@@ -3276,8 +3291,16 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
           // Bottom Control Bar (Single all-corners-curved glass container)
           Center(
             child: Container(
-              margin: const EdgeInsets.fromLTRB(28, 0, 28, 22),
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+              margin: EdgeInsets.fromLTRB(
+                28,
+                0,
+                28,
+                _showSeekBar ? 22 : 28,
+              ),
+              padding: EdgeInsets.symmetric(
+                horizontal: _showSeekBar ? 20 : 14,
+                vertical: _showSeekBar ? 14 : 10,
+              ),
             decoration: BoxDecoration(
               color: const Color(0xFF0E131F).withValues(alpha: 0.88),
               borderRadius: BorderRadius.circular(24),
@@ -3296,48 +3319,49 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                ValueListenableBuilder<Duration>(
-                  valueListenable: _player.position,
-                  builder: (context, pos, _) {
-                    return ValueListenableBuilder<Duration>(
-                      valueListenable: _player.duration,
-                      builder: (context, dur, _) {
-                        if (dur <= Duration.zero) {
-                          return const SizedBox.shrink();
-                        }
-                        return Padding(
-                          padding: const EdgeInsets.only(bottom: 8),
-                          child: FloxSeekBar(
-                            position: pos,
-                            duration: dur,
-                            focusNode: _osdSeekBarFocusNode,
-                            accentColor: _accentCyan,
-                            onInteraction: _scheduleOsdHide,
-                            onMoveUp: () {
-                              if (_topLeftBackFocus.canRequestFocus) {
-                                _topLeftBackFocus.requestFocus();
-                              }
-                            },
-                            onMoveDown: () {
-                              final target = _osdPlayFocusNode.canRequestFocus
-                                  ? _osdPlayFocusNode
-                                  : _firstUtilityFocusNode;
-                              if (target.canRequestFocus) {
-                                target.requestFocus();
-                              }
-                            },
-                            onSeekCommit: (target) {
-                              _lastWatchdogPos = target;
-                              _frozenWatchdogTicks = 0;
-                              _player.seekTo(target);
-                              _scheduleOsdHide();
-                            },
-                          ),
-                        );
-                      },
-                    );
-                  },
-                ),
+                if (_showSeekBar)
+                  ValueListenableBuilder<Duration>(
+                    valueListenable: _player.position,
+                    builder: (context, pos, _) {
+                      return ValueListenableBuilder<Duration>(
+                        valueListenable: _player.duration,
+                        builder: (context, dur, _) {
+                          if (dur <= Duration.zero) {
+                            return const SizedBox.shrink();
+                          }
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: FloxSeekBar(
+                              position: pos,
+                              duration: dur,
+                              focusNode: _osdSeekBarFocusNode,
+                              accentColor: _accentCyan,
+                              onInteraction: _scheduleOsdHide,
+                              onMoveUp: () {
+                                if (_topLeftBackFocus.canRequestFocus) {
+                                  _topLeftBackFocus.requestFocus();
+                                }
+                              },
+                              onMoveDown: () {
+                                final target = _osdPlayFocusNode.canRequestFocus
+                                    ? _osdPlayFocusNode
+                                    : _firstUtilityFocusNode;
+                                if (target.canRequestFocus) {
+                                  target.requestFocus();
+                                }
+                              },
+                              onSeekCommit: (target) {
+                                _lastWatchdogPos = target;
+                                _frozenWatchdogTicks = 0;
+                                _player.seekTo(target);
+                                _scheduleOsdHide();
+                              },
+                            ),
+                          );
+                        },
+                      );
+                    },
+                  ),
                 ValueListenableBuilder<bool>(
                   valueListenable: _player.isPlaying,
                   builder: (context, playing, _) => ListenableBuilder(
@@ -3377,7 +3401,8 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
                         aspectFocusNode: _osdAspectFocusNode,
                         vlcFocusNode: _osdVlcFocusNode,
                         backFocusNode: _topLeftBackFocus,
-                        seekBarFocusNode: _osdSeekBarFocusNode,
+                        seekBarFocusNode:
+                            _showSeekBar ? _osdSeekBarFocusNode : null,
                         onInteraction: _scheduleOsdHide,
                         onPlayPause: () {
                           if (playing) {
@@ -3755,7 +3780,7 @@ class FloxPlayerBottomControlBar extends StatelessWidget {
         _OsdChipButton(
           focusNode: vlcFocusNode,
           icon: Icons.open_in_new,
-          label: 'Open in External Player',
+          label: 'Open in External',
           highlight: true,
           onKeyEvent: (n, ev) => handleDeckKey(n, ev),
           onPressed: onOpenInVlc,

@@ -76,7 +76,9 @@ class FloxNavShell extends ChangeNotifier {
   bool get isMenuOpen => _isMenuOpen;
 
   int _fullScreenVideoDepth = 0;
+  bool _isFullScreenLive = false;
   bool get isFullScreenVideo => _fullScreenVideoDepth > 0;
+  bool get isFullScreenLive => _fullScreenVideoDepth > 0 && _isFullScreenLive;
 
   int _pushedSubRouteDepth = 0;
   bool _settingsSubPageOpen = false;
@@ -86,6 +88,7 @@ class FloxNavShell extends ChangeNotifier {
   bool get isModalPopupOpen => _isModalPopupOpen;
 
   final ValueNotifier<int> hintPulseNotifier = ValueNotifier<int>(0);
+  final ValueNotifier<int> hintHideNotifier = ValueNotifier<int>(0);
 
   bool Function()? _activeIsAtFirstItem;
   VoidCallback? _activeFocusFirstItem;
@@ -133,14 +136,18 @@ class FloxNavShell extends ChangeNotifier {
     pulseBottomHint();
   }
 
-  void pushFullScreenVideo() {
+  void pushFullScreenVideo({bool isLive = false}) {
     _fullScreenVideoDepth++;
+    _isFullScreenLive = isLive;
     notifyListeners();
   }
 
   void popFullScreenVideo() {
     if (_fullScreenVideoDepth > 0) {
       _fullScreenVideoDepth--;
+      if (_fullScreenVideoDepth == 0) {
+        _isFullScreenLive = false;
+      }
       notifyListeners();
       if (_fullScreenVideoDepth == 0) {
         pulseBottomHint();
@@ -165,6 +172,10 @@ class FloxNavShell extends ChangeNotifier {
       return;
     }
     hintPulseNotifier.value = hintPulseNotifier.value + 1;
+  }
+
+  void hideBottomHint() {
+    hintHideNotifier.value = hintHideNotifier.value + 1;
   }
 
   void registerTopLevelFocusAnchor({
@@ -610,9 +621,11 @@ class FloxNavRouteObserver extends NavigatorObserver {
     }
     FloxNavShell.instance.updateSubRouteDepth(subDepth);
     FloxNavShell.instance.updateModalPopupOpen(hasModalPopup);
-    if (!hasModalPopup) {
+    if (!hasModalPopup && !FloxNavShell.instance.isFullScreenVideo) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        FloxNavShell.instance.pulseBottomHint();
+        if (!FloxNavShell.instance.isFullScreenVideo) {
+          FloxNavShell.instance.pulseBottomHint();
+        }
       });
     }
   }
@@ -664,11 +677,13 @@ class _FloxBottomHintBarState extends State<FloxBottomHintBar> {
   bool _collapsed = true;
   bool _wasFullScreen = false;
   Timer? _hideTimer;
+  Timer? _collapseTimer;
 
   @override
   void initState() {
     super.initState();
     FloxNavShell.instance.hintPulseNotifier.addListener(_onPulse);
+    FloxNavShell.instance.hintHideNotifier.addListener(_onHideRequested);
     FloxNavShell.instance.addListener(_onShellChanged);
     HardwareKeyboard.instance.addHandler(_onHardwareKey);
     GestureBinding.instance.pointerRouter.addGlobalRoute(_onPointerRoute);
@@ -682,11 +697,18 @@ class _FloxBottomHintBarState extends State<FloxBottomHintBar> {
   void dispose() {
     _hideTimer?.cancel();
     _hideTimer = null;
+    _collapseTimer?.cancel();
+    _collapseTimer = null;
     FloxNavShell.instance.hintPulseNotifier.removeListener(_onPulse);
+    FloxNavShell.instance.hintHideNotifier.removeListener(_onHideRequested);
     FloxNavShell.instance.removeListener(_onShellChanged);
     HardwareKeyboard.instance.removeHandler(_onHardwareKey);
     GestureBinding.instance.pointerRouter.removeGlobalRoute(_onPointerRoute);
     super.dispose();
+  }
+
+  void _onHideRequested() {
+    _fadeOutAndCollapse();
   }
 
   void _onPointerRoute(PointerEvent event) {
@@ -738,7 +760,10 @@ class _FloxBottomHintBarState extends State<FloxBottomHintBar> {
         key == LogicalKeyboardKey.mediaPause ||
         key == LogicalKeyboardKey.mediaStop ||
         key == LogicalKeyboardKey.mediaRewind ||
-        key == LogicalKeyboardKey.mediaFastForward;
+        key == LogicalKeyboardKey.mediaFastForward ||
+        key == LogicalKeyboardKey.channelUp ||
+        key == LogicalKeyboardKey.channelDown ||
+        key == LogicalKeyboardKey.contextMenu;
     if (isRemoteKey) {
       _showTemporarily();
     }
@@ -754,15 +779,29 @@ class _FloxBottomHintBarState extends State<FloxBottomHintBar> {
       return;
     }
     _hideTimer?.cancel();
+    _collapseTimer?.cancel();
+    _collapseTimer = null;
     if (!_visible || _collapsed) {
       setState(() {
         _visible = true;
         _collapsed = false;
       });
     }
-    _hideTimer = Timer(_autoHideDuration, () {
-      if (mounted && _visible) {
-        setState(() => _visible = false);
+    _hideTimer = Timer(_autoHideDuration, _fadeOutAndCollapse);
+  }
+
+  void _fadeOutAndCollapse() {
+    _hideTimer?.cancel();
+    _hideTimer = null;
+    if (!mounted || (!_visible && _collapsed)) return;
+    if (_visible) {
+      setState(() => _visible = false);
+    }
+    _collapseTimer?.cancel();
+    _collapseTimer = Timer(const Duration(milliseconds: 240), () {
+      _collapseTimer = null;
+      if (mounted && !_visible && !_collapsed) {
+        setState(() => _collapsed = true);
       }
     });
   }
@@ -770,6 +809,8 @@ class _FloxBottomHintBarState extends State<FloxBottomHintBar> {
   void _hideNow() {
     _hideTimer?.cancel();
     _hideTimer = null;
+    _collapseTimer?.cancel();
+    _collapseTimer = null;
     if (mounted && (_visible || !_collapsed)) {
       setState(() {
         _visible = false;
@@ -791,8 +832,9 @@ class _FloxBottomHintBarState extends State<FloxBottomHintBar> {
 
         final String hintText;
         if (shell.isFullScreenVideo) {
-          hintText =
-              'Back: Exit Player  •  OK / Up / Down: Controls  •  Left / Right: Seek';
+          hintText = shell.isFullScreenLive
+              ? 'Back: Exit Player  •  OK / Up / Down: Controls'
+              : 'Back: Exit Player  •  OK / Up / Down: Controls  •  Left / Right: Seek';
         } else if (shell.isMenuOpen) {
           hintText =
               'OK: Open Screen  •  Right / Back: Return to Poster  •  3× Back: Exit';

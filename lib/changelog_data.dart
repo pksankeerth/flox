@@ -13,6 +13,15 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.7.36',
+      title: 'Clean Live IPTV Player Overlay & Hint Bar Auto-Hide',
+      changes: [
+        'Removed the seek/progress bar and timestamps from Live IPTV player controls even when a stream reports a rolling duration window, keeping the seek bar strictly for VOD Movies, Series, and Catch-up',
+        'Tightened the Live IPTV floating pill control bar padding and compacted the external player action label to "Open in External" with clean bottom clearance above the hint bar',
+        'Fixed the bottom key-hint bar auto-hide lifecycle so it no longer re-triggers when entering full-screen video, fades out and collapses cleanly with a fallback timer, hides alongside player OSD dismissal, and wakes briefly on Fire TV remote keypresses',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.7.35',
       title: 'Instant Auto-Play In-App Trailers & Settings Brand Cleanup',
       changes: [
