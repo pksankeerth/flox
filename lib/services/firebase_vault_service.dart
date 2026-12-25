@@ -283,7 +283,7 @@ class FloxFirebaseVaultService extends ChangeNotifier {
               'email': cleanEmail,
               'otp': code,
               'app': 'FLOX',
-              'subject': 'FLOX Cloud Vault Verification Code: $code',
+              'subject': 'OmiaTV Cloud Vault Verification Code: $code',
             }),
           )
           .timeout(const Duration(seconds: 10));
@@ -645,6 +645,7 @@ class FloxFirebaseVaultService extends ChangeNotifier {
       FloxSettingsStore.lastSyncUpdatedAt = nowIso;
       _pulledUid = user.uid;
       _statusMessage = 'Backed up to Shared Cloud Vault (${user.email ?? ''}).';
+      FloxSettingsStore.notifySyncChanged();
       notifyListeners();
       return FirebaseVaultResult(ok: true, message: _statusMessage);
     } catch (e) {

@@ -32,7 +32,7 @@ class ParentalControlService {
     final profile = _activeProfile;
     final configured = profile?.maxRating.trim().toUpperCase() ?? '';
     if (configured.isNotEmpty && configured != 'UNRESTRICTED' && configured != 'NONE') {
-      if (!isAdultUnlocked && _ratingRank(configured) > _ratingRank('PG-13')) {
+      if (!isAdultUnlocked && _ratingRank(configured) > _ratingRank('UA16+')) {
         return 'PG-13';
       }
       if (profile?.role == ProfileRole.kid &&
@@ -149,8 +149,9 @@ class ParentalControlService {
     final norm = cert.trim().toUpperCase().replaceAll(RegExp(r'\s+'), '');
     if (norm.isEmpty || norm == 'NR' || norm == 'UNRATED') return 0;
     return switch (norm) {
-      'G' || 'TV-Y' || 'TVY' || 'TV-G' || 'TVG' || 'U' || 'ALL' => 1,
-      'PG' || 'TV-Y7' || 'TVY7' || 'TV-PG' || 'TVPG' || 'UA7+' || '7+' => 2,
+      'G' || 'TV-G' || 'TVG' || 'U' || 'ALL' => 1,
+      'TV-Y' || 'TVY' || 'TV-Y7' || 'TVY7' || 'TV-Y7-FV' || 'TVY7FV' => 2,
+      'PG' || 'TV-PG' || 'TVPG' || 'UA7+' || 'U/A7+' || '7+' => 3,
       'PG-13' ||
       'PG13' ||
       'TV-14' ||
@@ -158,11 +159,13 @@ class ParentalControlService {
       'UA' ||
       'U/A' ||
       'UA13+' ||
+      'U/A13+' ||
       '13+' ||
       '12A' ||
       '12' =>
-        3,
-      'R' || 'TV-MA' || 'TVMA' || 'UA16+' || '15' || '16+' || 'MA' => 4,
+        4,
+      'UA16+' || 'U/A16+' || '15' || '16+' => 5,
+      'R' || 'TV-MA' || 'TVMA' || 'MA' => 6,
       'NC-17' ||
       'NC17' ||
       'A' ||
@@ -171,7 +174,7 @@ class ParentalControlService {
       'X-RATED' ||
       'XXX' ||
       'ADULT' =>
-        5,
+        7,
       _ => 0,
     };
   }
@@ -202,7 +205,7 @@ class ParentalControlService {
   static bool _computeUnlocked(FloxProfile? profile) {
     if (profile == null) return false;
     if (profile.role == ProfileRole.kid) return false;
-    if (!profile.hasPin) return false;
+    if (!profile.hasPin) return true;
     return profile.isAdultUnlocked;
   }
 
@@ -210,10 +213,9 @@ class ParentalControlService {
 
   void setAdultUnlocked(bool unlocked) {
     final profile = FloxProfileStorage.activeProfileNotifier.value;
-    final effective =
-        (profile != null && profile.role != ProfileRole.kid && profile.hasPin)
-            ? unlocked
-            : false;
+    final effective = profile == null || profile.role == ProfileRole.kid
+        ? false
+        : (!profile.hasPin ? true : unlocked);
     if (isAdultUnlockedNotifier.value != effective) {
       isAdultUnlockedNotifier.value = effective;
     }
@@ -228,12 +230,15 @@ class ParentalControlService {
         adultKeywordRegex.hasMatch(trimmed);
   }
 
-  /// Returns true if a genre name is blocked by the active profile's
-  /// `blockedGenres` list (or is an adult genre while locked).
-  bool isGenreBlocked(String genreName) {
+  /// Whether the active profile is a Kid profile (adult genres are hidden
+  /// completely rather than shown with a PIN padlock).
+  bool get isKidProfile => _activeProfile?.role == ProfileRole.kid;
+
+  /// Returns true if a genre name is explicitly listed in the active
+  /// profile's `blockedGenres` (independent of PIN-lock state).
+  bool isProfileBlockedGenre(String genreName) {
     final trimmed = genreName.trim();
     if (trimmed.isEmpty) return false;
-    if (!isAdultUnlocked && isAdultLabel(trimmed)) return true;
     final blocked = blockedGenres;
     if (blocked.isEmpty) return false;
     final lower = trimmed.toLowerCase();
@@ -241,6 +246,22 @@ class ParentalControlService {
       if (lower == b || lower.contains(b)) return true;
     }
     return false;
+  }
+
+  /// Returns true if a genre should appear with a padlock icon and prompt for
+  /// PIN before selection (non-Kid, locked session, adult/erotic genre).
+  bool isGenreLockedByPin(String genreName) {
+    if (isKidProfile) return false;
+    return !isAdultUnlocked && isAdultLabel(genreName);
+  }
+
+  /// Returns true if a genre name is blocked by the active profile's
+  /// `blockedGenres` list (or is an adult genre while locked).
+  bool isGenreBlocked(String genreName) {
+    final trimmed = genreName.trim();
+    if (trimmed.isEmpty) return false;
+    if (!isAdultUnlocked && isAdultLabel(trimmed)) return true;
+    return isProfileBlockedGenre(trimmed);
   }
 
   /// Returns true if a maturity rating / certification exceeds the active
@@ -346,12 +367,28 @@ class ParentalControlService {
     if (isDiscoverEndpoint) {
       final maxR = effectiveMaxRating;
       if (maxR.isNotEmpty) {
-        final existing = out['certification.lte'];
-        if (existing == null ||
-            existing.isEmpty ||
-            _ratingRank(maxR) < _ratingRank(existing)) {
-          out['certification_country'] = 'US';
-          out['certification.lte'] = maxR;
+        final normMax = maxR.trim().toUpperCase().replaceAll(RegExp(r'\s+'), '');
+        final tmdbCertLte = switch (normMax) {
+          'G' || 'U' || 'TV-G' || 'TVG' => 'G',
+          'TV-Y' || 'TVY' || 'TV-Y7' || 'TVY7' || 'TV-Y7-FV' || 'TVY7FV' =>
+            isTv ? 'TV-Y7' : 'G',
+          'PG' || 'TV-PG' || 'TVPG' || 'UA7+' || 'U/A7+' => 'PG',
+          'PG-13' || 'PG13' || 'TV-14' || 'TV14' || 'UA13+' || 'U/A13+' =>
+            'PG-13',
+          'UA16+' || 'U/A16+' => isTv ? 'TV-14' : 'PG-13',
+          'R' || 'TV-MA' || 'TVMA' => 'R',
+          'NC-17' || 'NC17' || 'A' || '18+' => 'NC-17',
+          'NR' || 'UNRATED' || 'NOTRATED' => '',
+          _ => maxR,
+        };
+        if (tmdbCertLte.isNotEmpty) {
+          final existing = out['certification.lte'];
+          if (existing == null ||
+              existing.isEmpty ||
+              _ratingRank(tmdbCertLte) < _ratingRank(existing)) {
+            out['certification_country'] = 'US';
+            out['certification.lte'] = tmdbCertLte;
+          }
         }
       }
       final blockedIds = blockedTmdbGenreIds(isTv: isTv);

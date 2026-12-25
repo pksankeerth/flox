@@ -15,6 +15,7 @@ import 'package:xml/xml.dart';
 import 'package:xml/xml_events.dart';
 import 'iptv_ingestion.dart';
 import 'profile_storage.dart';
+import 'services/media_taxonomy.dart';
 import 'services/parental_control_service.dart';
 import 'settings_screen.dart';
 import 'settings_theme_store.dart';
@@ -3412,6 +3413,7 @@ class FloxIptvDatabase {
     String language = 'All',
     String search = '',
     String startsWithLetter = '',
+    String sourceName = '',
     int limit = 60,
     int offset = 0,
   }) async {
@@ -3420,6 +3422,7 @@ class FloxIptvDatabase {
     final effectiveSort = filterMode == 'recent' ? 'recent' : sortBy;
     final db = await _getDb();
     final normSearch = search.trim().toLowerCase();
+    final normSource = sourceName.trim().toLowerCase();
     final letter = startsWithLetter.trim().toLowerCase();
     final normGenre = genre.trim().toLowerCase();
     final langTokens = (language.isNotEmpty && language != 'All')
@@ -3451,6 +3454,13 @@ class FloxIptvDatabase {
       if (filterMode == 'favorites') {
         list = list.where((r) => _memFavorites.containsKey(r['id'])).toList();
       }
+      if (normSource.isNotEmpty) {
+        list = list
+            .where((r) =>
+                (r['source_name'] ?? '').toString().trim().toLowerCase() ==
+                normSource)
+            .toList();
+      }
       if (group != 'All' && group.isNotEmpty) {
         if (group.startsWith('__PREFIX__:')) {
           final pref = group.substring('__PREFIX__:'.length).trim().toLowerCase();
@@ -3470,19 +3480,25 @@ class FloxIptvDatabase {
           list = list.where((r) => (r['group_lower'] ?? '') == gl).toList();
         }
       }
-      if (normGenre.isNotEmpty && normGenre != 'all') {
-        list = list
-            .where((r) =>
-                (r['genre'] ?? '').toString().toLowerCase().contains(normGenre) ||
-                (r['group_lower'] ?? '').toString().contains(normGenre))
-            .toList();
+      if (normGenre.isNotEmpty && normGenre != 'all' && normGenre != 'all genres') {
+        final aliases = FloxGenres.matchAliasesFor(normGenre);
+        list = list.where((r) {
+          final hay =
+              '${(r['genre'] ?? '').toString().toLowerCase()} ${(r['group_lower'] ?? '').toString()}';
+          return aliases.any(hay.contains);
+        }).toList();
       }
       if (year.isNotEmpty && year != 'All') {
         list = list
             .where((r) => _matchesYearFilter((r['release_date'] ?? '').toString(), year))
             .toList();
       }
-      if (minRating > 0) {
+      if (minRating < 0) {
+        list = list
+            .where((r) =>
+                (double.tryParse((r['rating'] ?? '').toString()) ?? 0.0) <= 0.0)
+            .toList();
+      } else if (minRating > 0) {
         list = list
             .where((r) =>
                 (double.tryParse((r['rating'] ?? '').toString()) ?? 0.0) >= minRating)
@@ -3563,6 +3579,11 @@ class FloxIptvDatabase {
       args.add(kind);
     }
 
+    if (normSource.isNotEmpty) {
+      whereParts.add('LOWER(source_name) = ?');
+      args.add(normSource);
+    }
+
     if (group.isNotEmpty && group != 'All') {
       if (group.startsWith('__PREFIX__:')) {
         final pref = group.substring('__PREFIX__:'.length).trim().toLowerCase();
@@ -3585,10 +3606,15 @@ class FloxIptvDatabase {
       }
     }
 
-    if (normGenre.isNotEmpty && normGenre != 'all') {
-      whereParts.add('(LOWER(genre) LIKE ? OR group_lower LIKE ?)');
-      args.add('%$normGenre%');
-      args.add('%$normGenre%');
+    if (normGenre.isNotEmpty && normGenre != 'all' && normGenre != 'all genres') {
+      final aliases = FloxGenres.matchAliasesFor(normGenre);
+      final clauses = <String>[];
+      for (final alias in aliases) {
+        clauses.add('(LOWER(genre) LIKE ? OR group_lower LIKE ?)');
+        args.add('%$alias%');
+        args.add('%$alias%');
+      }
+      whereParts.add('(${clauses.join(' OR ')})');
     }
 
     if (year.isNotEmpty && year != 'All') {
@@ -3611,7 +3637,11 @@ class FloxIptvDatabase {
       }
     }
 
-    if (minRating > 0) {
+    if (minRating < 0) {
+      whereParts.add(
+        "(rating IS NULL OR TRIM(rating) = '' OR CAST(NULLIF(rating, '') AS REAL) <= 0)",
+      );
+    } else if (minRating > 0) {
       whereParts.add("CAST(NULLIF(rating, '') AS REAL) >= ?");
       args.add(minRating);
     }

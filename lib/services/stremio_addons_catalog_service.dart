@@ -769,6 +769,100 @@ class StremioAddonsCatalogService {
         ),
       ];
 
+  static const StremioAddonCatalogSource cinemetaFallbackSource =
+      StremioAddonCatalogSource(
+    addonId: 'com.linvo.cinemeta',
+    addonName: 'Cinemeta',
+    manifestUrl: 'https://v3-cinemeta.strem.io/manifest.json',
+    baseUrl: 'https://v3-cinemeta.strem.io',
+    catalogs: [
+      StremioAddonCatalogSpec(
+        id: 'top',
+        type: 'movie',
+        name: 'Top Movies',
+        genres: [
+          'Action',
+          'Adventure',
+          'Animation',
+          'Biography',
+          'Comedy',
+          'Crime',
+          'Documentary',
+          'Drama',
+          'Family',
+          'Fantasy',
+          'History',
+          'Horror',
+          'Music',
+          'Mystery',
+          'Romance',
+          'Sci-Fi',
+          'Sport',
+          'Thriller',
+          'War',
+          'Western',
+        ],
+        supportsSkip: true,
+        supportsSearch: true,
+      ),
+      StremioAddonCatalogSpec(
+        id: 'year',
+        type: 'movie',
+        name: 'New Movies',
+        supportsSkip: true,
+      ),
+      StremioAddonCatalogSpec(
+        id: 'imdbRating',
+        type: 'movie',
+        name: 'Featured Movies',
+        supportsSkip: true,
+      ),
+      StremioAddonCatalogSpec(
+        id: 'top',
+        type: 'series',
+        name: 'Top Series',
+        genres: [
+          'Action',
+          'Adventure',
+          'Animation',
+          'Biography',
+          'Comedy',
+          'Crime',
+          'Documentary',
+          'Drama',
+          'Family',
+          'Fantasy',
+          'History',
+          'Horror',
+          'Music',
+          'Mystery',
+          'Reality-TV',
+          'Romance',
+          'Sci-Fi',
+          'Sport',
+          'Talk-Show',
+          'Thriller',
+          'War',
+          'Western',
+        ],
+        supportsSkip: true,
+        supportsSearch: true,
+      ),
+      StremioAddonCatalogSpec(
+        id: 'year',
+        type: 'series',
+        name: 'New Series',
+        supportsSkip: true,
+      ),
+      StremioAddonCatalogSpec(
+        id: 'imdbRating',
+        type: 'series',
+        name: 'Featured Series',
+        supportsSkip: true,
+      ),
+    ],
+  );
+
   static final Map<String, StremioAddonCatalogSource?> _manifestSourceCache = {};
 
   static String normalizeStremioManifestUrl(String raw) {
@@ -1005,7 +1099,12 @@ class StremioAddonsCatalogService {
       }
     }));
 
-    return results.whereType<StremioAddonCatalogSource>().toList();
+    final out = results.whereType<StremioAddonCatalogSource>().toList();
+    if (!out.any((s) =>
+        s.manifestUrl.toLowerCase().contains('v3-cinemeta.strem.io'))) {
+      out.insert(0, cinemetaFallbackSource);
+    }
+    return out;
   }
 
   static Future<List<StremioCatalogMetaItem>> fetchCatalogItems({

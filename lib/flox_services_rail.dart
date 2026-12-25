@@ -22,6 +22,7 @@ import 'sports_match_detail_screen.dart';
 import 'tv_focus.dart';
 import 'widgets/flox_filter_box_dialog.dart';
 import 'widgets/flox_poster_artwork.dart';
+import 'widgets/flox_quick_filter_chips.dart';
 
 /// Definition of a streaming service / channel shown in the FLOX Services rail
 /// and backed by TMDB Watch Provider discovery.
@@ -409,52 +410,20 @@ class FloxWatchProviderCatalog {
       accentColor: Color(0xFFF43F5E),
     ),
     FloxGenrePreset(
-      id: 'scifi',
-      name: 'Sci-Fi',
-      tmdbMovieGenreId: 878,
-      tmdbTvGenreId: 10765,
-      icon: Icons.rocket_launch_rounded,
-      accentColor: Color(0xFF38BDF8),
-    ),
-    FloxGenrePreset(
-      id: 'drama',
-      name: 'Drama',
-      tmdbMovieGenreId: 18,
-      tmdbTvGenreId: 18,
-      icon: Icons.theater_comedy_rounded,
-      accentColor: Color(0xFFA855F7),
-    ),
-    FloxGenrePreset(
-      id: 'comedy',
-      name: 'Comedy',
-      tmdbMovieGenreId: 35,
-      tmdbTvGenreId: 35,
-      icon: Icons.sentiment_very_satisfied_rounded,
-      accentColor: Color(0xFFFBBF24),
-    ),
-    FloxGenrePreset(
-      id: 'thriller',
-      name: 'Thriller',
-      tmdbMovieGenreId: 53,
-      tmdbTvGenreId: 9648,
-      icon: Icons.bolt_rounded,
+      id: 'adult',
+      name: 'Adult (18+)',
+      tmdbMovieGenreId: 0,
+      tmdbTvGenreId: 0,
+      icon: Icons.explicit_rounded,
       accentColor: Color(0xFFEF4444),
     ),
     FloxGenrePreset(
-      id: 'crime',
-      name: 'Crime',
-      tmdbMovieGenreId: 80,
-      tmdbTvGenreId: 80,
-      icon: Icons.policy_rounded,
-      accentColor: Color(0xFFF97316),
-    ),
-    FloxGenrePreset(
-      id: 'horror',
-      name: 'Horror',
-      tmdbMovieGenreId: 27,
-      tmdbTvGenreId: 9648,
-      icon: Icons.dark_mode_rounded,
-      accentColor: Color(0xFFDC2626),
+      id: 'adventure',
+      name: 'Adventure',
+      tmdbMovieGenreId: 12,
+      tmdbTvGenreId: 10759,
+      icon: Icons.explore_rounded,
+      accentColor: Color(0xFF06B6D4),
     ),
     FloxGenrePreset(
       id: 'animation',
@@ -465,12 +434,20 @@ class FloxWatchProviderCatalog {
       accentColor: Color(0xFF34D399),
     ),
     FloxGenrePreset(
-      id: 'family',
-      name: 'Family',
-      tmdbMovieGenreId: 10751,
-      tmdbTvGenreId: 10751,
-      icon: Icons.family_restroom_rounded,
-      accentColor: Color(0xFF22D3EE),
+      id: 'comedy',
+      name: 'Comedy',
+      tmdbMovieGenreId: 35,
+      tmdbTvGenreId: 35,
+      icon: Icons.sentiment_very_satisfied_rounded,
+      accentColor: Color(0xFFFBBF24),
+    ),
+    FloxGenrePreset(
+      id: 'crime',
+      name: 'Crime',
+      tmdbMovieGenreId: 80,
+      tmdbTvGenreId: 80,
+      icon: Icons.policy_rounded,
+      accentColor: Color(0xFFF97316),
     ),
     FloxGenrePreset(
       id: 'documentary',
@@ -481,6 +458,30 @@ class FloxWatchProviderCatalog {
       accentColor: Color(0xFF60A5FA),
     ),
     FloxGenrePreset(
+      id: 'drama',
+      name: 'Drama',
+      tmdbMovieGenreId: 18,
+      tmdbTvGenreId: 18,
+      icon: Icons.theater_comedy_rounded,
+      accentColor: Color(0xFFA855F7),
+    ),
+    FloxGenrePreset(
+      id: 'erotic',
+      name: 'Erotic',
+      tmdbMovieGenreId: 10749,
+      tmdbTvGenreId: 10749,
+      icon: Icons.whatshot_rounded,
+      accentColor: Color(0xFFE11D48),
+    ),
+    FloxGenrePreset(
+      id: 'family',
+      name: 'Family',
+      tmdbMovieGenreId: 10751,
+      tmdbTvGenreId: 10751,
+      icon: Icons.family_restroom_rounded,
+      accentColor: Color(0xFF22D3EE),
+    ),
+    FloxGenrePreset(
       id: 'fantasy',
       name: 'Fantasy',
       tmdbMovieGenreId: 14,
@@ -489,12 +490,44 @@ class FloxWatchProviderCatalog {
       accentColor: Color(0xFFC084FC),
     ),
     FloxGenrePreset(
-      id: 'war',
-      name: 'War',
-      tmdbMovieGenreId: 10752,
-      tmdbTvGenreId: 10768,
-      icon: Icons.shield_rounded,
-      accentColor: Color(0xFF94A3B8),
+      id: 'history',
+      name: 'History',
+      tmdbMovieGenreId: 36,
+      tmdbTvGenreId: 36,
+      icon: Icons.account_balance_rounded,
+      accentColor: Color(0xFFD97706),
+    ),
+    FloxGenrePreset(
+      id: 'horror',
+      name: 'Horror',
+      tmdbMovieGenreId: 27,
+      tmdbTvGenreId: 9648,
+      icon: Icons.dark_mode_rounded,
+      accentColor: Color(0xFFDC2626),
+    ),
+    FloxGenrePreset(
+      id: 'kids',
+      name: 'Kids',
+      tmdbMovieGenreId: 10751,
+      tmdbTvGenreId: 10762,
+      icon: Icons.child_care_rounded,
+      accentColor: Color(0xFF4ADE80),
+    ),
+    FloxGenrePreset(
+      id: 'music',
+      name: 'Music',
+      tmdbMovieGenreId: 10402,
+      tmdbTvGenreId: 10764,
+      icon: Icons.music_note_rounded,
+      accentColor: Color(0xFFEC4899),
+    ),
+    FloxGenrePreset(
+      id: 'mystery',
+      name: 'Mystery',
+      tmdbMovieGenreId: 9648,
+      tmdbTvGenreId: 9648,
+      icon: Icons.search_rounded,
+      accentColor: Color(0xFF818CF8),
     ),
     FloxGenrePreset(
       id: 'reality',
@@ -513,12 +546,36 @@ class FloxWatchProviderCatalog {
       accentColor: Color(0xFFFB7185),
     ),
     FloxGenrePreset(
-      id: 'history',
-      name: 'History',
-      tmdbMovieGenreId: 36,
-      tmdbTvGenreId: 36,
-      icon: Icons.account_balance_rounded,
-      accentColor: Color(0xFFD97706),
+      id: 'scifi',
+      name: 'Sci-Fi',
+      tmdbMovieGenreId: 878,
+      tmdbTvGenreId: 10765,
+      icon: Icons.rocket_launch_rounded,
+      accentColor: Color(0xFF38BDF8),
+    ),
+    FloxGenrePreset(
+      id: 'thriller',
+      name: 'Thriller',
+      tmdbMovieGenreId: 53,
+      tmdbTvGenreId: 9648,
+      icon: Icons.bolt_rounded,
+      accentColor: Color(0xFFEF4444),
+    ),
+    FloxGenrePreset(
+      id: 'war',
+      name: 'War',
+      tmdbMovieGenreId: 10752,
+      tmdbTvGenreId: 10768,
+      icon: Icons.shield_rounded,
+      accentColor: Color(0xFF94A3B8),
+    ),
+    FloxGenrePreset(
+      id: 'western',
+      name: 'Western',
+      tmdbMovieGenreId: 37,
+      tmdbTvGenreId: 37,
+      icon: Icons.landscape_rounded,
+      accentColor: Color(0xFFB45309),
     ),
   ];
 
@@ -2551,7 +2608,13 @@ class _FloxGenresRailSectionState extends State<FloxGenresRailSection> {
   }
 
   List<FloxGenrePreset> _orderedGenres() {
-    final base = FloxWatchProviderCatalog.genres;
+    final isKid = ParentalControlService.instance.isKidProfile;
+    final base = FloxWatchProviderCatalog.genres.where((g) {
+      if (isKid && ParentalControlService.instance.isAdultLabel(g.name)) {
+        return false;
+      }
+      return !ParentalControlService.instance.isProfileBlockedGenre(g.name);
+    }).toList(growable: false);
     final savedIds = FloxHomeLayoutStore.instance.genreOrder;
     if (savedIds.isEmpty) return base;
     final byId = {for (final g in base) g.id: g};
@@ -2591,7 +2654,11 @@ class _FloxGenresRailSectionState extends State<FloxGenresRailSection> {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: FloxHomeLayoutStore.instance,
+      listenable: Listenable.merge([
+        FloxHomeLayoutStore.instance,
+        ParentalControlService.instance.isAdultUnlockedNotifier,
+        FloxProfileStorage.activeProfileNotifier,
+      ]),
       builder: (context, _) {
         final genres = _orderedGenres();
         final isMovingAny = _movingGenreId != null;
@@ -2736,11 +2803,22 @@ class _FloxGenresRailSectionState extends State<FloxGenresRailSection> {
                           }
                           return KeyEventResult.ignored;
                         },
-                        onTap: () {
+                        onTap: () async {
                           if (isMovingThis) {
                             setState(() => _movingGenreId = null);
                             return;
                           }
+                          if (FloxRatingsFilterChip.isGenreNameLocked(
+                            genre.name,
+                          )) {
+                            final ok =
+                                await FloxRatingsFilterChip.ensureGenreUnlocked(
+                              context,
+                              genre.name,
+                            );
+                            if (!ok || !context.mounted) return;
+                          }
+                          if (!context.mounted) return;
                           Navigator.of(context).push(
                             MaterialPageRoute(
                               builder: (_) =>
@@ -2816,22 +2894,59 @@ class _FloxGenresRailSectionState extends State<FloxGenresRailSection> {
                                           mainAxisAlignment:
                                               MainAxisAlignment.spaceBetween,
                                           children: [
-                                            Container(
-                                              padding: const EdgeInsets.all(6),
-                                              decoration: BoxDecoration(
-                                                color: const Color(0xCC090B10),
-                                                borderRadius:
-                                                    BorderRadius.circular(8),
-                                                border: Border.all(
-                                                  color: genre.accentColor
-                                                      .withValues(alpha: 0.65),
+                                            Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Container(
+                                                  padding:
+                                                      const EdgeInsets.all(6),
+                                                  decoration: BoxDecoration(
+                                                    color:
+                                                        const Color(0xCC090B10),
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                            8),
+                                                    border: Border.all(
+                                                      color: genre.accentColor
+                                                          .withValues(
+                                                              alpha: 0.65),
+                                                    ),
+                                                  ),
+                                                  child: Icon(
+                                                    genre.icon,
+                                                    size: 16,
+                                                    color: genre.accentColor,
+                                                  ),
                                                 ),
-                                              ),
-                                              child: Icon(
-                                                genre.icon,
-                                                size: 16,
-                                                color: genre.accentColor,
-                                              ),
+                                                if (FloxRatingsFilterChip
+                                                    .isGenreNameLocked(
+                                                        genre.name)) ...[
+                                                  const SizedBox(width: 6),
+                                                  Container(
+                                                    padding:
+                                                        const EdgeInsets.all(4),
+                                                    decoration: BoxDecoration(
+                                                      color: const Color(
+                                                          0xCC090B10),
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                              6),
+                                                      border: Border.all(
+                                                        color: const Color(
+                                                                0xFFFBBF24)
+                                                            .withValues(
+                                                                alpha: 0.7),
+                                                      ),
+                                                    ),
+                                                    child: const Icon(
+                                                      Icons
+                                                          .lock_outline_rounded,
+                                                      size: 12,
+                                                      color: Color(0xFFFBBF24),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ],
                                             ),
                                             Text(
                                               genre.name,
@@ -3323,9 +3438,10 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
   }
 
   Future<void> _pickGenreFilter() async {
-    final allowedGenres = FloxGenres.allowed(
-      adultUnlocked: ParentalControlService.instance.isAdultUnlocked,
-    ).where((g) => g.isAll || !ParentalControlService.instance.isGenreBlocked(g.label));
+    final visibleGenres = FloxGenres.visibleForProfile(
+      isKid: ParentalControlService.instance.isKidProfile,
+      explicitBlockedGenres: ParentalControlService.instance.blockedGenres,
+    );
     final chosen = await showFloxFilterBoxDialog<FloxGenreOption>(
       context: context,
       title: 'Filter by Genre',
@@ -3333,12 +3449,32 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
       equals: (a, b) => a.id == b.id,
       columns: 2,
       options: [
-        for (final g in allowedGenres)
-          FloxFilterBoxOption(value: g, label: g.label),
+        for (final g in visibleGenres)
+          FloxFilterBoxOption(
+            value: g,
+            label: g.label,
+            subtitle: FloxRatingsFilterChip.isGenreLocked(g)
+                ? 'PIN required to unlock'
+                : null,
+            trailingIcon: FloxRatingsFilterChip.isGenreLocked(g)
+                ? Icons.lock_outline_rounded
+                : null,
+            trailingColor: FloxRatingsFilterChip.isGenreLocked(g)
+                ? const Color(0xFFFBBF24)
+                : null,
+          ),
       ],
     );
     if (!mounted || chosen == null || chosen.id == _selectedGenreOption.id) {
       return;
+    }
+    if (FloxRatingsFilterChip.isGenreLocked(chosen)) {
+      final ok = await FloxRatingsFilterChip.ensureGenreUnlocked(
+        context,
+        chosen.label,
+      );
+      if (!ok || !mounted) return;
+      _allowRestricted = ParentalControlService.instance.isAdultUnlocked;
     }
     setState(() {
       _selectedGenreOption = chosen;
@@ -3352,7 +3488,7 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
   Future<void> _pickRatingFilter() async {
     final chosen = await showFloxFilterBoxDialog<FloxRatingFilterOption>(
       context: context,
-      title: 'Filter by Rating',
+      title: 'Filter by Score',
       currentValue: _selectedRating,
       equals: (a, b) => a.id == b.id,
       columns: 2,
@@ -3418,6 +3554,9 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
 
   Future<void> _pickFanCodeSportFilter() async {
     final sportNames = <String>{'All Sports'};
+    for (final lg in SportsCatalog.leagues) {
+      if (lg.label.isNotEmpty) sportNames.add(lg.label);
+    }
     for (final f in _fanCodeFixtures) {
       final cfg = SportsCatalog.byKey(f.leagueKey);
       if (cfg != null && cfg.label.isNotEmpty) {
@@ -3560,6 +3699,7 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
       }
 
       final activeGenre = _effectiveGenreOption;
+      _allowRestricted = ParentalControlService.instance.isAdultUnlocked;
       final includeAdult =
           _allowRestricted && activeGenre.includeAdult;
 
@@ -3628,6 +3768,7 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
               ? '$resolvedStudioId'
               : null,
           minVoteAverage: _selectedRating.minVoteAverage,
+          unratedOnly: _selectedRating.isUnrated,
           exactYear: _selectedYear.exactYear,
           releaseGte: _selectedYear.gteDate,
           releaseLte: _selectedYear.lteDate,
@@ -3994,6 +4135,12 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
           .toString()
           .trim();
       final year = release.length >= 4 ? release.substring(0, 4) : '';
+      final voteVal = rawMap['vote_average'] is num
+          ? (rawMap['vote_average'] as num).toDouble()
+          : (double.tryParse('${rawMap['vote_average']}') ?? 0.0);
+      if (_selectedRating.isUnrated && voteVal > 0) {
+        continue;
+      }
       final vote = rawMap['vote_average'] is num
           ? (rawMap['vote_average'] as num).toStringAsFixed(1)
           : '';
@@ -4377,7 +4524,6 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
                       for (final cat in FloxMediaCategory.values) ...[
                         _ServiceHeaderTabPill(
                           focusNode: _categoryTabNodes[cat],
-                          autofocus: cat == _selectedCategory,
                           label: cat.label,
                           active: _selectedCategory == cat,
                           accentColor: _accentColor,
@@ -4463,7 +4609,7 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
                               onTap: _pickGenreFilter,
                             ),
                           _ServiceDropdownPill(
-                            label: 'Rating: ${_selectedRating.label}',
+                            label: 'Score: ${_selectedRating.label}',
                             active: !_selectedRating.isAll,
                             accentColor: _accentColor,
                             onTap: _pickRatingFilter,
@@ -4683,6 +4829,7 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
                                     final item = _items[index];
                                     return _ServicePosterCard(
                                       item: item,
+                                      autofocus: index == 0,
                                       onTap: () => _openTitleDetails(item),
                                     );
                                   },
@@ -5136,16 +5283,19 @@ class _ServiceHeaderTabPill extends StatelessWidget {
 
 class _ServicePosterCard extends StatelessWidget {
   final _TmdbDiscoverTitle item;
+  final bool autofocus;
   final VoidCallback onTap;
 
   const _ServicePosterCard({
     required this.item,
+    this.autofocus = false,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
     return FloxTvFocusable(
+      autofocus: autofocus,
       borderRadius: BorderRadius.circular(14),
       scaleOnFocus: 1.04,
       onTap: onTap,

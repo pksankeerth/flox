@@ -427,11 +427,13 @@ class FloxGenres {
 
   static const FloxGenreOption all = FloxGenreOption(
     id: 'all',
-    label: 'All',
+    label: 'All Genres',
     movieGenreQuery: '',
     tvGenreQuery: '',
   );
 
+  /// Canonical alphabetical genre list shared across Home, Discover, OTT Hub,
+  /// Provider Catalogs, IPTV Movies, IPTV Series, Watchlist, and Search.
   static const List<FloxGenreOption> options = [
     all,
     FloxGenreOption(
@@ -441,46 +443,17 @@ class FloxGenres {
       tvGenreQuery: '10759',
     ),
     FloxGenreOption(
-      id: 'thriller',
-      label: 'Thriller',
-      movieGenreQuery: '53',
-      tvGenreQuery: '9648|80',
+      id: 'adult',
+      label: 'Adult (18+)',
+      movieGenreQuery: '',
+      tvGenreQuery: '',
+      includeAdult: true,
     ),
     FloxGenreOption(
-      id: 'drama',
-      label: 'Drama',
-      movieGenreQuery: '18',
-      tvGenreQuery: '18',
-    ),
-    FloxGenreOption(
-      id: 'comedy',
-      label: 'Comedy',
-      movieGenreQuery: '35',
-      tvGenreQuery: '35',
-    ),
-    FloxGenreOption(
-      id: 'scifi',
-      label: 'Sci-Fi',
-      movieGenreQuery: '878',
-      tvGenreQuery: '10765',
-    ),
-    FloxGenreOption(
-      id: 'crime',
-      label: 'Crime',
-      movieGenreQuery: '80',
-      tvGenreQuery: '80',
-    ),
-    FloxGenreOption(
-      id: 'romance',
-      label: 'Romance',
-      movieGenreQuery: '10749',
-      tvGenreQuery: '10749',
-    ),
-    FloxGenreOption(
-      id: 'documentary',
-      label: 'Documentary',
-      movieGenreQuery: '99',
-      tvGenreQuery: '99',
+      id: 'adventure',
+      label: 'Adventure',
+      movieGenreQuery: '12',
+      tvGenreQuery: '10759',
     ),
     FloxGenreOption(
       id: 'animation',
@@ -489,10 +462,103 @@ class FloxGenres {
       tvGenreQuery: '16',
     ),
     FloxGenreOption(
+      id: 'comedy',
+      label: 'Comedy',
+      movieGenreQuery: '35',
+      tvGenreQuery: '35',
+    ),
+    FloxGenreOption(
+      id: 'crime',
+      label: 'Crime',
+      movieGenreQuery: '80',
+      tvGenreQuery: '80',
+    ),
+    FloxGenreOption(
+      id: 'documentary',
+      label: 'Documentary',
+      movieGenreQuery: '99',
+      tvGenreQuery: '99',
+    ),
+    FloxGenreOption(
+      id: 'drama',
+      label: 'Drama',
+      movieGenreQuery: '18',
+      tvGenreQuery: '18',
+    ),
+    FloxGenreOption(
+      id: 'erotic',
+      label: 'Erotic',
+      movieGenreQuery: '10749',
+      tvGenreQuery: '10749',
+      includeAdult: true,
+    ),
+    FloxGenreOption(
       id: 'family',
       label: 'Family',
       movieGenreQuery: '10751',
       tvGenreQuery: '10751',
+    ),
+    FloxGenreOption(
+      id: 'fantasy',
+      label: 'Fantasy',
+      movieGenreQuery: '14',
+      tvGenreQuery: '10765',
+    ),
+    FloxGenreOption(
+      id: 'history',
+      label: 'History',
+      movieGenreQuery: '36',
+      tvGenreQuery: '99',
+    ),
+    FloxGenreOption(
+      id: 'horror',
+      label: 'Horror',
+      movieGenreQuery: '27',
+      tvGenreQuery: '10765|9648',
+      tvFallbackKeyword: '10224',
+    ),
+    FloxGenreOption(
+      id: 'kids',
+      label: 'Kids',
+      movieGenreQuery: '10751|16',
+      tvGenreQuery: '10762',
+    ),
+    FloxGenreOption(
+      id: 'music',
+      label: 'Music',
+      movieGenreQuery: '10402',
+      tvGenreQuery: '10764',
+    ),
+    FloxGenreOption(
+      id: 'mystery',
+      label: 'Mystery',
+      movieGenreQuery: '9648',
+      tvGenreQuery: '9648',
+    ),
+    FloxGenreOption(
+      id: 'reality',
+      label: 'Reality',
+      movieGenreQuery: '10764',
+      tvGenreQuery: '10764',
+      forceTv: true,
+    ),
+    FloxGenreOption(
+      id: 'romance',
+      label: 'Romance',
+      movieGenreQuery: '10749',
+      tvGenreQuery: '10749',
+    ),
+    FloxGenreOption(
+      id: 'scifi',
+      label: 'Sci-Fi',
+      movieGenreQuery: '878',
+      tvGenreQuery: '10765',
+    ),
+    FloxGenreOption(
+      id: 'thriller',
+      label: 'Thriller',
+      movieGenreQuery: '53',
+      tvGenreQuery: '9648|80',
     ),
     FloxGenreOption(
       id: 'war',
@@ -506,45 +572,121 @@ class FloxGenres {
       movieGenreQuery: '37',
       tvGenreQuery: '37',
     ),
-    FloxGenreOption(
-      id: 'reality',
-      label: 'Reality',
-      movieGenreQuery: '10764',
-      tvGenreQuery: '10764',
-      forceTv: true,
-    ),
-    FloxGenreOption(
-      id: 'horror',
-      label: 'Horror',
-      movieGenreQuery: '27',
-      tvGenreQuery: '10765|9648',
-      tvFallbackKeyword: '10224',
-    ),
-    FloxGenreOption(
-      id: 'erotic',
-      label: 'Erotic',
-      movieGenreQuery: '10749',
-      tvGenreQuery: '10749',
-      includeAdult: true,
-    ),
-    FloxGenreOption(
-      id: 'adult',
-      label: 'Adult',
-      movieGenreQuery: '',
-      tvGenreQuery: '',
-      includeAdult: true,
-    ),
   ];
+
+  static final RegExp _eroticTagRegex = RegExp(
+    r'\b(?:erotic|erotica|softcore|hardcore)\b',
+    caseSensitive: false,
+  );
+
+  static final RegExp _adultTagRegex = RegExp(
+    r'(?:\b18\+(?=$|[^a-zA-Z0-9])|\b(?:adult|xxx|nc-17|nc17|x-rated|nsfw|porn)\b)',
+    caseSensitive: false,
+  );
+
+  /// Maps provider-specific genre strings (e.g. "Science Fiction",
+  /// "Sci-Fi & Fantasy", "Action & Adventure", "Musical", "18+", "XXX",
+  /// "NC-17", "Erotic") onto canonical labels.
+  static String? canonicalLabelFor(String raw) {
+    final norm = raw.trim().toLowerCase();
+    if (norm.isEmpty || norm == 'all' || norm == 'all genres') return null;
+    if (_eroticTagRegex.hasMatch(norm)) return 'Erotic';
+    if (_adultTagRegex.hasMatch(norm)) return 'Adult (18+)';
+    if (norm.contains('action')) return 'Action';
+    if (norm.contains('adventure')) return 'Adventure';
+    if (norm.contains('anime') || norm.contains('animation')) return 'Animation';
+    if (norm.contains('comedy') || norm.contains('sitcom')) return 'Comedy';
+    if (norm.contains('crime') || norm.contains('gangster') || norm.contains('noir')) return 'Crime';
+    if (norm.contains('docu') || norm.contains('biography')) return 'Documentary';
+    if (norm.contains('drama') || norm.contains('soap') || norm.contains('telenovela')) return 'Drama';
+    if (norm.contains('family')) return 'Family';
+    if (norm.contains('fantasy')) return 'Fantasy';
+    if (norm.contains('history') || norm.contains('historical') || norm.contains('period')) return 'History';
+    if (norm.contains('horror') || norm.contains('slasher')) return 'Horror';
+    if (norm.contains('kids') || norm.contains('children') || norm.contains('cartoon')) return 'Kids';
+    if (norm.contains('music') || norm.contains('concert')) return 'Music';
+    if (norm.contains('mystery') || norm.contains('detective')) return 'Mystery';
+    if (norm.contains('reality') || norm.contains('game show') || norm.contains('talk show') || norm.contains('variety')) return 'Reality';
+    if (norm.contains('romance') || norm.contains('romantic')) return 'Romance';
+    if (norm.contains('sci-fi') || norm.contains('scifi') || norm.contains('science fiction') || norm.contains('sci fi')) return 'Sci-Fi';
+    if (norm.contains('thriller') || norm.contains('suspense')) return 'Thriller';
+    if (norm.contains('war') || norm.contains('military') || norm.contains('politics')) return 'War';
+    if (norm.contains('western')) return 'Western';
+    return null;
+  }
+
+  /// Lowercase search tokens for matching a canonical genre label against raw
+  /// provider genre/group strings (used by IPTV VOD SQL/in-memory filters).
+  static List<String> matchAliasesFor(String canonicalOrRaw) {
+    final norm = canonicalOrRaw.trim().toLowerCase();
+    if (norm.isEmpty || norm == 'all' || norm == 'all genres') return const [];
+    return switch (norm) {
+      'action' => const ['action'],
+      'adult' || 'adult (18+)' || '18+' || 'xxx' || 'nc-17' || 'nc17' => const [
+          'adult',
+          '18+',
+          'xxx',
+          'nc-17',
+          'nc17',
+          'x-rated',
+          'nsfw',
+          'porn',
+        ],
+      'adventure' => const ['adventure'],
+      'animation' => const ['animation', 'anime', 'animated'],
+      'comedy' => const ['comedy', 'sitcom'],
+      'crime' => const ['crime', 'noir', 'gangster'],
+      'documentary' => const ['documentary', 'docu', 'biography'],
+      'drama' => const ['drama', 'soap', 'telenovela'],
+      'erotic' => const ['erotic', 'erotica', 'softcore', 'hardcore'],
+      'family' => const ['family'],
+      'fantasy' => const ['fantasy'],
+      'history' => const ['history', 'historical', 'period'],
+      'horror' => const ['horror', 'slasher'],
+      'kids' => const ['kids', 'children', 'cartoon'],
+      'music' => const ['music', 'musical', 'concert'],
+      'mystery' => const ['mystery', 'detective'],
+      'reality' => const ['reality', 'game show', 'talk show', 'variety'],
+      'romance' => const ['romance', 'romantic'],
+      'sci-fi' || 'scifi' => const ['sci-fi', 'scifi', 'science fiction', 'sci fi'],
+      'thriller' => const ['thriller', 'suspense'],
+      'war' => const ['war', 'military', 'politics'],
+      'western' => const ['western'],
+      _ => [norm],
+    };
+  }
 
   static List<FloxGenreOption> allowed({required bool adultUnlocked}) {
     if (adultUnlocked) return options;
     return options.where((g) => !g.includeAdult).toList(growable: false);
   }
 
+  /// Canonical genres visible in pickers/bars for the active profile.
+  /// - Kid profiles hide `Adult (18+)` and `Erotic` completely.
+  /// - Non-Kid profiles (including PIN-locked sessions) keep `Adult (18+)` and
+  ///   `Erotic` visible so callers can display a padlock icon and prompt PIN.
+  /// - Explicitly configured `blockedGenres` are still hidden.
+  static List<FloxGenreOption> visibleForProfile({
+    required bool isKid,
+    Set<String> explicitBlockedGenres = const {},
+  }) {
+    return options.where((g) {
+      if (g.isAll) return true;
+      if (isKid && g.includeAdult) return false;
+      if (explicitBlockedGenres.isNotEmpty) {
+        final lower = g.label.toLowerCase();
+        for (final b in explicitBlockedGenres) {
+          if (lower == b || lower.contains(b)) return false;
+        }
+      }
+      return true;
+    }).toList(growable: false);
+  }
+
   static FloxGenreOption byId(String? id) {
     final norm = (id ?? '').trim().toLowerCase();
     for (final g in options) {
-      if (g.id == norm) return g;
+      if (g.id == norm || g.label.toLowerCase() == norm) return g;
     }
     return all;
   }
@@ -582,19 +724,140 @@ class FloxYearFilterOption {
   bool get isAll => id == 'all';
 }
 
-/// Shared TMDB Score/Rating filter option used across Discover and OTT Catalogs.
+/// Shared TMDB Score filter option used across Discover, OTT, and VOD Catalogs.
 class FloxRatingFilterOption {
   final String id;
   final String label;
   final double? minVoteAverage;
+  final bool isUnrated;
 
   const FloxRatingFilterOption({
     required this.id,
     required this.label,
     this.minVoteAverage,
+    this.isUnrated = false,
   });
 
   bool get isAll => id == 'all';
+}
+
+/// Shared canonical Content / Maturity Rating option used uniformly across
+/// every screen (`Filter by Rating` modal and active profile controls).
+class FloxMaturityRatingOption {
+  final String code;
+  final String label;
+  final String subtitle;
+  final bool pinLocked;
+  final bool kidSafe;
+
+  const FloxMaturityRatingOption({
+    required this.code,
+    required this.label,
+    required this.subtitle,
+    this.pinLocked = false,
+    this.kidSafe = false,
+  });
+}
+
+/// Canonical real-world Content / Maturity Rating tiers shared across the app.
+class FloxMaturityRatings {
+  FloxMaturityRatings._();
+
+  static const FloxMaturityRatingOption unrestricted =
+      FloxMaturityRatingOption(
+    code: 'UNRESTRICTED',
+    label: 'All / Unrestricted (18+)',
+    subtitle: 'Show all titles including 18+',
+    pinLocked: true,
+  );
+
+  static const List<FloxMaturityRatingOption> options = [
+    unrestricted,
+    FloxMaturityRatingOption(
+      code: 'G',
+      label: 'U / G / TV-G',
+      subtitle: 'All Ages',
+      kidSafe: true,
+    ),
+    FloxMaturityRatingOption(
+      code: 'TV-Y7',
+      label: 'TV-Y / TV-Y7',
+      subtitle: 'Kids',
+      kidSafe: true,
+    ),
+    FloxMaturityRatingOption(
+      code: 'PG',
+      label: 'U/A 7+ / PG / TV-PG',
+      subtitle: 'Parental guidance suggested',
+      kidSafe: true,
+    ),
+    FloxMaturityRatingOption(
+      code: 'PG-13',
+      label: 'U/A 13+ / PG-13 / TV-14',
+      subtitle: 'Teen 13+ & family content',
+    ),
+    FloxMaturityRatingOption(
+      code: 'UA16+',
+      label: 'U/A 16+',
+      subtitle: 'Older teen 16+ content',
+    ),
+    FloxMaturityRatingOption(
+      code: 'R',
+      label: 'R / TV-MA (17+)',
+      subtitle: 'Mature 17+ / R-rated content',
+      pinLocked: true,
+    ),
+    FloxMaturityRatingOption(
+      code: 'NC-17',
+      label: 'A / NC-17 (18+)',
+      subtitle: 'Adults only 18+ content',
+      pinLocked: true,
+    ),
+    FloxMaturityRatingOption(
+      code: 'NR',
+      label: 'Unrated / NR',
+      subtitle: 'Include unrated / not-rated titles',
+    ),
+  ];
+
+  static String normalizeCode(String? raw) {
+    final norm = (raw ?? '').trim().toUpperCase().replaceAll(RegExp(r'\s+'), '');
+    if (norm.isEmpty || norm == 'UNRESTRICTED' || norm == 'NONE' || norm == 'ALL') {
+      return 'UNRESTRICTED';
+    }
+    return switch (norm) {
+      'U' || 'G' || 'TV-G' || 'TVG' => 'G',
+      'TV-Y' || 'TVY' || 'TV-Y7' || 'TVY7' || 'TV-Y7-FV' || 'TVY7FV' => 'TV-Y7',
+      'PG' || 'TV-PG' || 'TVPG' || 'UA7+' || 'U/A7+' || '7+' => 'PG',
+      'PG-13' ||
+      'PG13' ||
+      'TV-14' ||
+      'TV14' ||
+      'UA' ||
+      'U/A' ||
+      'UA13+' ||
+      'U/A13+' ||
+      '13+' ||
+      '12A' ||
+      '12' =>
+        'PG-13',
+      'UA16+' || 'U/A16+' || '15' || '16+' => 'UA16+',
+      'R' || 'TV-MA' || 'TVMA' || 'MA' => 'R',
+      'A' || 'NC-17' || 'NC17' || '18+' || 'X' || 'XXX' || 'ADULT' => 'NC-17',
+      'NR' || 'UNRATED' || 'NOTRATED' => 'NR',
+      _ => norm,
+    };
+  }
+
+  static FloxMaturityRatingOption byCode(String? raw) {
+    final code = normalizeCode(raw);
+    for (final opt in options) {
+      if (opt.code == code) return opt;
+    }
+    return unrestricted;
+  }
+
+  static String displayLabelFor(String? raw) => byCode(raw).label;
 }
 
 /// Shared TMDB Filter catalog so Discover and OTT Platform screens stay in sync.
@@ -655,16 +918,26 @@ class FloxDiscoverFilters {
   ];
 
   static const FloxRatingFilterOption allRatings =
-      FloxRatingFilterOption(id: 'all', label: 'All');
+      FloxRatingFilterOption(id: 'all', label: 'All Scores');
 
+  static const FloxRatingFilterOption allScores = allRatings;
+
+  /// Canonical star score options shared across all catalog screens.
   static const List<FloxRatingFilterOption> ratings = [
     allRatings,
-    FloxRatingFilterOption(id: '5+', label: '★ 5+', minVoteAverage: 5.0),
-    FloxRatingFilterOption(id: '6+', label: '★ 6+', minVoteAverage: 6.0),
-    FloxRatingFilterOption(id: '7+', label: '★ 7+', minVoteAverage: 7.0),
-    FloxRatingFilterOption(id: '7.5+', label: '★ 7.5+', minVoteAverage: 7.5),
-    FloxRatingFilterOption(id: '8+', label: '★ 8+', minVoteAverage: 8.0),
-    FloxRatingFilterOption(id: '8.5+', label: '★ 8.5+', minVoteAverage: 8.5),
     FloxRatingFilterOption(id: '9+', label: '★ 9+', minVoteAverage: 9.0),
+    FloxRatingFilterOption(id: '8+', label: '★ 8+', minVoteAverage: 8.0),
+    FloxRatingFilterOption(id: '7+', label: '★ 7+', minVoteAverage: 7.0),
+    FloxRatingFilterOption(id: '6+', label: '★ 6+', minVoteAverage: 6.0),
+    FloxRatingFilterOption(id: '5+', label: '★ 5+', minVoteAverage: 5.0),
+    FloxRatingFilterOption(id: '4+', label: '★ 4+', minVoteAverage: 4.0),
+    FloxRatingFilterOption(id: '3+', label: '★ 3+', minVoteAverage: 3.0),
+    FloxRatingFilterOption(id: '2+', label: '★ 2+', minVoteAverage: 2.0),
+    FloxRatingFilterOption(id: '1+', label: '★ 1+', minVoteAverage: 1.0),
+    FloxRatingFilterOption(
+      id: 'unrated',
+      label: 'Unrated / No Score',
+      isUnrated: true,
+    ),
   ];
 }

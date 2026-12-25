@@ -7,7 +7,9 @@ import 'flox_multiview_screen.dart';
 import 'flox_typography.dart';
 import 'iptv_service.dart';
 import 'player_screen.dart';
+import 'profile_storage.dart';
 import 'services/flox_nav_shell.dart';
+import 'services/media_taxonomy.dart';
 import 'services/parental_control_service.dart';
 import 'services/watchlist_repository.dart';
 import 'settings_screen.dart';
@@ -71,16 +73,6 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
     'Classic',
   ];
 
-  static const List<({double value, String label})> _ratingOptions = [
-    (value: 0.0, label: 'All'),
-    (value: 9.0, label: '9+'),
-    (value: 8.0, label: '8+'),
-    (value: 7.0, label: '7+'),
-    (value: 6.0, label: '6+'),
-    (value: 5.0, label: '5+'),
-    (value: 4.0, label: '4+'),
-  ];
-
   static const List<String> _languageOptions = [
     'All',
     'English',
@@ -107,8 +99,8 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
   bool _appRailOpen = false;
   DateTime? _lastRailToggleAt;
 
-  // Deterministic Zone + Index focus state machine
-  _BrowserZone _zone = _BrowserZone.sidebar;
+  // Deterministic Zone + Index focus state machine — default to first poster
+  _BrowserZone _zone = _BrowserZone.grid;
   int _focusedFilterIndex = 0;
   int _selectedSidebarIndex = 1; // 0 = Search, 1 = All, 2 = Recent, 3 = Fav, 4 = Hidden, 5+ = Categories
   int _focusedSidebarIndex = 1;
@@ -120,7 +112,6 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
   List<FloxGroupCount> _groups = const [];
   List<_VodSidebarEntry> _sidebarEntries = const [];
   final Set<String> _expandedPrefixes = <String>{};
-  List<String> _genreOptions = const [];
   List<FloxVodItem> _items = const [];
   int _totalCount = 0;
   bool _loading = true;
@@ -337,13 +328,11 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
     final results = await Future.wait([
       db.queryVodGroups(_kind),
       db.getFavoriteIds(_kind),
-      db.queryVodGenres(_kind),
     ]);
     if (!mounted || targetSeq != _loadSeq) return;
     setState(() {
       _groups = results[0] as List<FloxGroupCount>;
       _favoriteIds = results[1] as Set<String>;
-      _genreOptions = results[2] as List<String>;
       _rebuildSidebarEntries();
       final maxSide = math.max(0, _sidebarCount - 1);
       if (_selectedSidebarIndex > maxSide) _selectedSidebarIndex = 1;
@@ -818,19 +807,42 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
           await _reloadItems(resetOffset: true);
         }
         break;
-      case 1: // Genre
+      case 1: // Genre — unified canonical alphabetical list (with PIN padlock)
+        final visibleGenres = FloxGenres.visibleForProfile(
+          isKid: ParentalControlService.instance.isKidProfile,
+          explicitBlockedGenres: ParentalControlService.instance.blockedGenres,
+        );
         final chosen = await showFloxTvPickerModal<String>(
           context: context,
           title: 'Filter by Genre',
           currentValue: _selectedGenre,
           returnFocusNode: _rootFocus,
           options: [
-            const FloxTvOption<String>(value: 'All', label: 'All Genres'),
-            for (final g in _genreOptions)
-              FloxTvOption<String>(value: g, label: g),
+            for (final g in visibleGenres)
+              FloxTvOption<String>(
+                value: g.isAll ? 'All' : g.label,
+                label: g.label,
+                subtitle: FloxRatingsFilterChip.isGenreLocked(g)
+                    ? 'PIN required to unlock'
+                    : null,
+                trailingIcon: FloxRatingsFilterChip.isGenreLocked(g)
+                    ? Icons.lock_outline_rounded
+                    : null,
+                trailingColor: FloxRatingsFilterChip.isGenreLocked(g)
+                    ? const Color(0xFFFBBF24)
+                    : null,
+              ),
           ],
         );
         if (chosen != null && chosen != _selectedGenre && mounted) {
+          if (chosen != 'All' &&
+              FloxRatingsFilterChip.isGenreNameLocked(chosen)) {
+            final ok = await FloxRatingsFilterChip.ensureGenreUnlocked(
+              context,
+              chosen,
+            );
+            if (!ok || !mounted) break;
+          }
           setState(() => _selectedGenre = chosen);
           await _reloadItems(resetOffset: true);
         }
@@ -854,17 +866,17 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
           await _reloadItems(resetOffset: true);
         }
         break;
-      case 3: // Rating
+      case 3: // Score — unified canonical score options
         final chosen = await showFloxTvPickerModal<double>(
           context: context,
-          title: 'Minimum Rating',
+          title: 'Filter by Score',
           currentValue: _minRating,
           returnFocusNode: _rootFocus,
           options: [
-            for (final r in _ratingOptions)
+            for (final r in FloxDiscoverFilters.ratings)
               FloxTvOption<double>(
-                value: r.value,
-                label: r.value == 0.0 ? 'All Ratings' : '★ ${r.label}',
+                value: r.isUnrated ? -1.0 : (r.minVoteAverage ?? 0.0),
+                label: r.label,
               ),
           ],
         );
@@ -903,7 +915,13 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
           context,
           returnFocusNode: _rootFocus,
           onChanged: () {
-            if (mounted) _loadInitial();
+            if (!mounted) return;
+            if (!ParentalControlService.instance.isAdultUnlocked &&
+                _selectedGenre != 'All' &&
+                ParentalControlService.instance.isAdultLabel(_selectedGenre)) {
+              setState(() => _selectedGenre = 'All');
+            }
+            _loadInitial();
           },
         );
         break;
@@ -1503,7 +1521,7 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
     final hasNonDefaultFilter = _sortBy != 'recent' ||
         _selectedGenre != 'All' ||
         _selectedYear != 'All' ||
-        _minRating > 0 ||
+        _minRating != 0 ||
         _selectedLanguage != 'All' ||
         _selectedGroup != 'All' ||
         _filterMode != 'all' ||
@@ -1512,7 +1530,7 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
     final chips = <({String label, bool active, IconData? icon})>[
       (label: 'Sort: $sortLabel', active: _sortBy != 'recent', icon: Icons.sort),
       (
-        label: _selectedGenre == 'All' ? 'Genre: All' : 'Genre: $_selectedGenre',
+        label: _selectedGenre == 'All' ? 'Genre: All Genres' : 'Genre: $_selectedGenre',
         active: _selectedGenre != 'All',
         icon: Icons.category_outlined,
       ),
@@ -1522,8 +1540,12 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
         icon: Icons.calendar_today_outlined,
       ),
       (
-        label: _minRating > 0 ? 'Rating: ${_minRating.toInt()}+' : 'Rating: All',
-        active: _minRating > 0,
+        label: _minRating < 0
+            ? 'Score: Unrated / No Score'
+            : (_minRating > 0
+                ? 'Score: ★ ${_minRating.toInt()}+'
+                : 'Score: All Scores'),
+        active: _minRating != 0,
         icon: Icons.star_outline,
       ),
       (
@@ -1545,10 +1567,12 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
       ),
       (
         label: FloxRatingsFilterChip.currentLabel(),
-        active: ParentalControlService.instance.isAdultUnlocked,
-        icon: ParentalControlService.instance.isAdultUnlocked
-            ? Icons.lock_open_rounded
-            : Icons.lock_outline_rounded,
+        active: ParentalControlService.instance.effectiveMaxRating.isNotEmpty,
+        icon: FloxRatingsFilterChip.isMatureTierLocked()
+            ? Icons.lock_outline_rounded
+            : ((FloxProfileStorage.activeProfileNotifier.value?.hasPin == true)
+                ? Icons.lock_open_rounded
+                : Icons.shield_outlined),
       ),
       (
         label: 'Text: ${FloxExtendedSettingsStore.appFontSize}',

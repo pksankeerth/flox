@@ -9,6 +9,7 @@ import 'details_screen.dart';
 import 'flox_services_rail.dart';
 import 'flox_typography.dart';
 import 'iptv_ingestion.dart';
+import 'iptv_service.dart';
 import 'playback_provider_service.dart';
 import 'player_screen.dart';
 import 'profile_storage.dart';
@@ -21,6 +22,7 @@ import 'services/stremio_addons_catalog_service.dart';
 import 'services/watchlist_repository.dart';
 import 'settings_screen.dart';
 import 'tv_focus.dart';
+import 'vod_screen.dart';
 import 'widgets/flox_filter_box_dialog.dart';
 import 'widgets/flox_poster_action_menu.dart';
 import 'widgets/flox_poster_artwork.dart';
@@ -59,18 +61,6 @@ class _DiscoverYearOption {
     this.exactYear,
     this.gteDate,
     this.lteDate,
-  });
-}
-
-class _DiscoverScoreOption {
-  final String id;
-  final String label;
-  final double? minVoteAverage;
-
-  const _DiscoverScoreOption({
-    required this.id,
-    required this.label,
-    this.minVoteAverage,
   });
 }
 
@@ -166,13 +156,13 @@ class _DiscoverMaturityOption {
   final String id;
   final String label;
   final _MaturityTier tier;
-  final bool includeAdult;
+
+  bool get includeAdult => false;
 
   const _DiscoverMaturityOption({
     required this.id,
     required this.label,
     required this.tier,
-    this.includeAdult = false,
   });
 
   List<(String country, String certQuery)> get movieRegionQueries {
@@ -225,6 +215,7 @@ class _DiscoverTitleItem {
   final String synopsis;
   final String posterUrl;
   final String backdropUrl;
+  final FloxVodItem? iptvVodItem;
 
   const _DiscoverTitleItem({
     required this.tmdbId,
@@ -242,6 +233,7 @@ class _DiscoverTitleItem {
     required this.synopsis,
     required this.posterUrl,
     required this.backdropUrl,
+    this.iptvVodItem,
   });
 
   _DiscoverTitleItem copyWithRating({
@@ -264,6 +256,7 @@ class _DiscoverTitleItem {
       synopsis: synopsis,
       posterUrl: posterUrl,
       backdropUrl: backdropUrl,
+      iptvVodItem: iptvVodItem,
     );
   }
 
@@ -356,89 +349,8 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
     ),
   ];
 
-  static const List<_DiscoverScoreOption> _scoreOptions = [
-    _DiscoverScoreOption(id: 'all', label: 'All'),
-    _DiscoverScoreOption(id: '4+', label: '★ 4+', minVoteAverage: 4.0),
-    _DiscoverScoreOption(id: '5+', label: '★ 5+', minVoteAverage: 5.0),
-    _DiscoverScoreOption(id: '6+', label: '★ 6+', minVoteAverage: 6.0),
-    _DiscoverScoreOption(id: '7+', label: '★ 7+', minVoteAverage: 7.0),
-    _DiscoverScoreOption(id: '7.5+', label: '★ 7.5+', minVoteAverage: 7.5),
-    _DiscoverScoreOption(id: '8+', label: '★ 8+', minVoteAverage: 8.0),
-    _DiscoverScoreOption(id: '8.5+', label: '★ 8.5+', minVoteAverage: 8.5),
-    _DiscoverScoreOption(id: '9+', label: '★ 9+', minVoteAverage: 9.0),
-  ];
-
-  static const List<_DiscoverMaturityOption> _maturityOptions = [
-    // Always Visible
-    _DiscoverMaturityOption(
-      id: 'kids_family',
-      label: 'Kids & Family (G • TV-Y • TV-G • U)',
-      tier: _MaturityTier.kidsAll,
-    ),
-    _DiscoverMaturityOption(id: 'g', label: 'G', tier: _MaturityTier.kidsAll),
-    _DiscoverMaturityOption(id: 'tvy', label: 'TV-Y', tier: _MaturityTier.kidsAll),
-    _DiscoverMaturityOption(id: 'tvy7', label: 'TV-Y7', tier: _MaturityTier.pgFamily),
-    _DiscoverMaturityOption(id: 'tvg', label: 'TV-G', tier: _MaturityTier.kidsAll),
-    _DiscoverMaturityOption(id: 'u', label: 'U', tier: _MaturityTier.kidsAll),
-    _DiscoverMaturityOption(id: 'ua7', label: 'U/A 7+', tier: _MaturityTier.pgFamily),
-    _DiscoverMaturityOption(id: 'pg', label: 'PG', tier: _MaturityTier.pgFamily),
-    _DiscoverMaturityOption(id: 'tvpg', label: 'TV-PG', tier: _MaturityTier.pgFamily),
-    _DiscoverMaturityOption(id: 'pg13', label: 'PG-13', tier: _MaturityTier.teen1316),
-    _DiscoverMaturityOption(id: 'tv14', label: 'TV-14', tier: _MaturityTier.teen1316),
-    _DiscoverMaturityOption(id: 'ua13', label: 'U/A 13+', tier: _MaturityTier.teen1316),
-    _DiscoverMaturityOption(id: '12_12a', label: '12 / 12A', tier: _MaturityTier.teen1316),
-    _DiscoverMaturityOption(id: '14_15', label: '14 / 15', tier: _MaturityTier.teen1316),
-    _DiscoverMaturityOption(id: 'ua16', label: 'U/A 16+', tier: _MaturityTier.teen1316),
-    // PIN-Locked Only (ParentalControlService.instance.isAdultUnlocked == true)
-    _DiscoverMaturityOption(
-      id: 'r',
-      label: 'R',
-      tier: _MaturityTier.mature17Plus,
-      includeAdult: true,
-    ),
-    _DiscoverMaturityOption(
-      id: 'tvma',
-      label: 'TV-MA',
-      tier: _MaturityTier.mature17Plus,
-      includeAdult: true,
-    ),
-    _DiscoverMaturityOption(
-      id: 'nc17',
-      label: 'NC-17',
-      tier: _MaturityTier.mature17Plus,
-      includeAdult: true,
-    ),
-    _DiscoverMaturityOption(
-      id: 'a',
-      label: 'A',
-      tier: _MaturityTier.mature17Plus,
-      includeAdult: true,
-    ),
-    _DiscoverMaturityOption(
-      id: '18_plus',
-      label: '18 / 18+',
-      tier: _MaturityTier.mature17Plus,
-      includeAdult: true,
-    ),
-    _DiscoverMaturityOption(
-      id: '21',
-      label: '21',
-      tier: _MaturityTier.mature17Plus,
-      includeAdult: true,
-    ),
-    _DiscoverMaturityOption(
-      id: 'xxx',
-      label: 'X / XXX',
-      tier: _MaturityTier.mature17Plus,
-      includeAdult: true,
-    ),
-    _DiscoverMaturityOption(
-      id: 'nr',
-      label: 'NR / Unrated',
-      tier: _MaturityTier.unrated,
-      includeAdult: true,
-    ),
-  ];
+  static const List<FloxRatingFilterOption> _scoreOptions =
+      FloxDiscoverFilters.ratings;
 
   static const List<_DiscoverSortOption> _sortOptions = [
     _DiscoverSortOption(
@@ -485,12 +397,14 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
   static final Map<String, ({String rating, double vote})> _ratingCache = {};
 
   static const String _tmdbDefaultSourceKey = '__tmdb_default__';
+  static const String _iptvSourceKeyPrefix = '__iptv__:';
   static const String _allProvidersKey = '__all_providers__';
-  static const String _allMaturityKey = '__all_maturity__';
   static bool _useTmdbMirror = false;
 
-  // Dynamic Source Selector (null = TMDB, non-null = Installed Stremio Addon)
-  List<StremioAddonCatalogSource> _stremioSources = const [];
+  // Dynamic Source Selector (TMDB / Installed Stremio Addon / Configured IPTV)
+  List<StremioAddonCatalogSource> _stremioSources = const [
+    StremioAddonsCatalogService.cinemetaFallbackSource,
+  ];
   StremioAddonCatalogSource? _selectedStremioSource;
   String _selectedStremioType = 'movie';
   StremioAddonCatalogSpec? _selectedStremioCatalog;
@@ -499,6 +413,11 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
   bool _stremioShuffleOnNextLoad = false;
   bool _stremioHasMore = false;
 
+  IptvPlaylistSource? _selectedIptvSource;
+  String _selectedIptvType = 'all';
+  String _selectedIptvSort = 'recent';
+  bool _iptvHasMore = false;
+
   // Cumulative Filter States
   FloxMediaCategory _selectedCategory = FloxMediaCategory.all; // Type
   FloxGenreOption _selectedGenre = FloxGenres.all; // Genre
@@ -506,7 +425,7 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
   FloxCountryOption _selectedCountry = FloxCountryCatalog.allCountries; // Country
   _DiscoverLanguageOption _selectedLanguage = _languageOptions.first; // Language
   _DiscoverYearOption _selectedYear = _yearOptions.first; // Year
-  _DiscoverScoreOption _selectedScore = _scoreOptions.first; // Score
+  FloxRatingFilterOption _selectedScore = _scoreOptions.first; // Score
   _DiscoverMaturityOption? _selectedMaturity; // Maturity
   _DiscoverSortOption _selectedSort = _sortOptions.first; // Sort
 
@@ -532,6 +451,9 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
       FocusNode(debugLabel: 'discover_back_button');
   final FocusNode _firstFilterNode =
       FocusNode(debugLabel: 'discover_first_filter');
+  final FocusNode _firstPosterNode =
+      FocusNode(debugLabel: 'discover_first_poster');
+  bool _claimedInitialPosterFocus = false;
   final FocusNode _allPillFocus = FocusNode(debugLabel: 'discover_all_pill');
   final FocusNode _playablePillFocus =
       FocusNode(debugLabel: 'discover_playable_pill');
@@ -546,6 +468,7 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
   final ScrollController _mainScrollCtrl = ScrollController();
 
   bool get _isStremioMode => _selectedStremioSource != null;
+  bool get _isIptvMode => _selectedIptvSource != null;
 
   bool get _hasActiveFilters => _isStremioMode
       ? (_selectedStremioGenre != 'All' ||
@@ -555,7 +478,16 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
           _selectedMaturity != null ||
           _playableNowOnly ||
           _freshGlobalMode)
-      : (_selectedCategory != FloxMediaCategory.all ||
+      : _isIptvMode
+          ? (_selectedIptvType != 'all' ||
+              _selectedIptvSort != 'recent' ||
+              _selectedGenre.id != 'all' ||
+              _selectedLanguage.code != 'all' ||
+              _selectedYear.id != 'all' ||
+              _selectedScore.id != 'all' ||
+              _selectedMaturity != null ||
+              _playableNowOnly)
+          : (_selectedCategory != FloxMediaCategory.all ||
           _selectedGenre.id != 'all' ||
           _selectedProvider != null ||
           _selectedCountry.code != 'ALL' ||
@@ -600,6 +532,10 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
       );
     }
     if (mounted &&
+        _firstPosterNode.context != null &&
+        _firstPosterNode.canRequestFocus) {
+      _firstPosterNode.requestFocus();
+    } else if (mounted &&
         _firstFilterNode.context != null &&
         _firstFilterNode.canRequestFocus) {
       _firstFilterNode.requestFocus();
@@ -616,6 +552,8 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
     DiscoverStreamProbeService.instance.addListener(_onProbeUpdated);
     ParentalControlService.instance.isAdultUnlockedNotifier
         .addListener(_onParentalChanged);
+    FloxProfileStorage.activeProfileNotifier
+        .addListener(_onActiveProfileChanged);
     unawaited(FloxWatchProviderCatalog.ensureProviderLogosLoaded());
     _mainScrollCtrl.addListener(_onMainScroll);
     final rawInitialGenre = widget.initialGenreId?.trim();
@@ -674,6 +612,8 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
     if (!_mainScrollCtrl.hasClients || _isLoading || _isLoadingMore) return;
     if (_isStremioMode) {
       if (!_stremioHasMore) return;
+    } else if (_isIptvMode) {
+      if (!_iptvHasMore) return;
     } else if (_currentPage >= _totalPages) {
       return;
     }
@@ -699,12 +639,15 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
     DiscoverStreamProbeService.instance.removeListener(_onProbeUpdated);
     ParentalControlService.instance.isAdultUnlockedNotifier
         .removeListener(_onParentalChanged);
+    FloxProfileStorage.activeProfileNotifier
+        .removeListener(_onActiveProfileChanged);
     _debounceTimer?.cancel();
     _playableRefreshTimer?.cancel();
     _activeClient?.close();
     _probeTick.dispose();
     _backButtonNode.dispose();
     _firstFilterNode.dispose();
+    _firstPosterNode.dispose();
     _allPillFocus.dispose();
     _playablePillFocus.dispose();
     _randomPillFocus.dispose();
@@ -713,6 +656,11 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
     _freshGlobalPillFocus.dispose();
     _mainScrollCtrl.dispose();
     super.dispose();
+  }
+
+  void _onActiveProfileChanged() {
+    if (!mounted) return;
+    _onParentalChanged();
   }
 
   void _onParentalChanged() {
@@ -746,6 +694,14 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
       if (_selectedStremioGenre != 'All' &&
           ParentalControlService.instance.isAdultLabel(_selectedStremioGenre)) {
         _selectedStremioGenre = 'All';
+        changed = true;
+      }
+      if (_selectedIptvSource != null &&
+          ParentalControlService.instance
+              .isAdultLabel(_selectedIptvSource!.name)) {
+        _selectedIptvSource = null;
+        _selectedIptvType = 'all';
+        _selectedIptvSort = 'recent';
         changed = true;
       }
       if (_results.any((r) => r.adult)) {
@@ -796,12 +752,31 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
 
   List<StremioAddonCatalogSource> get _visibleStremioSources {
     final allowAdult = ParentalControlService.instance.isAdultUnlocked;
-    if (allowAdult) return _stremioSources;
-    return _stremioSources
-        .where((s) => !ParentalControlService.instance
-            .isAdultLabel('${s.addonName} ${s.addonId}'))
+    final filtered = allowAdult
+        ? _stremioSources
+        : _stremioSources
+            .where((s) => !ParentalControlService.instance
+                .isAdultLabel('${s.addonName} ${s.addonId}'))
+            .toList();
+    if (!filtered.any((s) =>
+        s.manifestUrl.toLowerCase().contains('v3-cinemeta.strem.io'))) {
+      return [StremioAddonsCatalogService.cinemetaFallbackSource, ...filtered];
+    }
+    return filtered;
+  }
+
+  List<IptvPlaylistSource> get _visibleIptvSources {
+    final isKid = ParentalControlService.instance.isKidProfile;
+    return FloxSettingsStore.iptvSources
+        .where((s) =>
+            s.isEnabled &&
+            (!isKid || !ParentalControlService.instance.isAdultLabel(s.name)))
         .toList();
   }
+
+  bool _isIptvSourceLocked(IptvPlaylistSource src) =>
+      ParentalControlService.instance.isAdultLabel(src.name) &&
+      FloxRatingsFilterChip.isMatureTierLocked();
 
   List<String> _stremioTypeOptions(StremioAddonCatalogSource source) {
     final allowAdult = ParentalControlService.instance.isAdultUnlocked;
@@ -847,6 +822,7 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
   ) {
     if (catalog == null) return const [];
     final allowAdult = ParentalControlService.instance.isAdultUnlocked;
+    final isKid = ParentalControlService.instance.isKidProfile;
     final matching = source.catalogs.where((c) {
       if (c.id != catalog.id) return false;
       if (type != 'all' && c.type != type) return false;
@@ -861,20 +837,46 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
     final genres = <String>[];
     for (final c in matching) {
       for (final g in c.genres) {
-        if (!allowAdult && ParentalControlService.instance.isAdultLabel(g)) {
+        if (isKid && ParentalControlService.instance.isAdultLabel(g)) {
           continue;
         }
-        if (!genres.contains(g)) {
-          genres.add(g);
+        final canonical = FloxGenres.canonicalLabelFor(g) ?? g;
+        if (!ParentalControlService.instance.isProfileBlockedGenre(canonical) &&
+            !genres.contains(canonical)) {
+          genres.add(canonical);
         }
       }
     }
+    if (!isKid) {
+      for (final extra in const ['Adult (18+)', 'Erotic']) {
+        if (!ParentalControlService.instance.isProfileBlockedGenre(extra) &&
+            !genres.contains(extra)) {
+          genres.add(extra);
+        }
+      }
+    }
+    genres.sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
     return genres;
   }
 
-  void _selectSourceByKey(String key) {
+  Future<void> _selectSourceByKey(String key) async {
     if (key == _tmdbDefaultSourceKey) {
       _selectSource(null);
+      return;
+    }
+    if (key.startsWith(_iptvSourceKeyPrefix)) {
+      final id = key.substring(_iptvSourceKeyPrefix.length);
+      final match =
+          _visibleIptvSources.where((s) => s.id == id).firstOrNull;
+      if (match == null) return;
+      if (_isIptvSourceLocked(match)) {
+        final ok = await FloxRatingsFilterChip.promptUnlockWithPin(
+          context,
+          reason: 'Enter profile PIN to unlock ${match.name}.',
+        );
+        if (!ok || !mounted) return;
+      }
+      _selectIptvSource(match);
       return;
     }
     final match = _visibleStremioSources
@@ -886,8 +888,15 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
   }
 
   void _selectSource(StremioAddonCatalogSource? source) {
-    if (_selectedStremioSource?.manifestUrl == source?.manifestUrl) return;
+    if (!_isIptvMode &&
+        _selectedStremioSource?.manifestUrl == source?.manifestUrl) {
+      return;
+    }
     setState(() {
+      _selectedIptvSource = null;
+      _selectedIptvType = 'all';
+      _selectedIptvSort = 'recent';
+      _iptvHasMore = false;
       _selectedStremioSource = source;
       _playableAutoDeepenCount = 0;
       _stremioShuffleOnNextLoad = false;
@@ -905,6 +914,24 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
         _selectedStremioCatalog = null;
         _selectedStremioGenre = 'All';
       }
+    });
+    _scheduleQuery(immediate: true);
+  }
+
+  void _selectIptvSource(IptvPlaylistSource source) {
+    if (_selectedIptvSource?.id == source.id) return;
+    setState(() {
+      _selectedStremioSource = null;
+      _selectedStremioCatalog = null;
+      _selectedStremioGenre = 'All';
+      _selectedStremioSort = 'default';
+      _stremioHasMore = false;
+      _selectedIptvSource = source;
+      _selectedIptvType = 'all';
+      _selectedIptvSort = 'recent';
+      _iptvHasMore = false;
+      _playableAutoDeepenCount = 0;
+      _stremioShuffleOnNextLoad = false;
     });
     _scheduleQuery(immediate: true);
   }
@@ -953,6 +980,7 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
     final profile = await FloxProfileStorage.getActiveProfile();
     if (!mounted) return;
     ParentalControlService.instance.syncFromProfile(profile);
+    if (mounted) setState(() {});
     unawaited(_loadStremioSources());
     await _executeDiscoverQuery(page: 1, append: false);
   }
@@ -1024,7 +1052,7 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
     _scheduleQuery();
   }
 
-  void _selectScore(_DiscoverScoreOption score) {
+  void _selectScore(FloxRatingFilterOption score) {
     setState(() {
       if (_selectedScore.id == score.id) {
         _selectedScore = _scoreOptions.first;
@@ -1053,6 +1081,9 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
     _selectedSort = _sortOptions.first;
     _selectedStremioGenre = 'All';
     _selectedStremioSort = 'default';
+    _selectedIptvType = 'all';
+    _selectedIptvSort = 'recent';
+    _iptvHasMore = false;
     _stremioShuffleOnNextLoad = false;
     _playableNowOnly = false;
     _freshGlobalMode = false;
@@ -1304,7 +1335,12 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
       }
 
       // Score
-      if (_selectedScore.minVoteAverage != null) {
+      if (_selectedScore.isUnrated) {
+        qp.remove('vote_count.gte');
+        qp.remove('vote_average.gte');
+        qp['vote_count.lte'] = '0';
+        qp['vote_average.lte'] = '0';
+      } else if (_selectedScore.minVoteAverage != null) {
         qp['vote_average.gte'] = '${_selectedScore.minVoteAverage}';
         qp['vote_count.gte'] = qp['vote_count.gte'] ?? '15';
       }
@@ -1481,18 +1517,22 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
     final toFetch = <_DiscoverTitleItem>[];
     final cachedUpdates = <String, ({String rating, double vote})>{};
 
-    for (final item in items.take(28)) {
+    for (final item in items.take(40)) {
       final hasRating = item.rating.trim().isNotEmpty &&
           item.rating.trim() != '0' &&
-          item.rating.trim() != '0.0';
+          item.rating.trim() != '0.0' &&
+          item.rating.trim().toUpperCase() != 'N/A';
       if (hasRating || item.voteAverage > 0) continue;
 
       final imdb = item.imdbId.trim().startsWith('tt')
           ? item.imdbId.trim()
           : (item.tmdbId.trim().startsWith('tt') ? item.tmdbId.trim() : '');
-      if (imdb.isEmpty) continue;
+      final isNumericTmdb = RegExp(r'^\d+$').hasMatch(item.tmdbId.trim());
+      if (imdb.isEmpty && !isNumericTmdb) continue;
 
-      final cacheKey = '${item.mediaType}:$imdb';
+      final cacheKey = imdb.isNotEmpty
+          ? '${item.mediaType}:$imdb'
+          : '${item.mediaType}:tmdb:${item.tmdbId.trim()}';
       final cached = _ratingCache[cacheKey];
       if (cached != null) {
         if (cached.vote > 0) {
@@ -1515,42 +1555,76 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
 
     if (toFetch.isEmpty) return;
 
+    final tmdbKey = await FloxProfileStorage.hydrateTmdbApiKeyFromPrefs();
     final client = FloxIptvIngestionService.createClient(
       connectionTimeout: const Duration(seconds: 6),
     );
     try {
-      for (var i = 0; i < toFetch.length; i += 4) {
+      for (var i = 0; i < toFetch.length; i += 6) {
         if (!mounted || seq != _activeQueryToken) return;
-        final batch = toFetch.sublist(i, math.min(i + 4, toFetch.length));
+        final batch = toFetch.sublist(i, math.min(i + 6, toFetch.length));
         final batchUpdates = <String, ({String rating, double vote})>{};
 
         await Future.wait(batch.map((item) async {
           final imdb = item.imdbId.trim().startsWith('tt')
               ? item.imdbId.trim()
-              : item.tmdbId.trim();
-          final metaType = item.mediaType == 'series' ? 'series' : 'movie';
-          final cacheKey = '${item.mediaType}:$imdb';
-          try {
-            final uri = Uri.https(
-              'v3-cinemeta.strem.io',
-              '/meta/$metaType/${Uri.encodeComponent(imdb)}.json',
-            );
-            final res = await client
-                .get(uri)
-                .timeout(const Duration(seconds: 5));
-            if (res.statusCode == 200) {
-              final decoded = jsonDecode(utf8.decode(res.bodyBytes));
-              if (decoded is Map) {
-                final meta = decoded['meta'];
-                if (meta is Map) {
-                  final rawRating = (meta['imdbRating'] ??
-                          meta['rating'] ??
-                          meta['vote_average'] ??
-                          '')
-                      .toString()
-                      .replaceAll('/10', '')
-                      .trim();
-                  final vote = double.tryParse(rawRating) ?? 0.0;
+              : (item.tmdbId.trim().startsWith('tt') ? item.tmdbId.trim() : '');
+          final isNumericTmdb = RegExp(r'^\d+$').hasMatch(item.tmdbId.trim());
+          final cacheKey = imdb.isNotEmpty
+              ? '${item.mediaType}:$imdb'
+              : '${item.mediaType}:tmdb:${item.tmdbId.trim()}';
+
+          if (imdb.isNotEmpty) {
+            final metaType = item.mediaType == 'series' ? 'series' : 'movie';
+            try {
+              final uri = Uri.https(
+                'v3-cinemeta.strem.io',
+                '/meta/$metaType/${Uri.encodeComponent(imdb)}.json',
+              );
+              final res = await client
+                  .get(uri)
+                  .timeout(const Duration(seconds: 4));
+              if (res.statusCode == 200) {
+                final decoded = jsonDecode(utf8.decode(res.bodyBytes));
+                if (decoded is Map) {
+                  final meta = decoded['meta'];
+                  if (meta is Map) {
+                    final rawRating = (meta['imdbRating'] ??
+                            meta['rating'] ??
+                            meta['vote_average'] ??
+                            '')
+                        .toString()
+                        .replaceAll('/10', '')
+                        .trim();
+                    final vote = double.tryParse(rawRating) ?? 0.0;
+                    if (vote > 0) {
+                      final formatted = vote.toStringAsFixed(1);
+                      final entry = (rating: formatted, vote: vote);
+                      _ratingCache[cacheKey] = entry;
+                      batchUpdates['${item.mediaType}:${item.tmdbId}'] = entry;
+                      return;
+                    }
+                  }
+                }
+              }
+            } catch (_) {}
+          } else if (isNumericTmdb && tmdbKey.isNotEmpty) {
+            final tmdbType = item.mediaType == 'series' ? 'tv' : 'movie';
+            try {
+              final res = await _fetchTmdbWithFallback(
+                client,
+                '/3/$tmdbType/${item.tmdbId.trim()}',
+                queryParameters: const {},
+                apiKey: tmdbKey,
+              ).timeout(const Duration(seconds: 4));
+              if (res.statusCode == 200) {
+                final decoded =
+                    jsonDecode(utf8.decode(res.bodyBytes, allowMalformed: true));
+                if (decoded is Map) {
+                  final rawVote = decoded['vote_average'];
+                  final vote = rawVote is num
+                      ? rawVote.toDouble()
+                      : (double.tryParse('$rawVote') ?? 0.0);
                   if (vote > 0) {
                     final formatted = vote.toStringAsFixed(1);
                     final entry = (rating: formatted, vote: vote);
@@ -1560,8 +1634,8 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
                   }
                 }
               }
-            }
-          } catch (_) {}
+            } catch (_) {}
+          }
           _ratingCache[cacheKey] = (rating: '', vote: 0.0);
         }));
 
@@ -1594,11 +1668,158 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
     bool forceRefresh = false,
   }) async {
     final seq = ++_activeQueryToken;
+    if (!append) {
+      DiscoverStreamProbeService.instance.clearPendingQueue();
+    }
     _activeClient?.close();
     final client = FloxIptvIngestionService.createClient(
       connectionTimeout: const Duration(seconds: 12),
     );
     _activeClient = client;
+
+    if (_selectedIptvSource != null) {
+      final iptvSource = _selectedIptvSource!;
+      setState(() {
+        if (append) {
+          _isLoadingMore = true;
+        } else {
+          _isLoading = true;
+          _errorMessage = null;
+          _playableAutoDeepenCount = 0;
+        }
+      });
+      try {
+        const pageSize = 40;
+        final yearParam = switch (_selectedYear.id) {
+          'all' => 'All',
+          'classic' => 'Classic',
+          _ => _selectedYear.id,
+        };
+        final minRatingParam = _selectedScore.isUnrated
+            ? -1.0
+            : (_selectedScore.minVoteAverage ?? 0.0);
+        final genreParam =
+            _selectedGenre.isAll ? 'All' : _selectedGenre.label;
+        final langParam =
+            _selectedLanguage.code == 'all' ? 'All' : _selectedLanguage.label;
+        final yearRx = RegExp(r'\b(19|20)\d{2}\b');
+
+        final kinds = _selectedIptvType == 'all'
+            ? const ['movie', 'series']
+            : <String>[_selectedIptvType];
+        final perKindLimit = kinds.length == 2 ? pageSize ~/ 2 : pageSize;
+
+        final responses = await Future.wait(kinds.map((kind) {
+          final offset = append
+              ? _results.where((r) => r.mediaType == kind).length
+              : 0;
+          return FloxIptvDatabase.instance.queryVodItems(
+            kind: kind,
+            sourceName: iptvSource.name,
+            genre: genreParam,
+            year: yearParam,
+            minRating: minRatingParam,
+            language: langParam,
+            sortBy: _selectedIptvSort,
+            limit: perKindLimit,
+            offset: offset,
+          );
+        }));
+        if (!mounted || seq != _activeQueryToken) return;
+
+        final rawVod = <FloxVodItem>[];
+        var total = 0;
+        for (final r in responses) {
+          total += r.total;
+          rawVod.addAll(r.items);
+        }
+
+        final parsed = rawVod
+            .where((v) {
+              final genres = v.genre
+                  .split(RegExp(r'[,/|•]+'))
+                  .map((g) => g.trim())
+                  .where((g) => g.isNotEmpty);
+              final isAdultVod = ParentalControlService.instance
+                  .isAdultIptvText('${v.name} ${v.group} ${v.genre}');
+              return !ParentalControlService.instance.shouldHideItem(
+                isAdult: isAdultVod,
+                title: v.name,
+                genres: genres,
+              );
+            })
+            .map((v) {
+              final yrMatch = yearRx.firstMatch(v.releaseDate);
+              final vote = double.tryParse(v.rating.trim()) ?? 0.0;
+              return _DiscoverTitleItem(
+                tmdbId: v.tmdbId.isNotEmpty ? v.tmdbId : v.id,
+                mediaType: v.kind == 'series' ? 'series' : 'movie',
+                canonicalTitle: v.name,
+                originalTitle: v.name,
+                originalLanguage: '',
+                releaseDate: v.releaseDate,
+                releaseYear: yrMatch?.group(0) ?? '',
+                rating: vote > 0 ? vote.toStringAsFixed(1) : v.rating,
+                voteAverage: vote,
+                adult: ParentalControlService.instance
+                    .isAdultIptvText('${v.name} ${v.group} ${v.genre}'),
+                synopsis: v.plot,
+                posterUrl: v.posterUrl,
+                backdropUrl: v.backdropUrl,
+                iptvVodItem: v,
+              );
+            })
+            .toList();
+
+        if (_stremioShuffleOnNextLoad && !append && parsed.length > 1) {
+          parsed.shuffle();
+          _stremioShuffleOnNextLoad = false;
+        }
+
+        final combined = append ? [..._results, ...parsed] : parsed;
+        final seenIds = <String>{};
+        final deduped = <_DiscoverTitleItem>[];
+        for (final item in combined) {
+          final key = item.iptvVodItem?.id ?? '${item.mediaType}:${item.tmdbId}';
+          if (seenIds.add(key)) deduped.add(item);
+        }
+        final hasMore = deduped.length < total && parsed.isNotEmpty;
+        setState(() {
+          _results = deduped;
+          _currentPage = page;
+          _totalPages = hasMore ? page + 1 : page;
+          _iptvHasMore = hasMore;
+          _totalResults = total;
+          _isLoading = false;
+          _isLoadingMore = false;
+          _errorMessage = null;
+        });
+        if (!append && !_claimedInitialPosterFocus && deduped.isNotEmpty) {
+          _claimedInitialPosterFocus = true;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted &&
+                _firstPosterNode.context != null &&
+                _firstPosterNode.canRequestFocus) {
+              _firstPosterNode.requestFocus();
+            }
+          });
+        }
+      } catch (e) {
+        if (!mounted || seq != _activeQueryToken) return;
+        setState(() {
+          _isLoading = false;
+          _isLoadingMore = false;
+          _iptvHasMore = false;
+          _errorMessage = 'Failed to load ${iptvSource.name}: $e';
+        });
+      } finally {
+        if (identical(_activeClient, client)) {
+          _activeClient = null;
+        }
+        client.close();
+      }
+      return;
+    }
 
     if (_selectedStremioSource != null) {
       final source = _selectedStremioSource!;
@@ -1670,6 +1891,9 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
                   genres: m.genres,
                 ))
             .where((m) {
+              if (_selectedScore.isUnrated && m.voteAverage > 0) {
+                return false;
+              }
               if (_selectedScore.minVoteAverage != null &&
                   m.voteAverage < _selectedScore.minVoteAverage!) {
                 return false;
@@ -1764,6 +1988,16 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
           _isLoadingMore = false;
           _errorMessage = null;
         });
+        if (!append && !_claimedInitialPosterFocus && deduped.isNotEmpty) {
+          _claimedInitialPosterFocus = true;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted &&
+                _firstPosterNode.context != null &&
+                _firstPosterNode.canRequestFocus) {
+              _firstPosterNode.requestFocus();
+            }
+          });
+        }
         _probeVisibleItems(parsed, forceRefresh: forceRefresh);
       } catch (e) {
         if (!mounted || seq != _activeQueryToken) return;
@@ -1910,6 +2144,9 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
         }
       }
 
+      if (_selectedScore.isUnrated) {
+        parsed = parsed.where((item) => item.voteAverage <= 0).toList();
+      }
       if (!ParentalControlService.instance.isAdultUnlocked) {
         parsed = parsed.where((item) {
           if (item.adult) return false;
@@ -1962,6 +2199,16 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
         _isLoadingMore = false;
         _errorMessage = null;
       });
+      if (!append && !_claimedInitialPosterFocus && deduped.isNotEmpty) {
+        _claimedInitialPosterFocus = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted &&
+              _firstPosterNode.context != null &&
+              _firstPosterNode.canRequestFocus) {
+            _firstPosterNode.requestFocus();
+          }
+        });
+      }
 
       // Kick off background stream probing for visible cards.
       _probeVisibleItems(parsed, forceRefresh: forceRefresh);
@@ -2184,7 +2431,10 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
           .trim();
       final yearMatch = RegExp(r'\b(19|20)\d{2}\b').firstMatch(releaseDate);
       final releaseYear = yearMatch?.group(0) ?? '';
-      final voteAvg = (raw['vote_average'] as num?)?.toDouble() ?? 0.0;
+      final rawVote = raw['vote_average'];
+      final voteAvg = rawVote is num
+          ? rawVote.toDouble()
+          : (double.tryParse('$rawVote') ?? 0.0);
       final rating = voteAvg > 0 ? voteAvg.toStringAsFixed(1) : '';
       final posterPath = (raw['poster_path'] ?? '').toString().trim();
       final normPoster = FloxPosterArtwork.normalizeImageUrl(
@@ -2227,7 +2477,7 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
   void _probeVisibleItems(List<_DiscoverTitleItem> items,
       {bool forceRefresh = false}) {
     unawaited(_enrichMissingRatings(items, seq: _activeQueryToken));
-    for (final item in items.take(40)) {
+    for (final item in items.take(24)) {
       unawaited(
         DiscoverStreamProbeService.instance.probeTitle(
           tmdbId: item.tmdbId,
@@ -2235,6 +2485,7 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
           canonicalTitle: item.canonicalTitle,
           originalTitle: item.originalTitle,
           releaseYear: item.releaseYear,
+          imdbId: item.imdbId.isNotEmpty ? item.imdbId : null,
           forceRefresh: forceRefresh,
         ),
       );
@@ -2246,11 +2497,16 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
     final probeSvc = DiscoverStreamProbeService.instance;
     final withStreams = <_DiscoverTitleItem>[];
     final checking = <_DiscoverTitleItem>[];
+    final now = DateTime.now();
     for (final item in _results) {
       final probe = probeSvc.getCached(item.mediaType, item.tmdbId);
+      final timedOut = probe != null &&
+          probe.isProbing &&
+          now.difference(probe.updatedAt) >=
+              DiscoverStreamProbeService.maxPendingAge;
       if (probe != null && probe.hasStreams) {
         withStreams.add(item);
-      } else if (probe == null || probe.isProbing) {
+      } else if (probe == null || (probe.isProbing && !timedOut)) {
         checking.add(item);
       }
     }
@@ -2286,6 +2542,15 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
   }
 
   Future<void> _openUnifiedDetailModal(_DiscoverTitleItem item) async {
+    final vodItem = item.iptvVodItem;
+    if (vodItem != null) {
+      await Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => FloxVodDetailsScreen(item: vodItem),
+        ),
+      );
+      return;
+    }
     unawaited(
       DiscoverStreamProbeService.instance.probeTitle(
         tmdbId: item.tmdbId,
@@ -2445,32 +2710,103 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
                                       focusNode: _firstFilterNode,
                                       autofocus: true,
                                       onFocusGained: _scrollToTopIfNeeded,
-                                      icon: _isStremioMode
-                                          ? Icons.extension_rounded
-                                          : Icons.movie_filter_rounded,
+                                      icon: _isIptvMode
+                                          ? Icons.live_tv_rounded
+                                          : (_isStremioMode
+                                              ? Icons.extension_rounded
+                                              : Icons.movie_filter_rounded),
                                       label: 'Source',
-                                      valueLabel:
-                                          _selectedStremioSource?.addonName ??
-                                              'TMDB (Default)',
-                                      active: _isStremioMode,
+                                      modalTitle: 'Filter by Source',
+                                      valueLabel: _isIptvMode
+                                          ? _selectedIptvSource!.name
+                                          : (_selectedStremioSource
+                                                  ?.addonName ??
+                                              'TMDB (Default)'),
+                                      active: _isStremioMode || _isIptvMode,
                                       options: [
                                         const _DiscoverDropdownOption<String>(
                                           value: _tmdbDefaultSourceKey,
                                           label: 'TMDB (Default)',
+                                          subtitle: 'Global metadata catalog',
                                         ),
                                         for (final src in _visibleStremioSources)
                                           _DiscoverDropdownOption<String>(
                                             value: src.manifestUrl,
                                             label: src.addonName,
+                                            subtitle: src.manifestUrl
+                                                    .toLowerCase()
+                                                    .contains(
+                                                        'v3-cinemeta.strem.io')
+                                                ? 'Cinemeta catalog'
+                                                : 'Configured addon catalog',
+                                          ),
+                                        for (final iptv in _visibleIptvSources)
+                                          _DiscoverDropdownOption<String>(
+                                            value:
+                                                '$_iptvSourceKeyPrefix${iptv.id}',
+                                            label: iptv.name.trim().isNotEmpty
+                                                ? iptv.name.trim()
+                                                : 'IPTV Playlist',
+                                            subtitle: _isIptvSourceLocked(iptv)
+                                                ? 'PIN required to unlock'
+                                                : 'IPTV • Movies & Series',
+                                            trailingIcon:
+                                                _isIptvSourceLocked(iptv)
+                                                    ? Icons.lock_outline_rounded
+                                                    : Icons.live_tv_rounded,
+                                            trailingColor:
+                                                _isIptvSourceLocked(iptv)
+                                                    ? const Color(0xFFFBBF24)
+                                                    : const Color(0xFF38BDF8),
                                           ),
                                       ],
-                                      currentValue:
-                                          _selectedStremioSource?.manifestUrl ??
-                                              _tmdbDefaultSourceKey,
+                                      currentValue: _isIptvMode
+                                          ? '$_iptvSourceKeyPrefix${_selectedIptvSource!.id}'
+                                          : (_selectedStremioSource
+                                                  ?.manifestUrl ??
+                                              _tmdbDefaultSourceKey),
                                       equals: (a, b) => a == b,
-                                      onSelected: _selectSourceByKey,
+                                      onSelected: (k) =>
+                                          unawaited(_selectSourceByKey(k)),
                                     ),
-                                    if (_isStremioMode)
+                                    if (_isIptvMode)
+                                      _DiscoverDropdownPill<String>(
+                                        onFocusGained: _scrollToTopIfNeeded,
+                                        icon: switch (_selectedIptvType) {
+                                          'movie' => Icons.movie_rounded,
+                                          'series' => Icons.tv_rounded,
+                                          _ => Icons.apps_rounded,
+                                        },
+                                        label: 'Type',
+                                        valueLabel: switch (_selectedIptvType) {
+                                          'movie' => 'Movies',
+                                          'series' => 'Series',
+                                          _ => 'All',
+                                        },
+                                        active: _selectedIptvType != 'all',
+                                        options: const [
+                                          _DiscoverDropdownOption(
+                                            value: 'all',
+                                            label: 'All',
+                                          ),
+                                          _DiscoverDropdownOption(
+                                            value: 'movie',
+                                            label: 'Movies',
+                                          ),
+                                          _DiscoverDropdownOption(
+                                            value: 'series',
+                                            label: 'Series',
+                                          ),
+                                        ],
+                                        currentValue: _selectedIptvType,
+                                        equals: (a, b) => a == b,
+                                        onSelected: (t) {
+                                          if (t == _selectedIptvType) return;
+                                          setState(() => _selectedIptvType = t);
+                                          _scheduleQuery(immediate: true);
+                                        },
+                                      )
+                                    else if (_isStremioMode)
                                       _DiscoverDropdownPill<String>(
                                         onFocusGained: _scrollToTopIfNeeded,
                                         icon: Icons.category_rounded,
@@ -2596,7 +2932,7 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
                                           );
                                         },
                                       )
-                                    else
+                                    else if (!_isIptvMode)
                                       _DiscoverDropdownPill<String>(
                                         onFocusGained: _scrollToTopIfNeeded,
                                         icon: Icons.view_list_rounded,
@@ -2646,6 +2982,7 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
                                           return _DiscoverDropdownPill<String>(
                                             onFocusGained: _scrollToTopIfNeeded,
                                             label: 'Genre',
+                                            modalTitle: 'Filter by Genre',
                                             valueLabel: _selectedStremioGenre,
                                             active:
                                                 _selectedStremioGenre != 'All',
@@ -2653,17 +2990,44 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
                                               const _DiscoverDropdownOption<
                                                   String>(
                                                 value: 'All',
-                                                label: 'All',
+                                                label: 'All Genres',
                                               ),
                                               for (final g in genreOpts)
                                                 _DiscoverDropdownOption<String>(
                                                   value: g,
                                                   label: g,
+                                                  subtitle: FloxRatingsFilterChip
+                                                          .isGenreNameLocked(g)
+                                                      ? 'PIN required to unlock'
+                                                      : null,
+                                                  trailingIcon:
+                                                      FloxRatingsFilterChip
+                                                              .isGenreNameLocked(
+                                                                  g)
+                                                          ? Icons
+                                                              .lock_outline_rounded
+                                                          : null,
+                                                  trailingColor:
+                                                      FloxRatingsFilterChip
+                                                              .isGenreNameLocked(
+                                                                  g)
+                                                          ? const Color(
+                                                              0xFFFBBF24)
+                                                          : null,
                                                 ),
                                             ],
                                             currentValue: _selectedStremioGenre,
                                             equals: (a, b) => a == b,
-                                            onSelected: (g) {
+                                            onSelected: (g) async {
+                                              if (g != 'All' &&
+                                                  FloxRatingsFilterChip
+                                                      .isGenreNameLocked(g)) {
+                                                final ok =
+                                                    await FloxRatingsFilterChip
+                                                        .ensureGenreUnlocked(
+                                                            context, g);
+                                                if (!ok || !mounted) return;
+                                              }
                                               setState(() =>
                                                   _selectedStremioGenre = g);
                                               _scheduleQuery(immediate: true);
@@ -2675,31 +3039,58 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
                                       _DiscoverDropdownPill<FloxGenreOption>(
                                         onFocusGained: _scrollToTopIfNeeded,
                                         label: 'Genre',
+                                        modalTitle: 'Filter by Genre',
                                         valueLabel: _selectedGenre.label,
                                         active: _selectedGenre.id != 'all',
                                         options: [
-                                          for (final g in _genreOptions.where(
-                                              (g) =>
-                                                  ParentalControlService
-                                                      .instance
-                                                      .isAdultUnlocked ||
-                                                  (!g.includeAdult &&
-                                                      !ParentalControlService
-                                                          .instance
-                                                          .isAdultLabel(
-                                                              g.label))))
+                                          for (final g
+                                              in FloxGenres.visibleForProfile(
+                                            isKid: ParentalControlService
+                                                .instance.isKidProfile,
+                                            explicitBlockedGenres:
+                                                ParentalControlService
+                                                    .instance.blockedGenres,
+                                          ))
                                             _DiscoverDropdownOption(
                                               value: g,
                                               label: g.label,
+                                              subtitle: FloxRatingsFilterChip
+                                                      .isGenreLocked(g)
+                                                  ? 'PIN required to unlock'
+                                                  : null,
+                                              trailingIcon:
+                                                  FloxRatingsFilterChip
+                                                          .isGenreLocked(g)
+                                                      ? Icons
+                                                          .lock_outline_rounded
+                                                      : null,
+                                              trailingColor:
+                                                  FloxRatingsFilterChip
+                                                          .isGenreLocked(g)
+                                                      ? const Color(0xFFFBBF24)
+                                                      : null,
                                             ),
                                         ],
                                         currentValue: _selectedGenre,
                                         equals: (a, b) => a.id == b.id,
-                                        onSelected: _selectGenre,
+                                        onSelected: (g) async {
+                                          if (FloxRatingsFilterChip
+                                              .isGenreLocked(g)) {
+                                            final ok =
+                                                await FloxRatingsFilterChip
+                                                    .ensureGenreUnlocked(
+                                              context,
+                                              g.label,
+                                            );
+                                            if (!ok || !mounted) return;
+                                          }
+                                          _selectGenre(g);
+                                        },
                                       ),
-                                    _DiscoverDropdownPill<String>(
-                                      onFocusGained: _scrollToTopIfNeeded,
-                                      label: 'OTT',
+                                    if (!_isIptvMode)
+                                      _DiscoverDropdownPill<String>(
+                                        onFocusGained: _scrollToTopIfNeeded,
+                                        label: 'OTT',
                                       valueLabel: _selectedProvider?.name ??
                                           'All Providers',
                                       active: _selectedProvider != null,
@@ -2763,9 +3154,10 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
                                       equals: (a, b) => a.id == b.id,
                                       onSelected: _selectYear,
                                     ),
-                                    _DiscoverDropdownPill<_DiscoverScoreOption>(
+                                    _DiscoverDropdownPill<FloxRatingFilterOption>(
                                       onFocusGained: _scrollToTopIfNeeded,
                                       label: 'Score',
+                                      modalTitle: 'Filter by Score',
                                       valueLabel: _selectedScore.label,
                                       active: _selectedScore.id != 'all',
                                       options: [
@@ -2787,44 +3179,26 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
                                         }
                                       },
                                     ),
-                                    _DiscoverDropdownPill<String>(
+                                    _DiscoverFilterPill(
                                       onFocusGained: _scrollToTopIfNeeded,
-                                      label: 'Maturity',
-                                      valueLabel:
-                                          _selectedMaturity?.label ?? 'All',
-                                      active: _selectedMaturity != null,
-                                      options: [
-                                        const _DiscoverDropdownOption<String>(
-                                          value: _allMaturityKey,
-                                          label: 'All',
+                                      icon: FloxRatingsFilterChip.isMatureTierLocked()
+                                          ? Icons.lock_outline_rounded
+                                          : Icons.shield_outlined,
+                                      label: FloxRatingsFilterChip.currentLabel(),
+                                      selected: ParentalControlService
+                                          .instance.effectiveMaxRating.isNotEmpty,
+                                      compact: true,
+                                      onTap: () => unawaited(
+                                        FloxRatingsFilterChip.openPicker(
+                                          context,
+                                          onChanged: () {
+                                            if (mounted) {
+                                              _onParentalChanged();
+                                              _scheduleQuery(immediate: true);
+                                            }
+                                          },
                                         ),
-                                        for (final m in _maturityOptions.where(
-                                            (m) =>
-                                                ParentalControlService.instance
-                                                    .isAdultUnlocked ||
-                                                (!m.includeAdult &&
-                                                    !ParentalControlService
-                                                        .instance
-                                                        .isAdultLabel(
-                                                            m.label))))
-                                          _DiscoverDropdownOption<String>(
-                                            value: m.id,
-                                            label: m.label,
-                                          ),
-                                      ],
-                                      currentValue: _selectedMaturity?.id ??
-                                          _allMaturityKey,
-                                      equals: (a, b) => a == b,
-                                      onSelected: (id) {
-                                        final picked = id == _allMaturityKey
-                                            ? null
-                                            : _maturityOptions
-                                                .where((m) => m.id == id)
-                                                .firstOrNull;
-                                        setState(
-                                            () => _selectedMaturity = picked);
-                                        _scheduleQuery();
-                                      },
+                                      ),
                                     ),
                                     _DiscoverFilterPill(
                                       onFocusGained: _scrollToTopIfNeeded,
@@ -2836,7 +3210,43 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
                                       compact: true,
                                       onTap: _openCountryPickerDialog,
                                     ),
-                                    if (_isStremioMode)
+                                    if (_isIptvMode)
+                                      _DiscoverDropdownPill<String>(
+                                        onFocusGained: _scrollToTopIfNeeded,
+                                        label: 'Sort',
+                                        valueLabel: switch (_selectedIptvSort) {
+                                          'rating_desc' => 'Rating High→Low',
+                                          'year_desc' => 'Latest Year',
+                                          'title_asc' => 'Title A → Z',
+                                          'title_desc' => 'Title Z → A',
+                                          _ => 'Latest Added',
+                                        },
+                                        active: _selectedIptvSort != 'recent',
+                                        options: const [
+                                          _DiscoverDropdownOption(
+                                              value: 'recent',
+                                              label: 'Latest Added'),
+                                          _DiscoverDropdownOption(
+                                              value: 'rating_desc',
+                                              label: 'Rating High → Low'),
+                                          _DiscoverDropdownOption(
+                                              value: 'year_desc',
+                                              label: 'Latest Year'),
+                                          _DiscoverDropdownOption(
+                                              value: 'title_asc',
+                                              label: 'Title A → Z'),
+                                          _DiscoverDropdownOption(
+                                              value: 'title_desc',
+                                              label: 'Title Z → A'),
+                                        ],
+                                        currentValue: _selectedIptvSort,
+                                        equals: (a, b) => a == b,
+                                        onSelected: (s) {
+                                          setState(() => _selectedIptvSort = s);
+                                          _scheduleQuery(immediate: true);
+                                        },
+                                      )
+                                    else if (_isStremioMode)
                                       _DiscoverDropdownPill<String>(
                                         onFocusGained: _scrollToTopIfNeeded,
                                         label: 'Sort',
@@ -3029,6 +3439,7 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
                                           _stremioShuffleOnNextLoad = true;
                                         });
                                         final nextPage = (!_isStremioMode &&
+                                                !_isIptvMode &&
                                                 _totalPages > 1)
                                             ? (math.Random().nextInt(
                                                     math.min(_totalPages, 15)) +
@@ -3118,6 +3529,7 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
                               alignment: WrapAlignment.center,
                               children: [
                                 if (!_isStremioMode &&
+                                    !_isIptvMode &&
                                     FloxSettingsStore.tmdbApiKey
                                         .trim()
                                         .isEmpty) ...[
@@ -3213,9 +3625,11 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
                           final item = displayed[idx];
                           return _DiscoverPosterCard(
                             item: item,
+                            focusNode: idx == 0 ? _firstPosterNode : null,
                             probeTick: _probeTick,
                             posterCacheWidth: posterCacheWidth,
                             onFocused: () {
+                              if (item.iptvVodItem != null) return;
                               unawaited(
                                 DiscoverStreamProbeService.instance.probeTitle(
                                   tmdbId: item.tmdbId,
@@ -3223,6 +3637,9 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
                                   canonicalTitle: item.canonicalTitle,
                                   originalTitle: item.originalTitle,
                                   releaseYear: item.releaseYear,
+                                  imdbId: item.imdbId.isNotEmpty
+                                      ? item.imdbId
+                                      : null,
                                   prioritize: true,
                                 ),
                               );
@@ -3271,6 +3688,7 @@ class _FloxDiscoverScreenState extends State<FloxDiscoverScreen>
 
 class _DiscoverPosterCard extends StatefulWidget {
   final _DiscoverTitleItem item;
+  final FocusNode? focusNode;
   final ValueListenable<int> probeTick;
   final int posterCacheWidth;
   final VoidCallback onFocused;
@@ -3278,6 +3696,7 @@ class _DiscoverPosterCard extends StatefulWidget {
 
   const _DiscoverPosterCard({
     required this.item,
+    this.focusNode,
     required this.probeTick,
     required this.posterCacheWidth,
     required this.onFocused,
@@ -3381,7 +3800,11 @@ class _DiscoverPosterCardState extends State<_DiscoverPosterCard> {
   Widget _buildAvailabilityBadge() {
     final probe = DiscoverStreamProbeService.instance
         .getCached(widget.item.mediaType, widget.item.tmdbId);
-    if (probe == null || probe.isProbing) {
+    final isTimedOut = probe != null &&
+        probe.isProbing &&
+        DateTime.now().difference(probe.updatedAt) >=
+            DiscoverStreamProbeService.maxPendingAge;
+    if (probe == null || (probe.isProbing && !isTimedOut)) {
       return _badgePill(
         text: 'Checking...',
         bgColor: const Color(0xCC1E293B),
@@ -3454,6 +3877,7 @@ class _DiscoverPosterCardState extends State<_DiscoverPosterCard> {
         onLongPress: _openPosterActions,
         onSecondaryTapDown: (_) => _openPosterActions(),
         child: FloxTvFocusable(
+          focusNode: widget.focusNode,
           onFocusChange: (f) {
             _focusProbeTimer?.cancel();
             if (f) {
@@ -3597,15 +4021,16 @@ class _DiscoverPosterCardState extends State<_DiscoverPosterCard> {
                         const SizedBox(height: 3),
                         Builder(
                           builder: (context) {
-                            final rawRating = item.rating.trim();
-                            final effectiveRating = (rawRating.isNotEmpty &&
-                                    rawRating != '0' &&
-                                    rawRating != '0.0' &&
-                                    rawRating.toUpperCase() != 'N/A')
-                                ? rawRating
-                                : (item.voteAverage > 0
-                                    ? item.voteAverage.toStringAsFixed(1)
-                                    : '');
+                            final rawRating = item.rating
+                                .replaceAll('/10', '')
+                                .trim();
+                            final parsedRaw = double.tryParse(rawRating);
+                            final effectiveRating =
+                                (parsedRaw != null && parsedRaw > 0)
+                                    ? parsedRaw.toStringAsFixed(1)
+                                    : (item.voteAverage > 0
+                                        ? item.voteAverage.toStringAsFixed(1)
+                                        : '');
                             final maturity = item.maturityRating.trim().isNotEmpty
                                 ? item.maturityRating.trim()
                                 : (item.adult ? '18+' : '');
@@ -4187,10 +4612,16 @@ class _DiscoverFilterPillState extends State<_DiscoverFilterPill> {
 class _DiscoverDropdownOption<T> {
   final T value;
   final String label;
+  final String? subtitle;
+  final IconData? trailingIcon;
+  final Color? trailingColor;
 
   const _DiscoverDropdownOption({
     required this.value,
     required this.label,
+    this.subtitle,
+    this.trailingIcon,
+    this.trailingColor,
   });
 }
 
@@ -4200,6 +4631,7 @@ class _DiscoverDropdownPill<T> extends StatelessWidget {
   final VoidCallback? onFocusGained;
   final IconData? icon;
   final String label;
+  final String? modalTitle;
   final String valueLabel;
   final bool active;
   final List<_DiscoverDropdownOption<T>> options;
@@ -4213,6 +4645,7 @@ class _DiscoverDropdownPill<T> extends StatelessWidget {
     this.onFocusGained,
     this.icon,
     required this.label,
+    this.modalTitle,
     required this.valueLabel,
     required this.active,
     required this.options,
@@ -4239,12 +4672,16 @@ class _DiscoverDropdownPill<T> extends StatelessWidget {
               FloxFilterBoxOption<T>(
                 value: opt.value,
                 label: opt.label,
+                subtitle: opt.subtitle,
+                trailingIcon: opt.trailingIcon,
+                trailingColor: opt.trailingColor,
               ),
           ];
+          final effectiveTitle = modalTitle ?? 'Select $label';
           final chosen = boxOptions.length > 6
               ? await _showSearchableFilterBoxDialog<T>(
                   context: context,
-                  title: 'Select $label',
+                  title: effectiveTitle,
                   returnFocusNode: focusNode,
                   options: boxOptions,
                   currentValue: currentValue,
@@ -4252,7 +4689,7 @@ class _DiscoverDropdownPill<T> extends StatelessWidget {
                 )
               : await showFloxFilterBoxDialog<T>(
                   context: context,
-                  title: 'Select $label',
+                  title: effectiveTitle,
                   returnFocusNode: focusNode,
                   options: boxOptions,
                   currentValue: currentValue,
@@ -4596,6 +5033,15 @@ class _SearchableFilterBoxDialogState<T>
                                             ),
                                           ),
                                         ),
+                                        if (opt.trailingIcon != null) ...[
+                                          const SizedBox(width: 6),
+                                          Icon(
+                                            opt.trailingIcon,
+                                            color: opt.trailingColor ??
+                                                Colors.white54,
+                                            size: 15,
+                                          ),
+                                        ],
                                         if (selected)
                                           const Icon(
                                             Icons.check_rounded,

@@ -226,11 +226,15 @@ class _FloxOttHubScreenState extends State<FloxOttHubScreen> {
   List<FloxStreamingServiceSpec> get _worldServices =>
       FloxWatchProviderCatalog.restOfWorldOttServices;
 
-  List<FloxGenrePreset> get _visibleGenres => FloxWatchProviderCatalog.genres
-      .where(
-        (g) => !ParentalControlService.instance.isGenreBlocked(g.name),
-      )
-      .toList(growable: false);
+  List<FloxGenrePreset> get _visibleGenres {
+    final isKid = ParentalControlService.instance.isKidProfile;
+    return FloxWatchProviderCatalog.genres.where((g) {
+      if (isKid && ParentalControlService.instance.isAdultLabel(g.name)) {
+        return false;
+      }
+      return !ParentalControlService.instance.isProfileBlockedGenre(g.name);
+    }).toList(growable: false);
+  }
 
   void _focusFirstBelowChips({
     required bool showSports,
@@ -383,6 +387,13 @@ class _FloxOttHubScreenState extends State<FloxOttHubScreen> {
     FloxGenrePreset genre, {
     FocusNode? returnFocusNode,
   }) async {
+    if (FloxRatingsFilterChip.isGenreNameLocked(genre.name)) {
+      final ok = await FloxRatingsFilterChip.ensureGenreUnlocked(
+        context,
+        genre.name,
+      );
+      if (!ok || !mounted) return;
+    }
     final cb = widget.onOpenDiscoverGenre;
     if (cb != null) {
       cb(genre.id);
@@ -1171,6 +1182,14 @@ class _OttGenreCard extends StatelessWidget {
                 fontWeight: FontWeight.w800,
               ),
             ),
+            if (FloxRatingsFilterChip.isGenreNameLocked(genre.name)) ...[
+              const SizedBox(width: 6),
+              const Icon(
+                Icons.lock_outline_rounded,
+                color: Color(0xFFFBBF24),
+                size: 14,
+              ),
+            ],
           ],
         ),
       ),

@@ -251,23 +251,15 @@ class _FloxSportsHubScreenState extends State<FloxSportsHubScreen>
 
   Future<void> _openCountryModalPicker() async {
     if (!mounted) return;
-    const countries = <({String code, String label})>[
-      (code: 'ALL', label: 'All Countries'),
-      (code: 'US', label: 'United States (US)'),
-      (code: 'UK', label: 'United Kingdom (UK)'),
-      (code: 'IN', label: 'India (IN)'),
-      (code: 'AU', label: 'Australia (AU)'),
-      (code: 'NL', label: 'Netherlands (NL)'),
-    ];
     final chosen = await showFloxFilterBoxDialog<String>(
       context: context,
-      title: 'Select Country',
+      title: 'Select Region',
       currentValue: _selectedCountry,
       options: [
-        for (final c in countries)
+        for (final c in SportsCatalog.countries)
           FloxFilterBoxOption<String>(
             value: c.code,
-            label: c.label,
+            label: c.code == 'ALL' ? c.label : '${c.label} (${c.code})',
           ),
       ],
     );
@@ -283,25 +275,33 @@ class _FloxSportsHubScreenState extends State<FloxSportsHubScreen>
 
   Future<void> _openLeagueModalPicker() async {
     if (!mounted) return;
-    final countryLeagues = SportsCatalog.leaguesForCountry(_selectedCountry);
     final chosen = await showFloxFilterBoxDialog<String>(
       context: context,
-      title: 'Select League',
+      title: 'Select Sport / League',
       currentValue: _selectedLeagueKey,
       options: [
         FloxFilterBoxOption<String>(
           value: 'all',
-          label: 'All $_selectedCountry Leagues (${_countForLeague('all')})',
+          label: 'All Sports & Leagues (${_countForLeague('all')})',
         ),
-        for (final lg in countryLeagues)
+        for (final lg in SportsCatalog.leagues)
           FloxFilterBoxOption<String>(
             value: lg.key,
-            label: '${lg.label} (${_countForLeague(lg.key)})',
+            label: '${lg.label} • ${lg.sport} (${_countForLeague(lg.key)})',
+            subtitle: lg.countries.join(', '),
           ),
       ],
     );
     if (chosen != null && chosen != _selectedLeagueKey && mounted) {
-      setState(() => _selectedLeagueKey = chosen);
+      final match = SportsCatalog.byKey(chosen);
+      setState(() {
+        _selectedLeagueKey = chosen;
+        if (match != null &&
+            _selectedCountry != 'ALL' &&
+            !match.countries.contains(_selectedCountry)) {
+          _selectedCountry = 'ALL';
+        }
+      });
       _safeJumpToTop(_gridScrollController);
     }
   }

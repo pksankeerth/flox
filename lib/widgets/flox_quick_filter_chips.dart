@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../flox_typography.dart';
 import '../profile_storage.dart';
+import '../services/media_taxonomy.dart';
 import '../services/parental_control_service.dart';
 import '../settings_theme_store.dart';
 import '../tv_focus.dart';
@@ -107,17 +108,13 @@ class FloxFontSizeFilterChip extends StatelessWidget {
             height: height,
             padding: const EdgeInsets.symmetric(horizontal: 12),
             decoration: BoxDecoration(
-              color: focused
-                  ? kFloxTvFocusFill
-                  : (!isDefault
-                      ? const Color(0xFF0E2A38)
-                      : const Color(0xFF131824)),
+              color: focused ? kFloxTvFocusFill : const Color(0xFF131824),
               borderRadius: radius,
               border: Border.all(
                 color: focused
                     ? kFloxTvAccent
                     : (!isDefault
-                        ? kFloxTvAccent.withValues(alpha: 0.6)
+                        ? kFloxTvAccent.withValues(alpha: 0.55)
                         : Colors.white24),
                 width: focused ? 2.0 : 1.0,
               ),
@@ -128,13 +125,13 @@ class FloxFontSizeFilterChip extends StatelessWidget {
                 Icon(
                   Icons.format_size_rounded,
                   size: 15,
-                  color: focused || !isDefault ? kFloxTvAccent : Colors.white70,
+                  color: focused ? kFloxTvAccent : Colors.white70,
                 ),
                 const SizedBox(width: 6),
                 Text(
                   'Text: $current',
                   style: TextStyle(
-                    color: focused || !isDefault ? Colors.white : Colors.white70,
+                    color: focused ? Colors.white : Colors.white70,
                     fontSize: FloxTypography.badge,
                     fontWeight: FontWeight.w800,
                   ),
@@ -143,7 +140,7 @@ class FloxFontSizeFilterChip extends StatelessWidget {
                 Icon(
                   Icons.keyboard_arrow_down_rounded,
                   size: 15,
-                  color: focused || !isDefault ? kFloxTvAccent : Colors.white54,
+                  color: focused ? kFloxTvAccent : Colors.white54,
                 ),
               ],
             ),
@@ -184,21 +181,80 @@ class FloxRatingsFilterChip extends StatelessWidget {
     final maxR = ParentalControlService.instance.effectiveMaxRating;
 
     if (profile?.role == ProfileRole.kid) {
-      return 'Ratings: <= ${maxR.isEmpty ? 'PG' : maxR}';
+      return 'Ratings: ${FloxMaturityRatings.displayLabelFor(maxR.isEmpty ? 'PG' : maxR)}';
     }
     if (maxR == 'NR') {
       return 'Ratings: Unrated / NR';
     }
-    if (unlocked) {
-      return maxR.isEmpty ? 'Ratings: All (18+)' : 'Ratings: <= $maxR';
+    if (unlocked && maxR.isEmpty) {
+      return 'Ratings: All / Unrestricted (18+)';
     }
-    return maxR.isEmpty ? 'Ratings: <= PG-13' : 'Ratings: <= $maxR';
+    final fallback = maxR.isEmpty ? 'PG-13' : maxR;
+    return 'Ratings: <= ${FloxMaturityRatings.displayLabelFor(fallback)}';
+  }
+
+  /// Shared helper indicating whether mature tiers (`18+`, `R / TV-MA (17+)`)
+  /// are currently locked behind a profile PIN or Kid restriction.
+  static bool isMatureTierLocked() {
+    final profile = FloxProfileStorage.activeProfileNotifier.value;
+    if (profile?.role == ProfileRole.kid) return true;
+    return !ParentalControlService.instance.isAdultUnlocked;
+  }
+
+  /// Shared helper indicating whether a canonical [FloxGenreOption] should be
+  /// shown with a padlock icon and require PIN unlock before selection.
+  static bool isGenreLocked(FloxGenreOption genre) =>
+      genre.includeAdult && isMatureTierLocked();
+
+  /// Shared helper indicating whether a raw/canonical genre label should be
+  /// shown with a padlock icon and require PIN unlock before selection.
+  static bool isGenreNameLocked(String label) =>
+      ParentalControlService.instance.isAdultLabel(label) &&
+      isMatureTierLocked();
+
+  /// Uniform PIN-gate check for selecting an adult/erotic genre on any screen.
+  /// Returns `true` if allowed (non-adult genre, non-PIN adult profile, or
+  /// PIN successfully verified), or `false` if cancelled / Kid profile.
+  static Future<bool> ensureGenreUnlocked(
+    BuildContext context,
+    String genreLabel, {
+    FloxProfile? profile,
+  }) async {
+    if (!ParentalControlService.instance.isAdultLabel(genreLabel)) {
+      return true;
+    }
+    return promptUnlockWithPin(
+      context,
+      profile: profile,
+      reason: 'Enter profile PIN to unlock $genreLabel genre & 18+ content.',
+    );
+  }
+
+  /// Shared padlock/PIN prompt helper used uniformly across Home, Discover,
+  /// OTT Hub, Provider Catalogs, Movies, Series, IPTV VOD, Watchlist & Search.
+  static Future<bool> promptUnlockWithPin(
+    BuildContext context, {
+    FloxProfile? profile,
+    String reason = 'Enter profile PIN to unlock 17+ / 18+ maturity ratings.',
+  }) async {
+    final target = profile ??
+        FloxProfileStorage.activeProfileNotifier.value ??
+        await FloxProfileStorage.getActiveProfile();
+    if (!context.mounted || target == null) return false;
+    if (target.role == ProfileRole.kid) return false;
+    if (!target.hasPin) {
+      ParentalControlService.instance.syncFromProfile(target);
+      return true;
+    }
+    if (ParentalControlService.instance.isAdultUnlocked) return true;
+    return _promptPinAndUnlock(context, target, reason: reason);
   }
 
   static Future<bool> _promptPinAndUnlock(
     BuildContext context,
-    FloxProfile profile,
-  ) async {
+    FloxProfile profile, {
+    String reason = 'Enter profile PIN to unlock 17+ / 18+ maturity ratings.',
+  }) async {
     final ctrl = TextEditingController();
     String? error;
     final ok = await showDialog<bool>(
@@ -226,7 +282,7 @@ class FloxRatingsFilterChip extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Enter profile PIN to unlock 17+ / 18+ maturity ratings.',
+                  reason,
                   style: TextStyle(
                     color: Colors.white.withValues(alpha: 0.7),
                     fontSize: FloxTypography.bodyTitleSize,
@@ -316,69 +372,42 @@ class FloxRatingsFilterChip extends StatelessWidget {
     final maxR = ParentalControlService.instance.effectiveMaxRating;
 
     final currentVal = unlocked
-        ? (maxR.isEmpty ? 'UNRESTRICTED' : maxR)
-        : (maxR.isEmpty ? 'PG-13' : maxR);
+        ? FloxMaturityRatings.normalizeCode(maxR)
+        : FloxMaturityRatings.normalizeCode(maxR.isEmpty ? 'PG-13' : maxR);
 
     final options = isKid
-        ? const <FloxFilterBoxOption<String>>[
-            FloxFilterBoxOption<String>(
-              value: 'PG',
-              label: '<= PG / TV-PG (Kids)',
-              subtitle: 'Family & kids titles up to PG',
-            ),
-            FloxFilterBoxOption<String>(
-              value: 'G',
-              label: '<= G / TV-G (All Ages)',
-              subtitle: 'All-ages & U-rated titles only',
-            ),
+        ? <FloxFilterBoxOption<String>>[
+            for (final opt in FloxMaturityRatings.options)
+              if (opt.kidSafe)
+                FloxFilterBoxOption<String>(
+                  value: opt.code,
+                  label: opt.label,
+                  subtitle: opt.subtitle,
+                ),
           ]
         : <FloxFilterBoxOption<String>>[
-            FloxFilterBoxOption<String>(
-              value: 'UNRESTRICTED',
-              label: 'All / Unrestricted (18+)',
-              subtitle: unlocked
-                  ? 'Show all titles including 18+'
-                  : (profile.hasPin
-                      ? 'PIN required to unlock'
-                      : 'Set a profile PIN in Settings to unlock'),
-              trailingIcon: unlocked ? Icons.lock_open_rounded : Icons.lock_outline_rounded,
-              trailingColor: unlocked ? const Color(0xFF34D399) : const Color(0xFFFBBF24),
-            ),
-            FloxFilterBoxOption<String>(
-              value: 'R',
-              label: '<= R / TV-MA (17+)',
-              subtitle: unlocked
-                  ? 'Mature 17+ / R-rated content'
-                  : (profile.hasPin
-                      ? 'PIN required to unlock'
-                      : 'Set a profile PIN in Settings to unlock'),
-              trailingIcon: unlocked ? Icons.lock_open_rounded : Icons.lock_outline_rounded,
-              trailingColor: unlocked ? const Color(0xFF34D399) : const Color(0xFFFBBF24),
-            ),
-            const FloxFilterBoxOption<String>(
-              value: 'PG-13',
-              label: '<= PG-13 / TV-14',
-              subtitle: 'Teen 13+ & family content',
-            ),
-            const FloxFilterBoxOption<String>(
-              value: 'PG',
-              label: '<= PG / TV-PG',
-              subtitle: 'Parental guidance suggested',
-            ),
-            const FloxFilterBoxOption<String>(
-              value: 'G',
-              label: '<= G / TV-G (Kids)',
-              subtitle: 'All-ages & U-rated titles only',
-            ),
-            const FloxFilterBoxOption<String>(
-              value: 'NR',
-              label: 'Unrated / NR',
-              subtitle: 'Include unrated / not-rated titles',
-            ),
+            for (final opt in FloxMaturityRatings.options)
+              FloxFilterBoxOption<String>(
+                value: opt.code,
+                label: opt.label,
+                subtitle: opt.pinLocked && !unlocked && profile.hasPin
+                    ? 'PIN required to unlock'
+                    : opt.subtitle,
+                trailingIcon: opt.pinLocked && profile.hasPin
+                    ? (unlocked
+                        ? Icons.lock_open_rounded
+                        : Icons.lock_outline_rounded)
+                    : null,
+                trailingColor: opt.pinLocked && profile.hasPin
+                    ? (unlocked
+                        ? const Color(0xFF34D399)
+                        : const Color(0xFFFBBF24))
+                    : null,
+              ),
             if (unlocked && profile.hasPin)
               const FloxFilterBoxOption<String>(
                 value: 'LOCK',
-                label: 'Lock Adult Content (<= PG-13)',
+                label: 'Lock Adult Content (<= U/A 13+ / PG-13 / TV-14)',
                 subtitle: 'Re-lock 17+/18+ titles for this session',
                 trailingIcon: Icons.lock_outline_rounded,
                 trailingColor: Color(0xFFFBBF24),
@@ -387,7 +416,7 @@ class FloxRatingsFilterChip extends StatelessWidget {
 
     final picked = await showFloxFilterBoxDialog<String>(
       context: context,
-      title: 'Ratings & Maturity',
+      title: 'Filter by Rating',
       currentValue: currentVal,
       returnFocusNode: returnFocusNode,
       options: options,
@@ -400,22 +429,13 @@ class FloxRatingsFilterChip extends StatelessWidget {
       return;
     }
 
-    if ((picked == 'UNRESTRICTED' || picked == 'R') && !unlocked) {
-      if (!profile.hasPin) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Set a profile PIN in Settings → Profiles to unlock 17+/18+ ratings.',
-            ),
-          ),
-        );
-        return;
-      }
+    final chosenOpt = FloxMaturityRatings.byCode(picked);
+    if (chosenOpt.pinLocked && !unlocked && profile.hasPin) {
       final didUnlock = await _promptPinAndUnlock(context, profile);
       if (!didUnlock || !context.mounted) return;
     }
 
-    final nextRating = picked == 'UNRESTRICTED' ? '' : picked;
+    final nextRating = chosenOpt.code == 'UNRESTRICTED' ? '' : chosenOpt.code;
     await FloxProfileStorage.setProfileMaxRating(profile.id, nextRating);
     onChanged?.call();
   }
@@ -473,16 +493,10 @@ class FloxRatingsFilterChip extends StatelessWidget {
                 decoration: BoxDecoration(
                   color: focused
                       ? kFloxTvFocusFill
-                      : (unlocked
-                          ? const Color(0xFF0E2A38)
-                          : const Color(0xFF131824)),
+                      : const Color(0xFF131824),
                   borderRadius: radius,
                   border: Border.all(
-                    color: focused
-                        ? kFloxTvAccent
-                        : (unlocked
-                            ? kFloxTvAccent.withValues(alpha: 0.55)
-                            : Colors.white24),
+                    color: focused ? kFloxTvAccent : Colors.white24,
                     width: focused ? 2.0 : 1.0,
                   ),
                 ),
@@ -490,25 +504,27 @@ class FloxRatingsFilterChip extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Icon(
-                      unlocked
-                          ? Icons.lock_open_rounded
-                          : Icons.lock_outline_rounded,
+                      (profile?.hasPin == true ||
+                              profile?.role == ProfileRole.kid)
+                          ? (unlocked
+                              ? Icons.lock_open_rounded
+                              : Icons.lock_outline_rounded)
+                          : Icons.shield_outlined,
                       size: 14,
                       color: focused
                           ? kFloxTvAccent
-                          : (unlocked
-                              ? const Color(0xFF34D399)
-                              : (isRestricted
-                                  ? const Color(0xFFFBBF24)
-                                  : Colors.white70)),
+                          : ((profile?.hasPin == true ||
+                                      profile?.role == ProfileRole.kid) &&
+                                  !unlocked &&
+                                  isRestricted
+                              ? const Color(0xFFFBBF24)
+                              : Colors.white70),
                     ),
                     const SizedBox(width: 6),
                     Text(
                       label,
                       style: TextStyle(
-                        color: focused || unlocked
-                            ? Colors.white
-                            : Colors.white70,
+                        color: focused ? Colors.white : Colors.white70,
                         fontSize: FloxTypography.badge,
                         fontWeight: FontWeight.w800,
                       ),
@@ -517,7 +533,7 @@ class FloxRatingsFilterChip extends StatelessWidget {
                     Icon(
                       Icons.keyboard_arrow_down_rounded,
                       size: 15,
-                      color: focused || unlocked ? kFloxTvAccent : Colors.white54,
+                      color: focused ? kFloxTvAccent : Colors.white54,
                     ),
                   ],
                 ),

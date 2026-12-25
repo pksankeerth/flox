@@ -94,15 +94,39 @@ class FloxWatchlistItem {
   int get numericYear => int.tryParse(releaseYear.trim()) ?? 0;
 
   String get resolvedPosterUrl {
-    final trimmed = posterPath.trim();
+    var trimmed = posterPath.trim();
     if (trimmed.isEmpty) return '';
+    final lower = trimmed.toLowerCase();
+    if (lower == 'null' ||
+        lower == 'n/a' ||
+        lower == 'na' ||
+        lower == 'undefined' ||
+        lower == 'none') {
+      return '';
+    }
+    if (trimmed.contains(r'$1/')) {
+      trimmed = trimmed.replaceFirst(RegExp(r'^file:///+'), '');
+      trimmed = trimmed.replaceAll(RegExp(r'\$1/+'), '');
+      if (trimmed.isEmpty) return '';
+    }
+    if (trimmed.startsWith('file://')) return '';
+    if (trimmed.startsWith('//')) {
+      trimmed = 'https:$trimmed';
+    } else if (trimmed.startsWith('http://image.tmdb.org/')) {
+      trimmed = 'https://${trimmed.substring(7)}';
+    }
     if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+      final parsed = Uri.tryParse(trimmed);
+      if (parsed == null || parsed.host.isEmpty) return '';
       return trimmed.replaceFirst(
         RegExp(r'/t/p/w(?:92|154|185|300|342)/'),
         '/t/p/w500/',
       );
     }
     final cleanPath = trimmed.startsWith('/') ? trimmed : '/$trimmed';
+    if (cleanPath.startsWith('/t/p/')) {
+      return 'https://image.tmdb.org$cleanPath';
+    }
     return 'https://image.tmdb.org/t/p/w500$cleanPath';
   }
 
@@ -304,13 +328,18 @@ class FloxWatchlistRepository extends ChangeNotifier {
 
       for (var i = 0; i < _items.length; i++) {
         final item = _items[i];
-        final needsBackfill = item.posterPath.trim().isEmpty ||
+        final rawPosterTrim = item.posterPath.trim();
+        final posterMissing = rawPosterTrim.isEmpty ||
+            const {'null', 'n/a', 'na', 'undefined', 'none'}
+                .contains(rawPosterTrim.toLowerCase()) ||
+            rawPosterTrim.startsWith('file://');
+        final needsBackfill = posterMissing ||
             item.voteAverage.trim().isEmpty ||
             item.genres.isEmpty ||
             item.certification.trim().isEmpty;
         if (!needsBackfill) continue;
 
-        var poster = item.posterPath.trim();
+        var poster = posterMissing ? '' : rawPosterTrim;
         var vote = item.voteAverage.trim();
         var genres = List<String>.from(item.genres);
         var cert = item.certification.trim();
@@ -612,6 +641,9 @@ class FloxWatchlistRepository extends ChangeNotifier {
       if (persist) {
         await _persistToPrefs(prefs: prefs);
       }
+    }
+    if (_items.any((item) => item.resolvedPosterUrl.isEmpty)) {
+      unawaited(backfillMissingMetadata(prefs: prefs));
     }
     return addedOrUpdated;
   }

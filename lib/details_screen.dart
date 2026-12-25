@@ -747,7 +747,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
         _bgTrailerStopped) {
       return;
     }
-    _bgTrailerTimer = Timer(const Duration(milliseconds: 3500), () {
+    _bgTrailerTimer = Timer(const Duration(milliseconds: 1800), () {
       if (!mounted || _bgTrailerStopped) return;
       unawaited(_startBackgroundTrailer());
     });
@@ -1433,6 +1433,13 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
             tmdbTrailerKey != null &&
             tmdbTrailerKey.isNotEmpty) {
           trailerYoutubeId = tmdbTrailerKey;
+          unawaited(
+            FloxTrailerService.instance.prewarm(
+              mediaId: widget.mediaId,
+              isTv: isSeries,
+              knownYoutubeId: tmdbTrailerKey,
+            ),
+          );
         }
         if (backdropUrl.isEmpty && tmdbBackdrop.isNotEmpty) {
           backdropUrl = FloxPosterArtwork.normalizeImageUrl(
@@ -1961,6 +1968,15 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                 genres: parsedGenres,
               );
               trailerYoutubeId = foundTrailerId;
+              if (foundTrailerId != null && foundTrailerId.isNotEmpty) {
+                unawaited(
+                  FloxTrailerService.instance.prewarm(
+                    mediaId: widget.mediaId,
+                    isTv: normalizedType == 'series',
+                    knownYoutubeId: foundTrailerId,
+                  ),
+                );
+              }
               episodesBySeason = seasonMap;
               if (seasonMap.isNotEmpty) {
                 selectedSeason = seasonMap.keys.first;
@@ -2621,7 +2637,11 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
       isTv: isTv,
       title: title,
       knownYoutubeId: trailerYoutubeId,
+      muted: false,
     );
+    if (mounted) {
+      setState(() => _trailerPlaying = false);
+    }
   }
 
   ResolvedStreamOption _mapUnifiedCandidate(FloxUnifiedStreamCandidate c) {
@@ -7353,6 +7373,13 @@ class _FloxChooseSourceScreenState extends State<FloxChooseSourceScreen> {
         );
       }
     }
+    // Sort Sources sidebar by stream count descending so populated addons appear at the top.
+    merged.sort((a, b) {
+      final countCmp = b.count.compareTo(a.count);
+      if (countCmp != 0) return countCmp;
+      if (a.isLoading != b.isLoading) return a.isLoading ? -1 : 1;
+      return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+    });
     return merged;
   }
 
@@ -8160,6 +8187,45 @@ class _FloxChooseSourceScreenState extends State<FloxChooseSourceScreen> {
                                                     fontWeight: FontWeight.w700,
                                                   ),
                                                 ),
+                                                if (activeStreams.isEmpty) ...[
+                                                  const SizedBox(height: 12),
+                                                  Container(
+                                                    constraints:
+                                                        const BoxConstraints(
+                                                            maxWidth: 500),
+                                                    padding: const EdgeInsets
+                                                        .symmetric(
+                                                      horizontal: 16,
+                                                      vertical: 12,
+                                                    ),
+                                                    decoration: BoxDecoration(
+                                                      color: const Color(
+                                                          0xFF0E1420),
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                              12),
+                                                      border: Border.all(
+                                                        color: const Color(
+                                                                0xFF38BDF8)
+                                                            .withValues(
+                                                                alpha: 0.35),
+                                                      ),
+                                                    ),
+                                                    child: const Text(
+                                                      'Tip: Install a Stremio addon that carries Indian streams in Settings → Addons & Extensions. Connecting Real-Debrid or TorBox in Settings → Connections can also make uncached titles playable.',
+                                                      textAlign:
+                                                          TextAlign.center,
+                                                      style: TextStyle(
+                                                        color:
+                                                            Color(0xFFCBD5E1),
+                                                        fontSize: 13,
+                                                        height: 1.45,
+                                                        fontWeight:
+                                                            FontWeight.w500,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ],
                                                 if (activeStatus.isNotEmpty) ...[
                                                   const SizedBox(height: 8),
                                                   Text(

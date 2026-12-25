@@ -22,6 +22,86 @@ class FloxChangelogData {
       ],
     ),
     FloxChangelogRelease(
+      version: 'v1.7.20',
+      title: 'Restore Cinemeta, Addon & IPTV Sources in Discover (Filter by Source)',
+      changes: [
+        'Renamed the Discover source modal header to Filter by Source and kept TMDB (Default), Cinemeta (with guaranteed offline/timeout fallback), configured catalog addons, and configured IPTV playlists selectable in the same modal',
+        'Added IPTV source browsing directly inside Discover (with Movies/Series/All filter, canonical Genre, Year, Score, Language, Sort, pagination, and direct VOD details navigation) using optional sourceName filtering on FloxIptvDatabase.queryVodItems',
+        'Applied uniform PIN gating and Kid-profile filtering to adult-labeled IPTV playlists alongside existing maturity rating and Adult (18+) / Erotic genre locks',
+      ],
+    ),
+    FloxChangelogRelease(
+      version: 'v1.7.19',
+      title: 'Full Star Score Scale, 9-Tier Maturity Ratings & Uniform Filter Headers',
+      changes: [
+        'Expanded the canonical star score filter across Discover, Provider/OTT catalogs, and IPTV Movies/Series to include All Scores, ★ 9+ down to ★ 1+, and Unrated / No Score (with backend query and client filtering support), and standardized the modal header to Filter by Score',
+        'Unified all 9 real-world content/maturity ratings (All / Unrestricted (18+), U / G / TV-G, TV-Y / TV-Y7, U/A 7+ / PG / TV-PG, U/A 13+ / PG-13 / TV-14, U/A 16+, R / TV-MA (17+), A / NC-17 (18+), and Unrated / NR) in a single shared canonical catalog and standardized the modal header to Filter by Rating everywhere',
+        'Updated ParentalControlService ranking and TMDB certification mapping for all 9 tiers, keeping restricted tiers (All / Unrestricted (18+), R / TV-MA (17+), A / NC-17 (18+)) and Adult (18+) / Erotic genres PIN-locked on protected profiles while keeping Kid profiles restricted to kid-safe tiers',
+      ],
+    ),
+    FloxChangelogRelease(
+      version: 'v1.7.18',
+      title: 'Restore Adult (18+) & Erotic Genres, Uniform PIN Gating & Filter Titles',
+      changes: [
+        'Restored Adult (18+) and Erotic to the shared canonical genre list across Home, Discover, OTT Hub, provider catalogs, IPTV Movies/Series, Movies, Series, Search, and Watchlist, mapping provider 18+, XXX, NC-17, adult, and erotic tags cleanly onto those labels',
+        'Enforced uniform PIN-profile gating on every screen via shared helpers: non-PIN adult and PIN-unlocked sessions keep All / Unrestricted (18+), <= R / TV-MA (17+), Adult (18+), and Erotic unlocked; PIN-protected locked profiles default to their max unlocked tier (e.g. <= PG-13 / TV-14) and display a padlock icon requiring PIN verification before unlocking',
+        'Standardized filter modal titles to Filter by Genre and Filter by Rating across Discover, Watchlist, and IPTV Movies/Series',
+      ],
+    ),
+    FloxChangelogRelease(
+      version: 'v1.7.17',
+      title: 'OmiaTV About & Release Notes Sync (Wave 6C + 6D + 6E)',
+      changes: [
+        'Wave 6C — Hardened Continue Watching and Watchlist poster guards/backfill and FocusNode safety; added 4-way Fire TV D-pad traversal inside the Cloud Vault dialog; upgraded Skip Intro/Recap/Next Episode and Subtitles modal focus handling; added single compatible container retry and Open in External Player fallback on unsupported streams',
+        'Wave 6D — Unified alphabetical genres, minimum ratings, and shared PIN / Non-PIN maturity enforcement across screens; upgraded Audio Track ISO language and channel layout labels; tightened stream aggregation timeouts, sorted Sources by stream count, added zero-stream guidance, aligned SportsHub filters, and defaulted initial focus to the first poster',
+        'Wave 6E — Added trailer key and stream pre-warming with instant in-app autoplay (sound on explicit Trailer click), separated the Close Trailer header bar above embedded playback to avoid title overlap, ensured clean Back exit with focus restoration, added Discover Checking... timeout watchdog and queue cleanup, and enriched missing poster ratings across the first row and loaded catalogs',
+        'About & OTA Updater — Synchronized About release notes header to display full OmiaTV v1.7.17+150 versioning and latest release package URL',
+      ],
+    ),
+    FloxChangelogRelease(
+      version: 'v1.7.16',
+      title: 'Wave 6E Polish: Instant In-App Trailers & Discover Timeout/Ratings',
+      changes: [
+        'Pre-warmed trailer keys and direct stream URLs on Details (sharing in-flight extraction and muxed URLs with background previews), tightened fallback timeouts, and enabled instant autoplay in both direct and embedded in-app trailer playback (sound on explicit Trailer click)',
+        'Separated the Close Trailer bar above embedded video playback so it never overlaps the video title, wired clean Back dismissal that halts playback immediately, and restored focus cleanly to the triggering button',
+        'Added strict queue/probe deadlines and a watchdog timer to Discover stream probing so posters never stay stuck on Checking..., cleared stale queued probes on filter/page changes, and enriched missing poster ratings consistently across the first row and all loaded catalog cards',
+      ],
+    ),
+    FloxChangelogRelease(
+      version: 'v1.7.15',
+      title: 'Fix CI Analyzer Warning in Discover Maturity Option',
+      changes: [
+        'Removed unused optional includeAdult constructor parameter on _DiscoverMaturityOption to resolve unused_element_parameter warning in CI analyze',
+      ],
+    ),
+    FloxChangelogRelease(
+      version: 'v1.7.14',
+      title: 'Fix Watchlist Poster Card Initial Focus Compile Error',
+      changes: [
+        'Added missing autofocus named parameter to _WatchlistPosterCard and forwarded it to its underlying Focus widget for first-poster initial focus',
+      ],
+    ),
+    FloxChangelogRelease(
+      version: 'v1.7.13',
+      title: 'Wave 6D: Unified Genres & Ratings (PIN/Non-PIN), Audio Track Labels, Stream Sorting & SportsHub',
+      changes: [
+        'Standardized the canonical alphabetical Genre list (All Genres plus 20 unified genres), minimum rating options (All Ratings, ★ 9+ down to ★ 4+), and shared PIN / Non-PIN Ratings & Maturity enforcement across Home, Discover, OTT Hub, Provider Catalogs, IPTV Movies, IPTV Series, Watchlist, and Search',
+        'Upgraded Audio Track picker labels to parse ISO language tags (tel, tam, hin, eng, mal, kan, and more) and channel layouts (Atmos, 7.1, 5.1, Stereo, Mono) while stripping release domains and filename noise',
+        'Improved EasyNews++ and FlixStreams handling, tightened stream aggregation timeouts (8s per provider / 10s ceiling), sorted the Sources sidebar by stream count descending, and added helpful zero-stream guidance when Streams (0) occurs',
+        'Aligned SportsHub Region and Sport/League filter modals with all configured regions and sports, unified Home top-bar pill idle/focus styling, and defaulted initial focus to the first poster across catalog grids',
+      ],
+    ),
+    FloxChangelogRelease(
+      version: 'v1.7.12',
+      title: 'Wave 6C Essentials: Continue Watching Posters/Focus, Cloud Vault D-Pad, Player Focus & Container Fallback',
+      changes: [
+        'Guarded Continue Watching and Watchlist cards against null/empty/corrupted poster URLs after fresh login or Cloud Vault sync, cross-referenced Watchlist metadata, added async TMDB/metadata poster backfill, and hardened FocusNode attachment/disposal so OK/Back navigation never throws',
+        'Wired explicit 4-way Fire TV D-pad FocusNode traversal across Existing User Sign In, Create Account (Sign Up), Email, Password, OTP, action buttons, and Close inside the Cloud Vault dialog; preserved local IPTV loaded counts during Cloud Sync merges/pushes',
+        'Wired explicit Skip Intro / Skip Recap / Next Episode / Dismiss FocusNodes with automatic focus claim, Left/Right switching, and immediate OK handling; upgraded Subtitles modal with explicit Up/Down FocusNode traversal and scroll-into-view across Reload, Off, embedded, external, and AI tracks',
+        'Added automatic single secondary compatible retry (PCM / Matroska container hint) on ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED and surfaced an immediate Open in External Player fallback directly on the player overlay with zero third-party app names in UI copy',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.7.11',
       title: 'Discover Navigation & Font Chip, Standardized Ratings, IPTV 2-Level Parser & Drawer Actions',
       changes: [

@@ -7167,6 +7167,8 @@ class _FloxFirebaseVaultDialogState extends State<FloxFirebaseVaultDialog> {
   late final TextEditingController _passCtrl;
   late final TextEditingController _otpCtrl;
   late final FocusScopeNode _modalScopeNode;
+  late final FocusNode existingTabNode;
+  late final FocusNode signUpTabNode;
   late final FocusNode emailNode;
   late final FocusNode passwordNode;
   late final FocusNode otpNode;
@@ -7195,31 +7197,11 @@ class _FloxFirebaseVaultDialogState extends State<FloxFirebaseVaultDialog> {
     _statusText = vault.statusMessage;
 
     _modalScopeNode = FocusScopeNode(debugLabel: 'fb_vault_scope');
-    emailNode = FocusNode(
-      debugLabel: 'fb_vault_email',
-      onKeyEvent: (_, event) => _handleTextFieldDpad(
-        event,
-        onDown: () => _moveFocus(passwordNode),
-      ),
-    );
-    passwordNode = FocusNode(
-      debugLabel: 'fb_vault_pass',
-      onKeyEvent: (_, event) => _handleTextFieldDpad(
-        event,
-        onUp: () => _moveFocus(emailNode),
-        onDown: () => _moveFocus(
-          (_isSignUpMode && _otpSent) ? otpNode : signInNode,
-        ),
-      ),
-    );
-    otpNode = FocusNode(
-      debugLabel: 'fb_vault_otp',
-      onKeyEvent: (_, event) => _handleTextFieldDpad(
-        event,
-        onUp: () => _moveFocus(passwordNode),
-        onDown: () => _moveFocus(createAccountNode),
-      ),
-    );
+    existingTabNode = FocusNode(debugLabel: 'fb_vault_tab_signin');
+    signUpTabNode = FocusNode(debugLabel: 'fb_vault_tab_signup');
+    emailNode = FocusNode(debugLabel: 'fb_vault_email');
+    passwordNode = FocusNode(debugLabel: 'fb_vault_pass');
+    otpNode = FocusNode(debugLabel: 'fb_vault_otp');
     signInNode = FocusNode(debugLabel: 'fb_vault_signin');
     createAccountNode = FocusNode(debugLabel: 'fb_vault_signup');
     signOutNode = FocusNode(debugLabel: 'fb_vault_signout');
@@ -7228,7 +7210,7 @@ class _FloxFirebaseVaultDialogState extends State<FloxFirebaseVaultDialog> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final signedIn = FloxFirebaseVaultService.instance.isSignedIn;
-      _moveFocus(signedIn ? signInNode : emailNode);
+      _moveFocus(signedIn ? signInNode : existingTabNode);
     });
   }
 
@@ -7238,6 +7220,8 @@ class _FloxFirebaseVaultDialogState extends State<FloxFirebaseVaultDialog> {
     _passCtrl.dispose();
     _otpCtrl.dispose();
     _modalScopeNode.dispose();
+    existingTabNode.dispose();
+    signUpTabNode.dispose();
     emailNode.dispose();
     passwordNode.dispose();
     otpNode.dispose();
@@ -7249,9 +7233,12 @@ class _FloxFirebaseVaultDialogState extends State<FloxFirebaseVaultDialog> {
   }
 
   void _moveFocus(FocusNode target) {
-    if (target.canRequestFocus) {
-      target.requestFocus();
-    }
+    try {
+      final ctx = target.context;
+      if (ctx != null && ctx.mounted && target.canRequestFocus) {
+        target.requestFocus();
+      }
+    } catch (_) {}
   }
 
   KeyEventResult _handleTextFieldDpad(
@@ -7282,6 +7269,7 @@ class _FloxFirebaseVaultDialogState extends State<FloxFirebaseVaultDialog> {
     FocusNode? left,
     FocusNode? right,
     FocusNode? up,
+    FocusNode? down,
   }) {
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
       return KeyEventResult.ignored;
@@ -7299,6 +7287,7 @@ class _FloxFirebaseVaultDialogState extends State<FloxFirebaseVaultDialog> {
       return KeyEventResult.handled;
     }
     if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
+      if (down != null) _moveFocus(down);
       return KeyEventResult.handled;
     }
     return KeyEventResult.ignored;
@@ -7389,7 +7378,15 @@ class _FloxFirebaseVaultDialogState extends State<FloxFirebaseVaultDialog> {
             return KeyEventResult.ignored;
           }
           if (isTvBackKey(event.logicalKey)) {
-            Navigator.of(context).maybePop();
+            if (FloxTvBackCoordinator.tryDismissActiveTextInput(context)) {
+              _moveFocus(
+                vault.isSignedIn
+                    ? signInNode
+                    : (_isSignUpMode ? createAccountNode : signInNode),
+              );
+            } else {
+              Navigator.of(context).maybePop();
+            }
             return KeyEventResult.handled;
           }
           // Trap any unhandled directional keys inside the modal so focus
@@ -7469,7 +7466,13 @@ class _FloxFirebaseVaultDialogState extends State<FloxFirebaseVaultDialog> {
                       children: [
                         Expanded(
                           child: FloxTvFocusable(
+                            focusNode: existingTabNode,
                             borderRadius: BorderRadius.circular(10),
+                            onKeyEvent: (_, event) => _handleButtonDpad(
+                              event,
+                              right: signUpTabNode,
+                              down: emailNode,
+                            ),
                             onTap: () => setState(() {
                               _isSignUpMode = false;
                               _otpSent = false;
@@ -7507,7 +7510,13 @@ class _FloxFirebaseVaultDialogState extends State<FloxFirebaseVaultDialog> {
                         const SizedBox(width: 8),
                         Expanded(
                           child: FloxTvFocusable(
+                            focusNode: signUpTabNode,
                             borderRadius: BorderRadius.circular(10),
+                            onKeyEvent: (_, event) => _handleButtonDpad(
+                              event,
+                              left: existingTabNode,
+                              down: emailNode,
+                            ),
                             onTap: () => setState(() {
                               _isSignUpMode = true;
                             }),
@@ -7551,6 +7560,9 @@ class _FloxFirebaseVaultDialogState extends State<FloxFirebaseVaultDialog> {
                       label: 'Email',
                       hint: 'you@example.com',
                       nextFocus: passwordNode,
+                      onMoveUp: () => _moveFocus(
+                        _isSignUpMode ? signUpTabNode : existingTabNode,
+                      ),
                       onMoveDown: () => _moveFocus(passwordNode),
                     ),
                     const SizedBox(height: 10),
@@ -7885,8 +7897,16 @@ class _FloxFirebaseVaultDialogState extends State<FloxFirebaseVaultDialog> {
                         borderRadius: BorderRadius.circular(10),
                         onKeyEvent: (_, event) => _handleButtonDpad(
                           event,
-                          left: signedIn ? signOutNode : createAccountNode,
-                          up: signedIn ? null : passwordNode,
+                          left: signedIn
+                              ? signOutNode
+                              : (_isSignUpMode
+                                  ? createAccountNode
+                                  : signInNode),
+                          up: signedIn
+                              ? null
+                              : ((_isSignUpMode && _otpSent)
+                                  ? otpNode
+                                  : passwordNode),
                         ),
                         onTap: () => Navigator.of(context).pop(),
                         builder: (_, focused) => Container(

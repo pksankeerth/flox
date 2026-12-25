@@ -19,6 +19,7 @@ import 'services/watchlist_repository.dart';
 import 'settings_screen.dart';
 import 'tv_focus.dart';
 import 'vod_screen.dart';
+import 'widgets/flox_filter_box_dialog.dart';
 import 'widgets/flox_poster_action_menu.dart';
 import 'widgets/flox_quick_filter_chips.dart';
 import 'widgets/flox_search_bar.dart';
@@ -160,6 +161,7 @@ class _FloxSearchScreenState extends State<FloxSearchScreen>
   String _query = '';
   bool _isNumericKeyboard = false;
   FloxSearchBucket _selectedBucket = FloxSearchBucket.all;
+  FloxGenreOption _selectedGenre = FloxGenres.all;
   bool _isSearchingNetwork = false;
   int _searchSeq = 0;
   Timer? _debounceTimer;
@@ -1275,15 +1277,65 @@ class _FloxSearchScreenState extends State<FloxSearchScreen>
     );
   }
 
+  List<FloxFederatedSearchItem> _itemsForBucket(FloxSearchBucket bucket) {
+    final raw = _resultsByBucket[bucket] ?? const [];
+    if (_selectedGenre.isAll) return raw;
+    final aliases = FloxGenres.matchAliasesFor(_selectedGenre.label);
+    return raw.where((item) {
+      final hay = '${item.meta} ${item.synopsis} ${item.title}'.toLowerCase();
+      return aliases.any(hay.contains);
+    }).toList(growable: false);
+  }
+
   int _countForBucket(FloxSearchBucket bucket) {
     if (bucket == FloxSearchBucket.all) {
       int total = 0;
-      for (final list in _resultsByBucket.values) {
-        total += list.length;
+      for (final b in _resultsByBucket.keys) {
+        total += _itemsForBucket(b).length;
       }
       return total;
     }
-    return _resultsByBucket[bucket]?.length ?? 0;
+    return _itemsForBucket(bucket).length;
+  }
+
+  Future<void> _openGenrePicker() async {
+    final visible = FloxGenres.visibleForProfile(
+      isKid: ParentalControlService.instance.isKidProfile,
+      explicitBlockedGenres: ParentalControlService.instance.blockedGenres,
+    );
+    final chosen = await showFloxFilterBoxDialog<FloxGenreOption>(
+      context: context,
+      title: 'Filter by Genre',
+      currentValue: _selectedGenre,
+      equals: (a, b) => a.id == b.id,
+      columns: 2,
+      options: [
+        for (final g in visible)
+          FloxFilterBoxOption<FloxGenreOption>(
+            value: g,
+            label: g.label,
+            subtitle: FloxRatingsFilterChip.isGenreLocked(g)
+                ? 'PIN required to unlock'
+                : null,
+            trailingIcon: FloxRatingsFilterChip.isGenreLocked(g)
+                ? Icons.lock_outline_rounded
+                : null,
+            trailingColor: FloxRatingsFilterChip.isGenreLocked(g)
+                ? const Color(0xFFFBBF24)
+                : null,
+          ),
+      ],
+    );
+    if (chosen != null && chosen.id != _selectedGenre.id && mounted) {
+      if (FloxRatingsFilterChip.isGenreLocked(chosen)) {
+        final ok = await FloxRatingsFilterChip.ensureGenreUnlocked(
+          context,
+          chosen.label,
+        );
+        if (!ok || !mounted) return;
+      }
+      setState(() => _selectedGenre = chosen);
+    }
   }
 
   bool _canLoadMore(FloxSearchBucket bucket) {
@@ -1562,6 +1614,15 @@ class _FloxSearchScreenState extends State<FloxSearchScreen>
                                 ),
                               ),
                               const SizedBox(width: 8),
+                              _SearchPillButton(
+                                label: _selectedGenre.isAll
+                                    ? 'All Genres'
+                                    : _selectedGenre.label,
+                                compact: true,
+                                selected: !_selectedGenre.isAll,
+                                onTap: _openGenrePicker,
+                              ),
+                              const SizedBox(width: 8),
                               FloxRatingsFilterChip(
                                 height: 36,
                                 onChanged: () {
@@ -1678,7 +1739,7 @@ class _FloxSearchScreenState extends State<FloxSearchScreen>
     final shelves = _sourceTabs
         .where((t) =>
             t.bucket != FloxSearchBucket.all &&
-            (_resultsByBucket[t.bucket]?.isNotEmpty ?? false))
+            _itemsForBucket(t.bucket).isNotEmpty)
         .toList();
 
     if (shelves.isEmpty) {
@@ -1702,7 +1763,7 @@ class _FloxSearchScreenState extends State<FloxSearchScreen>
       itemCount: shelves.length,
       itemBuilder: (context, idx) {
         final tab = shelves[idx];
-        final items = _resultsByBucket[tab.bucket] ?? const [];
+        final items = _itemsForBucket(tab.bucket);
         final canMore = _canLoadMore(tab.bucket);
         final loadingMore = (tab.bucket == FloxSearchBucket.movies &&
                 _loadingMoreMovies) ||
@@ -1768,7 +1829,7 @@ class _FloxSearchScreenState extends State<FloxSearchScreen>
   }
 
   Widget _buildSingleSourceGrid(FloxSearchBucket bucket) {
-    final items = _resultsByBucket[bucket] ?? const [];
+    final items = _itemsForBucket(bucket);
     final canMore = _canLoadMore(bucket);
     final loadingMore = (bucket == FloxSearchBucket.movies &&
             _loadingMoreMovies) ||

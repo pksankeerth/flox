@@ -156,6 +156,11 @@ class FloxAudioTrack {
     'tgl': 'Filipino',
   };
 
+  static final RegExp _kDomainOrReleaseNoiseRegex = RegExp(
+    r'(?:https?://\S+|www\.[^\s•|]+|\b[a-z0-9-]+\.(?:com|org|net|in|co|cc|tv|to|io|vip|me|club|fun|site|company|app|info|xyz|biz|live|stream|ws|pw|pro|mov)\b|\b(?:movierulz|tamilmv|tamilrockers|yify|yts|rarbg|eztv|web-?dl|webrip|hdrip|brrip|bluray|dvdrip|hdtv|remux|hevc|avc|x264|x265|h\.?264|h\.?265|10bit|2160p|1080p|720p|480p|4k|uhd|fhd|hd|aac|ac3|eac3|ec-?3|ddp|dd\+|dts(?:-hd)?|truehd|flac|mp3|opus|vorbis|pcm)\b)',
+    caseSensitive: false,
+  );
+
   static bool _isUnknownOrRawAudioLabel(String raw) {
     final trimmed = raw.trim();
     if (trimmed.isEmpty) return true;
@@ -167,6 +172,9 @@ class FloxAudioTrack {
         lower == 'none' ||
         lower == 'n/a' ||
         lower.contains('unknown language')) {
+      return true;
+    }
+    if (_kDomainOrReleaseNoiseRegex.hasMatch(trimmed)) {
       return true;
     }
     if (RegExp(r'^(track|audio|stream)\s*#?\d+$', caseSensitive: false)
@@ -187,14 +195,26 @@ class FloxAudioTrack {
   }
 
   static String _formatChannelLayout(int count, {String hint = ''}) {
-    if (count >= 8) return '7.1';
-    if (count == 6 || count == 5) return '5.1';
-    if (count == 2) return 'Stereo';
-    if (count == 1) return 'Mono';
-    if (count > 0) return '${count}ch';
     final lower = hint.toLowerCase();
-    if (lower.contains('7.1')) return '7.1';
-    if (lower.contains('5.1')) return '5.1';
+    if (lower.contains('atmos')) return 'Atmos';
+    if (count >= 8 || lower.contains('7.1') || lower.contains('7ch')) {
+      return '7.1';
+    }
+    if (count == 6 ||
+        count == 5 ||
+        lower.contains('5.1') ||
+        lower.contains('6ch') ||
+        lower.contains('ddp5') ||
+        lower.contains('dd5')) {
+      return '5.1';
+    }
+    if (count == 2 || lower.contains('stereo') || lower.contains('2.0')) {
+      return 'Stereo';
+    }
+    if (count == 1 || lower.contains('mono') || lower.contains('1.0')) {
+      return 'Mono';
+    }
+    if (count > 0) return '${count}ch';
     return '';
   }
 
@@ -219,23 +239,46 @@ class FloxAudioTrack {
     return null;
   }
 
+  String? _extractLanguageFromText(String raw) {
+    if (raw.trim().isEmpty) return null;
+    final stripped = raw
+        .replaceAll(_kDomainOrReleaseNoiseRegex, ' ')
+        .replaceAll(RegExp(r'[^\p{L}0-9]+', unicode: true), ' ');
+    for (final token in stripped.split(RegExp(r'\s+'))) {
+      final t = token.trim().toLowerCase();
+      if (t.length < 2) continue;
+      // Avoid accidental 2-letter English noise words when scanning release labels
+      if (const {'in', 'is', 'it', 'no', 'to', 'on', 'or', 'id', 'he', 'da', 'de', 'fi'}
+          .contains(t)) {
+        continue;
+      }
+      final hit = _resolveKnownLanguage(t);
+      if (hit != null) return hit;
+    }
+    return null;
+  }
+
   String get displayLabel {
     final mappedLang = _resolveKnownLanguage(language) ??
-        _resolveKnownLanguage(id);
+        _resolveKnownLanguage(id) ??
+        _extractLanguageFromText(label);
 
     final String primary;
-    if (!_isUnknownOrRawAudioLabel(label)) {
+    if (mappedLang != null) {
+      primary = mappedLang;
+    } else if (!_isUnknownOrRawAudioLabel(label)) {
       final cleanLabel = label
           .replaceAll(RegExp(r'\s*-\s*AUDIO/[^\s•]+', caseSensitive: false), '')
           .replaceAll(RegExp(r'^AUDIO/[^\s•]+\s*', caseSensitive: false), '')
+          .replaceAll(RegExp(r'[\[\(].*?[\]\)]'), ' ')
+          .replaceAll(RegExp(r'\s*(?:•|\|)\s*(?:5\.1|7\.1|2\.0|stereo|mono|atmos)\b', caseSensitive: false), '')
+          .replaceAll(RegExp(r'\s+'), ' ')
           .trim();
       final mappedLabelLang = _resolveKnownLanguage(cleanLabel);
       primary = mappedLabelLang ??
-          (cleanLabel.isNotEmpty
+          (cleanLabel.isNotEmpty && !_isUnknownOrRawAudioLabel(cleanLabel)
               ? cleanLabel
-              : (mappedLang ?? 'Audio Track ${trackIndex + 1}'));
-    } else if (mappedLang != null) {
-      primary = mappedLang;
+              : 'Audio Track ${trackIndex + 1}');
     } else {
       final normLang = language.trim();
       final lowerLang = normLang.toLowerCase();
@@ -243,7 +286,8 @@ class FloxAudioTrack {
           lowerLang != 'und' &&
           lowerLang != 'unknown' &&
           lowerLang != 'zxx' &&
-          lowerLang != 'none') {
+          lowerLang != 'none' &&
+          !_kDomainOrReleaseNoiseRegex.hasMatch(normLang)) {
         primary = normLang.length <= 3
             ? normLang.toUpperCase()
             : '${normLang[0].toUpperCase()}${normLang.substring(1)}';
