@@ -67,7 +67,7 @@ class FloxFirebaseVaultService extends ChangeNotifier {
       if (Firebase.apps.isEmpty) {
         await Firebase.initializeApp(
           options: DefaultFirebaseOptions.currentPlatform,
-        ).timeout(const Duration(seconds: 6));
+        ).timeout(const Duration(seconds: 4));
       }
       _isInitialized = Firebase.apps.isNotEmpty;
       if (_isInitialized) {
@@ -76,7 +76,17 @@ class FloxFirebaseVaultService extends ChangeNotifier {
             ? 'Signed in as ${user.email ?? user.uid}'
             : 'Firebase ready • Sign in to sync across devices';
         if (user != null && _pulledUid == null) {
-          unawaited(pullFromCloud());
+          unawaited(
+            pullFromCloud()
+                .timeout(const Duration(seconds: 5))
+                .catchError((Object e) {
+              debugPrint('Background cloud pull skipped: $e');
+              return const FirebaseVaultResult(
+                ok: false,
+                message: 'Cloud pull timed out',
+              );
+            }),
+          );
         }
       }
       notifyListeners();

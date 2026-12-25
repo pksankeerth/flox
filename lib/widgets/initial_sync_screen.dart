@@ -127,7 +127,7 @@ class _FloxInitialSyncScreenState extends State<FloxInitialSyncScreen> {
     if (_mode == FloxInitialSyncMode.upToDate) {
       _autoAdvanceTimer?.cancel();
       _autoAdvanceTimer = Timer(
-        const Duration(milliseconds: 1100),
+        const Duration(milliseconds: 180),
         _finishToApp,
       );
       return;
@@ -139,7 +139,7 @@ class _FloxInitialSyncScreenState extends State<FloxInitialSyncScreen> {
     final prep = widget.onPrepareProfile;
     if (prep == null) return;
     try {
-      final result = await prep();
+      final result = await prep().timeout(const Duration(seconds: 4));
       if (!mounted || _navigated) return;
       setState(() {
         _preparingProfile = false;

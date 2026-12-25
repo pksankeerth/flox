@@ -1044,7 +1044,12 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
     unawaited(_loadProfilesFromStorage(silent: !isLoading));
     Future<void>.delayed(const Duration(milliseconds: 700), () {
       if (mounted) {
-        unawaited(FloxVersionService.instance.load(forceRefresh: kIsWeb));
+        unawaited(
+          FloxVersionService.instance
+              .load(forceRefresh: kIsWeb)
+              .timeout(const Duration(seconds: 5))
+              .then<void>((_) {}, onError: (Object _) {}),
+        );
       }
     });
   }
@@ -1090,8 +1095,16 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
     FloxProfile profile,
     bool allowAdult,
   ) async {
-    await FloxProfileStorage.loadForProfile(profile.id);
-    await FloxProfileStorage.setAdultUnlocked(profile.id, allowAdult);
+    try {
+      await FloxProfileStorage.loadForProfile(profile.id)
+          .timeout(const Duration(seconds: 4));
+    } catch (e) {
+      debugPrint('loadForProfile bounded warning: $e');
+    }
+    try {
+      await FloxProfileStorage.setAdultUnlocked(profile.id, allowAdult)
+          .timeout(const Duration(seconds: 2));
+    } catch (_) {}
     ParentalControlService.instance.setAdultUnlocked(allowAdult);
     FloxIptvIngestionStore.hydrateFromSources(FloxSettingsStore.iptvSources);
     unawaited(FloxIptvIngestionStore.loadCachedIntoStoreIfNeeded(profile.id));
@@ -1113,6 +1126,37 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
               : '${gate.targetSources.length} playlists cached',
         );
       default:
+        // If cached local SQLite data already exists, open straight into Home
+        // and refresh stale playlists/EPG silently in the background.
+        bool hasCachedData = FloxIptvIngestionStore.effectiveLiveCount > 0 ||
+            FloxIptvIngestionStore.effectiveVodCount > 0 ||
+            FloxIptvIngestionStore.effectiveSeriesCount > 0;
+        if (!hasCachedData) {
+          try {
+            final counts = await FloxIptvDatabase.instance
+                .getCounts()
+                .timeout(const Duration(seconds: 2));
+            hasCachedData =
+                counts.live > 0 || counts.movies > 0 || counts.series > 0;
+          } catch (_) {}
+        }
+        if (hasCachedData) {
+          unawaited(
+            FloxIptvDatabase.instance.syncConfiguredSources(
+              includeEpg: true,
+              force: false,
+              onlySourceIds: [for (final p in gate.targetSources) p.id],
+              silentBackground: true,
+            ),
+          );
+          return (
+            mode: FloxInitialSyncMode.upToDate,
+            onlySourceIds: null,
+            playlistLabel: gate.targetSources.length == 1
+                ? '${gate.targetSources.first.name} • Updating in background'
+                : '${gate.targetSources.length} playlists cached • Updating in background',
+          );
+        }
         return (
           mode: FloxInitialSyncMode.needsSync,
           onlySourceIds: [for (final p in gate.targetSources) p.id],

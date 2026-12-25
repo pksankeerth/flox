@@ -20,7 +20,7 @@ final GlobalKey<NavigatorState> floxRootNavigatorKey =
 
 Future<void> _startupBootstrap() async {
   try {
-    await FloxProfileStorage.loadProfiles(allowEmpty: true)
+    await FloxProfileStorage.loadProfiles(allowEmpty: true, forceReload: false)
         .timeout(const Duration(seconds: 2));
   } catch (e, st) {
     debugPrint('Profile bootstrap warning: $e\n$st');
@@ -326,9 +326,21 @@ class _FloxSplashScreenState extends State<FloxSplashScreen>
         transitionDuration: const Duration(milliseconds: 280),
       ),
     );
-    Future<void>.delayed(const Duration(milliseconds: 900), () {
-      unawaited(FloxFirebaseVaultService.instance.initSafely());
-      unawaited(UpdateService.instance.checkForUpdate());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(
+        Future<void>.delayed(const Duration(milliseconds: 500), () async {
+          try {
+            await FloxFirebaseVaultService.instance
+                .initSafely()
+                .timeout(const Duration(seconds: 4));
+          } catch (_) {}
+          try {
+            await UpdateService.instance
+                .checkForUpdate()
+                .timeout(const Duration(seconds: 5));
+          } catch (_) {}
+        }),
+      );
     });
   }
 

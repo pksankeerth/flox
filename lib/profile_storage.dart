@@ -294,9 +294,14 @@ class FloxProfileStorage {
         ),
       ];
 
-  static Future<List<FloxProfile>> loadProfiles({bool allowEmpty = false}) async {
+  static Future<List<FloxProfile>> loadProfiles({
+    bool allowEmpty = false,
+    bool forceReload = false,
+  }) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.reload();
+    if (forceReload) {
+      await prefs.reload().timeout(const Duration(seconds: 2));
+    }
     final raw = prefs.getString(_profilesListKey);
     if (raw == null || raw.isEmpty) {
       final defaults = defaultProfiles();
@@ -443,10 +448,17 @@ class FloxProfileStorage {
     await saveProfiles(updated);
   }
 
-  static Future<void> loadForProfile(String profileId) async {
+  static Future<void> loadForProfile(
+    String profileId, {
+    bool forceReload = false,
+  }) async {
     final normalizedId = profileId.toLowerCase().replaceAll(' ', '_');
     final prefs = await SharedPreferences.getInstance();
-    await prefs.reload();
+    if (forceReload) {
+      try {
+        await prefs.reload().timeout(const Duration(seconds: 2));
+      } catch (_) {}
+    }
 
     // Immediately reset adult unlock state when switching profiles so the
     // newly selected profile starts locked unless explicitly PIN-verified.
@@ -580,12 +592,24 @@ class FloxProfileStorage {
       FloxExtendedSettingsStore.restoreMetadataDefaults();
     }
 
-    // 4. Auto-restore from Download/Flox/flox_connections_backup.json if local
-    // SharedPreferences has no configured connections/keys (e.g. after reinstall
-    // or Keystore reset).
-    await FloxWatchlistRepository.instance.load(prefs: prefs);
+    // 4. Restore watchlist quickly (bounded) and check external backup non-blocking
+    // so profile selection never hangs waiting on Android storage/SAF I/O.
+    try {
+      await FloxWatchlistRepository.instance
+          .load(prefs: prefs)
+          .timeout(const Duration(seconds: 3));
+    } catch (e) {
+      debugPrint('Watchlist load skipped/timed out: $e');
+    }
     if (!hasAnyConfiguredConnection()) {
-      await tryRestoreFromExternalBackup(persist: true);
+      unawaited(
+        tryRestoreFromExternalBackup(persist: true)
+            .timeout(const Duration(seconds: 3), onTimeout: () => false)
+            .catchError((Object e) {
+          debugPrint('Background backup restore skipped: $e');
+          return false;
+        }),
+      );
     }
   }
 

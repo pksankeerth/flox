@@ -1789,6 +1789,194 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
     return true;
   }
 
+  Widget _buildLegacyDrawerRow(int index) {
+    final entry = menuEntries[index];
+    final isSelected = selectedMenuIndex == index;
+    final isFocused = !_isProfileRowFocused && _focusedDrawerIndex == index;
+    final node = _drawerItemNodes[index];
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 1),
+      child: Focus(
+        focusNode: node,
+        onFocusChange: (hasFocus) {
+          if (hasFocus && mounted) {
+            setState(() {
+              _isProfileRowFocused = false;
+              _focusedDrawerIndex = index;
+            });
+            final ctx = node.context;
+            if (ctx != null) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (!mounted || node.context == null) return;
+                Scrollable.ensureVisible(
+                  node.context!,
+                  alignment: 0.45,
+                  duration: const Duration(milliseconds: 110),
+                  curve: Curves.easeOut,
+                );
+              });
+            }
+          }
+        },
+        onKeyEvent: (fNode, event) {
+          if (event is! KeyDownEvent) {
+            return KeyEventResult.ignored;
+          }
+          if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
+            if (index + 1 < menuEntries.length) {
+              final next = index + 1;
+              setState(() {
+                _isProfileRowFocused = false;
+                _focusedDrawerIndex = next;
+              });
+              _drawerItemNodes[next].requestFocus();
+            } else {
+              setState(() => _isProfileRowFocused = true);
+              _drawerProfileNode.requestFocus();
+            }
+            return KeyEventResult.handled;
+          }
+          if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
+            final prev =
+                (index - 1 + menuEntries.length) % menuEntries.length;
+            setState(() {
+              _isProfileRowFocused = false;
+              _focusedDrawerIndex = prev;
+            });
+            _drawerItemNodes[prev].requestFocus();
+            return KeyEventResult.handled;
+          }
+          if (isTvSelectKey(event.logicalKey)) {
+            _selectMenuIndex(index);
+            return KeyEventResult.handled;
+          }
+          if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
+            _closeMenuDrawer();
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.ignored;
+        },
+        child: GestureDetector(
+          onTap: () => _selectMenuIndex(index),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 110),
+            padding: const EdgeInsets.symmetric(
+              horizontal: 12,
+              vertical: 7,
+            ),
+            decoration: BoxDecoration(
+              color: isFocused
+                  ? Colors.white
+                  : (isSelected
+                      ? Colors.white.withValues(alpha: 0.1)
+                      : Colors.transparent),
+              borderRadius: BorderRadius.circular(11),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  entry.icon,
+                  size: 17,
+                  color: isFocused
+                      ? const Color(0xFF090B10)
+                      : (isSelected ? Colors.white : Colors.white70),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    entry.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: isFocused
+                          ? const Color(0xFF090B10)
+                          : (isSelected ? Colors.white : Colors.white70),
+                      fontWeight: isFocused || isSelected
+                          ? FontWeight.w800
+                          : FontWeight.w600,
+                      fontSize: FloxTypography.bodyTitleSize,
+                    ),
+                  ),
+                ),
+                if (index == 3)
+                  ValueListenableBuilder<IptvHydratedCounts>(
+                    valueListenable: FloxIptvIngestionStore.countsNotifier,
+                    builder: (_, counts, _) {
+                      final count = counts.liveCount > 0
+                          ? counts.liveCount
+                          : FloxIptvIngestionStore.effectiveLiveCount;
+                      if (count <= 0) {
+                        return const SizedBox.shrink();
+                      }
+                      return Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: isFocused
+                              ? const Color(0xFF090B10).withValues(alpha: 0.14)
+                              : _tvAccent.withValues(alpha: 0.18),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          '$count',
+                          style: TextStyle(
+                            color: isFocused
+                                ? const Color(0xFF090B10)
+                                : _tvAccent,
+                            fontSize: FloxTypography.badge,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                if (index == 8)
+                  ListenableBuilder(
+                    listenable: UpdateService.instance,
+                    builder: (_, _) {
+                      if (!UpdateService.instance.hasUpdate) {
+                        return const SizedBox.shrink();
+                      }
+                      return Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: isFocused
+                              ? const Color(0xFF090B10).withValues(alpha: 0.14)
+                              : const Color(0xFF34D399).withValues(alpha: 0.22),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: isFocused
+                                ? const Color(0xFF090B10).withValues(alpha: 0.3)
+                                : const Color(0xFF34D399),
+                          ),
+                        ),
+                        child: Text(
+                          'UPDATE',
+                          style: TextStyle(
+                            color: isFocused
+                                ? const Color(0xFF090B10)
+                                : const Color(0xFF34D399),
+                            fontSize: FloxTypography.badge,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final activeMenu = menuEntries[selectedMenuIndex];
@@ -3499,202 +3687,26 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
                     ],
                   ),
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 8),
                 Expanded(
-                  child: ListView.builder(
-                    itemCount: menuEntries.length,
-                    itemBuilder: (context, index) {
-                      final entry = menuEntries[index];
-                      final isSelected = selectedMenuIndex == index;
-                      final isFocused =
-                          !_isProfileRowFocused && _focusedDrawerIndex == index;
-                      final node = _drawerItemNodes[index];
-
-                      return Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 2),
-                        child: Focus(
-                          focusNode: node,
-                          onFocusChange: (hasFocus) {
-                            if (hasFocus && mounted) {
-                              setState(() {
-                                _isProfileRowFocused = false;
-                                _focusedDrawerIndex = index;
-                              });
-                            }
-                          },
-                          onKeyEvent: (fNode, event) {
-                            if (event is! KeyDownEvent) {
-                              return KeyEventResult.ignored;
-                            }
-                            if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
-                              if (index + 1 < menuEntries.length) {
-                                final next = index + 1;
-                                setState(() {
-                                  _isProfileRowFocused = false;
-                                  _focusedDrawerIndex = next;
-                                });
-                                _drawerItemNodes[next].requestFocus();
-                              } else {
-                                setState(() => _isProfileRowFocused = true);
-                                _drawerProfileNode.requestFocus();
-                              }
-                              return KeyEventResult.handled;
-                            }
-                            if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
-                              final prev = (index - 1 + menuEntries.length) %
-                                  menuEntries.length;
-                              setState(() {
-                                _isProfileRowFocused = false;
-                                _focusedDrawerIndex = prev;
-                              });
-                              _drawerItemNodes[prev].requestFocus();
-                              return KeyEventResult.handled;
-                            }
-                            if (isTvSelectKey(event.logicalKey)) {
-                              _selectMenuIndex(index);
-                              return KeyEventResult.handled;
-                            }
-                            if (event.logicalKey ==
-                                LogicalKeyboardKey.arrowRight) {
-                              _closeMenuDrawer();
-                              return KeyEventResult.handled;
-                            }
-                            return KeyEventResult.ignored;
-                          },
-                          child: GestureDetector(
-                            onTap: () => _selectMenuIndex(index),
-                            child: AnimatedContainer(
-                              duration: const Duration(milliseconds: 110),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 9,
-                              ),
-                              decoration: BoxDecoration(
-                                color: isFocused
-                                    ? Colors.white
-                                    : (isSelected
-                                        ? Colors.white.withValues(alpha: 0.1)
-                                        : Colors.transparent),
-                                borderRadius: BorderRadius.circular(11),
-                              ),
-                              child: Row(
-                                children: [
-                                  Icon(
-                                    entry.icon,
-                                    size: 18,
-                                    color: isFocused
-                                        ? const Color(0xFF090B10)
-                                        : (isSelected
-                                            ? Colors.white
-                                            : Colors.white70),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: Text(
-                                      entry.label,
-                                      style: TextStyle(
-                                        color: isFocused
-                                            ? const Color(0xFF090B10)
-                                            : (isSelected
-                                                ? Colors.white
-                                                : Colors.white70),
-                                        fontWeight: isFocused || isSelected
-                                            ? FontWeight.w800
-                                            : FontWeight.w600,
-                                        fontSize: FloxTypography.bodyTitleSize,
-                                      ),
-                                    ),
-                                  ),
-                                  if (index == 3)
-                                    ValueListenableBuilder<IptvHydratedCounts>(
-                                      valueListenable:
-                                          FloxIptvIngestionStore.countsNotifier,
-                                      builder: (_, counts, _) {
-                                        final count = counts.liveCount > 0
-                                            ? counts.liveCount
-                                            : FloxIptvIngestionStore
-                                                .effectiveLiveCount;
-                                        if (count <= 0) {
-                                          return const SizedBox.shrink();
-                                        }
-                                        return Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 6,
-                                            vertical: 2,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: isFocused
-                                                ? const Color(0xFF090B10)
-                                                    .withValues(alpha: 0.14)
-                                                : _tvAccent.withValues(
-                                                    alpha: 0.18,
-                                                  ),
-                                            borderRadius:
-                                                BorderRadius.circular(8),
-                                          ),
-                                          child: Text(
-                                            '$count',
-                                            style: TextStyle(
-                                              color: isFocused
-                                                  ? const Color(0xFF090B10)
-                                                  : _tvAccent,
-                                              fontSize: FloxTypography.badge,
-                                              fontWeight: FontWeight.w800,
-                                            ),
-                                          ),
-                                        );
-                                      },
-                                    ),
-                                  if (index == 8)
-                                    ListenableBuilder(
-                                      listenable: UpdateService.instance,
-                                      builder: (_, _) {
-                                        if (!UpdateService.instance.hasUpdate) {
-                                          return const SizedBox.shrink();
-                                        }
-                                        return Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 6,
-                                            vertical: 2,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: isFocused
-                                                ? const Color(0xFF090B10)
-                                                    .withValues(alpha: 0.14)
-                                                : const Color(0xFF34D399)
-                                                    .withValues(alpha: 0.22),
-                                            borderRadius:
-                                                BorderRadius.circular(8),
-                                            border: Border.all(
-                                              color: isFocused
-                                                  ? const Color(0xFF090B10)
-                                                      .withValues(alpha: 0.3)
-                                                  : const Color(0xFF34D399),
-                                            ),
-                                          ),
-                                          child: Text(
-                                            'UPDATE',
-                                            style: TextStyle(
-                                              color: isFocused
-                                                  ? const Color(0xFF090B10)
-                                                  : const Color(0xFF34D399),
-                                              fontSize: FloxTypography.badge,
-                                              fontWeight: FontWeight.w900,
-                                            ),
-                                          ),
-                                        );
-                                      },
-                                    ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      );
-                    },
+                  child: SingleChildScrollView(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (int index = 0; index < menuEntries.length - 1; index++)
+                          _buildLegacyDrawerRow(index),
+                      ],
+                    ),
                   ),
                 ),
-                const SizedBox(height: 8),
+                Divider(
+                  height: 8,
+                  thickness: 0.8,
+                  color: Colors.white.withValues(alpha: 0.10),
+                ),
+                if (menuEntries.isNotEmpty)
+                  _buildLegacyDrawerRow(menuEntries.length - 1),
+                const SizedBox(height: 6),
                 Focus(
                   focusNode: _drawerProfileNode,
                   onFocusChange: (hasFocus) {

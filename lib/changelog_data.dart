@@ -13,6 +13,16 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.7.43',
+      title: 'Instant Fire TV Startup & Always-Visible Settings on Main Menu',
+      changes: [
+        'Added strict short timeouts (2s-5s) to profile bootstrap, Firebase initialization/cloud pull, version check, watchlist restore, and external backup restore so startup never stalls waiting on slow storage or network calls',
+        'Skipped redundant SharedPreferences reloads on cold start and added a 4s cap on Preparing your profile & playlists… plus faster auto-advance (~180ms) into Home',
+        'Opened straight into Home whenever local cached SQLite IPTV data exists instead of blocking on playlist/EPG re-download, refreshing stale playlists silently in the background',
+        'Replaced lazy ListView.builder in the main TV menu drawer with an always-mounted SingleChildScrollView + Scrollable.ensureVisible() on focus and pinned Settings right above Profile with compact TV overscan-safe spacing so Settings is always visible and D-pad reachable on 720p/1080p Fire TV',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.7.42',
       title: 'Live TV Reconnect/Buffer Stability, Subtitle Sync Offset & Top-Below-Clock Subtitles',
       changes: [
