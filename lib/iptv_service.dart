@@ -17,6 +17,7 @@ import 'iptv_ingestion.dart';
 import 'profile_storage.dart';
 import 'services/media_taxonomy.dart';
 import 'services/parental_control_service.dart';
+import 'services/sports_channel_matcher.dart';
 import 'settings_screen.dart';
 import 'settings_theme_store.dart';
 
@@ -2771,8 +2772,8 @@ class FloxIptvDatabase {
     if (db == null) {
       final counts = <String, int>{};
       for (final row in _memLive) {
-        final src = (row['source_name'] ?? 'FLOX IPTV').toString().trim();
-        final label = src.isEmpty ? 'FLOX IPTV' : src;
+        final src = (row['source_name'] ?? 'OmiaTV IPTV').toString().trim();
+        final label = src.isEmpty ? 'OmiaTV IPTV' : src;
         counts[label] = (counts[label] ?? 0) + 1;
       }
       final list = [
@@ -2789,9 +2790,9 @@ class FloxIptvDatabase {
       ORDER BY cnt DESC
     ''');
     return rows.map((r) {
-      final src = (r['source_name'] ?? 'FLOX IPTV').toString().trim();
+      final src = (r['source_name'] ?? 'OmiaTV IPTV').toString().trim();
       return (
-        providerName: src.isEmpty ? 'FLOX IPTV' : src,
+        providerName: src.isEmpty ? 'OmiaTV IPTV' : src,
         count: (r['cnt'] as num?)?.toInt() ?? 0,
       );
     }).toList();
@@ -3102,7 +3103,7 @@ class FloxIptvDatabase {
     String curProg = 'Live Broadcast';
     String curRange = 'LIVE';
     String nextProg = 'Scheduled Guide';
-    String synopsis = '${r['source_name'] ?? 'FLOX'} • ${r['group_name'] ?? 'Live TV'}';
+    String synopsis = '${SportsChannelMatcher.sanitizeProviderLabel((r['source_name'] ?? '').toString())} • ${r['group_name'] ?? 'Live TV'}';
     double progFrac = 0.5;
 
     if (progs.isNotEmpty) {
@@ -3131,7 +3132,9 @@ class FloxIptvDatabase {
       number: (r['num'] ?? 1).toString(),
       name: (r['name'] ?? '').toString(),
       group: (r['group_name'] ?? 'Live TV').toString(),
-      sourceName: (r['source_name'] ?? 'FLOX').toString(),
+      sourceName: SportsChannelMatcher.sanitizeProviderLabel(
+        (r['source_name'] ?? '').toString(),
+      ),
       mediaKind: 'live',
       maturity: ((r['is_restricted'] as num?)?.toInt() ?? 0) == 1 ? 'TV-MA' : 'LIVE',
       streamUrl: (r['stream_url'] ?? '').toString(),
@@ -4671,10 +4674,310 @@ class FloxIptvDatabase {
     );
   }
 
-  /// Queries FLOX's local SQLite `live_channels` table for channels most likely
-  /// broadcasting a live sporting fixture (matching team names, league, sport
-  /// keyword, or major sports networks such as ESPN, Sky Sports, Star Sports,
-  /// TNT, Willow, beIN, DAZN, Fox Sports, NBA TV, NFL, Tennis Channel, F1).
+  /// Parallel multi-provider live candidate fetch for SportsHub matching.
+  /// Strictly queries `live_channels` + local `epg_programs` (NEVER VOD movies
+  /// or series tables, and zero per-channel HTTP EPG calls).
+  Future<List<({IptvChannelEntry channel, String epgTitle, String epgDesc})>>
+      querySportsCandidatePool({
+    required List<String> searchKeywords,
+    required List<String> epgKeywords,
+    int perProviderPriorityLimit = 320,
+    int perKeywordLimit = 45,
+  }) async {
+    final nowUtc = DateTime.now().toUtc();
+    final nowMs = nowUtc.millisecondsSinceEpoch;
+    final horizonMs = nowMs + const Duration(hours: 2).inMilliseconds;
+    final adultUnlocked = ParentalControlService.instance.isAdultUnlocked;
+
+    bool isAllowedRow(Map<String, Object?> r) {
+      final grp = (r['group_name'] ?? '').toString();
+      if (SportsChannelMatcher.isVodLikeGroup(grp)) return false;
+      if (!adultUnlocked) {
+        if (((r['is_restricted'] as num?)?.toInt() ?? 0) == 1) return false;
+        final n = (r['name'] ?? '').toString();
+        if (ParentalControlService.instance.isAdultIptvText(n) ||
+            ParentalControlService.instance.isAdultIptvText(grp)) {
+          return false;
+        }
+      }
+      return true;
+    }
+
+    final db = await _getDb();
+    if (db == null) {
+      final epgByKey = <String, ({String title, String desc})>{};
+      for (final er in _memEpg) {
+        final start = (er['start_ms'] as num?)?.toInt() ?? 0;
+        final stop = (er['stop_ms'] as num?)?.toInt() ?? 0;
+        if (stop < nowMs || start > horizonMs) continue;
+        final key = (er['channel_key_lower'] ?? '').toString().trim().toLowerCase();
+        if (key.isEmpty) continue;
+        final title = (er['title'] ?? '').toString().trim();
+        final desc = (er['description'] ?? '').toString().trim();
+        if (title.isEmpty) continue;
+        if (!epgByKey.containsKey(key) || (start <= nowMs && stop >= nowMs)) {
+          epgByKey[key] = (title: title, desc: desc);
+        }
+      }
+
+      final cleanKw = searchKeywords
+          .map((k) => k.trim().toLowerCase())
+          .where((k) => k.length >= 3)
+          .toList();
+      final cleanEpgKw = epgKeywords
+          .map((k) => k.trim().toLowerCase())
+          .where((k) => k.length >= 3)
+          .toList();
+
+      final out = <({IptvChannelEntry channel, String epgTitle, String epgDesc})>[];
+      for (final r in _memLive) {
+        if (!isAllowedRow(r)) continue;
+        final nameL = (r['name_lower'] ?? '').toString();
+        final groupL = (r['group_lower'] ?? '').toString();
+        final tags = (r['sports_tags'] ?? '').toString();
+        final epgId = (r['epg_channel_id'] ?? '').toString().trim().toLowerCase();
+        final prog = epgByKey[epgId] ?? epgByKey[nameL];
+        final progL = prog != null ? '${prog.title} ${prog.desc}'.toLowerCase() : '';
+
+        final isPriority = tags.contains('SPORTS') ||
+            groupL.contains('sport') ||
+            groupL.contains('ppv') ||
+            groupL.contains('event') ||
+            groupL.contains('local');
+        final kwHit = cleanKw.any((k) => nameL.contains(k) || groupL.contains(k));
+        final epgHit =
+            progL.isNotEmpty && cleanEpgKw.any((k) => progL.contains(k));
+        if (!isPriority && !kwHit && !epgHit) continue;
+
+        final entry = _mapLiveRowToEntry(r, const {}, nowUtc);
+        out.add((
+          channel: entry,
+          epgTitle: prog?.title ?? '',
+          epgDesc: prog?.desc ?? '',
+        ));
+      }
+      return out;
+    }
+
+    // 1. Fetch all distinct raw source_name values so every playlist is queried
+    //    in parallel (including providers with legacy/blank source_name).
+    final rawProviderRows = await db.rawQuery(
+      'SELECT DISTINCT source_name FROM live_channels',
+    );
+    final rawProviders = rawProviderRows
+        .map((r) => (r['source_name'] ?? '').toString())
+        .toList();
+    final rowById = <String, Map<String, Object?>>{};
+    final matchedEpgKeys = <String>{};
+
+    final futures = <Future<void>>[];
+
+    // 2. Per-provider priority live groups (Sports, PPV, Live Events, US Local)
+    for (final rawName in rawProviders) {
+      futures.add(
+        db.rawQuery(
+          '''
+          SELECT * FROM live_channels
+          WHERE source_name = ?
+            AND (
+              sports_tags LIKE '%SPORTS%'
+              OR group_lower LIKE '%sport%'
+              OR group_lower LIKE '%ppv%'
+              OR group_lower LIKE '%event%'
+              OR group_lower LIKE '%local%'
+            )
+          LIMIT ?
+          ''',
+          [rawName, perProviderPriorityLimit],
+        ).then((rows) {
+          for (final r in rows) {
+            if (!isAllowedRow(r)) continue;
+            final id = (r['id'] ?? '').toString();
+            if (id.isNotEmpty) rowById[id] = r;
+          }
+        }).catchError((_) {}),
+      );
+    }
+
+    // 3. Parallel keyword search across all providers (teams, aliases, call signs)
+    //    Also expand normalized ` plus` tokens back to `+` so raw M3U names
+    //    like `ESPN+` / `Paramount+` hit SQLite `name_lower LIKE ?`.
+    final cleanKwSet = <String>{};
+    for (final raw in searchKeywords) {
+      final k = raw.trim().toLowerCase();
+      if (k.length < 3) continue;
+      cleanKwSet.add(k);
+      if (k.endsWith(' plus')) {
+        cleanKwSet.add('${k.substring(0, k.length - 5)}+');
+      } else if (k.contains(' plus ')) {
+        cleanKwSet.add(k.replaceAll(' plus ', '+ '));
+      }
+    }
+    final cleanKw = cleanKwSet.take(28).toList();
+    for (final kw in cleanKw) {
+      futures.add(
+        db.rawQuery(
+          '''
+          SELECT * FROM live_channels
+          WHERE name_lower LIKE ? OR group_lower LIKE ?
+          LIMIT ?
+          ''',
+          ['%$kw%', '%$kw%', perKeywordLimit],
+        ).then((rows) {
+          for (final r in rows) {
+            if (!isAllowedRow(r)) continue;
+            final id = (r['id'] ?? '').toString();
+            if (id.isNotEmpty) rowById[id] = r;
+          }
+        }).catchError((_) {}),
+      );
+    }
+
+    // 4. Layer 1 active EPG search across ALL providers
+    final cleanEpgKw = epgKeywords
+        .map((k) => k.trim().toLowerCase())
+        .where((k) => k.length >= 3)
+        .toSet()
+        .take(10)
+        .toList();
+    if (cleanEpgKw.isNotEmpty) {
+      final likeSql = cleanEpgKw
+          .map((_) => '(LOWER(title) LIKE ? OR LOWER(description) LIKE ?)')
+          .join(' OR ');
+      final likeArgs = <Object?>[nowMs, horizonMs];
+      for (final kw in cleanEpgKw) {
+        likeArgs.add('%$kw%');
+        likeArgs.add('%$kw%');
+      }
+      futures.add(
+        db.rawQuery(
+          '''
+          SELECT DISTINCT channel_key_lower
+          FROM epg_programs
+          WHERE stop_ms >= ? AND start_ms <= ? AND ($likeSql)
+          LIMIT 250
+          ''',
+          likeArgs,
+        ).then((rows) {
+          for (final r in rows) {
+            final key = (r['channel_key_lower'] ?? '').toString().trim().toLowerCase();
+            if (key.isNotEmpty) matchedEpgKeys.add(key);
+          }
+        }).catchError((_) {}),
+      );
+    }
+
+    await Future.wait(futures);
+
+    // 5. Resolve channels matched via Layer 1 active EPG
+    if (matchedEpgKeys.isNotEmpty) {
+      final keys = matchedEpgKeys.take(180).toList();
+      final placeholders = List.filled(keys.length, '?').join(',');
+      try {
+        final epgChanRows = await db.rawQuery(
+          '''
+          SELECT * FROM live_channels
+          WHERE LOWER(epg_channel_id) IN ($placeholders)
+             OR name_lower IN ($placeholders)
+          LIMIT 300
+          ''',
+          [...keys, ...keys],
+        );
+        for (final r in epgChanRows) {
+          if (!isAllowedRow(r)) continue;
+          final id = (r['id'] ?? '').toString();
+          if (id.isNotEmpty) rowById[id] = r;
+        }
+      } catch (_) {}
+    }
+
+    if (rowById.isEmpty) return const [];
+
+    // 6. Single batched local EPG hydration (zero network HTTP calls!)
+    final allRows = rowById.values.toList();
+    final epgKeys = <String>{};
+    for (final r in allRows) {
+      final eid = (r['epg_channel_id'] ?? '').toString().trim().toLowerCase();
+      if (eid.isNotEmpty) epgKeys.add(eid);
+      final nameL = (r['name_lower'] ?? '').toString().trim();
+      if (nameL.isNotEmpty) epgKeys.add(nameL);
+    }
+
+    final epgMap = <String, List<FloxEpgProgram>>{};
+    final keyList = epgKeys.toList();
+    final epgBatchFutures = <Future<void>>[];
+    for (var i = 0; i < keyList.length; i += 160) {
+      final chunk = keyList.sublist(
+        i,
+        i + 160 > keyList.length ? keyList.length : i + 160,
+      );
+      final placeholders = List.filled(chunk.length, '?').join(',');
+      epgBatchFutures.add(
+        db.rawQuery(
+          '''
+          SELECT channel_key_lower, channel_id, title, description, start_ms, stop_ms
+          FROM epg_programs
+          WHERE channel_key_lower IN ($placeholders) AND stop_ms >= ? AND start_ms <= ?
+          ORDER BY start_ms ASC
+          LIMIT 600
+          ''',
+          [...chunk, nowMs, horizonMs],
+        ).then((epgRows) {
+          for (final er in epgRows) {
+            final key = (er['channel_key_lower'] ?? '').toString().toLowerCase();
+            final title = (er['title'] ?? '').toString();
+            if (!adultUnlocked &&
+                ParentalControlService.instance.isAdultIptvText(title)) {
+              continue;
+            }
+            epgMap.putIfAbsent(key, () => []).add(
+                  FloxEpgProgram(
+                    channelId: (er['channel_id'] ?? '').toString(),
+                    title: title,
+                    description: (er['description'] ?? '').toString(),
+                    startUtc: DateTime.fromMillisecondsSinceEpoch(
+                      (er['start_ms'] as num?)?.toInt() ?? 0,
+                      isUtc: true,
+                    ),
+                    stopUtc: DateTime.fromMillisecondsSinceEpoch(
+                      (er['stop_ms'] as num?)?.toInt() ?? 0,
+                      isUtc: true,
+                    ),
+                  ),
+                );
+          }
+        }).catchError((_) {}),
+      );
+    }
+    if (epgBatchFutures.isNotEmpty) {
+      await Future.wait(epgBatchFutures);
+    }
+
+    final results =
+        <({IptvChannelEntry channel, String epgTitle, String epgDesc})>[];
+    for (final r in allRows) {
+      final epgId = (r['epg_channel_id'] ?? '').toString().trim().toLowerCase();
+      final nameL = (r['name_lower'] ?? '').toString().trim();
+      final progs = epgMap[epgId] ?? epgMap[nameL] ?? const <FloxEpgProgram>[];
+      String epgTitle = '';
+      String epgDesc = '';
+      if (progs.isNotEmpty) {
+        final active = progs.firstWhere(
+          (p) => !p.startUtc.isAfter(nowUtc) && p.stopUtc.isAfter(nowUtc),
+          orElse: () => progs.first,
+        );
+        epgTitle = active.title.trim();
+        epgDesc = active.description.trim();
+      }
+      final entry = _mapLiveRowToEntry(r, epgMap, nowUtc);
+      results.add((channel: entry, epgTitle: epgTitle, epgDesc: epgDesc));
+    }
+    return results;
+  }
+
+  /// Queries local SQLite `live_channels` across all active IPTV playlists
+  /// for channels most likely broadcasting a live sporting fixture using
+  /// [SportsChannelMatcher] normalization, alias dictionary, and ranking.
   Future<List<IptvChannelEntry>> findSportsBroadcastChannels({
     required String sport,
     required String league,
@@ -4682,129 +4985,126 @@ class FloxIptvDatabase {
     required String awayTeam,
     int limit = 25,
   }) async {
-    final tokens = <String>[];
-    void addToken(String raw) {
-      final clean = raw.trim().toLowerCase();
-      if (clean.length >= 3 && !tokens.contains(clean)) {
-        tokens.add(clean);
-      }
-    }
-
-    addToken(homeTeam);
-    addToken(awayTeam);
-    for (final part in [...homeTeam.split(' '), ...awayTeam.split(' ')]) {
-      if (part.trim().length >= 4 &&
-          part.trim().toLowerCase() != 'city' &&
-          part.trim().toLowerCase() != 'united' &&
-          part.trim().toLowerCase() != 'club') {
-        addToken(part);
-      }
-    }
-    addToken(league);
+    final primaryNetworks = <String>[];
     switch (sport.toLowerCase()) {
       case 'cricket':
-        for (final k in ['cricket', 'willow', 'star sports', 'sky sports', 'ptv sports', 'ten sports', 'sony sports', 'astro cricket']) {
-          addToken(k);
-        }
+        primaryNetworks.addAll([
+          'Willow',
+          'Star Sports',
+          'Sky Sports',
+          'Sony Sports',
+          'Sony Ten',
+          'JioCinema',
+          'PTV Sports',
+          'Astro Cricket',
+          'Fox Cricket',
+          'TNT Sports',
+        ]);
         break;
       case 'nfl':
-        for (final k in ['nfl', 'redzone', 'espn', 'fox sports', 'cbs', 'nbc', 'sky sports nfl']) {
-          addToken(k);
-        }
+        primaryNetworks.addAll([
+          'NFL Network',
+          'RedZone',
+          'ESPN',
+          'FOX',
+          'CBS',
+          'NBC',
+          'Sky Sports',
+        ]);
         break;
       case 'nba':
-        for (final k in ['nba', 'tnt', 'espn', 'abc', 'tsn', 'sky sports']) {
-          addToken(k);
-        }
+        primaryNetworks.addAll([
+          'NBA TV',
+          'TNT',
+          'ESPN',
+          'ABC',
+          'NBC',
+          'TSN',
+          'Sportsnet',
+          'Sky Sports',
+        ]);
         break;
       case 'tennis':
-        for (final k in ['tennis', 'atp', 'wta', 'bein', 'espn', 'sky sports']) {
-          addToken(k);
-        }
+        primaryNetworks.addAll(['beIN Sports', 'ESPN', 'Sky Sports', 'TNT Sports']);
         break;
       case 'motorsport':
-        for (final k in ['f1', 'formula', 'motorsport', 'sky sports f1', 'espn']) {
-          addToken(k);
-        }
+        primaryNetworks.addAll(['Sky Sports', 'ESPN', 'DAZN', 'TSN', 'Sportsnet']);
         break;
       case 'football':
       default:
-        for (final k in ['football', 'soccer', 'premier', 'champions', 'bein', 'sky sports', 'tnt', 'dazn', 'usa network', 'peacock', 'espn', 'star sports', 'super sport', 'supersport']) {
-          addToken(k);
-        }
+        primaryNetworks.addAll([
+          'Sky Sports',
+          'TNT Sports',
+          'beIN Sports',
+          'DAZN',
+          'USA Network',
+          'Peacock',
+          'NBC',
+          'ESPN',
+          'Star Sports',
+          'Super Sport',
+        ]);
         break;
     }
 
-    final nowUtc = DateTime.now().toUtc();
-    final db = await _getDb();
-    List<Map<String, Object?>> candidateRows;
-    if (db == null) {
-      candidateRows = _memLive.where((r) {
-        final nameL = (r['name_lower'] ?? '').toString();
-        final groupL = (r['group_lower'] ?? '').toString();
-        final tags = (r['sports_tags'] ?? '').toString();
-        if (tags.contains('SPORTS')) return true;
-        return tokens.any((t) => nameL.contains(t) || groupL.contains(t));
-      }).toList();
-    } else {
-      final likeClauses = <String>["sports_tags LIKE '%SPORTS%'"];
-      final likeArgs = <Object?>[];
-      for (final tok in tokens.take(14)) {
-        likeClauses.add('name_lower LIKE ?');
-        likeArgs.add('%$tok%');
-        likeClauses.add('group_lower LIKE ?');
-        likeArgs.add('%$tok%');
-      }
-      candidateRows = await db.rawQuery(
-        'SELECT * FROM live_channels WHERE ${likeClauses.join(' OR ')} LIMIT 250',
-        likeArgs,
-      );
-    }
+    final leagueAliases = <String>{
+      if (league.trim().isNotEmpty) league.trim(),
+      if (sport.trim().isNotEmpty) sport.trim(),
+    }.toList();
 
-    final scored = <({int score, Map<String, Object?> row})>[];
-    final homeL = homeTeam.trim().toLowerCase();
-    final awayL = awayTeam.trim().toLowerCase();
-    final leagueL = league.trim().toLowerCase();
-    final sportL = sport.trim().toLowerCase();
-    for (final row in candidateRows) {
-      final nameL = (row['name_lower'] ?? '').toString();
-      final groupL = (row['group_lower'] ?? '').toString();
-      int score = 0;
-      if (homeL.isNotEmpty && (nameL.contains(homeL) || groupL.contains(homeL))) {
-        score += 40;
-      }
-      if (awayL.isNotEmpty && (nameL.contains(awayL) || groupL.contains(awayL))) {
-        score += 40;
-      }
-      if (leagueL.isNotEmpty && (nameL.contains(leagueL) || groupL.contains(leagueL))) {
-        score += 25;
-      }
-      if (sportL.isNotEmpty && (nameL.contains(sportL) || groupL.contains(sportL))) {
-        score += 18;
-      }
-      for (final tok in tokens) {
-        if (nameL.contains(tok)) score += 8;
-        if (groupL.contains(tok)) score += 4;
-      }
-      if (kIsWeb && score > 0) {
-        final isRaw = nameL.contains('raw') ||
-            nameL.contains('50fps') ||
-            nameL.contains('hevc') ||
-            nameL.contains('h265');
-        final isFhdHd = nameL.contains('fhd') ||
-            nameL.contains('1080') ||
-            RegExp(r'\bhd\b').hasMatch(nameL);
-        if (isFhdHd && !isRaw) score += 18;
-        if (isRaw) score -= 24;
-      }
-      if (score > 0) {
-        scored.add((score: score, row: row));
-      }
-    }
-    scored.sort((a, b) => b.score.compareTo(a.score));
+    final searchKw = SportsChannelMatcher.buildSearchKeywords(
+      homeTeam: homeTeam,
+      awayTeam: awayTeam,
+      networks: primaryNetworks,
+      leagueAliases: leagueAliases,
+    );
+    final epgKw = <String>{
+      ...SportsChannelMatcher.buildTeamAliases(homeTeam),
+      ...SportsChannelMatcher.buildTeamAliases(awayTeam),
+      if (league.trim().isNotEmpty) SportsChannelMatcher.normalize(league),
+    }.where((k) => k.length >= 3).take(10).toList();
+
+    final pool = await querySportsCandidatePool(
+      searchKeywords: searchKw,
+      epgKeywords: epgKw,
+    );
+    if (pool.isEmpty) return const [];
+
+    final byId = <String, IptvChannelEntry>{
+      for (final item in pool) item.channel.id: item.channel,
+    };
+    final payload = <String, Object?>{
+      'homeTeam': homeTeam,
+      'awayTeam': awayTeam,
+      'league': league,
+      'directChannelId': '',
+      'primaryNetworks': primaryNetworks,
+      'fallbackNetworks': const <String>[],
+      'leagueAliases': leagueAliases,
+      'countryCodes': const <String>[],
+      'maxResults': limit,
+      'candidates': [
+        for (final item in pool)
+          <String, Object?>{
+            'id': item.channel.id,
+            'name': item.channel.name,
+            'group': item.channel.group,
+            'sourceName': item.channel.sourceName,
+            'streamUrl': item.channel.streamUrl,
+            'epgTitle': item.epgTitle,
+            'epgDesc': item.epgDesc,
+          },
+      ],
+    };
+
+    final ranked = pool.length > 150
+        ? await compute(matchAndRankSportsChannels, payload)
+        : matchAndRankSportsChannels(payload);
+
     return [
-      for (final item in scored.take(limit))
-        _mapLiveRowToEntry(item.row, const {}, nowUtc),
+      for (final m in ranked)
+        if (byId[(m['id'] ?? '').toString()] != null)
+          byId[(m['id'] ?? '').toString()]!,
     ];
   }
 

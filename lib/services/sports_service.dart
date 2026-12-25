@@ -1,10 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
-import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
+import 'package:flutter/foundation.dart' show compute, debugPrint, kIsWeb;
 import 'package:http/http.dart' as http;
 import '../iptv_ingestion.dart';
 import '../iptv_service.dart';
 import '../profile_storage.dart';
+import 'sports_channel_matcher.dart';
 
 /// Country & League catalog entry for the 2-frame Sports HUB left rail.
 class SportsLeagueConfig {
@@ -575,6 +576,9 @@ class VerifiedIptvChannel {
   final int score;
   final int tier;
   final String badgeTag;
+  final String providerName;
+  final String qualityTag;
+  final bool isPriorityGroup;
 
   const VerifiedIptvChannel({
     required this.channel,
@@ -585,7 +589,30 @@ class VerifiedIptvChannel {
     required this.score,
     this.tier = 3,
     this.badgeTag = 'Broadcaster',
+    this.providerName = '',
+    this.qualityTag = '',
+    this.isPriorityGroup = false,
   });
+
+  String get displayProvider =>
+      SportsChannelMatcher.sanitizeProviderLabel(
+        providerName.isNotEmpty ? providerName : channel.sourceName,
+      );
+
+  /// Clean combined match/quality pill (e.g., `EPG Match • 4K`, `FHD`, `Broadcaster`).
+  String get pillLabel {
+    final label = badgeTag == 'EPG Match'
+        ? 'EPG Match'
+        : badgeTag == 'Event Match'
+            ? 'Event Match'
+            : badgeTag == 'Unverified'
+                ? 'Unverified'
+                : 'Broadcaster';
+    if (qualityTag.isNotEmpty) {
+      return label == 'Broadcaster' ? qualityTag : '$label • $qualityTag';
+    }
+    return label;
+  }
 }
 
 class FloxNetworkTime {
@@ -1430,67 +1457,11 @@ class FloxSportsService {
     return out.take(35).toList();
   }
 
-  static String _normalizeSportsText(String raw) {
-    var s = raw.toLowerCase();
-    // Strip country/region prefixes like "US |", "UK:", "IN:", "[US]", "(UK)"
-    s = s.replaceAll(
-      RegExp(
-        r'(?:^|\s)(?:[a-z]{2,3}\s*[\|:\-]\s*|\[[a-z]{2,3}\]|\([a-z]{2,3}\))',
-      ),
-      ' ',
-    );
-    // Strip quality / codec / stream tags
-    s = s.replaceAll(
-      RegExp(
-        r'\b(hd|fhd|uhd|4k|8k|sd|hevc|h\.?265|h\.?264|50fps|60fps|raw|vip|backup|1080p|720p)\b',
-      ),
-      ' ',
-    );
-    // Strip punctuation and collapse whitespace
-    s = s
-        .replaceAll(RegExp(r'[^a-z0-9\s]'), ' ')
-        .replaceAll(RegExp(r'\s+'), ' ')
-        .trim();
-    return s;
-  }
+  static String _normalizeSportsText(String raw) =>
+      SportsChannelMatcher.normalize(raw);
 
-  static List<String> _buildTeamAliases(String teamName) {
-    final norm = _normalizeSportsText(teamName);
-    if (norm.isEmpty) return const [];
-    final aliases = <String>{norm};
-    const stopWords = {
-      'city',
-      'united',
-      'club',
-      'fc',
-      'sc',
-      'afc',
-      'real',
-      'state',
-      'university',
-      'team',
-      'the',
-      'and',
-      'for',
-      'athletic',
-      'sporting',
-    };
-    for (final part in norm.split(' ')) {
-      if (part.length >= 3 && !stopWords.contains(part)) {
-        aliases.add(part);
-      }
-    }
-    if (norm.contains('manchester united')) {
-      aliases.addAll(['man utd', 'man united']);
-    } else if (norm.contains('manchester city')) {
-      aliases.add('man city');
-    } else if (norm.contains('tottenham')) {
-      aliases.add('spurs');
-    } else if (norm.contains('wolverhampton')) {
-      aliases.add('wolves');
-    }
-    return aliases.toList();
-  }
+  static List<String> _buildTeamAliases(String teamName) =>
+      SportsChannelMatcher.buildTeamAliases(teamName);
 
   static List<String> _buildLeagueAliases(SportsFixture fixture) {
     final aliases = <String>{};
@@ -1552,20 +1523,16 @@ class FloxSportsService {
   }
 
   /// Live Channel Verification Gate:
-  /// Matches the fixture's broadcast networks, league, sport, and team names
-  /// against the user's IPTV playlists & XMLTV EPG, then verifies stream URL
-  /// reachability in parallel before returning ONLY verified live channels.
+  /// Queries all active IPTV providers in parallel using [SportsChannelMatcher]
+  /// (normalization, broadcaster alias & call-sign dictionary, dual-layer EPG +
+  /// title/group fallback), runs scoring/ranking/deduplication off the UI
+  /// thread via `compute()`, and returns ranked live channels strictly
+  /// excluding VOD movies/series.
   Future<List<VerifiedIptvChannel>> verifyLiveChannelsForFixture(
     SportsFixture fixture, {
     List<String> extraBroadcastNetworks = const [],
   }) async {
     final db = FloxIptvDatabase.instance;
-    final candidates = <String, ({
-      IptvChannelEntry ch,
-      int score,
-      String reason,
-      bool matchedPrimary,
-    })>{};
 
     final cfg = SportsCatalog.byKey(fixture.leagueKey);
     final isCricket = fixture.sport.toLowerCase() == 'cricket' ||
@@ -1603,16 +1570,24 @@ class FloxSportsService {
     }.toList();
     final leagueAliases = _buildLeagueAliases(fixture);
 
-    // 1. Exact channel ID from EPG bridge
-    if (fixture.channelId.trim().isNotEmpty) {
-      final exact = await db.getLiveChannelById(fixture.channelId);
-      if (exact != null) {
-        candidates[exact.id] = (
-          ch: exact,
-          score: 140,
-          reason: 'Direct EPG channel match',
-          matchedPrimary: true,
-        );
+    final byId = <String, IptvChannelEntry>{};
+    final candidateMaps = <Map<String, Object?>>[];
+    final directId = fixture.channelId.trim();
+
+    // 1. Direct EPG-bridged channel ID lookup
+    if (directId.isNotEmpty) {
+      final exact = await db.getLiveChannelById(directId);
+      if (exact != null && !SportsChannelMatcher.isVodLikeGroup(exact.group)) {
+        byId[exact.id] = exact;
+        candidateMaps.add({
+          'id': exact.id,
+          'name': exact.name,
+          'group': exact.group,
+          'sourceName': exact.sourceName,
+          'streamUrl': exact.streamUrl,
+          'epgTitle': exact.currentProgram,
+          'epgDesc': exact.epgSynopsis,
+        });
       }
     }
 
@@ -1624,163 +1599,101 @@ class FloxSportsService {
           FloxProfileStorage.activeProfileId,
         );
       }
-      final liveEntries = FloxIptvIngestionStore.entries
-          .where((e) => e.mediaKind == 'live')
-          .toList();
-      for (final ch in liveEntries) {
-        final scored = _scoreChannelForFixture(
-          ch,
-          fixture,
-          allNetworks,
-          primaryNetworks: primaryNetworks,
-          teamAliases: teamAliases,
-          leagueAliases: leagueAliases,
-        );
-        if (scored.score > 0) {
-          candidates[ch.id] = (
-            ch: ch,
-            score: scored.score,
-            reason: scored.reason,
-            matchedPrimary: scored.matchedPrimary,
-          );
-        }
+      for (final ch in FloxIptvIngestionStore.entries) {
+        if (ch.mediaKind != 'live') continue;
+        if (SportsChannelMatcher.isVodLikeGroup(ch.group)) continue;
+        if (byId.containsKey(ch.id)) continue;
+        byId[ch.id] = ch;
+        candidateMaps.add({
+          'id': ch.id,
+          'name': ch.name,
+          'group': ch.group,
+          'sourceName': ch.sourceName,
+          'streamUrl': ch.streamUrl,
+          'epgTitle': ch.currentProgram,
+          'epgDesc': ch.epgSynopsis,
+        });
       }
     } else {
-      final pool = <String, IptvChannelEntry>{};
-      final searchTerms = <String>{
-        ...allNetworks.take(8),
-        ...leagueAliases.take(4),
-        ...teamAliases.take(4),
-      }
-          .map(_normalizeSportsText)
-          .where((t) => t.length >= 2)
-          .take(12)
-          .toList();
+      // Parallel multi-provider SQLite + local active EPG candidate search
+      final searchKeywords = SportsChannelMatcher.buildSearchKeywords(
+        homeTeam: fixture.homeTeam,
+        awayTeam: fixture.awayTeam,
+        networks: allNetworks,
+        leagueAliases: leagueAliases,
+      );
+      final epgKeywords = <String>{
+        ...teamAliases.where((a) => a.length >= 4),
+        if (SportsChannelMatcher.normalize(fixture.homeTeam).length >= 3)
+          SportsChannelMatcher.normalize(fixture.homeTeam),
+        if (SportsChannelMatcher.normalize(fixture.awayTeam).length >= 3)
+          SportsChannelMatcher.normalize(fixture.awayTeam),
+        ...leagueAliases.where((a) => a.length >= 3),
+      }.take(10).toList();
 
-      final futures = <Future<void>>[
-        db.queryLiveChannels(sportsOnly: true, limit: 300).then((res) {
-          for (final ch in res.channels) {
-            pool[ch.id] = ch;
-          }
-        }),
-        ...searchTerms.map(
-          (term) => db.queryLiveChannels(search: term, limit: 35).then((res) {
-            for (final ch in res.channels) {
-              pool[ch.id] = ch;
-            }
-          }),
-        ),
-      ];
-      await Future.wait(futures);
-
-      for (final ch in pool.values) {
-        final scored = _scoreChannelForFixture(
-          ch,
-          fixture,
-          allNetworks,
-          primaryNetworks: primaryNetworks,
-          teamAliases: teamAliases,
-          leagueAliases: leagueAliases,
-        );
-        if (scored.score > 0) {
-          candidates[ch.id] = (
-            ch: ch,
-            score: scored.score,
-            reason: scored.reason,
-            matchedPrimary: scored.matchedPrimary,
-          );
-        }
+      final pool = await db.querySportsCandidatePool(
+        searchKeywords: searchKeywords,
+        epgKeywords: epgKeywords,
+      );
+      for (final item in pool) {
+        final ch = item.channel;
+        if (byId.containsKey(ch.id)) continue;
+        byId[ch.id] = ch;
+        candidateMaps.add({
+          'id': ch.id,
+          'name': ch.name,
+          'group': ch.group,
+          'sourceName': ch.sourceName,
+          'streamUrl': ch.streamUrl,
+          'epgTitle': item.epgTitle.isNotEmpty
+              ? item.epgTitle
+              : ch.currentProgram,
+          'epgDesc': item.epgDesc,
+        });
       }
     }
 
-    if (candidates.isEmpty) return const [];
+    if (candidateMaps.isEmpty) return const [];
 
-    final sortedCandidates = candidates.values.toList()
-      ..sort((a, b) {
-        if (a.matchedPrimary != b.matchedPrimary) {
-          return a.matchedPrimary ? -1 : 1;
-        }
-        return b.score.compareTo(a.score);
-      });
-    final topCandidates = sortedCandidates.take(16).toList();
+    // 3. Off-UI-thread normalization, word-boundary alias matching,
+    //    dual-layer verification, ranking (Event/Team -> Priority Broadcaster
+    //    -> Quality 4K/FHD/HD/SD), and per-provider deduplication.
+    final payload = <String, Object?>{
+      'homeTeam': fixture.homeTeam,
+      'awayTeam': fixture.awayTeam,
+      'league': fixture.league,
+      'directChannelId': directId,
+      'primaryNetworks': primaryNetworks,
+      'fallbackNetworks': fallbackNetworks,
+      'leagueAliases': leagueAliases,
+      'countryCodes': fixture.countryCodes,
+      'maxResults': 32,
+      'candidates': candidateMaps,
+    };
 
-    // Rank purely from already-loaded playlist metadata + local EPG without
-    // firing HTTP GET stream probes (which trigger 1-connection IPTV server locks).
+    final ranked = candidateMaps.length > 150
+        ? await compute(matchAndRankSportsChannels, payload)
+        : matchAndRankSportsChannels(payload);
+
     final verified = <VerifiedIptvChannel>[];
-    for (final cand in topCandidates) {
-      final ch = cand.ch;
-      final url = ch.streamUrl.trim();
-      final reachable =
-          url.isNotEmpty && (url.startsWith('http://') || url.startsWith('https://'));
-
-      // Check local EPG schedule for this channel
-      String epgTitle = ch.currentProgram.trim();
-      bool epgMatched = false;
-      try {
-        final epgList = await db.queryChannelEpgSchedule(ch, limit: 3);
-        if (epgList.isNotEmpty) {
-          final nowUtc = DateTime.now().toUtc();
-          final current = epgList.firstWhere(
-            (p) => !p.startUtc.isAfter(nowUtc) && !p.stopUtc.isBefore(nowUtc),
-            orElse: () => epgList.first,
-          );
-          if (current.title.trim().isNotEmpty) {
-            epgTitle = current.title.trim();
-          }
-        }
-      } catch (_) {}
-
-      final normEpg = _normalizeSportsText(epgTitle);
-      if (normEpg.isNotEmpty) {
-        for (final alias in teamAliases) {
-          if (alias.length >= 3 && normEpg.contains(alias)) {
-            epgMatched = true;
-            break;
-          }
-        }
-        if (!epgMatched) {
-          for (final alias in leagueAliases) {
-            if (alias.length >= 2 && normEpg.contains(alias)) {
-              epgMatched = true;
-              break;
-            }
-          }
-        }
-      }
-
-      final int tier;
-      final String badgeTag;
-      if (!reachable) {
-        tier = 4;
-        badgeTag = 'Unverified';
-      } else if (epgMatched) {
-        tier = 1;
-        badgeTag = 'EPG Match';
-      } else if (cand.matchedPrimary) {
-        tier = 2;
-        badgeTag = 'Broadcaster';
-      } else {
-        tier = 3;
-        badgeTag = 'Broadcaster';
-      }
-
+    for (final m in ranked) {
+      final id = (m['id'] ?? '').toString();
+      final ch = byId[id];
+      if (ch == null) continue;
       verified.add(VerifiedIptvChannel(
         channel: ch,
-        epgProgramTitle: epgTitle,
-        matchReason: epgMatched ? 'Live EPG + Playlist Verified' : cand.reason,
-        streamReachable: reachable,
-        epgMatched: epgMatched,
-        score: cand.score + (epgMatched ? 40 : 0),
-        tier: tier,
-        badgeTag: badgeTag,
+        epgProgramTitle: (m['epgTitle'] ?? '').toString(),
+        matchReason: (m['reason'] ?? '').toString(),
+        streamReachable: (m['reachable'] as bool?) ?? false,
+        epgMatched: (m['epgMatched'] as bool?) ?? false,
+        score: (m['score'] as int?) ?? 0,
+        tier: (m['tier'] as int?) ?? 3,
+        badgeTag: (m['badgeTag'] ?? 'Broadcaster').toString(),
+        providerName: (m['sourceName'] ?? ch.sourceName).toString(),
+        qualityTag: (m['qualityTag'] ?? '').toString(),
+        isPriorityGroup: (m['isPriorityGroup'] as bool?) ?? false,
       ));
     }
-
-    verified.sort((a, b) {
-      final tierCmp = a.tier.compareTo(b.tier);
-      if (tierCmp != 0) return tierCmp;
-      return b.score.compareTo(a.score);
-    });
     return verified;
   }
 
@@ -1862,111 +1775,6 @@ class FloxSportsService {
       primary: const ['Willow', 'Fox Cricket', 'Sky Sport NZ', 'TNT Sports'],
       fallback: const ['Sky Sports Cricket', 'Star Sports'],
     );
-  }
-
-  ({int score, String reason, bool matchedPrimary}) _scoreChannelForFixture(
-    IptvChannelEntry ch,
-    SportsFixture match,
-    List<String> networks, {
-    List<String> primaryNetworks = const [],
-    List<String>? teamAliases,
-    List<String>? leagueAliases,
-  }) {
-    final normName = _normalizeSportsText(ch.name);
-    final normGroup = _normalizeSportsText(ch.group);
-    final normEpg = _normalizeSportsText(ch.currentProgram);
-    final rawLower = ch.name.toLowerCase();
-
-    int score = 0;
-    String reason = '';
-    bool matchedPrimary = false;
-
-    final homeFull = _normalizeSportsText(match.homeTeam);
-    final awayFull = _normalizeSportsText(match.awayTeam);
-    if (homeFull.length >= 3 &&
-        (normName.contains(homeFull) || normEpg.contains(homeFull))) {
-      score += 55;
-      reason = 'Team match (${match.homeTeam})';
-    }
-    if (awayFull.length >= 3 &&
-        (normName.contains(awayFull) || normEpg.contains(awayFull))) {
-      score += 55;
-      reason = 'Team match (${match.awayTeam})';
-    }
-
-    final tAliases = teamAliases ??
-        [
-          ..._buildTeamAliases(match.homeTeam),
-          ..._buildTeamAliases(match.awayTeam),
-        ];
-    for (final alias in tAliases) {
-      if (alias.length >= 4 &&
-          (normName.contains(alias) || normEpg.contains(alias))) {
-        score += 32;
-        if (reason.isEmpty) reason = 'Team alias ($alias)';
-        break;
-      }
-    }
-
-    final primarySet = primaryNetworks.map(_normalizeSportsText).toSet();
-    for (final net in networks) {
-      final nl = _normalizeSportsText(net);
-      if (nl.length >= 2) {
-        final isPrimaryNet = primarySet.contains(nl);
-        final exactWordMatch =
-            RegExp('\\b${RegExp.escape(nl)}\\b').hasMatch(normName);
-        if (exactWordMatch) {
-          score += isPrimaryNet ? 56 : 36;
-          if (isPrimaryNet) matchedPrimary = true;
-          if (reason.isEmpty) reason = 'Broadcast network ($net)';
-        } else if (normName.contains(nl) || normGroup.contains(nl)) {
-          score += isPrimaryNet ? 40 : 24;
-          if (isPrimaryNet) matchedPrimary = true;
-          if (reason.isEmpty) reason = 'Broadcast network ($net)';
-        }
-      }
-    }
-
-    final lAliases = leagueAliases ?? _buildLeagueAliases(match);
-    for (final la in lAliases) {
-      if (la.length >= 2 &&
-          (normName.contains(la) ||
-              normGroup.contains(la) ||
-              normEpg.contains(la))) {
-        score += 24;
-        if (reason.isEmpty) reason = '${match.league} channel';
-        break;
-      }
-    }
-
-    if (score > 0) {
-      final rawCombined = '${ch.name} ${ch.group}'.toLowerCase();
-      for (final cc in match.countryCodes) {
-        final code = cc.trim().toLowerCase();
-        if (code.isEmpty || code == 'all') continue;
-        final countryRe = RegExp(
-          '(?:^|\\s|\\[|\\()${RegExp.escape(code)}(?:\\s*[\\|:\\-]|\\]|\\)|\\b)',
-        );
-        if (countryRe.hasMatch(rawCombined)) {
-          score += 18;
-          break;
-        }
-      }
-
-      final isHeavy = rawLower.contains('4k') ||
-          rawLower.contains('uhd') ||
-          rawLower.contains('8k') ||
-          rawLower.contains('raw') ||
-          rawLower.contains('50fps') ||
-          rawLower.contains('hevc');
-      final isFhd = rawLower.contains('fhd') || rawLower.contains('1080p');
-      final isHd = isFhd ||
-          RegExp(r'\bhd\b').hasMatch(rawLower) ||
-          rawLower.contains('720p');
-      if (isHd && !isHeavy) score += isFhd ? 22 : 18;
-      if (isHeavy) score -= 24;
-    }
-    return (score: score, reason: reason, matchedPrimary: matchedPrimary);
   }
 
   /// Resolves the best live IPTV broadcast channel for a [SportsFixture],

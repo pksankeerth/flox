@@ -13,6 +13,16 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.7.37',
+      title: 'SportsHub Live Channel Matching & Parallel Multi-Provider Search',
+      changes: [
+        'Added a pure-Dart isolate-safe SportsChannelMatcher with region/quality/codec normalization, word-boundary token matching, and an expanded broadcaster alias & US/UK/IN local call-sign dictionary (NBC/CBS/ABC/FOX affiliates, Sky Sports, TNT Sports, Star Sports, Sony Ten/Sports, JioCinema, Willow, beIN, DAZN, SuperSport, TSN, Sportsnet)',
+        'Upgraded SportsHub-to-IPTV verification to run parallel multi-provider queries across all active playlists plus local active EPG lookup (strictly excluding VOD movies/series), with Title/Group fallback prioritizing PPV, Live Events, Sports, and US Local groups and off-UI-thread ranking via compute()',
+        'Ranked matches strictly by exact event/team match, priority-group broadcaster alias, and stream quality (4K/UHD -> FHD -> HD -> SD) with per-provider deduplication that keeps separate provider feeds visible',
+        'Updated Sports Match Detail channel rows with clean provider badges, quality/match pills (e.g. EPG Match • 4K), Aurora Split #00D4FF D-pad focus, and a Search Live Channels action on zero matches opening global Live TV search pre-filled',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.7.36',
       title: 'Clean Live IPTV Player Overlay & Hint Bar Auto-Hide',
       changes: [

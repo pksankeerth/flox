@@ -3,9 +3,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'flox_media_engine.dart';
 import 'iptv_ingestion.dart';
+import 'iptv_screen.dart';
 import 'iptv_service.dart';
 import 'player_screen.dart';
 import 'services/flox_nav_shell.dart';
+import 'services/sports_channel_matcher.dart';
 import 'services/sports_service.dart';
 import 'tv_focus.dart';
 import 'widgets/flox_channel_action_row.dart';
@@ -29,7 +31,7 @@ class _SportsMatchDetailScreenState extends State<SportsMatchDetailScreen>
     with WidgetsBindingObserver {
   static const Color _bg = Color(0xFF070A12);
   static const Color _frameBg = Color(0xFF0C1222);
-  static const Color _accentCyan = Color(0xFF00E5FF);
+  static const Color _accentCyan = Color(0xFF00D4FF);
   static const Color _accentPink = Color(0xFFFF4D8D);
   static const Color _accentGreen = Color(0xFF22C55E);
   static const String _previewOwnerId = 'sports_match_detail_preview';
@@ -58,6 +60,8 @@ class _SportsMatchDetailScreenState extends State<SportsMatchDetailScreen>
   final FocusNode _backFocus = FocusNode(debugLabel: 'match_detail_back');
   final FocusNode _menuFocus = FocusNode(debugLabel: 'match_detail_menu');
   final FocusNode _recheckFocus = FocusNode(debugLabel: 'match_detail_recheck');
+  final FocusNode _searchLiveFocus =
+      FocusNode(debugLabel: 'match_detail_search_live');
   final FocusNode _firstChannelFocus =
       FocusNode(debugLabel: 'match_detail_first_channel');
   final FocusNode _muteFocus = FocusNode(debugLabel: 'match_detail_mute');
@@ -109,6 +113,7 @@ class _SportsMatchDetailScreenState extends State<SportsMatchDetailScreen>
     _backFocus.dispose();
     _menuFocus.dispose();
     _recheckFocus.dispose();
+    _searchLiveFocus.dispose();
     _firstChannelFocus.dispose();
     _muteFocus.dispose();
     _stopFocus.dispose();
@@ -163,6 +168,39 @@ class _SportsMatchDetailScreenState extends State<SportsMatchDetailScreen>
     }
     for (int i = 0; i < count; i++) {
       _channelFavNodes.add(FocusNode(debugLabel: 'match_detail_ch_fav_$i'));
+    }
+  }
+
+  String _preferredGlobalSearchTerm() {
+    final away = SportsChannelMatcher.buildTeamAliases(widget.fixture.awayTeam);
+    final home = SportsChannelMatcher.buildTeamAliases(widget.fixture.homeTeam);
+    final candidate = away.length > 1
+        ? away.last
+        : (home.length > 1 ? home.last : widget.fixture.league);
+    return candidate.trim().isNotEmpty
+        ? candidate.trim()
+        : widget.fixture.sport;
+  }
+
+  Future<void> _openGlobalLiveSearch() async {
+    if (_isExiting) return;
+    _launchingFullscreen = true;
+    await _stopPreview();
+    if (!mounted) {
+      _launchingFullscreen = false;
+      return;
+    }
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => FloxIptvScreen(
+          initialTabIndex: 0,
+          initialSearch: _preferredGlobalSearchTerm(),
+        ),
+      ),
+    );
+    _launchingFullscreen = false;
+    if (mounted && !_isExiting) {
+      unawaited(_runChannelVerification());
     }
   }
 
@@ -972,11 +1010,18 @@ class _SportsMatchDetailScreenState extends State<SportsMatchDetailScreen>
                       _backFocus.requestFocus();
                       return KeyEventResult.handled;
                     }
-                    if (event.logicalKey == LogicalKeyboardKey.arrowDown &&
-                        _verifiedChannels.isNotEmpty &&
-                        _firstChannelFocus.canRequestFocus) {
-                      _firstChannelFocus.requestFocus();
-                      return KeyEventResult.handled;
+                    if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
+                      if (_verifiedChannels.isNotEmpty &&
+                          _firstChannelFocus.canRequestFocus) {
+                        _firstChannelFocus.requestFocus();
+                        return KeyEventResult.handled;
+                      }
+                      if (_verifiedChannels.isEmpty &&
+                          _searchLiveFocus.context != null &&
+                          _searchLiveFocus.canRequestFocus) {
+                        _searchLiveFocus.requestFocus();
+                        return KeyEventResult.handled;
+                      }
                     }
                     if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
                       if (_activePreviewChannel != null &&
@@ -1045,13 +1090,63 @@ class _SportsMatchDetailScreenState extends State<SportsMatchDetailScreen>
                   )
                 : _verifiedChannels.isEmpty
                     ? Center(
-                        child: Text(
-                          'No verified live channels matched this fixture.\nTry Re-check or check your IPTV playlist.',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            color: Colors.white.withValues(alpha: 0.6),
-                            fontSize: 12.5,
-                          ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              'No live IPTV feeds matched this fixture yet.\nTry Re-check or search across all live channels.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: Colors.white.withValues(alpha: 0.65),
+                                fontSize: 12.5,
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            FloxTvFocusable(
+                              focusNode: _searchLiveFocus,
+                              onTap: () => unawaited(_openGlobalLiveSearch()),
+                              onKeyEvent: (_, event) {
+                                if (event is KeyDownEvent &&
+                                    event.logicalKey ==
+                                        LogicalKeyboardKey.arrowUp &&
+                                    _recheckFocus.canRequestFocus) {
+                                  _recheckFocus.requestFocus();
+                                  return KeyEventResult.handled;
+                                }
+                                return KeyEventResult.ignored;
+                              },
+                              borderRadius: BorderRadius.circular(9),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 8,
+                              ),
+                              idleFillColor:
+                                  _accentCyan.withValues(alpha: 0.14),
+                              idleBorderColor:
+                                  _accentCyan.withValues(alpha: 0.55),
+                              focusFillColor: const Color(0xFF152238),
+                              focusBorderColor: _accentCyan,
+                              child: const Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.search_rounded,
+                                    color: _accentCyan,
+                                    size: 16,
+                                  ),
+                                  SizedBox(width: 6),
+                                  Text(
+                                    'Search Live Channels',
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
                         ),
                       )
                     : ListView.separated(
@@ -1141,9 +1236,40 @@ class _SportsMatchDetailScreenState extends State<SportsMatchDetailScreen>
                                                       horizontal: 5,
                                                       vertical: 1),
                                                   decoration: BoxDecoration(
+                                                    color: Colors.white
+                                                        .withValues(
+                                                            alpha: 0.10),
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                            4),
+                                                  ),
+                                                  child: Text(
+                                                    item.displayProvider,
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: TextStyle(
+                                                      color: Colors.white
+                                                          .withValues(
+                                                              alpha: 0.85),
+                                                      fontSize: 9,
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                    ),
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 5),
+                                                Container(
+                                                  padding: const EdgeInsets
+                                                      .symmetric(
+                                                      horizontal: 5,
+                                                      vertical: 1),
+                                                  decoration: BoxDecoration(
                                                     color: (isPreviewing
                                                             ? _accentCyan
-                                                            : _accentGreen)
+                                                            : item.tier == 1
+                                                                ? _accentGreen
+                                                                : _accentCyan)
                                                         .withValues(
                                                             alpha: 0.18),
                                                     borderRadius:
@@ -1152,18 +1278,18 @@ class _SportsMatchDetailScreenState extends State<SportsMatchDetailScreen>
                                                   ),
                                                   child: Text(
                                                     isPreviewing
-                                                        ? 'PREVIEWING'
-                                                        : item.badgeTag ==
-                                                                'EPG Match'
-                                                            ? 'EPG MATCH'
-                                                            : item.badgeTag ==
-                                                                    'Unverified'
-                                                                ? 'UNVERIFIED'
-                                                                : 'BROADCASTER',
+                                                        ? (item.qualityTag
+                                                                .isNotEmpty
+                                                            ? 'PREVIEWING • ${item.qualityTag}'
+                                                            : 'PREVIEWING')
+                                                        : item.pillLabel
+                                                            .toUpperCase(),
                                                     style: TextStyle(
                                                       color: isPreviewing
                                                           ? _accentCyan
-                                                          : _accentGreen,
+                                                          : item.tier == 1
+                                                              ? _accentGreen
+                                                              : _accentCyan,
                                                       fontSize: 9,
                                                       fontWeight:
                                                           FontWeight.w900,

@@ -117,6 +117,7 @@ class FloxIptvScreen extends StatefulWidget {
   final int initialTabIndex; // 0 = Live TV, 1 = Sports Hub
   final ValueChanged<String>? onNavigateAppSection;
   final IptvChannelEntry? initialChannel;
+  final String initialSearch;
 
   const FloxIptvScreen({
     super.key,
@@ -124,6 +125,7 @@ class FloxIptvScreen extends StatefulWidget {
     this.initialTabIndex = 0,
     this.onNavigateAppSection,
     this.initialChannel,
+    this.initialSearch = '',
   });
 
   @override
@@ -209,6 +211,11 @@ class _FloxIptvScreenState extends State<FloxIptvScreen>
     _activeTab = widget.initialTabIndex == 1 ? 1 : 0;
     if (_activeTab == 1) {
       _sportsOnly = true;
+    }
+    final seedSearch = widget.initialSearch.trim();
+    if (seedSearch.isNotEmpty) {
+      _searchQuery = seedSearch;
+      _searchCtrl.text = seedSearch;
     }
     _channelScroll.addListener(_onChannelListScroll);
     _db.revision.addListener(_onDbUpdated);
