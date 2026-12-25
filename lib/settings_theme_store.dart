@@ -424,6 +424,7 @@ class FloxExtendedSettingsStore {
   static String preferredAudioLang = 'English';
   static bool audioPassthrough = true;
   static String audioCompatibilityMode = 'Auto'; // 'Auto' | 'Stereo PCM Compatibility' | 'Software Decode'
+  static String videoOutputMode = 'Auto'; // 'Auto' | 'Texture' | 'Software Fallback'
   static int nightModeDrcLevel = 0; // 0 = Off, 1..7 levels
 
   static String get nativeAudioCompatibilityMode {
@@ -431,6 +432,17 @@ class FloxExtendedSettingsStore {
       case 'Stereo PCM Compatibility':
         return 'stereo_pcm';
       case 'Software Decode':
+        return 'software';
+      default:
+        return 'auto';
+    }
+  }
+
+  static String get nativeVideoOutputMode {
+    switch (videoOutputMode) {
+      case 'Texture':
+        return 'texture';
+      case 'Software Fallback':
         return 'software';
       default:
         return 'auto';
@@ -891,6 +903,7 @@ class FloxExtendedSettingsStore {
         'preferredAudioLang': preferredAudioLang,
         'audioPassthrough': audioPassthrough,
         'audioCompatibilityMode': audioCompatibilityMode,
+        'videoOutputMode': videoOutputMode,
         'nightModeDrcLevel': nightModeDrcLevel,
         'preferredSubLang': preferredSubLang,
         'secondarySubLang': secondarySubLang,
@@ -1139,6 +1152,7 @@ class FloxExtendedSettingsStore {
     audioPassthrough = m['audioPassthrough'] != false;
     audioCompatibilityMode =
         (m['audioCompatibilityMode'] ?? 'Auto').toString();
+    videoOutputMode = (m['videoOutputMode'] ?? 'Auto').toString();
     nightModeDrcLevel = (m['nightModeDrcLevel'] as int?) ?? 0;
 
     preferredSubLang = (m['preferredSubLang'] ?? 'English').toString();

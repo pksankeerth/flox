@@ -3,9 +3,11 @@ package com.flox.app.flox
 import android.app.Activity
 import android.content.Context
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import android.view.Surface
 import android.view.WindowManager
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
@@ -29,6 +31,7 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.LoadControl
 import androidx.media3.exoplayer.analytics.PlayerId
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.TrackGroupArray
@@ -45,6 +48,7 @@ import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.view.TextureRegistry.SurfaceProducer
+import io.flutter.view.TextureRegistry.SurfaceTextureEntry
 import java.lang.ref.WeakReference
 import kotlin.math.max
 import kotlin.math.min
@@ -147,6 +151,8 @@ object FloxExoPlayerBridge : SurfaceProducer.Callback, Player.Listener {
     private var eventSink: EventChannel.EventSink? = null
 
     private var surfaceProducer: SurfaceProducer? = null
+    private var surfaceTextureEntry: SurfaceTextureEntry? = null
+    private var textureEntrySurface: Surface? = null
     private var exoPlayer: ExoPlayer? = null
     private var trackSelector: DefaultTrackSelector? = null
     private var adaptiveLoadControl: FloxAdaptiveLoadControl? = null
@@ -158,6 +164,10 @@ object FloxExoPlayerBridge : SurfaceProducer.Callback, Player.Listener {
     private var currentSubtitleMime: String? = null
     private var currentSubtitleLabel: String? = null
     private var currentAudioCompatMode: String = "auto"
+    private var currentVideoOutputMode: String = "auto"
+    private var activePlayerVideoMode: String = "auto"
+    private var lastVideoWidth: Int = 0
+    private var lastVideoHeight: Int = 0
     private var containerCompatRetried: Boolean = false
     private var audioTrackAuditSessionId: Long = -1L
     private var reconnectAttempts: Int = 0
@@ -251,19 +261,168 @@ object FloxExoPlayerBridge : SurfaceProducer.Callback, Player.Listener {
         flutterEngineRef = null
     }
 
-    private fun ensurePlayer(): Pair<ExoPlayer, Long> {
+    private fun shouldUseSurfaceTexture(mode: String): Boolean {
+        return when (mode) {
+            "texture", "software" -> true
+            else -> {
+                // On Amazon Fire TV (notably Fire TV Stick 4K Plus / MediaTek),
+                // Impeller's SurfaceProducer/ImageReader can expose uncropped green
+                // YUV (0,0,0) stride padding on the right/bottom edges. SurfaceTexture
+                // honors MediaCodec's crop/transform matrix cleanly across Fire OS.
+                Build.MANUFACTURER.equals("Amazon", ignoreCase = true)
+            }
+        }
+    }
+
+    private fun activeTextureId(): Long {
+        surfaceTextureEntry?.let { return it.id() }
+        surfaceProducer?.let { return it.id() }
+        return -1L
+    }
+
+    private fun activeSurface(): Surface? {
+        textureEntrySurface?.let { if (it.isValid) return it }
+        surfaceProducer?.let { return it.surface }
+        return null
+    }
+
+    private fun updateSurfaceBufferSize(width: Int, height: Int) {
+        if (width <= 0 || height <= 0) return
+        lastVideoWidth = width
+        lastVideoHeight = height
+        try {
+            surfaceProducer?.setSize(width, height)
+        } catch (e: Exception) {
+            Log.w(TAG, "surfaceProducer.setSize($width, $height) ignored: ${e.message}")
+        }
+        try {
+            surfaceTextureEntry?.surfaceTexture()?.setDefaultBufferSize(width, height)
+        } catch (e: Exception) {
+            Log.w(TAG, "surfaceTexture.setDefaultBufferSize($width, $height) ignored: ${e.message}")
+        }
+    }
+
+    private val softwareVideoCodecSelector = MediaCodecSelector { mimeType, requiresSecureDecoder, requiresTunnelingDecoder ->
+        val all = MediaCodecSelector.DEFAULT.getDecoderInfos(
+            mimeType,
+            requiresSecureDecoder,
+            requiresTunnelingDecoder
+        )
+        if (!mimeType.startsWith("video/", ignoreCase = true)) {
+            all
+        } else {
+            val sw = all.filter { info ->
+                val n = info.name.lowercase()
+                n.startsWith("omx.google.") ||
+                    n.startsWith("c2.android.") ||
+                    n.contains(".sw.") ||
+                    info.softwareOnly
+            }
+            if (sw.isNotEmpty()) sw else all
+        }
+    }
+
+    private fun ensurePlayer(videoOutputMode: String = currentVideoOutputMode): Pair<ExoPlayer, Long> {
+        val normalizedMode = when (videoOutputMode.trim().lowercase()) {
+            "texture" -> "texture"
+            "software" -> "software"
+            else -> "auto"
+        }
         val existingPlayer = exoPlayer
-        val existingProducer = surfaceProducer
-        if (existingPlayer != null && existingProducer != null) {
-            return Pair(existingPlayer, existingProducer.id())
+        val existingTexId = activeTextureId()
+        if (existingPlayer != null && existingTexId >= 0L && activePlayerVideoMode == normalizedMode) {
+            return Pair(existingPlayer, existingTexId)
+        }
+        if (existingPlayer != null) {
+            releasePlayerInternal()
         }
 
         val ctx = appContext ?: throw IllegalStateException("Application context unavailable")
         val engine = flutterEngineRef?.get()
             ?: throw IllegalStateException("FlutterEngine unavailable")
 
-        val producer = engine.renderer.createSurfaceProducer()
-        producer.setCallback(this)
+        var useSurfaceTexture = shouldUseSurfaceTexture(normalizedMode)
+        val texId: Long
+        val targetSurface: Surface
+
+        if (!useSurfaceTexture) {
+            val producer = engine.renderer.createSurfaceProducer()
+            if (!producer.handlesCropAndRotation()) {
+                Log.i(TAG, "SurfaceProducer does not handle crop/rotation; switching to SurfaceTexture")
+                try {
+                    producer.release()
+                } catch (_: Exception) {}
+                useSurfaceTexture = true
+            } else {
+                producer.setCallback(this)
+                surfaceProducer = producer
+                texId = producer.id()
+                targetSurface = producer.surface
+                Log.i(
+                    TAG,
+                    "Video surface: SurfaceProducer (mode=$normalizedMode, device=${Build.MANUFACTURER}/${Build.MODEL}/${Build.HARDWARE})"
+                )
+                val selector = DefaultTrackSelector(ctx)
+                val selectorParams = selector.buildUponParameters()
+                    .setAudioOffloadPreferences(
+                        TrackSelectionParameters.AudioOffloadPreferences.Builder()
+                            .setAudioOffloadMode(
+                                TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED
+                            )
+                            .setIsGaplessSupportRequired(false)
+                            .build()
+                    )
+                    .setExceedRendererCapabilitiesIfNecessary(true)
+                    .setAllowVideoMixedMimeTypeAdaptiveness(true)
+                    .setAllowAudioMixedMimeTypeAdaptiveness(true)
+                    .setAllowAudioMixedChannelCountAdaptiveness(true)
+                    .setPreferredTextLanguages("en", "eng")
+                    .setSelectUndeterminedTextLanguage(true)
+                    .build()
+                selector.setParameters(selectorParams)
+
+                val loadControl = FloxAdaptiveLoadControl()
+                val renderersFactory = DefaultRenderersFactory(ctx)
+                    .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+                    .setEnableDecoderFallback(true)
+
+                val player = ExoPlayer.Builder(ctx, renderersFactory)
+                    .setTrackSelector(selector)
+                    .setLoadControl(loadControl)
+                    .build()
+                player.videoScalingMode = C.VIDEO_SCALING_MODE_SCALE_TO_FIT
+                player.setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(C.USAGE_MEDIA)
+                        .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                        .build(),
+                    true
+                )
+                player.setVideoSurface(targetSurface)
+                player.addListener(this)
+
+                trackSelector = selector
+                adaptiveLoadControl = loadControl
+                exoPlayer = player
+                activePlayerVideoMode = normalizedMode
+                return Pair(player, texId)
+            }
+        }
+
+        val entry = engine.renderer.createSurfaceTexture()
+        val st = entry.surfaceTexture()
+        if (lastVideoWidth > 0 && lastVideoHeight > 0) {
+            st.setDefaultBufferSize(lastVideoWidth, lastVideoHeight)
+        }
+        val surface = Surface(st)
+        surfaceTextureEntry = entry
+        textureEntrySurface = surface
+        texId = entry.id()
+        targetSurface = surface
+        Log.i(
+            TAG,
+            "Video surface: SurfaceTexture (mode=$normalizedMode, device=${Build.MANUFACTURER}/${Build.MODEL}/${Build.HARDWARE})"
+        )
 
         val selector = DefaultTrackSelector(ctx)
         // Prefer reliable MediaCodec + PCM/extension decoder fallback for AC-3/EAC-3/HEVC/TS
@@ -290,12 +449,16 @@ object FloxExoPlayerBridge : SurfaceProducer.Callback, Player.Listener {
         val renderersFactory = DefaultRenderersFactory(ctx)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             .setEnableDecoderFallback(true)
+        if (normalizedMode == "software") {
+            renderersFactory.setMediaCodecSelector(softwareVideoCodecSelector)
+        }
 
         val player = ExoPlayer.Builder(ctx, renderersFactory)
             .setTrackSelector(selector)
             .setLoadControl(loadControl)
             .build()
 
+        player.videoScalingMode = C.VIDEO_SCALING_MODE_SCALE_TO_FIT
         player.setAudioAttributes(
             AudioAttributes.Builder()
                 .setUsage(C.USAGE_MEDIA)
@@ -303,20 +466,22 @@ object FloxExoPlayerBridge : SurfaceProducer.Callback, Player.Listener {
                 .build(),
             true
         )
-        player.setVideoSurface(producer.surface)
+        player.setVideoSurface(targetSurface)
         player.addListener(this)
 
-        surfaceProducer = producer
         trackSelector = selector
         adaptiveLoadControl = loadControl
         exoPlayer = player
+        activePlayerVideoMode = normalizedMode
 
-        return Pair(player, producer.id())
+        return Pair(player, texId)
     }
 
     private fun releasePlayerInternal() {
         mediaSessionId++
         hasActiveMedia = false
+        lastVideoWidth = 0
+        lastVideoHeight = 0
         mainHandler.removeCallbacks(positionTicker)
         mainHandler.removeCallbacks(stallWatchdog)
         mainHandler.removeCallbacks(pendingReconnectRunnable)
@@ -334,6 +499,20 @@ object FloxExoPlayerBridge : SurfaceProducer.Callback, Player.Listener {
             adaptiveLoadControl = null
         }
         try {
+            textureEntrySurface?.release()
+        } catch (e: Exception) {
+            Log.w(TAG, "Error releasing Surface: ${e.message}")
+        } finally {
+            textureEntrySurface = null
+        }
+        try {
+            surfaceTextureEntry?.release()
+        } catch (e: Exception) {
+            Log.w(TAG, "Error releasing SurfaceTextureEntry: ${e.message}")
+        } finally {
+            surfaceTextureEntry = null
+        }
+        try {
             surfaceProducer?.setCallback(null)
             surfaceProducer?.release()
         } catch (e: Exception) {
@@ -345,6 +524,9 @@ object FloxExoPlayerBridge : SurfaceProducer.Callback, Player.Listener {
 
     override fun onSurfaceAvailable() {
         val surface = surfaceProducer?.surface ?: return
+        if (lastVideoWidth > 0 && lastVideoHeight > 0) {
+            updateSurfaceBufferSize(lastVideoWidth, lastVideoHeight)
+        }
         exoPlayer?.setVideoSurface(surface)
     }
 
@@ -382,10 +564,14 @@ object FloxExoPlayerBridge : SurfaceProducer.Callback, Player.Listener {
                 val subtitleLabel = call.argument<String>("subtitleLabel")?.trim()?.takeIf { it.isNotEmpty() }
                 val initialVolume = (call.argument<Number>("volume")?.toDouble()) ?: 1.0
                 val audioCompatMode = (call.argument<String>("audioCompatMode") ?: "auto").trim().lowercase()
+                val videoOutputMode = (call.argument<String>("videoOutputMode") ?: currentVideoOutputMode).trim().lowercase()
 
                 try {
-                    val (player, texId) = ensurePlayer()
+                    currentVideoOutputMode = videoOutputMode
+                    val (player, texId) = ensurePlayer(videoOutputMode)
                     mediaSessionId++
+                    lastVideoWidth = 0
+                    lastVideoHeight = 0
                     mainHandler.removeCallbacks(stallWatchdog)
                     mainHandler.removeCallbacks(pendingReconnectRunnable)
 
@@ -455,6 +641,8 @@ object FloxExoPlayerBridge : SurfaceProducer.Callback, Player.Listener {
                     mediaSessionId++
                     hasActiveMedia = false
                     currentUrl = ""
+                    lastVideoWidth = 0
+                    lastVideoHeight = 0
                     mainHandler.removeCallbacks(positionTicker)
                     mainHandler.removeCallbacks(stallWatchdog)
                     mainHandler.removeCallbacks(pendingReconnectRunnable)
@@ -505,6 +693,38 @@ object FloxExoPlayerBridge : SurfaceProducer.Callback, Player.Listener {
                     ts.setParameters(builder.build())
                 }
                 result.success(true)
+            }
+
+            "setVideoOutputMode" -> {
+                val mode = (call.argument<String>("mode") ?: "auto").trim().lowercase()
+                val normalized = when (mode) {
+                    "texture" -> "texture"
+                    "software" -> "software"
+                    else -> "auto"
+                }
+                currentVideoOutputMode = normalized
+                val hadMedia = hasActiveMedia && currentUrl.isNotEmpty()
+                val savedPos = if (!currentIsLive) max(0L, exoPlayer?.currentPosition ?: 0L) else 0L
+                val wasPlaying = exoPlayer?.playWhenReady ?: true
+                try {
+                    if (activePlayerVideoMode != normalized && exoPlayer != null) {
+                        val (_, newTexId) = ensurePlayer(normalized)
+                        if (hadMedia) {
+                            hasActiveMedia = true
+                            loadCurrentSource(
+                                startPositionMs = if (!currentIsLive && savedPos > 0L) savedPos else C.TIME_UNSET,
+                                autoPlay = wasPlaying
+                            )
+                            mainHandler.removeCallbacks(positionTicker)
+                            mainHandler.post(positionTicker)
+                        }
+                        result.success(mapOf("textureId" to newTexId))
+                    } else {
+                        result.success(mapOf("textureId" to activeTextureId()))
+                    }
+                } catch (e: Exception) {
+                    result.error("VIDEO_MODE_FAILED", e.message, null)
+                }
             }
 
             "setExternalSubtitle" -> {
@@ -624,9 +844,7 @@ object FloxExoPlayerBridge : SurfaceProducer.Callback, Player.Listener {
         val mediaItem = mediaItemBuilder.build()
         val mediaSource = mediaSourceFactory.createMediaSource(mediaItem)
 
-        if (surfaceProducer?.surface != null) {
-            player.setVideoSurface(surfaceProducer?.surface)
-        }
+        activeSurface()?.let { player.setVideoSurface(it) }
         player.setMediaSource(mediaSource, startPositionMs)
         player.playWhenReady = autoPlay
         player.prepare()
@@ -701,6 +919,14 @@ object FloxExoPlayerBridge : SurfaceProducer.Callback, Player.Listener {
     }
 
     override fun onVideoSizeChanged(videoSize: VideoSize) {
+        updateSurfaceBufferSize(videoSize.width, videoSize.height)
+        emitPositionSnapshot()
+    }
+
+    override fun onRenderedFirstFrame() {
+        exoPlayer?.videoSize?.let { vs ->
+            updateSurfaceBufferSize(vs.width, vs.height)
+        }
         emitPositionSnapshot()
     }
 
@@ -829,10 +1055,11 @@ object FloxExoPlayerBridge : SurfaceProducer.Callback, Player.Listener {
         val p = exoPlayer
         val width = p?.videoSize?.width ?: 0
         val height = p?.videoSize?.height ?: 0
+        val par = (p?.videoSize?.pixelWidthHeightRatio ?: 1.0f).toDouble()
         val rawDur = p?.duration ?: C.TIME_UNSET
         val durationMs = if (rawDur == C.TIME_UNSET || rawDur < 0L) 0L else rawDur
         return mapOf(
-            "textureId" to (surfaceProducer?.id() ?: -1L),
+            "textureId" to activeTextureId(),
             "url" to currentUrl,
             "isLive" to currentIsLive,
             "isPlaying" to (p?.isPlaying == true),
@@ -842,6 +1069,7 @@ object FloxExoPlayerBridge : SurfaceProducer.Callback, Player.Listener {
             "durationMs" to durationMs,
             "videoWidth" to width,
             "videoHeight" to height,
+            "pixelWidthHeightRatio" to (if (par > 0.0) par else 1.0),
             "speed" to (p?.playbackParameters?.speed?.toDouble() ?: 1.0)
         )
     }

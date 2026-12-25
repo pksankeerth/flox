@@ -3444,6 +3444,31 @@ class _FloxPlaybackPaneState extends State<FloxPlaybackPane> {
                 },
               ),
             ),
+            const SizedBox(height: 6),
+            _PaneActionRow(
+              icon: Icons.tv_rounded,
+              title: 'Video Output',
+              subtitle:
+                  'Fix green borders or scaling quirks on select TV chipsets',
+              trailingValue: FloxExtendedSettingsStore.videoOutputMode,
+              onTap: () => _pickString(
+                title: 'Video Output',
+                current: FloxExtendedSettingsStore.videoOutputMode,
+                options: const [
+                  'Auto',
+                  'Texture',
+                  'Software Fallback',
+                ],
+                onSelected: (v) {
+                  FloxExtendedSettingsStore.videoOutputMode = v;
+                  unawaited(
+                    FloxPlayerService.instance.setVideoOutputMode(
+                      FloxExtendedSettingsStore.nativeVideoOutputMode,
+                    ),
+                  );
+                },
+              ),
+            ),
           ],
         ),
         _groupedCard(

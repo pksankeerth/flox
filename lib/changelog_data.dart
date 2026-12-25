@@ -13,6 +13,16 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.7.39',
+      title: 'Fix Green Right/Bottom Video Border on Fire TV Stick 4K Plus',
+      changes: [
+        'Switched Amazon Fire TV default playback surface from uncropped SurfaceProducer/ImageReader to SurfaceTexture with explicit setDefaultBufferSize() and VIDEO_SCALING_MODE_SCALE_TO_FIT so MediaCodec crop rectangles are applied cleanly without green YUV stride padding',
+        'Updated SurfaceProducer resize handling (setSize on onVideoSizeChanged/onRenderedFirstFrame/onSurfaceAvailable) and forwarded anamorphic pixelWidthHeightRatio for accurate decoded display aspect ratios',
+        'Hardened buildVideoSurface() across Android, Web, and desktop with solid black (#000000) backing behind ClipRect + FittedBox so both Live TV preview panes and full-screen playback show clean letterboxing',
+        'Added Settings > Playback > Video Output fallback selector (Auto / Texture / Software Fallback) with software video MediaCodec fallback for chipsets with buggy hardware crop drivers',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.7.38',
       title: 'Expanded Sports Call Signs, Broad Group Scan & Verified Match Memory',
       changes: [

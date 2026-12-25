@@ -607,6 +607,7 @@ class FloxPlayerService {
         final buffering = event['isBuffering'] == true;
         final w = (event['videoWidth'] as num?)?.toDouble() ?? 0.0;
         final h = (event['videoHeight'] as num?)?.toDouble() ?? 0.0;
+        final par = (event['pixelWidthHeightRatio'] as num?)?.toDouble() ?? 1.0;
         final spd = (event['speed'] as num?)?.toDouble() ?? 1.0;
 
         position.value = Duration(milliseconds: posMs < 0 ? 0 : posMs);
@@ -617,7 +618,8 @@ class FloxPlayerService {
         _trackVodBufferingTransition(buffering);
         playbackSpeed.value = spd;
         if (w > 0 && h > 0) {
-          videoSize.value = Size(w, h);
+          final displayW = w * (par > 0 ? par : 1.0);
+          videoSize.value = Size(displayW, h);
         }
         if (playing && (w > 0 && h > 0 || posMs > 0)) {
           firstFrameRendered.value = true;
@@ -836,6 +838,8 @@ class FloxPlayerService {
           'volume': initialVolume.clamp(0.0, 1.0),
           'audioCompatMode':
               FloxExtendedSettingsStore.nativeAudioCompatibilityMode,
+          'videoOutputMode':
+              FloxExtendedSettingsStore.nativeVideoOutputMode,
           'positionMs':
               (!effectiveLive && startPosition != null) ? startPosition.inMilliseconds : 0,
           if (subtitleUrl != null && subtitleUrl.trim().isNotEmpty)
@@ -1135,6 +1139,20 @@ class FloxPlayerService {
           await _methodChannel.invokeMethod('setAudioCompatibilityMode', {
             'mode': nativeMode,
           });
+        }
+      });
+
+  Future<void> setVideoOutputMode(String nativeMode) =>
+      _serialize(() async {
+        if (isAndroidNative) {
+          final res = await _methodChannel.invokeMapMethod<String, dynamic>(
+            'setVideoOutputMode',
+            {'mode': nativeMode},
+          );
+          final tid = (res?['textureId'] as num?)?.toInt();
+          if (tid != null && tid >= 0) {
+            textureId.value = tid;
+          }
         }
       });
 
@@ -1597,17 +1615,24 @@ class FloxPlayerService {
           return ValueListenableBuilder<Size>(
             valueListenable: videoSize,
             builder: (context, sz, __) {
-              final w = sz.width > 0 ? sz.width : 16.0;
-              final h = sz.height > 0 ? sz.height : 9.0;
-              return ClipRect(
-                child: SizedBox.expand(
-                  child: FittedBox(
-                    fit: fit,
-                    alignment: Alignment.center,
-                    child: SizedBox(
-                      width: w,
-                      height: h,
-                      child: Texture(textureId: tid),
+              final hasDecodedSize = sz.width > 0 && sz.height > 0;
+              final ar = hasDecodedSize ? (sz.width / sz.height) : (16.0 / 9.0);
+              final safeAr = (ar.isFinite && ar > 0.1 && ar < 10.0) ? ar : (16.0 / 9.0);
+              return ColoredBox(
+                color: Colors.black,
+                child: ClipRect(
+                  child: SizedBox.expand(
+                    child: FittedBox(
+                      fit: fit,
+                      alignment: Alignment.center,
+                      child: SizedBox(
+                        width: 1000.0 * safeAr,
+                        height: 1000.0,
+                        child: Texture(
+                          textureId: tid,
+                          filterQuality: FilterQuality.medium,
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -1625,9 +1650,12 @@ class FloxPlayerService {
         builder: (context, _, __) {
           final handle = _webHandle;
           if (handle == null) return const SizedBox.shrink();
-          return ClipRect(
-            child: SizedBox.expand(
-              child: flox_io.buildWebHlsVideoWidget(handle, fit: fit),
+          return ColoredBox(
+            color: Colors.black,
+            child: ClipRect(
+              child: SizedBox.expand(
+                child: flox_io.buildWebHlsVideoWidget(handle, fit: fit),
+              ),
             ),
           );
         },
@@ -1642,15 +1670,18 @@ class FloxPlayerService {
           return const SizedBox.shrink();
         }
         final ar = ctrl.value.aspectRatio > 0 ? ctrl.value.aspectRatio : (16 / 9);
-        return ClipRect(
-          child: SizedBox.expand(
-            child: FittedBox(
-              fit: fit,
-              alignment: Alignment.center,
-              child: SizedBox(
-                width: 1000 * ar,
-                height: 1000,
-                child: VideoPlayer(ctrl),
+        return ColoredBox(
+          color: Colors.black,
+          child: ClipRect(
+            child: SizedBox.expand(
+              child: FittedBox(
+                fit: fit,
+                alignment: Alignment.center,
+                child: SizedBox(
+                  width: 1000 * ar,
+                  height: 1000,
+                  child: VideoPlayer(ctrl),
+                ),
               ),
             ),
           ),
