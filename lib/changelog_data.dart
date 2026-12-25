@@ -13,6 +13,15 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.7.31',
+      title: 'Deck Fan Profile Screen, Aqua-Speed Startup & Logo Cleanup',
+      changes: [
+        'Archived legacy logo assets, cropped the central 1024x1024 OmiaTV icon mark on #010102, and regenerated launcher icons for Android, iOS, Web, and Windows',
+        'Redesigned the Profile Selection screen with the Aurora Split "Deck Fan" overlapping card carousel, instant cold-start rendering, live clock header, and D-pad-accessible Add Profile & Manage Profiles pills',
+        'Fixed initial setup hanging by keeping the screen awake during setup, syncing only the Live TV index with a 7s timeout before entering Home, and indexing Movies/Series VOD silently in background isolates with 750-row batched transactions',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.7.30',
       title: 'Aurora Split 3-Column Navigation Shell',
       changes: [

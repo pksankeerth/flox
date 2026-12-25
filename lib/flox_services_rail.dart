@@ -142,7 +142,6 @@ class FloxWatchProviderCatalog {
       defaultProviderIds: [122, 220, 2336],
       languageTag: 'Pan-India',
       useDarkLogoSurface: true,
-      localLogoAsset: 'assets/images/ott/jiohotstar.png',
       networkIds: [3919, 6703],
     ),
     FloxStreamingServiceSpec(
@@ -682,7 +681,6 @@ class FloxWatchProviderCatalog {
       defaultProviderIds: [122, 220, 2336],
       languageTag: 'Pan-India',
       useDarkLogoSurface: true,
-      localLogoAsset: 'assets/images/ott/jiohotstar.png',
       networkIds: [3919, 6703],
     ),
     FloxStreamingServiceSpec(

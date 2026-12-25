@@ -2150,6 +2150,59 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
                 child: ValueListenableBuilder<IptvIngestionProgress>(
                   valueListenable: FloxIptvIngestionStore.progressNotifier,
                   builder: (_, progress, _) {
+                    final showSilentPill = progress.isUpdating &&
+                        progress.isSilentBackground &&
+                        !FloxIptvIngestionStore.stopRequested &&
+                        activeMenu.label != 'IPTV';
+                    if (showSilentPill) {
+                      final phase = progress.phaseLabel.isNotEmpty &&
+                              progress.phaseLabel != 'Idle'
+                          ? progress.phaseLabel
+                          : 'Indexing VOD & Series…';
+                      return ExcludeFocus(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 7,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xCC0D1528),
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(
+                              color: const Color(0xFF00D4FF)
+                                  .withValues(alpha: 0.35),
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const SizedBox(
+                                width: 12,
+                                height: 12,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 1.8,
+                                  color: Color(0xFF00D4FF),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              ConstrainedBox(
+                                constraints: const BoxConstraints(maxWidth: 220),
+                                child: Text(
+                                  phase,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: Colors.white70,
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    }
                     final showToast = progress.isUpdating &&
                         !progress.isSilentBackground &&
                         !FloxIptvIngestionStore.stopRequested &&

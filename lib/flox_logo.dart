@@ -29,9 +29,7 @@ class FloxBrandLogo extends StatelessWidget {
     final radius = iconSize * 0.24;
     final dpr = MediaQuery.devicePixelRatioOf(context);
     final cacheDim = (iconSize * dpr).round().clamp(32, 256);
-    final assetPath = iconSize <= 48
-        ? 'assets/images/omiatv_icon_128.png'
-        : 'assets/images/omiatv_icon_256.png';
+    const assetPath = 'assets/images/omiatv_icon.png';
 
     return Row(
       mainAxisSize: MainAxisSize.min,

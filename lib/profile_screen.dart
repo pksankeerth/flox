@@ -915,13 +915,6 @@ Future<bool> _showDeleteProfileConfirmDialog({
   return result == true;
 }
 
-String _timeOfDayGreeting() {
-  final hour = DateTime.now().hour;
-  if (hour >= 5 && hour < 12) return 'GOOD MORNING';
-  if (hour >= 12 && hour < 17) return 'GOOD AFTERNOON';
-  return 'GOOD EVENING';
-}
-
 class ProfileSelectionScreen extends StatefulWidget {
   const ProfileSelectionScreen({super.key});
 
@@ -941,11 +934,19 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
   bool manageView = false;
   DateTime? _lastProfileBackPress;
 
+  final FocusNode _deckFocusNode = FocusNode(debugLabel: 'profile_deck');
+  final FocusNode _addProfileFocusNode = FocusNode(debugLabel: 'add_profile_pill');
+  final FocusNode _manageProfilesFocusNode = FocusNode(debugLabel: 'manage_profiles_pill');
   final FocusNode _manageBackNode = FocusNode(debugLabel: 'manage_back');
   final FocusNode _manageCreateNode = FocusNode(debugLabel: 'manage_create');
   final Map<String, FocusNode> _rowNodes = <String, FocusNode>{};
   final Map<String, FocusNode> _upNodes = <String, FocusNode>{};
   final Map<String, FocusNode> _downNodes = <String, FocusNode>{};
+
+  int _selectedIndex = 0;
+  bool _deckFocused = true;
+  Timer? _clockTimer;
+  String _clockLabel = '';
 
   FocusNode _rowNodeFor(String id) =>
       _rowNodes.putIfAbsent(id, () => FocusNode(debugLabel: 'profile_row_$id'));
@@ -966,6 +967,10 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
 
   @override
   void dispose() {
+    _clockTimer?.cancel();
+    _deckFocusNode.dispose();
+    _addProfileFocusNode.dispose();
+    _manageProfilesFocusNode.dispose();
     _manageBackNode.dispose();
     _manageCreateNode.dispose();
     for (final map in [_rowNodes, _upNodes, _downNodes]) {
@@ -982,6 +987,13 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
     if (manageView) {
       setState(() => manageView = false);
       _lastProfileBackPress = null;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (profiles.isNotEmpty) {
+          _focusNodeSafe(_deckFocusNode);
+        } else {
+          _focusNodeSafe(_addProfileFocusNode);
+        }
+      });
       return;
     }
     final now = DateTime.now();
@@ -1006,16 +1018,35 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
       );
   }
 
+  String _formatClockNow() {
+    final now = DateTime.now();
+    final hh = now.hour.toString().padLeft(2, '0');
+    final mm = now.minute.toString().padLeft(2, '0');
+    return '$hh:$mm';
+  }
+
   @override
   void initState() {
     super.initState();
+    _clockLabel = _formatClockNow();
+    _clockTimer = Timer.periodic(const Duration(seconds: 20), (_) {
+      if (!mounted) return;
+      final next = _formatClockNow();
+      if (next != _clockLabel) {
+        setState(() => _clockLabel = next);
+      }
+    });
     // Show cached profiles immediately on frame 1 (zero splash→profiles spinner).
     if (FloxProfileStorage.cachedProfiles.isNotEmpty) {
       profiles = List<FloxProfile>.from(FloxProfileStorage.cachedProfiles);
       isLoading = false;
     }
-    unawaited(FloxVersionService.instance.load(forceRefresh: kIsWeb));
     unawaited(_loadProfilesFromStorage(silent: !isLoading));
+    Future<void>.delayed(const Duration(milliseconds: 700), () {
+      if (mounted) {
+        unawaited(FloxVersionService.instance.load(forceRefresh: kIsWeb));
+      }
+    });
   }
 
   Future<void> _loadProfilesFromStorage({bool silent = false}) async {
@@ -1033,6 +1064,9 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
       isLoading = false;
       if (loaded.isEmpty) {
         manageView = false;
+        _selectedIndex = 0;
+      } else if (_selectedIndex >= loaded.length) {
+        _selectedIndex = loaded.length - 1;
       }
     });
   }
@@ -1490,49 +1524,122 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
   }
 
   Widget _buildStageChooser() {
-    return Column(
-      children: [
-        Expanded(
-          child: Center(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: 36, vertical: 16),
+    const auroraCyan = Color(0xFF00D4FF);
+    return Container(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Color(0xFF060A17),
+            Color(0xFF0C152E),
+            Color(0xFF131E42),
+          ],
+        ),
+      ),
+      child: Column(
+        children: [
+          // Top Aurora Split Header: OmiaTV wordmark (left) + Wi-Fi & live clock (right)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(40, 22, 40, 8),
+            child: Row(
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(10),
+                      child: Image.asset(
+                        'assets/images/omiatv_icon.png',
+                        width: 34,
+                        height: 34,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, _, _) => const SizedBox(
+                          width: 34,
+                          height: 34,
+                          child: CustomPaint(painter: FloxPlayMonogramPainter()),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    RichText(
+                      text: const TextSpan(
+                        style: TextStyle(
+                          fontSize: 26,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 1.2,
+                        ),
+                        children: [
+                          TextSpan(
+                            text: 'Omia',
+                            style: TextStyle(color: Colors.white),
+                          ),
+                          TextSpan(
+                            text: 'TV',
+                            style: TextStyle(color: auroraCyan),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const Spacer(),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.06),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.wifi_rounded,
+                        color: auroraCyan,
+                        size: 16,
+                      ),
+                      const SizedBox(width: 10),
+                      Text(
+                        _clockLabel,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.8,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          Expanded(
+            child: Center(
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  const FloxBrandLogo(
-                    iconSize: 32,
-                    fontSize: FloxTypography.screenTitleSize,
-                    letterSpacing: 4.0,
-                  ),
-                  const SizedBox(height: 18),
-                  Text(
-                    _timeOfDayGreeting(),
-                    style: const TextStyle(
-                      color: _accentSky,
-                      fontSize: FloxTypography.badgeSize,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 1.8,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
                   const Text(
-                    "Who's watching?",
+                    'Who’s Watching?',
                     style: TextStyle(
                       color: Colors.white,
-                      fontSize: FloxTypography.heroTitleSize,
+                      fontSize: 34,
                       fontWeight: FontWeight.w900,
+                      letterSpacing: 0.4,
                     ),
                   ),
-                  const SizedBox(height: 26),
+                  const SizedBox(height: 22),
                   if (profiles.isEmpty)
                     Container(
                       constraints: const BoxConstraints(maxWidth: 420),
                       padding: const EdgeInsets.all(24),
                       decoration: BoxDecoration(
-                        color: const Color(0xFF111520),
+                        color: const Color(0xFF101830),
                         borderRadius: BorderRadius.circular(20),
                         border: Border.all(
-                          color: _accentSky.withValues(alpha: 0.45),
+                          color: auroraCyan.withValues(alpha: 0.45),
                         ),
                       ),
                       child: Column(
@@ -1540,7 +1647,7 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
                         children: [
                           const Icon(
                             Icons.person_add_alt_1_rounded,
-                            color: _accentSky,
+                            color: auroraCyan,
                             size: 40,
                           ),
                           const SizedBox(height: 12),
@@ -1573,10 +1680,10 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
                                 vertical: 12,
                               ),
                               decoration: BoxDecoration(
-                                color: focused ? Colors.white : _accentSky,
+                                color: focused ? Colors.white : auroraCyan,
                                 borderRadius: BorderRadius.circular(14),
                                 border: Border.all(
-                                  color: focused ? _accentSky : Colors.transparent,
+                                  color: focused ? auroraCyan : Colors.transparent,
                                   width: 2.0,
                                 ),
                               ),
@@ -1605,313 +1712,471 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
                       ),
                     )
                   else
-                  Wrap(
-                    spacing: 20,
-                    runSpacing: 20,
-                    alignment: WrapAlignment.center,
-                    children: List.generate(profiles.length, (index) {
-                      final profile = profiles[index];
-                      final accent = Color(profile.color2Value);
-                      final roleUpper = switch (profile.role) {
-                        ProfileRole.admin => 'ADMIN',
-                        ProfileRole.member => 'MEMBER',
-                        ProfileRole.kid => 'KID',
-                      };
-
-                      final isPressed = _pressedProfileId == profile.id;
-                      return RepaintBoundary(
-                        child: FloxTvFocusable(
-                        autofocus: index == 0,
-                        scaleOnFocus: 1.07,
-                        borderRadius: BorderRadius.circular(20),
-                        onTap: () => _openProfile(profile),
-                        builder: (context, focused) => AnimatedScale(
-                          scale: isPressed ? 0.97 : 1.0,
-                          duration: const Duration(milliseconds: 80),
-                          child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 120),
-                            width: 190,
-                            height: 266,
-                            padding: const EdgeInsets.all(14),
-                            decoration: BoxDecoration(
-                              color: isPressed
-                                  ? const Color(0xFF1A2D46)
-                                  : focused
-                                      ? const Color(0xFF162032)
-                                      : const Color(0xFF111520),
-                              borderRadius: BorderRadius.circular(20),
-                              border: Border.all(
-                                color: (focused || isPressed)
-                                    ? _accentSky
-                                    : Colors.white12,
-                                width: isPressed
-                                    ? 3.0
-                                    : focused
-                                        ? 2.6
-                                        : 1.0,
+                    _buildDeckFanCarousel(auroraCyan),
+                  const SizedBox(height: 22),
+                  // Bottom Action Pills: + Add Profile & Manage Profiles
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      FloxTvFocusable(
+                        focusNode: _addProfileFocusNode,
+                        borderRadius: BorderRadius.circular(24),
+                        scaleOnFocus: 1.05,
+                        onTap: () => _openThreeColumnEditor(),
+                        onKeyEvent: (_, event) {
+                          if (event is KeyDownEvent) {
+                            if (event.logicalKey == LogicalKeyboardKey.arrowUp &&
+                                profiles.isNotEmpty) {
+                              _focusNodeSafe(_deckFocusNode);
+                              return KeyEventResult.handled;
+                            }
+                            if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
+                              _focusNodeSafe(_manageProfilesFocusNode);
+                              return KeyEventResult.handled;
+                            }
+                          }
+                          return KeyEventResult.ignored;
+                        },
+                        builder: (_, focused) => Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 20,
+                            vertical: 11,
+                          ),
+                          decoration: BoxDecoration(
+                            color: focused
+                                ? auroraCyan.withValues(alpha: 0.22)
+                                : Colors.white.withValues(alpha: 0.08),
+                            borderRadius: BorderRadius.circular(24),
+                            border: Border.all(
+                              color: focused
+                                  ? auroraCyan
+                                  : Colors.white.withValues(alpha: 0.18),
+                              width: focused ? 2.0 : 1.0,
+                            ),
+                            boxShadow: focused
+                                ? [
+                                    BoxShadow(
+                                      color: auroraCyan.withValues(alpha: 0.35),
+                                      blurRadius: 16,
+                                    ),
+                                  ]
+                                : [],
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.add_rounded,
+                                size: 18,
+                                color: focused ? auroraCyan : Colors.white,
                               ),
-                              boxShadow: (focused || isPressed)
-                                  ? [
-                                      BoxShadow(
-                                        color: _accentSky.withValues(
-                                          alpha: isPressed ? 0.52 : 0.36,
-                                        ),
-                                        blurRadius: 24,
-                                        spreadRadius: 1,
-                                      ),
-                                    ]
-                                  : [],
-                            ),
-                          child: Opacity(
-                            opacity: profile.isDisabled ? 0.45 : 1.0,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Expanded(
-                                  child: Stack(
-                                    children: [
-                                      Positioned.fill(
-                                        child: _ProfileOrbAvatar(
-                                          profile: profile,
-                                          size: 162,
-                                          borderRadius:
-                                              BorderRadius.circular(16),
-                                        ),
-                                      ),
-                                      if (profile.hasPin)
-                                        Positioned(
-                                          top: 8,
-                                          right: 8,
-                                          child: Container(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 6,
-                                              vertical: 3,
-                                            ),
-                                            decoration: BoxDecoration(
-                                              color: const Color(0xCC090B10),
-                                              borderRadius:
-                                                  BorderRadius.circular(7),
-                                              border: Border.all(
-                                                color: Colors.amberAccent
-                                                    .withValues(alpha: 0.55),
-                                              ),
-                                            ),
-                                            child: const Row(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                Icon(
-                                                  Icons.lock_rounded,
-                                                  size: 10,
-                                                  color: Colors.amberAccent,
-                                                ),
-                                                SizedBox(width: 3),
-                                                Text(
-                                                  'PIN',
-                                                  style: TextStyle(
-                                                    color: Colors.amberAccent,
-                                                    fontSize:
-                                                        FloxTypography.badge,
-                                                    fontWeight: FontWeight.w800,
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                        ),
-                                    ],
-                                  ),
+                              const SizedBox(width: 6),
+                              Text(
+                                'Add Profile',
+                                style: TextStyle(
+                                  color: focused ? Colors.white : Colors.white70,
+                                  fontSize: FloxTypography.bodyTitleSize,
+                                  fontWeight: FontWeight.w800,
                                 ),
-                                const SizedBox(height: 10),
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: Text(
-                                        profile.name,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                          color: Colors.white,
-                                          fontSize:
-                                              FloxTypography.bodyTitleSize,
-                                          fontWeight: FontWeight.w800,
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Text(
-                                      profile.isDisabled
-                                          ? 'DISABLED'
-                                          : roleUpper,
-                                      style: TextStyle(
-                                        color: profile.isDisabled
-                                            ? const Color(0xFFF87171)
-                                            : accent,
-                                        fontSize: FloxTypography.badgeSize,
-                                        fontWeight: FontWeight.w800,
-                                        letterSpacing: 0.7,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 6),
-                                Container(
-                                  width: double.infinity,
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 5,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: profile.hasPin
-                                        ? const Color(0xFFF59E0B)
-                                            .withValues(alpha: 0.14)
-                                        : const Color(0xFF10B981)
-                                            .withValues(alpha: 0.14),
-                                    borderRadius: BorderRadius.circular(8),
-                                    border: Border.all(
-                                      color: profile.hasPin
-                                          ? const Color(0xFFFBBF24)
-                                              .withValues(alpha: 0.45)
-                                          : const Color(0xFF34D399)
-                                              .withValues(alpha: 0.45),
-                                    ),
-                                  ),
-                                  child: Row(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(
-                                        profile.hasPin
-                                            ? Icons.lock_rounded
-                                            : Icons.verified_user_rounded,
-                                        size: 11,
-                                        color: profile.hasPin
-                                            ? const Color(0xFFFBBF24)
-                                            : const Color(0xFF34D399),
-                                      ),
-                                      const SizedBox(width: 4),
-                                      Flexible(
-                                        child: Text(
-                                          profile.hasPin
-                                              ? 'PIN Locked • Full Access'
-                                              : 'No PIN • Parental Safe',
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            color: profile.hasPin
-                                                ? const Color(0xFFFBBF24)
-                                                : const Color(0xFF34D399),
-                                            fontSize: 10.5,
-                                            fontWeight: FontWeight.w800,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
+                              ),
+                            ],
                           ),
                         ),
-                        ),
                       ),
-                      );
-                    }),
-                  ),
-                  const SizedBox(height: 26),
-                  FloxTvFocusable(
-                    borderRadius: BorderRadius.circular(24),
-                    onTap: () => setState(() => manageView = true),
-                    builder: (context, focused) => Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 20,
-                        vertical: 10,
-                      ),
-                      decoration: BoxDecoration(
-                        color: focused ? Colors.white : const Color(0xFF141824),
+                      const SizedBox(width: 16),
+                      FloxTvFocusable(
+                        focusNode: _manageProfilesFocusNode,
                         borderRadius: BorderRadius.circular(24),
-                        border: Border.all(
-                          color: focused ? Colors.white : Colors.white24,
+                        scaleOnFocus: 1.05,
+                        onTap: () => setState(() => manageView = true),
+                        onKeyEvent: (_, event) {
+                          if (event is KeyDownEvent) {
+                            if (event.logicalKey == LogicalKeyboardKey.arrowUp &&
+                                profiles.isNotEmpty) {
+                              _focusNodeSafe(_deckFocusNode);
+                              return KeyEventResult.handled;
+                            }
+                            if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
+                              _focusNodeSafe(_addProfileFocusNode);
+                              return KeyEventResult.handled;
+                            }
+                          }
+                          return KeyEventResult.ignored;
+                        },
+                        builder: (_, focused) => Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 20,
+                            vertical: 11,
+                          ),
+                          decoration: BoxDecoration(
+                            color: focused
+                                ? auroraCyan.withValues(alpha: 0.22)
+                                : Colors.white.withValues(alpha: 0.08),
+                            borderRadius: BorderRadius.circular(24),
+                            border: Border.all(
+                              color: focused
+                                  ? auroraCyan
+                                  : Colors.white.withValues(alpha: 0.18),
+                              width: focused ? 2.0 : 1.0,
+                            ),
+                            boxShadow: focused
+                                ? [
+                                    BoxShadow(
+                                      color: auroraCyan.withValues(alpha: 0.35),
+                                      blurRadius: 16,
+                                    ),
+                                  ]
+                                : [],
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.settings_rounded,
+                                size: 18,
+                                color: focused ? auroraCyan : Colors.white,
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                'Manage Profiles',
+                                style: TextStyle(
+                                  color: focused ? Colors.white : Colors.white70,
+                                  fontSize: FloxTypography.bodyTitleSize,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
-                      child: Text(
-                        'Manage profiles',
-                        style: TextStyle(
-                          color: focused ? _bgDark : Colors.white,
-                          fontSize: FloxTypography.bodyTitleSize,
-                          fontWeight: FontWeight.w800,
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+          ExcludeFocus(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(36, 0, 36, 16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ValueListenableBuilder<FloxAppVersionInfo>(
+                    valueListenable: FloxVersionService.instance.versionNotifier,
+                    builder: (_, verInfo, _) => Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          '◄► Move • OK Select',
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.72),
+                            fontSize: FloxTypography.subtitleSize,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.4,
+                          ),
                         ),
-                      ),
+                        if (kIsWeb) ...[
+                          const SizedBox(width: 18),
+                          GestureDetector(
+                            onTap: () =>
+                                FloxVersionService.showChangelogModal(context),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF34D399)
+                                    .withValues(alpha: 0.14),
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                  color: const Color(0xFF34D399)
+                                      .withValues(alpha: 0.45),
+                                ),
+                              ),
+                              child: Text(
+                                '${verInfo.fullLabel} • Release Notes',
+                                style: const TextStyle(
+                                  color: Color(0xFF34D399),
+                                  fontSize: FloxTypography.badgeSize,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'OmiaTV is free for private testing only — not for sale. Anyone asking for payment or activation fees is unauthorized.',
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.56),
+                      fontSize: FloxTypography.badgeSize,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ],
               ),
             ),
           ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDeckFanCarousel(Color auroraCyan) {
+    final safeSelected = _selectedIndex.clamp(0, profiles.length - 1);
+    final visibleIndices = <int>[];
+    for (int i = 0; i < profiles.length; i++) {
+      if ((i - safeSelected).abs() <= 2) {
+        visibleIndices.add(i);
+      }
+    }
+    // Paint farthest cards first so offset == 0 sits cleanly on top.
+    visibleIndices.sort((a, b) {
+      final da = (a - safeSelected).abs();
+      final db = (b - safeSelected).abs();
+      if (da != db) return db.compareTo(da);
+      return a.compareTo(b);
+    });
+
+    return Focus(
+      focusNode: _deckFocusNode,
+      autofocus: true,
+      onFocusChange: (focused) {
+        if (mounted && _deckFocused != focused) {
+          setState(() => _deckFocused = focused);
+        }
+      },
+      onKeyEvent: (_, event) {
+        if (event is! KeyDownEvent || profiles.isEmpty) {
+          return KeyEventResult.ignored;
+        }
+        if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
+          if (_selectedIndex > 0) {
+            setState(() => _selectedIndex = _selectedIndex - 1);
+          }
+          return KeyEventResult.handled;
+        }
+        if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
+          if (_selectedIndex < profiles.length - 1) {
+            setState(() => _selectedIndex = _selectedIndex + 1);
+          }
+          return KeyEventResult.handled;
+        }
+        if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
+          _focusNodeSafe(_addProfileFocusNode);
+          return KeyEventResult.handled;
+        }
+        if (isTvSelectKey(event.logicalKey)) {
+          _openProfile(profiles[safeSelected]);
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+      child: SizedBox(
+        height: 310,
+        width: double.infinity,
+        child: Stack(
+          alignment: Alignment.center,
+          clipBehavior: Clip.none,
+          children: [
+            for (final index in visibleIndices)
+              _buildDeckCard(
+                profile: profiles[index],
+                index: index,
+                offset: index - safeSelected,
+                auroraCyan: auroraCyan,
+              ),
+          ],
         ),
-        ExcludeFocus(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(36, 0, 36, 16),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                ValueListenableBuilder<FloxAppVersionInfo>(
-                  valueListenable: FloxVersionService.instance.versionNotifier,
-                  builder: (_, verInfo, _) => Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      _profileHint('OK', 'Open profile'),
-                      const SizedBox(width: 18),
-                      _profileHint('← →', 'Choose'),
-                      if (kIsWeb) ...[
-                        const SizedBox(width: 18),
-                        GestureDetector(
-                          onTap: () =>
-                              FloxVersionService.showChangelogModal(context),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 4,
+      ),
+    );
+  }
+
+  Widget _buildDeckCard({
+    required FloxProfile profile,
+    required int index,
+    required int offset,
+    required Color auroraCyan,
+  }) {
+    final absOff = offset.abs();
+    final isCenter = offset == 0;
+    final isPressed = isCenter && _pressedProfileId == profile.id;
+    final scale = isPressed
+        ? 1.08
+        : isCenter
+            ? 1.12
+            : (absOff == 1 ? 0.88 : 0.76);
+    final angle = isCenter
+        ? 0.0
+        : (offset.sign * (absOff == 1 ? 0.085 : 0.122));
+    final opacity = profile.isDisabled
+        ? 0.42
+        : isCenter
+            ? 1.0
+            : (absOff == 1 ? 0.72 : 0.48);
+    final dx = offset == 0
+        ? 0.0
+        : offset * (absOff == 1 ? 152.0 : 138.0);
+    final dy = absOff == 0 ? 0.0 : (absOff == 1 ? 14.0 : 28.0);
+    final showGlow = isCenter && _deckFocused;
+
+    return AnimatedPositioned(
+      key: ValueKey('deck_card_${profile.id}'),
+      duration: const Duration(milliseconds: 240),
+      curve: Curves.easeOutCubic,
+      left: 0,
+      right: 0,
+      top: 22 + dy,
+      child: Center(
+        child: Transform.translate(
+          offset: Offset(dx, 0),
+          child: AnimatedScale(
+            scale: scale,
+            duration: const Duration(milliseconds: 240),
+            curve: Curves.easeOutCubic,
+            child: AnimatedRotation(
+              turns: angle / (2 * math.pi),
+              duration: const Duration(milliseconds: 240),
+              curve: Curves.easeOutCubic,
+              child: AnimatedOpacity(
+                opacity: opacity,
+                duration: const Duration(milliseconds: 240),
+                curve: Curves.easeOutCubic,
+                child: GestureDetector(
+                  onTap: () {
+                    if (isCenter) {
+                      _openProfile(profile);
+                    } else {
+                      _focusNodeSafe(_deckFocusNode);
+                      setState(() => _selectedIndex = index);
+                    }
+                  },
+                  child: RepaintBoundary(
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 240),
+                      curve: Curves.easeOutCubic,
+                      width: 196,
+                      height: 246,
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: showGlow
+                              ? [
+                                  const Color(0xFF142447),
+                                  const Color(0xFF0D1730),
+                                ]
+                              : [
+                                  const Color(0xFF101933),
+                                  const Color(0xFF0A1124),
+                                ],
+                        ),
+                        borderRadius: BorderRadius.circular(22),
+                        border: Border.all(
+                          color: showGlow
+                              ? auroraCyan
+                              : Colors.white.withValues(alpha: 0.14),
+                          width: showGlow ? 2.6 : 1.0,
+                        ),
+                        boxShadow: showGlow
+                            ? [
+                                BoxShadow(
+                                  color: auroraCyan.withValues(alpha: 0.42),
+                                  blurRadius: 28,
+                                  spreadRadius: 2,
+                                ),
+                                BoxShadow(
+                                  color: Colors.black.withValues(alpha: 0.65),
+                                  blurRadius: 20,
+                                  offset: const Offset(0, 10),
+                                ),
+                              ]
+                            : [
+                                BoxShadow(
+                                  color: Colors.black.withValues(alpha: 0.55),
+                                  blurRadius: 16,
+                                  offset: const Offset(0, 8),
+                                ),
+                              ],
+                      ),
+                      child: Column(
+                        children: [
+                          Expanded(
+                            child: _ProfileOrbAvatar(
+                              profile: profile,
+                              size: 146,
+                              borderRadius: BorderRadius.circular(16),
                             ),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF34D399)
-                                  .withValues(alpha: 0.14),
-                              borderRadius: BorderRadius.circular(14),
-                              border: Border.all(
-                                color: const Color(0xFF34D399)
-                                    .withValues(alpha: 0.45),
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            profile.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 17,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 0.2,
+                            ),
+                          ),
+                          if (profile.hasPin) ...[
+                            const SizedBox(height: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFF59E0B)
+                                    .withValues(alpha: 0.16),
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: const Color(0xFFFBBF24)
+                                      .withValues(alpha: 0.5),
+                                ),
+                              ),
+                              child: const Text(
+                                '🔒 PIN Required',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: Color(0xFFFBBF24),
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w800,
+                                ),
                               ),
                             ),
-                            child: Text(
-                              '${verInfo.fullLabel} • Release Notes',
-                              style: const TextStyle(
-                                color: Color(0xFF34D399),
-                                fontSize: FloxTypography.badgeSize,
+                          ] else if (profile.isDisabled) ...[
+                            const SizedBox(height: 6),
+                            const Text(
+                              'DISABLED',
+                              style: TextStyle(
+                                color: Color(0xFFF87171),
+                                fontSize: 10.5,
                                 fontWeight: FontWeight.w800,
                               ),
                             ),
-                          ),
-                        ),
-                      ],
-                    ],
+                          ],
+                        ],
+                      ),
+                    ),
                   ),
                 ),
-                const SizedBox(height: 8),
-                Text(
-                  'OmiaTV is free for private testing only — not for sale. Anyone asking for payment or activation fees is unauthorized.',
-                  textAlign: TextAlign.center,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.56),
-                    fontSize: FloxTypography.badgeSize,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
         ),
-      ],
+      ),
     );
   }
 
@@ -1927,7 +2192,16 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
                   FloxTvFocusable(
                     focusNode: _manageBackNode,
                     borderRadius: BorderRadius.circular(10),
-                    onTap: () => setState(() => manageView = false),
+                    onTap: () {
+                      setState(() => manageView = false);
+                      WidgetsBinding.instance.addPostFrameCallback((_) {
+                        _focusNodeSafe(
+                          profiles.isNotEmpty
+                              ? _deckFocusNode
+                              : _addProfileFocusNode,
+                        );
+                      });
+                    },
                     onKeyEvent: (_, event) {
                       if (event is KeyDownEvent &&
                           event.logicalKey == LogicalKeyboardKey.arrowDown &&
@@ -2355,39 +2629,6 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
                 ],
               ),
             ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _profileHint(String key, String label) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-          decoration: BoxDecoration(
-            color: const Color(0xFF162032),
-            borderRadius: BorderRadius.circular(5),
-            border: Border.all(color: _accentSky.withValues(alpha: 0.45)),
-          ),
-          child: Text(
-            key,
-            style: const TextStyle(
-              color: _accentSky,
-              fontSize: FloxTypography.badgeSize,
-              fontWeight: FontWeight.w800,
-            ),
-          ),
-        ),
-        const SizedBox(width: 6),
-        Text(
-          label,
-          style: TextStyle(
-            color: Colors.white.withValues(alpha: 0.7),
-            fontSize: FloxTypography.subtitleSize,
-            fontWeight: FontWeight.w600,
           ),
         ),
       ],

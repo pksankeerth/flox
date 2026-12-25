@@ -20,11 +20,8 @@ final GlobalKey<NavigatorState> floxRootNavigatorKey =
 
 Future<void> _startupBootstrap() async {
   try {
-    await FloxProfileStorage.loadProfiles().timeout(const Duration(seconds: 3));
-    final active = await FloxProfileStorage.getActiveProfile()
-        .timeout(const Duration(seconds: 3));
-    await FloxProfileStorage.loadForProfile(active?.id ?? 'admin')
-        .timeout(const Duration(seconds: 4));
+    await FloxProfileStorage.loadProfiles(allowEmpty: true)
+        .timeout(const Duration(seconds: 2));
   } catch (e, st) {
     debugPrint('Profile bootstrap warning: $e\n$st');
   }
@@ -44,7 +41,6 @@ void main() {
     if (kIsWeb) {
       flox_io.initWebSqliteDatabaseFactory();
     }
-    unawaited(FloxFirebaseVaultService.instance.initSafely());
 
     FlutterError.onError = (FlutterErrorDetails details) {
       FlutterError.presentError(details);
@@ -309,13 +305,13 @@ class _FloxSplashScreenState extends State<FloxSplashScreen>
       Future.any([
         Future.wait([
           _bootstrapFuture,
-          Future<void>.delayed(const Duration(milliseconds: 950)),
+          Future<void>.delayed(const Duration(milliseconds: 450)),
         ]),
-        Future<void>.delayed(const Duration(milliseconds: 1600)),
+        Future<void>.delayed(const Duration(milliseconds: 850)),
       ]).then((_) => _goToProfiles());
     });
 
-    _navTimer = Timer(const Duration(milliseconds: 1800), _goToProfiles);
+    _navTimer = Timer(const Duration(milliseconds: 1000), _goToProfiles);
   }
 
   void _goToProfiles() {
@@ -327,10 +323,11 @@ class _FloxSplashScreenState extends State<FloxSplashScreen>
         pageBuilder: (_, __, ___) => const ProfileSelectionScreen(),
         transitionsBuilder: (_, anim, __, child) =>
             FadeTransition(opacity: anim, child: child),
-        transitionDuration: const Duration(milliseconds: 350),
+        transitionDuration: const Duration(milliseconds: 280),
       ),
     );
-    Future<void>.delayed(const Duration(milliseconds: 650), () {
+    Future<void>.delayed(const Duration(milliseconds: 900), () {
+      unawaited(FloxFirebaseVaultService.instance.initSafely());
       unawaited(UpdateService.instance.checkForUpdate());
     });
   }
@@ -406,7 +403,7 @@ spreadRadius: 2,
                                               clipBehavior: Clip.antiAlias,
                                               borderRadius: BorderRadius.circular(28),
                                               child: Image.asset(
-                                                'assets/images/omiatv_icon_256.png',
+                                                'assets/images/omiatv_icon.png',
                                                 width: 112,
                                                 height: 112,
                                                 cacheWidth: (112 *

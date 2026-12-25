@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../flox_logo.dart';
@@ -62,6 +63,18 @@ class _FloxInitialSyncScreenState extends State<FloxInitialSyncScreen> {
   static const Color _accentCyan = Color(0xFF00E5FF);
   static const Color _accentPink = Color(0xFFFF4D8D);
   static const Color _accentGreen = Color(0xFF34D399);
+  static const MethodChannel _systemChannel =
+      MethodChannel('com.flox.app.flox/system');
+
+  Future<void> _setKeepScreenOn(bool enabled) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      await _systemChannel.invokeMethod<void>(
+        'setKeepScreenOn',
+        {'enabled': enabled},
+      );
+    } catch (_) {}
+  }
 
   final FocusNode _primaryFocus =
       FocusNode(debugLabel: 'initial_sync_primary_btn');
@@ -152,6 +165,7 @@ class _FloxInitialSyncScreenState extends State<FloxInitialSyncScreen> {
   @override
   void dispose() {
     _autoAdvanceTimer?.cancel();
+    unawaited(_setKeepScreenOn(false));
     _primaryFocus.dispose();
     _skipFocus.dispose();
     _retryFocus.dispose();
@@ -162,6 +176,7 @@ class _FloxInitialSyncScreenState extends State<FloxInitialSyncScreen> {
     if (_navigated) return;
     _navigated = true;
     _autoAdvanceTimer?.cancel();
+    unawaited(_setKeepScreenOn(false));
     widget.onDone();
   }
 
@@ -209,30 +224,39 @@ class _FloxInitialSyncScreenState extends State<FloxInitialSyncScreen> {
     setState(() {
       _running = true;
       _errorText = null;
-      _stepText = 'Syncing Categories…';
+      _stepText = 'Syncing Live TV Index…';
     });
+    unawaited(_setKeepScreenOn(true));
 
     try {
-      final res = await FloxIptvDatabase.instance.syncConfiguredSources(
-        includeEpg: true,
-        force: true,
+      final res = await FloxIptvDatabase.instance.syncLiveIndexFast(
         onlySourceIds: _onlySourceIds,
-        isInitialSetup: true,
+        timeout: const Duration(seconds: 7),
       );
       if (!mounted || _navigated) return;
 
-      final hasContent =
-          res.liveCount > 0 || res.vodCount > 0 || res.seriesCount > 0;
-      if (hasContent || res.error == null || res.error!.isEmpty) {
+      // Continue indexing Movies (VOD), Series (VOD), and EPG silently in the background.
+      unawaited(
+        FloxIptvDatabase.instance.syncConfiguredSources(
+          includeEpg: true,
+          force: true,
+          onlySourceIds: _onlySourceIds,
+          silentBackground: true,
+          skipLive: res.liveCount > 0,
+        ),
+      );
+
+      final isTimeout =
+          (res.error ?? '').toLowerCase().contains('timed out');
+      if (res.liveCount > 0 || res.error == null || res.error!.isEmpty || isTimeout) {
         _finishToApp();
         return;
       }
 
+      unawaited(_setKeepScreenOn(false));
       setState(() {
         _running = false;
-        _errorText = res.error == 'Update cancelled'
-            ? 'Initial sync was cancelled.'
-            : res.error;
+        _errorText = res.error;
       });
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && _retryFocus.canRequestFocus) {
@@ -241,6 +265,7 @@ class _FloxInitialSyncScreenState extends State<FloxInitialSyncScreen> {
       });
     } catch (e) {
       if (!mounted || _navigated) return;
+      unawaited(_setKeepScreenOn(false));
       setState(() {
         _running = false;
         _errorText = e.toString();
