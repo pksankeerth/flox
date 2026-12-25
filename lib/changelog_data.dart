@@ -13,6 +13,16 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.7.41',
+      title: 'Always-Visible Pin/Verify & Favourite Buttons on Live IPTV Player Overlay',
+      changes: [
+        'Made the D-pad-focusable Pin / Verified button always visible on the Live IPTV player overlay across Live TV, search, recents, and SportsHub by inferring the broadcaster key via canonicalBroadcasterKey() (falling back to the normalized channel name) when sportsBroadcasterKey is not supplied',
+        'Kept 15-second Verified Match auto-learning strictly scoped to explicit SportsHub launches so browsing Live TV never silently overwrites pinned network mappings while manual Pin/Verified taps persist directly to VerifiedSportsMatchStore',
+        'Added a D-pad-focusable Favourite toggle button (star icon) next to Pin / Verified on the Live IPTV player overlay, wired directly to Live TV favourites storage with live state sync and instant toast feedback',
+        'Compacted long Pin / Verified fallback labels so all live overlay buttons remain cleanly aligned on a single horizontal row on TV screens with Aurora Split D-pad focus',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.7.40',
       title: 'Explicit 4K, EN Audio & EN Subtitles Badges on Best Stream Cards',
       changes: [

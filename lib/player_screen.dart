@@ -221,6 +221,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
   Timer? _actionBadgeTimer;
   Timer? _sportsVerifyTimer;
   bool _sportsAutoLearnedCurrent = false;
+  Set<String> _favoriteLiveIds = <String>{};
   int _upNextSecondsLeft = 0;
   String? _actionBadgeText;
   IconData? _actionBadgeIcon;
@@ -257,6 +258,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
   final FocusNode _osdSourcesFocusNode = FocusNode(debugLabel: 'OsdSourcesButton');
   final FocusNode _osdPinVerifyFocusNode =
       FocusNode(debugLabel: 'OsdPinVerifyButton');
+  final FocusNode _osdFavFocusNode = FocusNode(debugLabel: 'OsdFavButton');
   final FocusNode _osdWatchlistFocusNode = FocusNode(debugLabel: 'OsdWatchlistButton');
   final FocusNode _osdAudioFocusNode = FocusNode(debugLabel: 'OsdAudioButton');
   final FocusNode _osdSubFocusNode = FocusNode(debugLabel: 'OsdSubButton');
@@ -400,9 +402,17 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
     _player.errorMessage.addListener(_onPlayerError);
     _player.isPlaying.addListener(_onPlayingChangedForSportsVerify);
     _player.position.addListener(_onPositionForSkipSegments);
-    if (_hasSportsVerifyTarget) {
-      unawaited(VerifiedSportsMatchStore.instance.ensureLoaded());
-      _scheduleSportsAutoLearn();
+    if (_isLiveMode) {
+      FloxIptvDatabase.instance.revision.addListener(_onIptvDbRevisionChanged);
+      unawaited(_refreshFavoriteLiveIds());
+      unawaited(
+        VerifiedSportsMatchStore.instance.ensureLoaded().then((_) {
+          if (mounted) setState(() {});
+        }),
+      );
+      if (_hasExplicitSportsTarget) {
+        _scheduleSportsAutoLearn();
+      }
     }
     if (!FloxWatchlistRepository.instance.isLoaded) {
       unawaited(FloxWatchlistRepository.instance.load());
@@ -503,6 +513,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
     _player.errorMessage.removeListener(_onPlayerError);
     _player.isPlaying.removeListener(_onPlayingChangedForSportsVerify);
     _player.position.removeListener(_onPositionForSkipSegments);
+    FloxIptvDatabase.instance.revision.removeListener(_onIptvDbRevisionChanged);
     _player.cancelPendingOpens();
     _activeUrl = '';
     _activeChannelEntry = null;
@@ -522,6 +533,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
     _osdVolUpFocusNode.dispose();
     _osdSourcesFocusNode.dispose();
     _osdPinVerifyFocusNode.dispose();
+    _osdFavFocusNode.dispose();
     _osdWatchlistFocusNode.dispose();
     _osdAudioFocusNode.dispose();
     _osdSubFocusNode.dispose();
@@ -775,11 +787,41 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
     return _topLeftBackFocus;
   }
 
-  String get _sportsBroadcasterKey =>
-      SportsChannelMatcher.canonicalBroadcasterKey(widget.sportsBroadcasterKey);
+  String get _rawExplicitSportsKey => widget.sportsBroadcasterKey.trim();
 
-  bool get _hasSportsVerifyTarget =>
-      _isLiveMode && _sportsBroadcasterKey.isNotEmpty;
+  bool get _hasExplicitSportsTarget =>
+      _isLiveMode &&
+      SportsChannelMatcher.canonicalBroadcasterKey(_rawExplicitSportsKey)
+          .isNotEmpty;
+
+  String get _sportsBroadcasterKey {
+    final explicit =
+        SportsChannelMatcher.canonicalBroadcasterKey(_rawExplicitSportsKey);
+    if (explicit.isNotEmpty) return explicit;
+    final titleCandidate = _activeTitle.trim().isNotEmpty
+        ? _activeTitle.trim()
+        : (_activeChannelEntry?.name.trim().isNotEmpty == true
+            ? _activeChannelEntry!.name.trim()
+            : widget.title.trim());
+    final inferred =
+        SportsChannelMatcher.canonicalBroadcasterKey(titleCandidate);
+    if (inferred.isNotEmpty) return inferred;
+    final normalized = SportsChannelMatcher.normalize(titleCandidate);
+    return normalized.isNotEmpty ? normalized : 'channel';
+  }
+
+  bool get _hasSportsVerifyTarget => _isLiveMode;
+
+  String _formatPinVerifyLabel({
+    required String key,
+    required bool isPinned,
+  }) {
+    final prefix = isPinned ? 'Verified' : 'Pin';
+    if (key.isEmpty || key == 'channel' || key.length > 14) {
+      return prefix;
+    }
+    return '$prefix ${key.toUpperCase()}';
+  }
 
   String get _activeChannelIdForVerify {
     final entryId = _activeChannelEntry?.id.trim() ?? '';
@@ -796,8 +838,56 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
     return widget.sportsProviderName.trim();
   }
 
+  void _onIptvDbRevisionChanged() {
+    if (!mounted || !_isLiveMode) return;
+    unawaited(_refreshFavoriteLiveIds());
+  }
+
+  Future<void> _refreshFavoriteLiveIds() async {
+    if (!_isLiveMode) return;
+    try {
+      final ids = await FloxIptvDatabase.instance.getFavoriteIds('live');
+      if (!mounted) return;
+      setState(() {
+        _favoriteLiveIds = ids;
+      });
+    } catch (e) {
+      debugPrint('[PlayerScreen] load live favorites warning: $e');
+    }
+  }
+
+  Future<void> _toggleChannelFavorite() async {
+    if (!_isLiveMode) return;
+    final channelId = _activeChannelIdForVerify;
+    if (channelId.isEmpty) return;
+    final added = await FloxIptvDatabase.instance.toggleFavorite(
+      itemId: channelId,
+      kind: 'live',
+      name: _activeChannelEntry?.name.isNotEmpty == true
+          ? _activeChannelEntry!.name
+          : _activeTitle,
+      groupName: _activeChannelEntry?.group ?? '',
+      logo: _activeChannelEntry?.backdropUrl.isNotEmpty == true
+          ? _activeChannelEntry!.backdropUrl
+          : widget.posterUrl,
+    );
+    if (!mounted) return;
+    setState(() {
+      if (added) {
+        _favoriteLiveIds.add(channelId);
+      } else {
+        _favoriteLiveIds.remove(channelId);
+      }
+    });
+    _showActionBadge(
+      added ? 'Added to Favourites' : 'Removed from Favourites',
+      added ? Icons.star_rounded : Icons.star_outline_rounded,
+    );
+    _scheduleOsdHide();
+  }
+
   void _onPlayingChangedForSportsVerify() {
-    if (!_hasSportsVerifyTarget) return;
+    if (!_hasExplicitSportsTarget) return;
     if (_player.isPlaying.value &&
         !_userPaused &&
         _player.errorMessage.value == null) {
@@ -811,7 +901,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
   void _scheduleSportsAutoLearn() {
     _sportsVerifyTimer?.cancel();
     _sportsVerifyTimer = null;
-    if (!_hasSportsVerifyTarget ||
+    if (!_hasExplicitSportsTarget ||
         _sportsAutoLearnedCurrent ||
         _exiting ||
         _userPaused ||
@@ -845,7 +935,9 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
     final store = VerifiedSportsMatchStore.instance;
     await store.ensureLoaded();
     final key = _sportsBroadcasterKey;
-    final label = key.toUpperCase();
+    final toastLabel = (key.isEmpty || key == 'channel' || key.length > 18)
+        ? _activeTitle
+        : key.toUpperCase();
     final currentlyPinned = store.isPinned(
       key,
       channelId: _activeChannelIdForVerify,
@@ -854,7 +946,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
     );
     if (currentlyPinned) {
       await store.removeMatch(key);
-      _showActionBadge('Unpinned from $label', Icons.push_pin_outlined);
+      _showActionBadge('Unpinned from $toastLabel', Icons.push_pin_outlined);
     } else {
       await store.saveMatch(
         rawBroadcasterKey: key,
@@ -864,7 +956,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
         manualPin: true,
       );
       _sportsAutoLearnedCurrent = true;
-      _showActionBadge('Verified for $label', Icons.push_pin_rounded);
+      _showActionBadge('Verified for $toastLabel', Icons.push_pin_rounded);
     }
     _scheduleOsdHide();
   }
@@ -3493,18 +3585,25 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
                           FloxWatchlistRepository.instance
                               .contains(_watchlistId, _watchlistMediaType);
                       final showPinVerify = _hasSportsVerifyTarget;
+                      final broadcasterKey = _sportsBroadcasterKey;
                       final isPinnedForNetwork = showPinVerify &&
                           VerifiedSportsMatchStore.instance.isPinned(
-                            _sportsBroadcasterKey,
+                            broadcasterKey,
                             channelId: _activeChannelIdForVerify,
                             providerName: _activeProviderForVerify,
                             channelTitle: _activeTitle,
                           );
                       final pinVerifyLabel = showPinVerify
-                          ? (isPinnedForNetwork
-                              ? 'Verified ${_sportsBroadcasterKey.toUpperCase()}'
-                              : 'Pin ${_sportsBroadcasterKey.toUpperCase()}')
+                          ? _formatPinVerifyLabel(
+                              key: broadcasterKey,
+                              isPinned: isPinnedForNetwork,
+                            )
                           : '';
+                      final favChannelId = _activeChannelIdForVerify;
+                      final showFavorite =
+                          _isLiveMode && favChannelId.isNotEmpty;
+                      final isFavorite = showFavorite &&
+                          _favoriteLiveIds.contains(favChannelId);
                       return FloxPlayerBottomControlBar(
                         isLiveMode: _isLiveMode,
                         showLiveZap: _isLiveMode &&
@@ -3520,6 +3619,8 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
                         showPinVerify: showPinVerify,
                         isPinnedForNetwork: isPinnedForNetwork,
                         pinVerifyLabel: pinVerifyLabel,
+                        showFavorite: showFavorite,
+                        isFavorite: isFavorite,
                         aspectLabel: aspectLabel,
                         showTransportAndVolume: false,
                         playFocusNode: _osdPlayFocusNode,
@@ -3532,6 +3633,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
                         volUpFocusNode: _osdVolUpFocusNode,
                         sourcesFocusNode: _osdSourcesFocusNode,
                         pinVerifyFocusNode: _osdPinVerifyFocusNode,
+                        favoriteFocusNode: _osdFavFocusNode,
                         watchlistFocusNode: _osdWatchlistFocusNode,
                         audioFocusNode: _osdAudioFocusNode,
                         subFocusNode: _osdSubFocusNode,
@@ -3585,6 +3687,7 @@ class _FloxPlayerScreenState extends State<FloxPlayerScreen>
                         onVolumeUp: () => _adjustVolume(0.1),
                         onOpenSources: _openSourcesPicker,
                         onTogglePinVerify: () => unawaited(_togglePinSportsMatch()),
+                        onToggleFavorite: () => unawaited(_toggleChannelFavorite()),
                         onToggleWatchlist: _toggleWatchlist,
                         onOpenAudio: _openAudioTrackPicker,
                         onOpenSubtitles: _openSubtitlePicker,
@@ -3618,6 +3721,8 @@ class FloxPlayerBottomControlBar extends StatelessWidget {
   final bool showPinVerify;
   final bool isPinnedForNetwork;
   final String pinVerifyLabel;
+  final bool showFavorite;
+  final bool isFavorite;
   final String aspectLabel;
   final bool showTransportAndVolume;
 
@@ -3631,6 +3736,7 @@ class FloxPlayerBottomControlBar extends StatelessWidget {
   final FocusNode volUpFocusNode;
   final FocusNode sourcesFocusNode;
   final FocusNode? pinVerifyFocusNode;
+  final FocusNode? favoriteFocusNode;
   final FocusNode watchlistFocusNode;
   final FocusNode audioFocusNode;
   final FocusNode subFocusNode;
@@ -3652,6 +3758,7 @@ class FloxPlayerBottomControlBar extends StatelessWidget {
   final VoidCallback onVolumeUp;
   final VoidCallback onOpenSources;
   final VoidCallback? onTogglePinVerify;
+  final VoidCallback? onToggleFavorite;
   final VoidCallback onToggleWatchlist;
   final VoidCallback onOpenAudio;
   final VoidCallback onOpenSubtitles;
@@ -3672,6 +3779,8 @@ class FloxPlayerBottomControlBar extends StatelessWidget {
     this.showPinVerify = false,
     this.isPinnedForNetwork = false,
     this.pinVerifyLabel = 'Pin',
+    this.showFavorite = false,
+    this.isFavorite = false,
     required this.aspectLabel,
     this.showTransportAndVolume = true,
     required this.playFocusNode,
@@ -3684,6 +3793,7 @@ class FloxPlayerBottomControlBar extends StatelessWidget {
     required this.volUpFocusNode,
     required this.sourcesFocusNode,
     this.pinVerifyFocusNode,
+    this.favoriteFocusNode,
     required this.watchlistFocusNode,
     required this.audioFocusNode,
     required this.subFocusNode,
@@ -3704,6 +3814,7 @@ class FloxPlayerBottomControlBar extends StatelessWidget {
     required this.onVolumeUp,
     required this.onOpenSources,
     this.onTogglePinVerify,
+    this.onToggleFavorite,
     required this.onToggleWatchlist,
     required this.onOpenAudio,
     required this.onOpenSubtitles,
@@ -3727,6 +3838,7 @@ class FloxPlayerBottomControlBar extends StatelessWidget {
       if (showTransportAndVolume) volUpFocusNode,
       sourcesFocusNode,
       if (showPinVerify && pinVerifyFocusNode != null) pinVerifyFocusNode!,
+      if (showFavorite && favoriteFocusNode != null) favoriteFocusNode!,
       if (showWatchlist) watchlistFocusNode,
       audioFocusNode,
       subFocusNode,
@@ -3894,10 +4006,23 @@ class FloxPlayerBottomControlBar extends StatelessWidget {
             icon: isPinnedForNetwork
                 ? Icons.push_pin_rounded
                 : Icons.push_pin_outlined,
+            iconColor: isPinnedForNetwork ? const Color(0xFF00D4FF) : null,
             label: pinVerifyLabel,
             highlight: isPinnedForNetwork,
             onKeyEvent: (n, ev) => handleDeckKey(n, ev),
             onPressed: onTogglePinVerify ?? () {},
+          ),
+        ),
+      if (showFavorite && favoriteFocusNode != null)
+        wrapOrder(
+          _OsdChipButton(
+            focusNode: favoriteFocusNode,
+            icon: isFavorite ? Icons.star_rounded : Icons.star_outline_rounded,
+            iconColor: isFavorite ? const Color(0xFFFACC15) : null,
+            label: 'Favourite',
+            highlight: isFavorite,
+            onKeyEvent: (n, ev) => handleDeckKey(n, ev),
+            onPressed: onToggleFavorite ?? () {},
           ),
         ),
       if (showWatchlist)
@@ -3988,6 +4113,7 @@ class _OsdChipButton extends StatefulWidget {
   final FocusNode? focusNode;
   final bool autofocus;
   final IconData? icon;
+  final Color? iconColor;
   final String label;
   final bool highlight;
   final bool enabled;
@@ -3998,6 +4124,7 @@ class _OsdChipButton extends StatefulWidget {
     this.focusNode,
     this.autofocus = false,
     this.icon,
+    this.iconColor,
     required this.label,
     this.highlight = false,
     this.enabled = true,
@@ -4057,7 +4184,9 @@ class _OsdChipButtonState extends State<_OsdChipButton> {
                 Icon(
                   widget.icon,
                   size: 15,
-                  color: _focused ? const Color(0xFF00E5FF) : Colors.white,
+                  color: _focused
+                      ? const Color(0xFF00E5FF)
+                      : (widget.iconColor ?? Colors.white),
                 ),
                 const SizedBox(width: 5),
               ],
