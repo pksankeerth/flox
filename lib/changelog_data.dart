@@ -13,6 +13,16 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.7.35',
+      title: 'Instant Auto-Play In-App Trailers & Settings Brand Cleanup',
+      changes: [
+        'Unlocked Android TV / Fire TV WebView autoplay via setMediaPlaybackRequiresUserGesture(false) using a Web-safe conditional import so embedded trailers start automatically without landing on a paused play button',
+        'Configured embedded trailers with autoplay=1, mute=1/0, controls=0, rel=0, modestbranding=1, playsinline=1, pointer-events isolation, and strict NavigationDelegate blocking to suppress external redirects and Watch on YouTube overlays while keeping playback inside OmiaTV',
+        'Removed the startup delay on Details background trailer previews, added a concurrent-start guard, and re-triggered preview startup as soon as trailer keys arrive',
+        'Updated remaining legacy Settings and UI strings to OmiaTV (OmiaTV Pulse, OmiaTV Modern, OmiaTV Classic, OmiaTV 4K HDR Showcase, User-Agent=OmiaTV/1.0 hint, and sync/backup messages) with seamless migration for saved preferences',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.7.34',
       title: 'Discover Stream Resolution & On-Demand Debrid Search',
       changes: [

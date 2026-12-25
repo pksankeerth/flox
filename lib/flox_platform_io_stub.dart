@@ -142,7 +142,7 @@ Future<String?> downloadDesktopReleaseToDownloads({
 Future<bool> launchLocalInstallerFile(String filePath) async => false;
 
 void downloadWebM3uPlaylist(String title, String url) {
-  final safeTitle = title.trim().isEmpty ? 'FLOX Stream' : title.trim();
+  final safeTitle = title.trim().isEmpty ? 'OmiaTV Stream' : title.trim();
   final fileBase = safeTitle
       .replaceAll(RegExp(r'[^a-zA-Z0-9_\- ]+'), '')
       .trim()

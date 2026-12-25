@@ -309,19 +309,25 @@ class FloxTrailerService {
 
   static String embedUrl(String videoKey, {bool muted = false}) =>
       'https://www.youtube-nocookie.com/embed/$videoKey'
-      '?autoplay=1&mute=${muted ? 1 : 0}&controls=1&rel=0&playsinline=1'
-      '&enablejsapi=1&modestbranding=1&iv_load_policy=3';
+      '?autoplay=1&mute=${muted ? 1 : 0}&controls=0&rel=0&modestbranding=1'
+      '&playsinline=1&fs=0&disablekb=1&iv_load_policy=3&enablejsapi=1'
+      '&origin=https%3A%2F%2Fwww.youtube-nocookie.com';
 
   static String buildEmbedHtml(String videoKey, {bool muted = false}) {
     final embed = embedUrl(videoKey, muted: muted);
     final soundCmd = muted ? 'mute' : 'unMute';
     return '<!DOCTYPE html><html><head>'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
-        '<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}'
-        'iframe{border:0;width:100%;height:100%;display:block}</style></head><body>'
+        '<style>'
+        'html,body{margin:0;padding:0;width:100%;height:100%;background:#000;overflow:hidden}'
+        '.wrap{position:relative;width:100%;height:100%;overflow:hidden;background:#000}'
+        'iframe{position:absolute;left:0;top:0;width:100%;height:100%;border:0;pointer-events:none;background:#000}'
+        '</style></head><body>'
+        '<div class="wrap">'
         '<iframe id="yt" src="$embed" '
-        'allow="autoplay; encrypted-media; fullscreen; picture-in-picture" '
-        'allowfullscreen></iframe>'
+        'allow="autoplay; encrypted-media; picture-in-picture" '
+        'referrerpolicy="strict-origin-when-cross-origin"></iframe>'
+        '</div>'
         '<script>'
         'function kickPlay(){'
         'var f=document.getElementById("yt");'
@@ -331,7 +337,7 @@ class FloxTrailerService {
         '}'
         'var frame=document.getElementById("yt");'
         'if(frame){frame.addEventListener("load",function(){'
-        'setTimeout(kickPlay,200);setTimeout(kickPlay,850);setTimeout(kickPlay,1800);'
+        'setTimeout(kickPlay,120);setTimeout(kickPlay,480);setTimeout(kickPlay,1000);setTimeout(kickPlay,1800);'
         '});}'
         '</script></body></html>';
   }

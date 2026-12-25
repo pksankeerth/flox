@@ -573,8 +573,8 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
   bool _isSynopsisExpanded = false;
   bool _trailerPlaying = false;
   FloxPlaybackContextRecord? _resumeRecord;
-  Timer? _bgTrailerTimer;
   VideoPlayerController? _bgTrailerCtrl;
+  bool _bgTrailerStarting = false;
   bool _bgTrailerReady = false;
   bool _bgTrailerMuted = true;
   bool _bgTrailerStopped = false;
@@ -854,13 +854,12 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
   }
 
   void _scheduleBackgroundTrailer() {
-    _bgTrailerTimer?.cancel();
     if (kIsWeb ||
         !FloxExtendedSettingsStore.playTrailerBehindDetailsArtwork ||
         _bgTrailerStopped) {
       return;
     }
-    _bgTrailerTimer = Timer(const Duration(milliseconds: 1800), () {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _bgTrailerStopped) return;
       unawaited(_startBackgroundTrailer());
     });
@@ -871,9 +870,11 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
         kIsWeb ||
         _bgTrailerStopped ||
         !FloxExtendedSettingsStore.playTrailerBehindDetailsArtwork ||
-        _bgTrailerCtrl != null) {
+        _bgTrailerCtrl != null ||
+        _bgTrailerStarting) {
       return;
     }
+    _bgTrailerStarting = true;
     try {
       final isTv =
           FloxPlaybackProviderService.normalizeMediaType(widget.mediaType) ==
@@ -886,7 +887,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
       if (key == null || key.isEmpty || !mounted || _bgTrailerStopped) return;
       final url = await FloxTrailerService.instance.resolveDirectStreamUrl(
         key,
-        timeout: const Duration(seconds: 9),
+        timeout: const Duration(seconds: 6),
         allowVideoOnly: true,
       );
       if (url == null || url.isEmpty || !mounted || _bgTrailerStopped) return;
@@ -900,7 +901,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
         videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
       );
       _bgTrailerCtrl = ctrl;
-      await ctrl.initialize().timeout(const Duration(seconds: 10));
+      await ctrl.initialize().timeout(const Duration(seconds: 8));
       if (!mounted || _bgTrailerStopped || _bgTrailerCtrl != ctrl) {
         await ctrl.dispose();
         return;
@@ -913,12 +914,12 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
     } catch (_) {
       // Fail silently to the static backdrop artwork on auto-preview errors.
       await _stopBackgroundTrailer(preventRestart: false);
+    } finally {
+      _bgTrailerStarting = false;
     }
   }
 
   Future<void> _stopBackgroundTrailer({bool preventRestart = true}) async {
-    _bgTrailerTimer?.cancel();
-    _bgTrailerTimer = null;
     if (preventRestart) _bgTrailerStopped = true;
     final ctrl = _bgTrailerCtrl;
     _bgTrailerCtrl = null;
@@ -1026,7 +1027,6 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
 
   @override
   void dispose() {
-    _bgTrailerTimer?.cancel();
     _bgTrailerStopped = true;
     final bgCtrl = _bgTrailerCtrl;
     _bgTrailerCtrl = null;
@@ -1516,6 +1516,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
               knownYoutubeId: tmdbTrailerKey,
             ),
           );
+          _scheduleBackgroundTrailer();
         }
         if (backdropUrl.isEmpty && tmdbBackdrop.isNotEmpty) {
           backdropUrl = FloxPosterArtwork.normalizeImageUrl(
@@ -2052,6 +2053,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                     knownYoutubeId: foundTrailerId,
                   ),
                 );
+                _scheduleBackgroundTrailer();
               }
               episodesBySeason = seasonMap;
               if (seasonMap.isNotEmpty) {

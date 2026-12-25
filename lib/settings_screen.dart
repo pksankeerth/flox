@@ -1492,7 +1492,7 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
                             prevFocusNode: primaryFocus,
                             nextFocusNode: epgFocus,
                             labelText: 'Custom User-Agent / Referer (optional)',
-                            hintText: 'User-Agent=FLOX-TV/1.0',
+                            hintText: 'User-Agent=OmiaTV/1.0',
                           ),
                         ],
                         const SizedBox(height: 10),

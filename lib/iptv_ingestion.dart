@@ -4268,7 +4268,7 @@ class FloxIptvIngestionService {
         .trim()
         .toUpperCase();
     if (base.isEmpty || code.isEmpty) {
-      return 'Missing FLOX Cloud Sync code or endpoint.';
+      return 'Missing OmiaTV Cloud Sync code or endpoint.';
     }
 
     final activeProfile = await FloxProfileStorage.getActiveProfile();

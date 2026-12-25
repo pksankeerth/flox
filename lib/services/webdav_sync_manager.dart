@@ -210,7 +210,7 @@ class WebDavSyncManager {
         return const WebDavSyncResult(
           ok: false,
           statusCode: 200,
-          message: 'Invalid FLOX connections config structure.',
+          message: 'Invalid OmiaTV connections config structure.',
         );
       }
 

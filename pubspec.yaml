@@ -2,7 +2,7 @@ name: flox
 description: "A new Flutter project."
 publish_to: 'none'
 
-version: 1.7.34+167
+version: 1.7.35+168
 
 environment:
   sdk: ^3.14.0
@@ -28,6 +28,7 @@ dependencies:
   firebase_auth: ^7.1.0
   cloud_firestore: ^7.2.0
   webview_flutter: ^4.14.1
+  webview_flutter_android: ^4.14.1
   youtube_explode_dart: ^3.1.0
 
 dev_dependencies:

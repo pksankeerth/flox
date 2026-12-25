@@ -2259,7 +2259,7 @@ class _FloxAppearancePaneState extends State<FloxAppearancePane> {
           onTap: () => _pickStringChoice(
             title: 'Launch Animation',
             current: FloxExtendedSettingsStore.themeLaunchAnimation,
-            choices: const ['FLOX Pulse', 'Minimal Fade', 'Off'],
+            choices: const ['OmiaTV Pulse', 'Minimal Fade', 'Off'],
             onSelected: (v) =>
                 FloxExtendedSettingsStore.themeLaunchAnimation = v,
           ),
@@ -2405,7 +2405,7 @@ class _FloxAppearancePaneState extends State<FloxAppearancePane> {
           onTap: () => _pickStringChoice(
             title: 'Player Controls',
             current: FloxExtendedSettingsStore.playerControlsStyle,
-            choices: const ['FLOX Modern', 'Cinema Bottom Dock', 'Minimal Scrubber'],
+            choices: const ['OmiaTV Modern', 'Cinema Bottom Dock', 'Minimal Scrubber'],
             onSelected: (v) {
               FloxExtendedSettingsStore.playerControlsStyle = v;
               FloxExtendedSettingsStore.playerOsdStyle = v;
@@ -2929,7 +2929,7 @@ class _FloxPlaybackPaneState extends State<FloxPlaybackPane> {
                 title: 'Player Controls',
                 current: FloxExtendedSettingsStore.playerControlsStyle,
                 options: const [
-                  'FLOX Modern',
+                  'OmiaTV Modern',
                   'Cinema Bottom Dock',
                   'Minimal Scrubber',
                 ],

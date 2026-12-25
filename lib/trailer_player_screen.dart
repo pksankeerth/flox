@@ -7,6 +7,7 @@ import 'flox_media_engine.dart';
 import 'flox_typography.dart';
 import 'services/flox_nav_shell.dart';
 import 'services/trailer_service.dart';
+import 'services/trailer_webview_config.dart';
 import 'tv_focus.dart';
 import 'widgets/flox_seek_bar.dart';
 
@@ -117,8 +118,10 @@ class _FloxTrailerPlayerScreenState extends State<FloxTrailerPlayerScreen> {
     _player.errorMessage.addListener(_onPlayerError);
     _player.isPlaying.addListener(_onPlayingChanged);
     if (!kIsWeb &&
-        FloxTrailerService.instance
-                .peekCachedDirectStreamUrl(widget.videoKey) !=
+        FloxTrailerService.instance.peekCachedDirectStreamUrl(
+              widget.videoKey,
+              allowVideoOnly: widget.muted,
+            ) !=
             null) {
       _resolving = false;
     }
@@ -157,12 +160,15 @@ class _FloxTrailerPlayerScreenState extends State<FloxTrailerPlayerScreen> {
       _enterWebViewFallback();
       return;
     }
-    final cachedUrl = FloxTrailerService.instance
-        .peekCachedDirectStreamUrl(widget.videoKey);
+    final cachedUrl = FloxTrailerService.instance.peekCachedDirectStreamUrl(
+      widget.videoKey,
+      allowVideoOnly: widget.muted,
+    );
     final url = cachedUrl ??
         await FloxTrailerService.instance.resolveDirectStreamUrl(
           widget.videoKey,
           timeout: const Duration(seconds: 5),
+          allowVideoOnly: widget.muted,
         );
     if (!mounted || _isClosing) return;
     if (url == null) {
@@ -226,11 +232,36 @@ class _FloxTrailerPlayerScreenState extends State<FloxTrailerPlayerScreen> {
       widget.videoKey,
       muted: widget.muted,
     );
+    unawaited(_setupAndShowWebView(html));
+  }
+
+  Future<void> _setupAndShowWebView(String html) async {
     try {
       final controller = WebViewController()
         ..setJavaScriptMode(JavaScriptMode.unrestricted)
         ..setBackgroundColor(Colors.black)
-        ..loadHtmlString(html, baseUrl: 'https://www.youtube-nocookie.com');
+        ..setNavigationDelegate(
+          NavigationDelegate(
+            onNavigationRequest: (NavigationRequest request) {
+              final lower = request.url.trim().toLowerCase();
+              if (lower == 'about:blank' ||
+                  lower.startsWith('data:') ||
+                  lower.startsWith('https://www.youtube-nocookie.com/embed/') ||
+                  lower.startsWith('https://www.youtube.com/embed/')) {
+                return NavigationDecision.navigate;
+              }
+              // Keep trailer playback strictly inside OmiaTV.
+              return NavigationDecision.prevent;
+            },
+          ),
+        );
+      await configureTrailerWebViewAutoplay(controller);
+      if (!mounted || _isClosing) return;
+      await controller.loadHtmlString(
+        html,
+        baseUrl: 'https://www.youtube-nocookie.com',
+      );
+      if (!mounted || _isClosing) return;
       setState(() {
         _webController = controller;
         _useWebView = true;
@@ -242,7 +273,8 @@ class _FloxTrailerPlayerScreenState extends State<FloxTrailerPlayerScreen> {
           _closeNode.requestFocus();
         }
       });
-    } catch (e) {
+    } catch (_) {
+      if (!mounted || _isClosing) return;
       setState(() {
         _resolving = false;
         _useWebView = false;

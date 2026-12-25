@@ -1076,7 +1076,7 @@ class _FloxIptvSettingsPanelState extends State<FloxIptvSettingsPanel> {
     final key = 'flox_iptv_backup_${FloxProfileStorage.activeProfileId}';
     final raw = prefs.getString(key);
     if (raw == null || raw.isEmpty) {
-      _showSnack('No saved FLOX IPTV backup found for this profile.', isError: true);
+      _showSnack('No saved OmiaTV IPTV backup found for this profile.', isError: true);
       return;
     }
     try {

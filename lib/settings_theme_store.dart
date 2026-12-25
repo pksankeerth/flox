@@ -136,7 +136,7 @@ class FloxExtendedSettingsStore {
   static const List<FloxLookPreset> lookPresets = [
     FloxLookPreset(
       id: 'flox_classic',
-      name: 'FLOX Classic',
+      name: 'OmiaTV Classic',
       tagline: 'Signature midnight canvas & cyan telemetry focus',
       background: Color(0xFF090B10),
       surface: Color(0xFF111520),
@@ -254,7 +254,7 @@ class FloxExtendedSettingsStore {
   static String appearanceThemeMode = 'Dark Cinema';
   static String themeTextBrightness = 'Standard';
   static int appFontSize = 10;
-  static String themeLaunchAnimation = 'FLOX Pulse';
+  static String themeLaunchAnimation = 'OmiaTV Pulse';
   static String screenLayoutDensity = 'Balanced';
   static String layoutHome = 'Hero + Rails';
   static String layoutDiscover = 'Poster Grid';
@@ -270,7 +270,7 @@ class FloxExtendedSettingsStore {
   static String displayScreenSize = 'Fit 100%';
   static String displayRendering = 'Hardware (HW)';
   static String displayHeroArtworkQuality = 'Original (4K)';
-  static String playerControlsStyle = 'FLOX Modern';
+  static String playerControlsStyle = 'OmiaTV Modern';
   static String floxTvPlayerStyle = 'Channel Overlay';
   static String homeHeroLayout = 'Edge-to-Edge Bottom';
   static double displayOverscanPx = 0.0;
@@ -344,7 +344,7 @@ class FloxExtendedSettingsStore {
     appearanceThemeMode = 'Dark Cinema';
     themeTextBrightness = 'Standard';
     appFontSize = 10;
-    themeLaunchAnimation = 'FLOX Pulse';
+    themeLaunchAnimation = 'OmiaTV Pulse';
     screenLayoutDensity = 'Balanced';
     layoutHome = 'Hero + Rails';
     layoutDiscover = 'Poster Grid';
@@ -360,7 +360,7 @@ class FloxExtendedSettingsStore {
     displayScreenSize = 'Fit 100%';
     displayRendering = 'Hardware (HW)';
     displayHeroArtworkQuality = 'Original (4K)';
-    playerControlsStyle = 'FLOX Modern';
+    playerControlsStyle = 'OmiaTV Modern';
     floxTvPlayerStyle = 'Channel Overlay';
     homeHeroLayout = 'Edge-to-Edge Bottom';
     displayOverscanPx = 0.0;
@@ -466,7 +466,7 @@ class FloxExtendedSettingsStore {
   static final List<FloxCollectionEntry> collections = [
     FloxCollectionEntry(
       id: 'flox_4k_hdr_showcase',
-      name: 'FLOX 4K HDR Showcase',
+      name: 'OmiaTV 4K HDR Showcase',
       sourceLabel: 'Built-in',
       itemIds: ['tt15239678', 'tt0816692', 'tt15398776'],
     ),
@@ -1058,8 +1058,10 @@ class FloxExtendedSettingsStore {
     appearanceThemeMode = (m['appearanceThemeMode'] ?? 'Dark Cinema').toString();
     themeTextBrightness = (m['themeTextBrightness'] ?? 'Standard').toString();
     appFontSize = ((m['appFontSize'] as num?)?.toInt() ?? 10).clamp(8, 12);
+    final rawLaunchAnim =
+        (m['themeLaunchAnimation'] ?? 'OmiaTV Pulse').toString();
     themeLaunchAnimation =
-        (m['themeLaunchAnimation'] ?? 'FLOX Pulse').toString();
+        rawLaunchAnim == 'FLOX Pulse' ? 'OmiaTV Pulse' : rawLaunchAnim;
     screenLayoutDensity = (m['screenLayoutDensity'] ?? 'Balanced').toString();
     layoutHome = (m['layoutHome'] ?? 'Hero + Rails').toString();
     layoutDiscover = (m['layoutDiscover'] ?? 'Poster Grid').toString();
@@ -1080,7 +1082,10 @@ class FloxExtendedSettingsStore {
     displayRendering = (m['displayRendering'] ?? 'Hardware (HW)').toString();
     displayHeroArtworkQuality =
         (m['displayHeroArtworkQuality'] ?? 'Original (4K)').toString();
-    playerControlsStyle = (m['playerControlsStyle'] ?? 'FLOX Modern').toString();
+    final rawControlsStyle =
+        (m['playerControlsStyle'] ?? 'OmiaTV Modern').toString();
+    playerControlsStyle =
+        rawControlsStyle == 'FLOX Modern' ? 'OmiaTV Modern' : rawControlsStyle;
     floxTvPlayerStyle =
         (m['floxTvPlayerStyle'] ?? 'Channel Overlay').toString();
     homeHeroLayout = (m['homeHeroLayout'] ?? 'Edge-to-Edge Bottom').toString();
