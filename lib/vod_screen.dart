@@ -3,7 +3,6 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'flox_media_engine.dart';
-import 'flox_multiview_screen.dart';
 import 'flox_typography.dart';
 import 'iptv_service.dart';
 import 'player_screen.dart';
@@ -12,14 +11,10 @@ import 'services/flox_nav_shell.dart';
 import 'services/media_taxonomy.dart';
 import 'services/parental_control_service.dart';
 import 'services/watchlist_repository.dart';
-import 'settings_screen.dart';
 import 'settings_theme_store.dart';
 import 'tv_focus.dart';
-import 'widgets/flox_catchup_screen.dart';
-import 'widgets/flox_iptv_app_rail.dart';
 import 'widgets/flox_poster_artwork.dart';
 import 'widgets/flox_quick_filter_chips.dart';
-import 'widgets/flox_recordings_screen.dart';
 
 enum _BrowserZone { filters, sidebar, grid }
 
@@ -96,8 +91,6 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
   String _selectedLanguage = 'All';
   String _searchQuery = '';
   bool _showSearchBar = false;
-  bool _appRailOpen = false;
-  DateTime? _lastRailToggleAt;
 
   // Deterministic Zone + Index focus state machine — default to first poster
   _BrowserZone _zone = _BrowserZone.grid;
@@ -124,6 +117,8 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
   final ScrollController _sidebarScroll = ScrollController();
   final ScrollController _gridScroll = ScrollController();
   final FocusNode _rootFocus = FocusNode(debugLabel: 'flox_vod_root');
+  final FocusNode _backButtonFocusNode =
+      FocusNode(debugLabel: 'flox_vod_back_btn');
   final FocusNode _searchFocusNode = FocusNode(
     debugLabel: 'flox_vod_search_input',
     canRequestFocus: false,
@@ -252,6 +247,7 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
     super.initState();
     _kind = widget.initialKind == 'series' ? 'series' : 'movie';
     _rootFocus.addListener(_onRootFocusChanged);
+    _backButtonFocusNode.addListener(_onRootFocusChanged);
     _searchFocusNode.addListener(_onSearchFocusChanged);
     _gridScroll.addListener(_onGridScroll);
     FloxIptvDatabase.instance.revision.addListener(_onDbChanged);
@@ -267,11 +263,13 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
         .removeListener(_onParentalChanged);
     FloxIptvDatabase.instance.revision.removeListener(_onDbChanged);
     _rootFocus.removeListener(_onRootFocusChanged);
+    _backButtonFocusNode.removeListener(_onRootFocusChanged);
     _searchFocusNode.removeListener(_onSearchFocusChanged);
     _sidebarScroll.dispose();
     _gridScroll.dispose();
     _searchCtrl.dispose();
     _rootFocus.dispose();
+    _backButtonFocusNode.dispose();
     _searchFocusNode.dispose();
     super.dispose();
   }
@@ -418,45 +416,12 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
     }
   }
 
-  void _openAppRail() {
-    if (_appRailOpen) return;
-    _lastRailToggleAt = DateTime.now();
-    setState(() => _appRailOpen = true);
-  }
-
-  void _closeAppRail() {
-    if (!_appRailOpen) return;
-    _lastRailToggleAt = DateTime.now();
-    setState(() => _appRailOpen = false);
-    _requestRootFocus();
-  }
-
-  void _switchKind(String nextKind) {
-    if (_kind == nextKind) return;
-    setState(() {
-      _kind = nextKind;
-      _selectedGroup = 'All';
-      _filterMode = 'all';
-      _sortBy = 'recent';
-      _selectedGenre = 'All';
-      _selectedYear = 'All';
-      _minRating = 0.0;
-      _selectedLanguage = 'All';
-      _selectedSidebarIndex = 1;
-      _focusedSidebarIndex = 1;
-      _focusedGridIndex = 0;
-      _zone = _BrowserZone.sidebar;
-      _searchQuery = '';
-      _searchCtrl.clear();
-      _expandedPrefixes.clear();
-      _sidebarEntries = const [];
-      _appRailOpen = false;
-    });
-    if (_sidebarScroll.hasClients) {
-      _sidebarScroll.jumpTo(0);
+  void _focusBackButtonSafe() {
+    if (!mounted) return;
+    if (_backButtonFocusNode.context != null &&
+        _backButtonFocusNode.canRequestFocus) {
+      _backButtonFocusNode.requestFocus();
     }
-    _loadInitial();
-    _requestRootFocus();
   }
 
   void _resetAllFilters() {
@@ -763,18 +728,8 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
   }
 
   void _handleBackAction() {
-    final now = DateTime.now();
-    if (_lastRailToggleAt != null &&
-        now.difference(_lastRailToggleAt!) <
-            const Duration(milliseconds: 220)) {
-      return;
-    }
     if (_isEditingSearch) {
       _exitSearchEditing();
-      return;
-    }
-    if (_appRailOpen) {
-      _returnToLiveTv();
       return;
     }
     if (_zone == _BrowserZone.grid) {
@@ -786,7 +741,7 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
       _scrollSidebarTo(_focusedSidebarIndex);
       return;
     }
-    _openAppRail();
+    _returnToLiveTv();
   }
 
   Future<void> _activateFilterChip(int index) async {
@@ -943,18 +898,18 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
       return KeyEventResult.ignored;
     }
-    if (_appRailOpen) {
-      if (isTvBackKey(event.logicalKey) && event is KeyDownEvent) {
-        _handleBackAction();
-        return KeyEventResult.handled;
-      }
-      return KeyEventResult.ignored;
-    }
 
     final key = event.logicalKey;
 
-    // While editing search text, only intercept Back/Escape or ArrowDown to exit.
+    // While editing search text, intercept Back/Escape/ArrowDown/ArrowUp to exit.
     if (_isEditingSearch) {
+      if (key == LogicalKeyboardKey.arrowUp) {
+        if (event is KeyDownEvent) {
+          _exitSearchEditing();
+          _focusBackButtonSafe();
+        }
+        return KeyEventResult.handled;
+      }
       if (isTvBackKey(key) || key == LogicalKeyboardKey.arrowDown) {
         if (event is KeyDownEvent) {
           _exitSearchEditing();
@@ -1034,10 +989,9 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
       case _BrowserZone.sidebar:
         if (isArrowUp) {
           if (_focusedSidebarIndex <= 0) {
-            setState(() {
-              _zone = _BrowserZone.filters;
-              _focusedFilterIndex = 0;
-            });
+            if (event is KeyDownEvent) {
+              _focusBackButtonSafe();
+            }
           } else {
             final next = _focusedSidebarIndex - 1;
             setState(() => _focusedSidebarIndex = next);
@@ -1070,7 +1024,9 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
           return KeyEventResult.handled;
         }
         if (isArrowLeft) {
-          _openAppRail();
+          if (event is KeyDownEvent) {
+            _returnToLiveTv();
+          }
           return KeyEventResult.handled;
         }
         if (isMenu && event is KeyDownEvent && _focusedSidebarIndex >= 5) {
@@ -1191,136 +1147,14 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
       child: Focus(
         focusNode: _rootFocus,
         autofocus: true,
-        canRequestFocus: !_appRailOpen,
         onKeyEvent: _handleKeyEvent,
         child: Scaffold(
           backgroundColor: _bgDark,
           body: SafeArea(
-            child: Stack(
+            child: Row(
               children: [
-                ExcludeFocus(
-                  excluding: _appRailOpen,
-                  child: Row(
-                    children: [
-                      _buildLeftRail(),
-                      Expanded(child: _buildMainContent()),
-                    ],
-                  ),
-                ),
-                if (_appRailOpen)
-                  Positioned.fill(
-                    child: GestureDetector(
-                      onTap: _closeAppRail,
-                      child: Container(
-                        color: Colors.black.withValues(alpha: 0.55),
-                      ),
-                    ),
-                  ),
-                if (_appRailOpen)
-                  Positioned(
-                    top: 0,
-                    bottom: 0,
-                    left: 0,
-                    width: 236,
-                    child: FloxIptvAppRailDrawer(
-                      activeSection: _kind,
-                      onClose: _closeAppRail,
-                      onHome: () {
-                        setState(() => _appRailOpen = false);
-                        _returnToLiveTv('home');
-                      },
-                      onSearch: () {
-                        _closeAppRail();
-                        _enterSearchEditing();
-                      },
-                      onMovies: () {
-                        if (_kind == 'movie') {
-                          _closeAppRail();
-                        } else {
-                          _switchKind('movie');
-                        }
-                      },
-                      onSeries: () {
-                        if (_kind == 'series') {
-                          _closeAppRail();
-                        } else {
-                          _switchKind('series');
-                        }
-                      },
-                      onMultiView: () async {
-                        setState(() => _appRailOpen = false);
-                        final res = await FloxIptvDatabase.instance
-                            .queryLiveChannels();
-                        if (!context.mounted) return;
-                        await Navigator.of(context).push(
-                          MaterialPageRoute(
-                            builder: (_) => FloxMultiviewScreen(
-                              initialPrimary: res.channels.firstOrNull,
-                              availableChannels: res.channels,
-                              sourceLabel: 'OmiaTV LIVE',
-                            ),
-                          ),
-                        );
-                        if (mounted) _requestRootFocus();
-                      },
-                      onPlaylists: () {
-                        setState(() => _appRailOpen = false);
-                        Navigator.of(context)
-                            .push(
-                              MaterialPageRoute(
-                                builder: (_) => const FloxIptvPlaylistsScreen(),
-                              ),
-                            )
-                            .then((_) {
-                              if (mounted) _requestRootFocus();
-                            });
-                      },
-                      onCatchUp: () {
-                        setState(() => _appRailOpen = false);
-                        Navigator.of(context)
-                            .push(
-                              MaterialPageRoute(
-                                builder: (_) => const FloxCatchUpScreen(),
-                              ),
-                            )
-                            .then((_) {
-                              if (mounted) _requestRootFocus();
-                            });
-                      },
-                      onRecordings: () {
-                        setState(() => _appRailOpen = false);
-                        Navigator.of(context)
-                            .push(
-                              MaterialPageRoute(
-                                builder: (_) => const FloxRecordingsScreen(),
-                              ),
-                            )
-                            .then((_) {
-                              if (mounted) _requestRootFocus();
-                            });
-                      },
-                      onSettings: () {
-                        setState(() => _appRailOpen = false);
-                        Navigator.of(context)
-                            .push(
-                              MaterialPageRoute(
-                                builder: (_) =>
-                                    const FloxSettingsScreen(initialCategoryIndex: 5),
-                              ),
-                            )
-                            .then((_) {
-                              if (mounted) _requestRootFocus();
-                            });
-                      },
-                      onReloadPlaylist: () {
-                        _closeAppRail();
-                        unawaited(
-                          FloxIptvDatabase.instance
-                              .syncConfiguredSources(force: true),
-                        );
-                      },
-                    ),
-                  ),
+                _buildLeftRail(),
+                Expanded(child: _buildMainContent()),
               ],
             ),
           ),
@@ -1349,8 +1183,35 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
             child: Row(
               children: [
                 FloxCompactBackButton(
-                  tooltip: 'Open navigation rail',
-                  onPressed: _openAppRail,
+                  focusNode: _backButtonFocusNode,
+                  tooltip: 'Back',
+                  onPressed: () => _returnToLiveTv(),
+                  onKeyEvent: (_, event) {
+                    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+                    if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
+                      setState(() {
+                        _zone = _BrowserZone.sidebar;
+                        _focusedSidebarIndex = 0;
+                      });
+                      _scrollSidebarTo(0);
+                      _requestRootFocus();
+                      return KeyEventResult.handled;
+                    }
+                    if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
+                      setState(() {
+                        _zone = _BrowserZone.filters;
+                        _focusedFilterIndex = 0;
+                      });
+                      _requestRootFocus();
+                      return KeyEventResult.handled;
+                    }
+                    if (isTvBackKey(event.logicalKey) ||
+                        event.logicalKey == LogicalKeyboardKey.arrowLeft) {
+                      _returnToLiveTv();
+                      return KeyEventResult.handled;
+                    }
+                    return KeyEventResult.ignored;
+                  },
                 ),
                 const SizedBox(width: 10),
                 Expanded(
@@ -1387,6 +1248,7 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
                 itemCount: _sidebarCount,
                 itemBuilder: (context, idx) {
                   final isFocused = !_isEditingSearch &&
+                      !_backButtonFocusNode.hasFocus &&
                       _zone == _BrowserZone.sidebar &&
                       _focusedSidebarIndex == idx;
                   final isSelected = _selectedSidebarIndex == idx ||

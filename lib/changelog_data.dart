@@ -13,6 +13,14 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.7.29',
+      title: 'IPTV VOD Back Navigation & Search-to-Back D-Pad Focus Fix',
+      changes: [
+        'Removed the legacy IPTV drawer popup from OmiaTV MOVIES and OmiaTV SERIES so pressing Back, Left Arrow, or clicking the top-left Back arrow pops cleanly back to the main menu',
+        'Fixed D-pad Up navigation from the left-sidebar Search item (and active search input) to focus the top-left Back button instead of jumping diagonally to Sort: Recently added, and wired Down Arrow on the Back button to return straight to Search',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.7.28',
       title: 'Right-Side Flyout Sub-Menus for OTT Hub, IPTV & Watchlist',
       changes: [
