@@ -13,6 +13,14 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.7.25',
+      title: 'Real Maturity Ratings on Similar Series & Movies Cards',
+      changes: [
+        'Stopped caching NR when background certification lookups time out or are still pending on Similar Series / Similar Movies cards',
+        'Wired FloxPosterMaturityOverlay directly onto each Similar card so TV-MA, TV-14, A, UA 16+, and R badges resolve and display identically to Home and Discover',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.7.24',
       title: 'Visible Maturity Rating Badges on Similar Series & Movies Cards',
       changes: [

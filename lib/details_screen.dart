@@ -2328,7 +2328,7 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
     }
     if (pendingIds.isEmpty) return;
 
-    final deadline = DateTime.now().add(const Duration(seconds: 6));
+    final deadline = DateTime.now().add(const Duration(seconds: 8));
 
     for (int i = 0; i < pendingIds.length; i += 4) {
       if (!mounted || DateTime.now().isAfter(deadline)) break;
@@ -2337,15 +2337,17 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
         batch.map(
           (id) => FloxContentRatingService.instance
               .resolveRating('$id', isTv: isSeries)
-              .timeout(const Duration(seconds: 3), onTimeout: () => null)
+              .timeout(const Duration(seconds: 5), onTimeout: () => null)
               .catchError((_) => null),
         ),
       );
       bool batchUpdated = false;
       for (int j = 0; j < batch.length; j++) {
         final cert = results[j];
-        certById[batch[j]] = (cert != null && cert.isNotEmpty) ? cert : 'NR';
-        batchUpdated = true;
+        if (cert != null && cert.isNotEmpty) {
+          certById[batch[j]] = cert;
+          batchUpdated = true;
+        }
       }
       if (!mounted || !batchUpdated) continue;
       final refined = _buildRankedSimilarEntries(
@@ -2364,41 +2366,6 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
         });
       }
     }
-  }
-
-  Widget _buildSimilarMaturityBadge(String rating) {
-    final normalized = FloxContentRatingService.normalizeCertification(rating);
-    if (normalized != null) {
-      return FloxMaturityBadge(rating: normalized);
-    }
-    if (rating.trim().toUpperCase() != 'NR') {
-      return const SizedBox.shrink();
-    }
-    return ExcludeFocus(
-      child: IgnorePointer(
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 5.5, vertical: 2),
-          decoration: BoxDecoration(
-            color: const Color(0xFF475569).withValues(alpha: 0.88),
-            borderRadius: BorderRadius.circular(5),
-            border: Border.all(
-              color: Colors.white.withValues(alpha: 0.24),
-              width: 0.8,
-            ),
-          ),
-          child: const Text(
-            'NR',
-            style: TextStyle(
-              color: Colors.white,
-              fontSize: 10.5,
-              fontWeight: FontWeight.w800,
-              letterSpacing: 0.35,
-              height: 1.05,
-            ),
-          ),
-        ),
-      ),
-    );
   }
 
   Future<void> _loadSimilarTitlesFromTmdb({
@@ -5036,14 +5003,17 @@ class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
                               ),
                             ),
                           ),
-                          if (sim.maturityRating.isNotEmpty)
-                            Positioned(
-                              top: 10,
-                              right: 10,
-                              child: _buildSimilarMaturityBadge(
-                                sim.maturityRating,
-                              ),
+                          Positioned(
+                            top: 10,
+                            right: 10,
+                            child: FloxPosterMaturityOverlay(
+                              mediaId: sim.id,
+                              isTv: sim.mediaType == 'series',
+                              fallbackRating: sim.maturityRating.isNotEmpty
+                                  ? sim.maturityRating
+                                  : null,
                             ),
+                          ),
                           Padding(
                             padding: const EdgeInsets.all(12),
                             child: Column(
