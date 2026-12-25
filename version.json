@@ -1,11 +1,11 @@
 {
   "app_name": "OmiaTV",
-  "version": "1.7.21",
-  "build_number": "154",
-  "buildNumber": 154,
+  "version": "1.7.22",
+  "build_number": "155",
+  "buildNumber": 155,
   "package_name": "flox",
   "apkUrl": "https://github.com/pksankeerth/flox/releases/latest/download/app-release.apk",
   "apk_url": "https://github.com/pksankeerth/flox/releases/latest/download/app-release.apk",
   "downloadUrl": "https://github.com/pksankeerth/flox/releases/latest/download/app-release.apk",
-  "notes": "v1.7.21+154: Upgraded Similar Movies / Similar Series to true similarity matching (media type, genre overlap, maturity tier, language/era, and strict PIN-lock filtering)."
+  "notes": "v1.7.22+155: Fixed Similar Series / Similar Movies infinite spinner with two-phase loading, 4s/6s hard deadlines, and non-blocking background maturity enrichment."
 }

@@ -13,6 +13,15 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.7.22',
+      title: 'Instant Similar Series / Similar Movies Rendering',
+      changes: [
+        'Switched Similar Series / Similar Movies to two-phase loading so matched posters render immediately without waiting on per-title certification lookups',
+        'Added strict 4s per-request and 6s overall deadlines with guaranteed spinner dismissal and Cinemeta fallback',
+        'Enriched maturity badges and tier-refined sorting in the background with bounded concurrency',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.7.21',
       title: 'True Similarity Matching on Details Screen',
       changes: [
