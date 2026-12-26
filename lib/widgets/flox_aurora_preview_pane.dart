@@ -35,17 +35,17 @@ class AuroraPreviewSpec {
 AuroraPreviewSpec auroraPreviewForMenuIndex(int index) {
   return switch (index) {
     0 => const AuroraPreviewSpec(
-        title: 'Search',
-        pillSubtitle: 'Universal Discovery',
-        heroIcon: Icons.search_rounded,
+        title: 'Explore',
+        pillSubtitle: 'Search • Discover',
+        heroIcon: Icons.explore_outlined,
         highlights: [
           AuroraPreviewHighlight(
-            Icons.bolt_rounded,
+            Icons.search_rounded,
             'Instant search across Movies, Series & Live TV',
           ),
           AuroraPreviewHighlight(
-            Icons.person_search_rounded,
-            'Find titles by name, cast, genre, or channel',
+            Icons.tune_rounded,
+            '7 cumulative Discover filters: Genre, Year, Rating & more',
           ),
           AuroraPreviewHighlight(
             Icons.layers_rounded,
@@ -92,25 +92,6 @@ AuroraPreviewSpec auroraPreviewForMenuIndex(int index) {
         ],
       ),
     3 => const AuroraPreviewSpec(
-        title: 'Discover',
-        pillSubtitle: 'Multi-Filter Explorer',
-        heroIcon: Icons.explore_outlined,
-        highlights: [
-          AuroraPreviewHighlight(
-            Icons.tune_rounded,
-            '7 cumulative filter rows: Genre, Year, Rating & more',
-          ),
-          AuroraPreviewHighlight(
-            Icons.language_rounded,
-            'Browse by streaming network, studio, or language',
-          ),
-          AuroraPreviewHighlight(
-            Icons.check_circle_outline_rounded,
-            'Instant Playable Now availability filtering',
-          ),
-        ],
-      ),
-    4 => const AuroraPreviewSpec(
         title: 'IPTV',
         pillSubtitle: '24/7 Channels & EPG',
         heroIcon: Icons.live_tv_rounded,
@@ -130,7 +111,7 @@ AuroraPreviewSpec auroraPreviewForMenuIndex(int index) {
           ),
         ],
       ),
-    5 => const AuroraPreviewSpec(
+    4 => const AuroraPreviewSpec(
         title: 'SportsHub',
         pillSubtitle: 'Live Scores & Broadcasts',
         heroIcon: Icons.sports_soccer_rounded,
@@ -149,7 +130,7 @@ AuroraPreviewSpec auroraPreviewForMenuIndex(int index) {
           ),
         ],
       ),
-    6 => const AuroraPreviewSpec(
+    5 => const AuroraPreviewSpec(
         title: 'Addons',
         pillSubtitle: 'Catalog Extensions',
         heroIcon: Icons.extension_rounded,
@@ -168,7 +149,7 @@ AuroraPreviewSpec auroraPreviewForMenuIndex(int index) {
           ),
         ],
       ),
-    7 => const AuroraPreviewSpec(
+    6 => const AuroraPreviewSpec(
         title: 'Watchlist',
         pillSubtitle: 'Saved & In-Progress',
         heroIcon: Icons.bookmark_rounded,

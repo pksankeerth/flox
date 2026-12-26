@@ -40,10 +40,9 @@ enum FloxSubmenuTarget {
 }
 
 const List<FloxMenuEntry> kFloxMenuEntries = [
-  FloxMenuEntry(label: 'Search', icon: Icons.search_rounded),
+  FloxMenuEntry(label: 'Explore', icon: Icons.explore_outlined),
   FloxMenuEntry(label: 'Home', icon: Icons.home_rounded),
   FloxMenuEntry(label: 'OTT Hub', icon: Icons.apps_rounded, hasSubmenu: true),
-  FloxMenuEntry(label: 'Discover', icon: Icons.explore_outlined),
   FloxMenuEntry(label: 'IPTV', icon: Icons.live_tv_rounded, hasSubmenu: true),
   FloxMenuEntry(label: 'SportsHub', icon: Icons.sports_soccer_rounded),
   FloxMenuEntry(label: 'Addons', icon: Icons.extension_rounded),
@@ -1108,7 +1107,7 @@ const Map<int, ({String title, List<_FloxSubmenuItem> items})>
       ),
     ],
   ),
-  4: (
+  3: (
     title: 'IPTV',
     items: [
       _FloxSubmenuItem(
@@ -1143,7 +1142,7 @@ const Map<int, ({String title, List<_FloxSubmenuItem> items})>
       ),
     ],
   ),
-  7: (
+  6: (
     title: 'Watchlist',
     items: [
       _FloxSubmenuItem(

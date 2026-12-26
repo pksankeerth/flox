@@ -13,10 +13,9 @@ import 'profile_storage.dart';
 import 'flox_typography.dart';
 import 'settings_screen.dart';
 import 'settings_theme_store.dart';
-import 'search_screen.dart';
+import 'explore_screen.dart';
 import 'iptv_screen.dart';
 import 'iptv_service.dart';
-import 'discover_screen.dart';
 import 'flox_logo.dart';
 import 'flox_media_engine.dart';
 import 'flox_multiview_screen.dart';
@@ -191,10 +190,9 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
   static const Color _tvFocusFill = Color(0x2400D4FF);
 
   final List<_MenuEntry> menuEntries = const [
-    _MenuEntry(label: 'Search', icon: Icons.search_rounded),
+    _MenuEntry(label: 'Explore', icon: Icons.explore_outlined),
     _MenuEntry(label: 'Home', icon: Icons.home_rounded),
     _MenuEntry(label: 'OTT Hub', icon: Icons.apps_rounded),
-    _MenuEntry(label: 'Discover', icon: Icons.explore_outlined),
     _MenuEntry(label: 'IPTV', icon: Icons.live_tv_rounded),
     _MenuEntry(label: 'SportsHub', icon: Icons.sports_soccer_rounded),
     _MenuEntry(label: 'Addons', icon: Icons.extension_rounded),
@@ -250,6 +248,7 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
   int _settingsInitialCategory = 0;
   String _ottHubSection = 'all';
   bool _watchlistContinueMode = false;
+  int _exploreInitialTab = 0;
   String? _discoverInitialGenreId;
   Map<String, String> _genreBackdrops = const {};
   int heroIndex = 0;
@@ -525,7 +524,7 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
     if (!FloxNavShell.instance.isMenuOpen) {
       FloxNavShell.instance.clearPushedRoutesToRoot();
     }
-    if (selectedMenuIndex == 4 && index != 4) {
+    if (selectedMenuIndex == 3 && index != 3) {
       FloxPlayerService.instance.cancelPendingOpens();
       unawaited(FloxPlayerService.instance.stop());
     }
@@ -533,11 +532,16 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
     setState(() {
       selectedMenuIndex = index;
       _focusedDrawerIndex = index;
+      if (index != 0) {
+        _exploreInitialTab = 0;
+        _discoverInitialGenreId = null;
+      } else {
+        _exploreInitialTab = 0;
+      }
       if (index != 2) _ottHubSection = 'all';
-      if (index != 3) _discoverInitialGenreId = null;
-      if (index != 5) _openedSportsHubFromSettings = false;
-      if (index != 7) _watchlistContinueMode = false;
-      if (index != 8) _settingsInitialCategory = 0;
+      if (index != 4) _openedSportsHubFromSettings = false;
+      if (index != 6) _watchlistContinueMode = false;
+      if (index != 7) _settingsInitialCategory = 0;
     });
     if (index == 1) {
       _registerHomeFocusAnchor();
@@ -549,7 +553,7 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
     if (!FloxNavShell.instance.isMenuOpen) {
       FloxNavShell.instance.clearPushedRoutesToRoot();
     }
-    if (selectedMenuIndex == 4 && target != FloxSubmenuTarget.iptvLive) {
+    if (selectedMenuIndex == 3 && target != FloxSubmenuTarget.iptvLive) {
       FloxPlayerService.instance.cancelPendingOpens();
       unawaited(FloxPlayerService.instance.stop());
     }
@@ -572,7 +576,7 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
           _settingsInitialCategory = 0;
         });
       case FloxSubmenuTarget.iptvLive:
-        _selectMenuIndex(4);
+        _selectMenuIndex(3);
       case FloxSubmenuTarget.iptvMovies:
       case FloxSubmenuTarget.iptvSeries:
       case FloxSubmenuTarget.iptvCatchup:
@@ -585,7 +589,7 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
           FloxSubmenuTarget.iptvCatchup => const FloxCatchUpScreen(),
           _ => const FloxMultiviewScreen(sourceLabel: 'OmiaTV LIVE'),
         };
-        if (selectedMenuIndex == 4) {
+        if (selectedMenuIndex == 3) {
           setState(() {
             selectedMenuIndex = 1;
             _focusedDrawerIndex = 1;
@@ -600,11 +604,12 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
       case FloxSubmenuTarget.watchlistSaved:
       case FloxSubmenuTarget.watchlistContinue:
         final continueMode = target == FloxSubmenuTarget.watchlistContinue;
-        FloxNavShell.instance.setSelectedMenuIndex(7);
+        FloxNavShell.instance.setSelectedMenuIndex(6);
         setState(() {
           _watchlistContinueMode = continueMode;
-          selectedMenuIndex = 7;
-          _focusedDrawerIndex = 7;
+          selectedMenuIndex = 6;
+          _focusedDrawerIndex = 6;
+          _exploreInitialTab = 0;
           _discoverInitialGenreId = null;
           _openedSportsHubFromSettings = false;
           _settingsInitialCategory = 0;
@@ -613,15 +618,16 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
   }
 
   void _openDiscoverWithGenre(String genreId) {
-    if (selectedMenuIndex == 4) {
+    if (selectedMenuIndex == 3) {
       FloxPlayerService.instance.cancelPendingOpens();
       unawaited(FloxPlayerService.instance.stop());
     }
-    FloxNavShell.instance.setSelectedMenuIndex(3);
+    FloxNavShell.instance.setSelectedMenuIndex(0);
     setState(() {
+      _exploreInitialTab = 1;
       _discoverInitialGenreId = genreId;
-      selectedMenuIndex = 3;
-      _focusedDrawerIndex = 3;
+      selectedMenuIndex = 0;
+      _focusedDrawerIndex = 0;
       _openedSportsHubFromSettings = false;
       _settingsInitialCategory = 0;
     });
@@ -2017,7 +2023,11 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
                     ),
                     if (selectedMenuIndex != 1)
                       selectedMenuIndex == 0
-                          ? const FloxSearchScreen()
+                          ? FloxExploreScreen(
+                              initialTab: _exploreInitialTab,
+                              initialDiscoverGenreId: _discoverInitialGenreId,
+                              onBackToHome: () => _selectMenuIndex(1),
+                            )
                           : selectedMenuIndex == 2
                               ? FloxOttHubScreen(
                                   initialSection: _ottHubSection,
@@ -2027,85 +2037,75 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
                                   onOpenDiscoverGenre: _openDiscoverWithGenre,
                                 )
                               : selectedMenuIndex == 3
-                                  ? FloxDiscoverScreen(
-                                      key: ValueKey(
-                                        'discover_${_discoverInitialGenreId ?? 'default'}',
-                                      ),
-                                      initialGenreId: _discoverInitialGenreId,
-                                      onBackToHome: () => _selectMenuIndex(1),
+                                  ? FloxIptvScreen(
+                                      onBackToChannels: () {
+                                        _selectMenuIndex(1);
+                                        WidgetsBinding.instance
+                                            .addPostFrameCallback((_) {
+                                          if (!mounted ||
+                                              isMenuOpen ||
+                                              selectedMenuIndex != 1) {
+                                            return;
+                                          }
+                                          if (heroItems.isNotEmpty &&
+                                              _heroPlayNode
+                                                  .canRequestFocus) {
+                                            _heroPlayNode.requestFocus();
+                                          } else if (_homeMenuPillNode
+                                              .canRequestFocus) {
+                                            _homeMenuPillNode.requestFocus();
+                                          }
+                                        });
+                                      },
                                     )
                                   : selectedMenuIndex == 4
-                                      ? FloxIptvScreen(
-                                          onBackToChannels: () {
-                                            _selectMenuIndex(1);
-                                            WidgetsBinding.instance
-                                                .addPostFrameCallback((_) {
-                                              if (!mounted ||
-                                                  isMenuOpen ||
-                                                  selectedMenuIndex != 1) {
-                                                return;
-                                              }
-                                              if (heroItems.isNotEmpty &&
-                                                  _heroPlayNode
-                                                      .canRequestFocus) {
-                                                _heroPlayNode.requestFocus();
-                                              } else if (_homeMenuPillNode
-                                                  .canRequestFocus) {
-                                                _homeMenuPillNode
-                                                    .requestFocus();
-                                              }
-                                            });
-                                          },
-                                        )
-                                      : selectedMenuIndex == 5
-                                          ? FloxSportsHubScreen(
-                                              onBackToChannels:
-                                                  _openedSportsHubFromSettings
-                                                      ? () => setState(() {
-                                                            _openedSportsHubFromSettings =
-                                                                false;
-                                                            _settingsInitialCategory =
-                                                                9;
-                                                            selectedMenuIndex =
-                                                                8;
-                                                          })
-                                                      : _openMenuDrawer,
-                                            )
-                                          : selectedMenuIndex == 6
-                                              ? _buildAddonsHubView()
-                                              : selectedMenuIndex == 7
-                                                  ? FloxWatchlistScreen(
-                                                      initialContinueWatching:
-                                                          _watchlistContinueMode,
-                                                      onBackToHome: () =>
-                                                          _selectMenuIndex(1),
-                                                      onMoveUpToNav:
-                                                          _moveUpToTopNav,
-                                                      onMoveLeftToMenu:
-                                                          _openMenuDrawer,
-                                                      onBackToMenu:
-                                                          _openMenuDrawer,
-                                                    )
-                                                  : FloxSettingsScreen(
-                                                      initialCategoryIndex:
-                                                          _settingsInitialCategory,
-                                                      onOpenSportsHub: () =>
-                                                          setState(() {
+                                      ? FloxSportsHubScreen(
+                                          onBackToChannels:
+                                              _openedSportsHubFromSettings
+                                                  ? () => setState(() {
                                                         _openedSportsHubFromSettings =
-                                                            true;
+                                                            false;
                                                         _settingsInitialCategory =
                                                             9;
-                                                        selectedMenuIndex = 5;
-                                                      }),
-                                                    ),
+                                                        selectedMenuIndex = 7;
+                                                      })
+                                                  : _openMenuDrawer,
+                                        )
+                                      : selectedMenuIndex == 5
+                                          ? _buildAddonsHubView()
+                                          : selectedMenuIndex == 6
+                                              ? FloxWatchlistScreen(
+                                                  initialContinueWatching:
+                                                      _watchlistContinueMode,
+                                                  onBackToHome: () =>
+                                                      _selectMenuIndex(1),
+                                                  onMoveUpToNav:
+                                                      _moveUpToTopNav,
+                                                  onMoveLeftToMenu:
+                                                      _openMenuDrawer,
+                                                  onBackToMenu:
+                                                      _openMenuDrawer,
+                                                )
+                                              : FloxSettingsScreen(
+                                                  initialCategoryIndex:
+                                                      _settingsInitialCategory,
+                                                  onOpenSportsHub: () =>
+                                                      setState(() {
+                                                    _openedSportsHubFromSettings =
+                                                        true;
+                                                    _settingsInitialCategory =
+                                                        9;
+                                                    selectedMenuIndex = 4;
+                                                  }),
+                                                ),
                   ],
                 ),
               ),
             ),
             if (!isMenuOpen &&
                 selectedMenuIndex != 2 &&
-                selectedMenuIndex != 4 &&
-                selectedMenuIndex != 7)
+                selectedMenuIndex != 3 &&
+                selectedMenuIndex != 6)
               Positioned(
                 top: MediaQuery.viewPaddingOf(context).top + 10,
                 left: 32,
@@ -2156,7 +2156,7 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
                                     alwaysShowLabel: true,
                                     showUpdateBadge:
                                         UpdateService.instance.hasUpdate,
-                                    onTap: () => _selectMenuIndex(8),
+                                    onTap: () => _selectMenuIndex(7),
                                     onMoveLeft: () =>
                                         _focusTopBarNode(_homeMenuPillNode),
                                     onMoveRight: () =>
@@ -2323,9 +2323,9 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
             if (!isMenuOpen &&
                 selectedMenuIndex != 1 &&
                 selectedMenuIndex != 2 &&
+                selectedMenuIndex != 3 &&
                 selectedMenuIndex != 4 &&
-                selectedMenuIndex != 5 &&
-                selectedMenuIndex != 7)
+                selectedMenuIndex != 6)
               Positioned(
                 top: MediaQuery.viewPaddingOf(context).top + 12,
                 right: 32,
@@ -2858,7 +2858,7 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
                                       onFocused: _scrollHomeToTop,
                                       onTap: () {
                                         if (currentHero.mediaType == 'sports') {
-                                          _selectMenuIndex(5);
+                                          _selectMenuIndex(4);
                                         } else {
                                           openDetails(currentHero);
                                         }

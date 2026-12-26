@@ -13,6 +13,14 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.7.46',
+      title: 'Unified Explore (Search + Discover 2-Tab Container)',
+      changes: [
+        'Merged Search and Discover into a single Explore main navigation entry with a 2-tab IndexedStack container (Search default | Discover) preserving search queries, results, and Discover filters across tab switches',
+        'Added high-contrast #00D4FF D-pad focus on the top tab bar with Left/Right tab switching and Down/Up traversal into the active tab content',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.7.45',
       title: 'IPTV Movies & Series Language Accordion & Uncapped Carousels',
       changes: [
