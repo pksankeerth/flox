@@ -18,6 +18,7 @@ import 'profile_screen.dart';
 import 'profile_storage.dart';
 import 'services/firebase_vault_service.dart';
 import 'services/flox_nav_shell.dart';
+import 'services/parental_control_service.dart';
 import 'services/webdav_sync_manager.dart';
 import 'settings_panes.dart';
 import 'settings_theme_store.dart';
@@ -4850,11 +4851,11 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
                 ),
                 const SizedBox(height: 8),
                 _ProfileActionTile(
-                  icon: (current?.hasPin ?? false)
+                  icon: (FloxProfileStorage.activeProfileNotifier.value?.hasPin ?? false)
                       ? Icons.lock_rounded
                       : Icons.lock_open_rounded,
                   title: 'Parental Lock (4-Digit PIN)',
-                  subtitle: (current?.hasPin ?? false)
+                  subtitle: (FloxProfileStorage.activeProfileNotifier.value?.hasPin ?? false)
                       ? 'PIN active • Tap to change or remove 4-digit PIN'
                       : 'Off • Tap to set a 4-digit PIN for restricted titles',
                   onTap: () async {
@@ -4903,7 +4904,7 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
                 _ProfileActionTile(
                   icon: Icons.shield_outlined,
                   title: 'Max Allowed Rating',
-                  subtitle: switch (current?.maxRating ?? '') {
+                  subtitle: switch (FloxProfileStorage.activeProfileNotifier.value?.maxRating ?? '') {
                     'U' => 'Kids (U / G)',
                     'UA 13+' => 'Teen (U/A 13+ / PG-13)',
                     'UA 16+' => 'Mature Teen (U/A 16+ / TV-14)',
@@ -4963,9 +4964,7 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
                       FloxExtendedSettingsStore.blurLockedPosters =
                           !FloxExtendedSettingsStore.blurLockedPosters;
                     });
-                    await FloxProfileStorage.saveExtendedSettings(
-                      FloxExtendedSettingsStore.toJson(),
-                    );
+                    await FloxProfileStorage.saveExtendedSettings();
                   },
                 ),
                 const SizedBox(height: 10),

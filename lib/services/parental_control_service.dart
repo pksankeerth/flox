@@ -546,7 +546,8 @@ class _ParentalPinKeypadDialogState extends State<_ParentalPinKeypadDialog> {
     });
     if (_pin.length == 4) {
       final profile = widget.verifyAgainstProfile;
-      if (profile == null || profile.matchesPin(_pin)) {
+      if (profile == null ||
+          FloxProfileStorage.verifyProfilePin(profile, _pin)) {
         Navigator.of(context).pop(_pin);
       } else {
         setState(() {
