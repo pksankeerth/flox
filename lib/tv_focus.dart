@@ -3,9 +3,65 @@ import 'package:flutter/services.dart';
 import 'flox_typography.dart';
 import 'widgets/flox_filter_box_dialog.dart';
 
-const Color kFloxTvAccent = Color(0xFF38BDF8);
-const Color kFloxTvFocusFill = Color(0xFF162032);
+const Color kFloxTvAccent = Color(0xFF00D4FF);
+const Color kFloxTvFocusFill = Color(0x2400D4FF);
 const Color kFloxTvBg = Color(0xFF090B10);
+const BoxShadow kFloxTvFocusGlow = BoxShadow(
+  color: Color(0x6600D4FF),
+  blurRadius: 12,
+  spreadRadius: 1,
+);
+
+/// Reusable high-contrast `#00D4FF` TV focus wrapper (2.5px border, glow,
+/// subtle cyan tint, and 1.03x scale lift).
+class TvFocusHighlight extends StatelessWidget {
+  final Widget? child;
+  final Widget Function(BuildContext context, bool focused)? builder;
+  final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
+  final KeyEventResult Function(FocusNode node, KeyEvent event)? onKeyEvent;
+  final ValueChanged<bool>? onFocusChange;
+  final FocusNode? focusNode;
+  final bool autofocus;
+  final bool ensureVisible;
+  final double scaleOnFocus;
+  final BorderRadius? borderRadius;
+  final EdgeInsetsGeometry? padding;
+
+  const TvFocusHighlight({
+    super.key,
+    this.child,
+    this.builder,
+    this.onTap,
+    this.onLongPress,
+    this.onKeyEvent,
+    this.onFocusChange,
+    this.focusNode,
+    this.autofocus = false,
+    this.ensureVisible = true,
+    this.scaleOnFocus = 1.03,
+    this.borderRadius,
+    this.padding,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return FloxTvFocusable(
+      onTap: onTap,
+      onLongPress: onLongPress,
+      onKeyEvent: onKeyEvent,
+      onFocusChange: onFocusChange,
+      focusNode: focusNode,
+      autofocus: autofocus,
+      ensureVisible: ensureVisible,
+      scaleOnFocus: scaleOnFocus,
+      borderRadius: borderRadius,
+      padding: padding,
+      builder: builder,
+      child: child,
+    );
+  }
+}
 
 bool isTvSelectKey(LogicalKeyboardKey key) {
   return key == LogicalKeyboardKey.select ||
@@ -168,7 +224,7 @@ class FloxTvFocusable extends StatefulWidget {
     this.focusNode,
     this.autofocus = false,
     this.ensureVisible = true,
-    this.scaleOnFocus = 1.0,
+    this.scaleOnFocus = 1.03,
     this.borderRadius,
     this.padding,
     this.focusBorderColor,
@@ -208,8 +264,8 @@ class _FloxTvFocusableState extends State<FloxTvFocusable> {
         if (!_effectiveFocusNode.hasFocus) return;
         Scrollable.ensureVisible(
           context,
-          alignment: 0.45,
-          duration: const Duration(milliseconds: 65),
+          alignment: 0.2,
+          duration: const Duration(milliseconds: 120),
           curve: Curves.easeOut,
         );
       });
@@ -230,7 +286,7 @@ class _FloxTvFocusableState extends State<FloxTvFocusable> {
       content = widget.builder!(context, _focused);
     } else {
       content = AnimatedContainer(
-        duration: const Duration(milliseconds: 80),
+        duration: const Duration(milliseconds: 120),
         curve: Curves.easeOut,
         padding: widget.padding,
         decoration: BoxDecoration(
@@ -238,8 +294,17 @@ class _FloxTvFocusableState extends State<FloxTvFocusable> {
           borderRadius: radius,
           border: Border.all(
             color: _focused ? focusBorder : idleBorder,
-            width: _focused ? 2.0 : 1.0,
+            width: _focused ? 2.5 : 1.0,
           ),
+          boxShadow: _focused
+              ? [
+                  BoxShadow(
+                    color: focusBorder.withValues(alpha: 0.40),
+                    blurRadius: 12,
+                    spreadRadius: 1,
+                  ),
+                ]
+              : null,
         ),
         child: widget.child,
       );
@@ -248,7 +313,7 @@ class _FloxTvFocusableState extends State<FloxTvFocusable> {
     if (widget.scaleOnFocus != 1.0) {
       content = AnimatedScale(
         scale: _focused ? widget.scaleOnFocus : 1.0,
-        duration: const Duration(milliseconds: 80),
+        duration: const Duration(milliseconds: 120),
         curve: Curves.easeOutCubic,
         child: content,
       );
@@ -399,6 +464,19 @@ class FloxTvDialogTextField extends StatelessWidget {
   Widget build(BuildContext context) {
     return Focus(
       canRequestFocus: false,
+      onFocusChange: (focused) {
+        if (focused) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!context.mounted) return;
+            Scrollable.ensureVisible(
+              context,
+              alignment: 0.2,
+              duration: const Duration(milliseconds: 120),
+              curve: Curves.easeOut,
+            );
+          });
+        }
+      },
       onKeyEvent: (node, event) {
         if (event is! KeyDownEvent) return KeyEventResult.ignored;
         final key = event.logicalKey;
@@ -436,6 +514,7 @@ class FloxTvDialogTextField extends StatelessWidget {
         obscureText: obscureText,
         maxLines: maxLines,
         keyboardType: keyboardType,
+        cursorColor: kFloxTvAccent,
         textInputAction: textInputAction ??
             (nextFocusNode != null ? TextInputAction.next : TextInputAction.done),
         onSubmitted: (val) {
@@ -458,6 +537,11 @@ class FloxTvDialogTextField extends StatelessWidget {
                 color: Colors.white.withValues(alpha: 0.65),
                 fontSize: FloxTypography.bodyTitleSize,
               ),
+              floatingLabelStyle: const TextStyle(
+                color: kFloxTvAccent,
+                fontSize: FloxTypography.bodyTitleSize,
+                fontWeight: FontWeight.w700,
+              ),
               hintStyle: TextStyle(
                 color: Colors.white.withValues(alpha: 0.35),
                 fontSize: FloxTypography.bodyTitleSize,
@@ -470,7 +554,7 @@ class FloxTvDialogTextField extends StatelessWidget {
               ),
               focusedBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(10),
-                borderSide: const BorderSide(color: kFloxTvAccent, width: 1.8),
+                borderSide: const BorderSide(color: kFloxTvAccent, width: 2.5),
               ),
             ),
       ),

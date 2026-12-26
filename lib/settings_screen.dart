@@ -549,8 +549,8 @@ class FloxSettingsScreen extends StatefulWidget {
 }
 
 class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
-  static const Color _tvAccent = Color(0xFF38BDF8);
-  static const Color _tvFocusFill = Color(0xFF162032);
+  static const Color _tvAccent = Color(0xFF00D4FF);
+  static const Color _tvFocusFill = Color(0x2400D4FF);
   static const Color _tvBg = Color(0xFF090B10);
 
   int selectedCategoryIndex = 0;
@@ -1365,6 +1365,8 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
                               ),
                             ])
                               FloxTvFocusable(
+                                autofocus:
+                                    entry.$1 == IptvSourceLoginType.fromUrl,
                                 borderRadius: BorderRadius.circular(10),
                                 onTap: () =>
                                     setDlgState(() => selectedType = entry.$1),
@@ -1425,7 +1427,6 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
                           controller: nameCtrl,
                           focusNode: nameFocus,
                           nextFocusNode: primaryFocus,
-                          autofocus: true,
                           labelText: 'Playlist Name',
                           hintText: 'Live TV / Sports',
                         ),
@@ -3202,7 +3203,6 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
                         ),
                         const SizedBox(width: 10),
                         FloxTvFocusable(
-                          autofocus: true,
                           borderRadius: BorderRadius.circular(9),
                           onTap: () => Navigator.pop(ctx),
                           builder: (c, f) => Container(
@@ -7159,8 +7159,8 @@ class FloxFirebaseVaultDialog extends StatefulWidget {
 }
 
 class _FloxFirebaseVaultDialogState extends State<FloxFirebaseVaultDialog> {
-  static const Color _tvAccent = Color(0xFF38BDF8);
-  static const Color _focusedCyanFill = Color(0xFF22D3EE);
+  static const Color _tvAccent = Color(0xFF00D4FF);
+  static const Color _focusedCyanFill = Color(0xFF00D4FF);
   static const Color _focusedDarkText = Color(0xFF0B1120);
 
   late final TextEditingController _emailCtrl;
@@ -7356,7 +7356,7 @@ class _FloxFirebaseVaultDialogState extends State<FloxFirebaseVaultDialog> {
           ),
           focusedBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(10),
-            borderSide: const BorderSide(color: _focusedCyanFill, width: 2.0),
+            borderSide: const BorderSide(color: Color(0xFF00D4FF), width: 2.5),
           ),
         ),
       ),

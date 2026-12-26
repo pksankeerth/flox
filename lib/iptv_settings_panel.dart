@@ -31,7 +31,7 @@ class FloxIptvSettingsPanel extends StatefulWidget {
 }
 
 class _FloxIptvSettingsPanelState extends State<FloxIptvSettingsPanel> {
-  static const Color _accent = Color(0xFF38BDF8);
+  static const Color _accent = Color(0xFF00D4FF);
   static const Color _crimson = Color(0xFFF43F5E);
   static const Color _emerald = Color(0xFF34D399);
   static const Color _surface = Color(0xFF111520);
@@ -269,7 +269,6 @@ class _FloxIptvSettingsPanelState extends State<FloxIptvSettingsPanel> {
                 Align(
                   alignment: Alignment.centerRight,
                   child: FloxTvFocusable(
-                    autofocus: true,
                     borderRadius: BorderRadius.circular(9),
                     onTap: () => Navigator.of(ctx).pop(),
                     builder: (_, focused) => Container(

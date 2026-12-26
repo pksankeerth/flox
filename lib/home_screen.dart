@@ -187,8 +187,8 @@ class FloxHomeScreen extends StatefulWidget {
 
 class _FloxHomeScreenState extends State<FloxHomeScreen>
     with WidgetsBindingObserver {
-  static const Color _tvAccent = Color(0xFF38BDF8);
-  static const Color _tvFocusFill = Color(0xFF162032);
+  static const Color _tvAccent = Color(0xFF00D4FF);
+  static const Color _tvFocusFill = Color(0x2400D4FF);
 
   final List<_MenuEntry> menuEntries = const [
     _MenuEntry(label: 'Search', icon: Icons.search_rounded),

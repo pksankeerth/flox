@@ -190,9 +190,85 @@ class _FloxAppState extends State<FloxApp> {
             },
             theme: ThemeData.dark().copyWith(
               scaffoldBackgroundColor: FloxBrandColors.matteBlack,
+              focusColor: const Color(0x2400D4FF),
               colorScheme: ColorScheme.dark(
                 primary: FloxExtendedSettingsStore.effectiveAccent,
                 surface: FloxExtendedSettingsStore.effectiveSurface,
+              ),
+              textSelectionTheme: const TextSelectionThemeData(
+                cursorColor: Color(0xFF00D4FF),
+                selectionColor: Color(0x4400D4FF),
+                selectionHandleColor: Color(0xFF00D4FF),
+              ),
+              inputDecorationTheme: InputDecorationTheme(
+                floatingLabelStyle: const TextStyle(
+                  color: Color(0xFF00D4FF),
+                  fontWeight: FontWeight.w700,
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  borderSide: const BorderSide(
+                    color: Color(0xFF00D4FF),
+                    width: 2.5,
+                  ),
+                ),
+              ),
+              elevatedButtonTheme: ElevatedButtonThemeData(
+                style: ButtonStyle(
+                  side: WidgetStateProperty.resolveWith((states) {
+                    if (states.contains(WidgetState.focused)) {
+                      return const BorderSide(
+                        color: Color(0xFF00D4FF),
+                        width: 2.5,
+                      );
+                    }
+                    return null;
+                  }),
+                  overlayColor: WidgetStateProperty.resolveWith((states) {
+                    if (states.contains(WidgetState.focused)) {
+                      return const Color(0x2400D4FF);
+                    }
+                    return null;
+                  }),
+                ),
+              ),
+              textButtonTheme: TextButtonThemeData(
+                style: ButtonStyle(
+                  side: WidgetStateProperty.resolveWith((states) {
+                    if (states.contains(WidgetState.focused)) {
+                      return const BorderSide(
+                        color: Color(0xFF00D4FF),
+                        width: 2.5,
+                      );
+                    }
+                    return null;
+                  }),
+                  overlayColor: WidgetStateProperty.resolveWith((states) {
+                    if (states.contains(WidgetState.focused)) {
+                      return const Color(0x2400D4FF);
+                    }
+                    return null;
+                  }),
+                ),
+              ),
+              outlinedButtonTheme: OutlinedButtonThemeData(
+                style: ButtonStyle(
+                  side: WidgetStateProperty.resolveWith((states) {
+                    if (states.contains(WidgetState.focused)) {
+                      return const BorderSide(
+                        color: Color(0xFF00D4FF),
+                        width: 2.5,
+                      );
+                    }
+                    return null;
+                  }),
+                  overlayColor: WidgetStateProperty.resolveWith((states) {
+                    if (states.contains(WidgetState.focused)) {
+                      return const Color(0x2400D4FF);
+                    }
+                    return null;
+                  }),
+                ),
               ),
               iconTheme: IconThemeData(size: effectiveIconSize),
               textTheme: FloxTypography.buildTextTheme(),

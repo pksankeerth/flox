@@ -13,6 +13,14 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.7.44',
+      title: 'High-Contrast #00D4FF TV Focus Ring & Top-First Landing',
+      changes: [
+        'Added TvFocusHighlight and upgraded FloxTvFocusable / FloxTvDialogTextField / ThemeData to 2.5px solid #00D4FF Aurora Cyan borders, soft glow, cyan tint, 1.03x scale lift (120ms), and 0.2 alignment Scrollable.ensureVisible',
+        'Removed stray autofocus from bottom Close/action buttons in Settings, IPTV Playlist, and Connection dialogs so focus lands on the top-most, left-most interactive control first',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.7.43',
       title: 'Instant Fire TV Startup & Always-Visible Settings on Main Menu',
       changes: [

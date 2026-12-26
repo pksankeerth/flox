@@ -827,8 +827,8 @@ class AddonsManagerScreen extends StatefulWidget {
 }
 
 class _AddonsManagerScreenState extends State<AddonsManagerScreen> {
-  static const Color _tvAccent = Color(0xFF38BDF8);
-  static const Color _tvFocusFill = Color(0xFF162032);
+  static const Color _tvAccent = Color(0xFF00D4FF);
+  static const Color _tvFocusFill = Color(0x2400D4FF);
   static const Color _tvBg = Color(0xFF090B10);
 
   AddonCategory selectedCategory = AddonCategory.stremio;

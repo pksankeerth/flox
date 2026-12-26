@@ -138,8 +138,8 @@ class FloxMyMediaScreen extends StatefulWidget {
 }
 
 class _FloxMyMediaScreenState extends State<FloxMyMediaScreen> {
-  static const Color _tvAccent = Color(0xFF38BDF8);
-  static const Color _tvFocusFill = Color(0xFF162032);
+  static const Color _tvAccent = Color(0xFF00D4FF);
+  static const Color _tvFocusFill = Color(0x2400D4FF);
   static const Color _tvBg = Color(0xFF090B10);
 
   _MyMediaSource _selectedSource = _MyMediaSource.all;

@@ -539,8 +539,8 @@ class FloxDetailsScreen extends StatefulWidget {
 }
 
 class _FloxDetailsScreenState extends State<FloxDetailsScreen> {
-  static const Color _tvAccent = Color(0xFF38BDF8);
-  static const Color _tvFocusFill = Color(0xFF162032);
+  static const Color _tvAccent = Color(0xFF00D4FF);
+  static const Color _tvFocusFill = Color(0x2400D4FF);
   static const Color _tvBg = Color(0xFF090B10);
 
   final ScrollController scrollController = ScrollController();
@@ -9929,7 +9929,7 @@ class _FloxActorProfileModal extends StatefulWidget {
 }
 
 class _FloxActorProfileModalState extends State<_FloxActorProfileModal> {
-  static const Color _accent = Color(0xFF38BDF8);
+  static const Color _accent = Color(0xFF00D4FF);
   bool _bioExpanded = false;
 
   @override

@@ -209,7 +209,7 @@ class FloxPlaybackProviderService {
   static const Color _bg = Color(0xFF090B10);
   static const Color _surface = Color(0xFF131824);
   static const Color _focusFill = Color(0xFF162032);
-  static const Color _accent = Color(0xFF38BDF8);
+  static const Color _accent = Color(0xFF00D4FF);
   static const Color _crimson = Color(0xFFF43F5E);
 
   /// Fast check verifying that a direct server/IPTV URL is reachable and

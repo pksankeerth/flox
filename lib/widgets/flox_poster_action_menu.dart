@@ -169,7 +169,7 @@ class _FloxPosterActionDialog extends StatefulWidget {
 }
 
 class _FloxPosterActionDialogState extends State<_FloxPosterActionDialog> {
-  static const Color _accent = Color(0xFF38BDF8);
+  static const Color _accent = Color(0xFF00D4FF);
   static const Color _mint = Color(0xFF34D399);
   static const Color _danger = Color(0xFFF87171);
 

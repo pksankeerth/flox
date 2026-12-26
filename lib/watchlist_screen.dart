@@ -69,7 +69,7 @@ class FloxWatchlistScreen extends StatefulWidget {
 
 class _FloxWatchlistScreenState extends State<FloxWatchlistScreen> {
   static const Color _bg = Color(0xFF090B10);
-  static const Color _accent = Color(0xFF38BDF8);
+  static const Color _accent = Color(0xFF00D4FF);
   static const Color _mint = Color(0xFF34D399);
 
   int _crossAxisCountForWidth(double width) {
@@ -1790,7 +1790,7 @@ class _WatchlistPosterCard extends StatefulWidget {
 }
 
 class _WatchlistPosterCardState extends State<_WatchlistPosterCard> {
-  static const Color _accent = Color(0xFF38BDF8);
+  static const Color _accent = Color(0xFF00D4FF);
   static const Color _mint = Color(0xFF34D399);
 
   bool _focused = false;
