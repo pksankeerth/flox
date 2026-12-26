@@ -3488,9 +3488,7 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
     saveFocusNode.dispose();
     if (returnNode != null && mounted) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && returnNode.canRequestFocus) {
-          returnNode.requestFocus();
-        }
+        safeRequestFocus(returnNode, isMounted: () => mounted);
       });
     }
   }
@@ -3603,11 +3601,10 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
                                       if (idx == 0 &&
                                           event.logicalKey ==
                                               LogicalKeyboardKey.arrowUp &&
-                                          _settingsSearchFocusNode.context !=
-                                              null &&
-                                          _settingsSearchFocusNode
-                                              .canRequestFocus) {
-                                        _settingsSearchFocusNode.requestFocus();
+                                          safeRequestFocus(
+                                            _settingsSearchFocusNode,
+                                            isMounted: () => mounted,
+                                          )) {
                                         return KeyEventResult.handled;
                                       }
                                       return KeyEventResult.ignored;
@@ -5018,9 +5015,7 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
       textInputAction:
           nextFocus != null ? TextInputAction.next : TextInputAction.done,
       onSubmitted: (_) {
-        if (nextFocus != null && nextFocus.canRequestFocus) {
-          nextFocus.requestFocus();
-        }
+        safeRequestFocus(nextFocus);
       },
       decoration: InputDecoration(
         labelText: label,
@@ -5072,7 +5067,7 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
           onKeyEvent: (_, event) {
             if (event is KeyDownEvent && isTvBackKey(event.logicalKey)) {
               if (FloxTvBackCoordinator.tryDismissActiveTextInput(ctx)) {
-                if (pullFocus.canRequestFocus) pullFocus.requestFocus();
+                safeRequestFocus(pullFocus);
               } else {
                 Navigator.pop(ctx);
               }
@@ -6052,9 +6047,7 @@ class _FloxIptvPlaylistsScreenState extends State<FloxIptvPlaylistsScreen> {
       _passCtrl.text = iptvConn.password.trim();
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _backBtnFocus.canRequestFocus) {
-        _backBtnFocus.requestFocus();
-      }
+      safeRequestFocus(_backBtnFocus, isMounted: () => mounted);
     });
   }
 
@@ -7069,7 +7062,7 @@ class _FloxTrackerDetailScreenState extends State<FloxTrackerDetailScreen> {
       onKeyEvent: (_, event) {
         if (event is KeyDownEvent && isTvBackKey(event.logicalKey)) {
           if (FloxTvBackCoordinator.tryDismissActiveTextInput(context)) {
-            if (_saveFocus.canRequestFocus) _saveFocus.requestFocus();
+            safeRequestFocus(_saveFocus, isMounted: () => mounted);
           } else {
             Navigator.pop(context);
           }
@@ -8225,11 +8218,9 @@ Future<void> showFloxGeminiKeyDialog(
   inputFocusNode.dispose();
   cancelFocusNode.dispose();
   saveFocusNode.dispose();
-  if (returnNode != null && context.mounted && returnNode.canRequestFocus) {
+  if (returnNode != null && context.mounted) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (returnNode.canRequestFocus) {
-        returnNode.requestFocus();
-      }
+      safeRequestFocus(returnNode);
     });
   }
 }

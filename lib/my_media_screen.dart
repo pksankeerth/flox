@@ -172,9 +172,7 @@ class _FloxMyMediaScreenState extends State<FloxMyMediaScreen> {
         : '';
     _loadContent(subPath: prev);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _firstSourceNode.canRequestFocus) {
-        _firstSourceNode.requestFocus();
-      }
+      safeRequestFocus(_firstSourceNode, isMounted: () => mounted);
     });
     return true;
   }
@@ -186,9 +184,7 @@ class _FloxMyMediaScreenState extends State<FloxMyMediaScreen> {
     FloxSettingsStore.syncRevision.addListener(_onSettingsSyncChanged);
     _pickInitialSourceAndLoad();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _firstSourceNode.canRequestFocus) {
-        _firstSourceNode.requestFocus();
-      }
+      safeRequestFocus(_firstSourceNode, isMounted: () => mounted);
     });
   }
 
@@ -825,7 +821,7 @@ class _FloxMyMediaScreenState extends State<FloxMyMediaScreen> {
               if (MediaQuery.viewInsetsOf(ctx).bottom > 0) {
                 FocusScope.of(ctx).unfocus();
                 SystemChannels.textInput.invokeMethod<void>('TextInput.hide');
-                if (saveFocus.canRequestFocus) saveFocus.requestFocus();
+                safeRequestFocus(saveFocus);
               } else {
                 Navigator.pop(ctx);
               }

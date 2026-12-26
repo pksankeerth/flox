@@ -6647,8 +6647,8 @@ class _TvCarouselFirstItemGuardState extends State<_TvCarouselFirstItemGuard> {
               FocusHighlightMode.traditional) {
             WidgetsBinding.instance.addPostFrameCallback((_) {
               if (!mounted) return;
-              if (_firstItemNode.canRequestFocus && !_firstItemNode.hasFocus) {
-                _firstItemNode.requestFocus();
+              if (!_firstItemNode.hasFocus) {
+                safeRequestFocus(_firstItemNode, isMounted: () => mounted);
               }
             });
           }
@@ -6687,7 +6687,7 @@ class _TvFocusableCardState extends State<_TvFocusableCard> {
     if (hasFocus) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && _focused && Focus.maybeOf(context)?.hasFocus == true) {
-          Scrollable.ensureVisible(
+          safeEnsureVisible(
             context,
             alignment: 0.45,
             duration: const Duration(milliseconds: 100),
@@ -7061,8 +7061,8 @@ class _FloxChooseSourceScreenState extends State<FloxChooseSourceScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final currentStreams = widget.streamsListenable?.value ?? widget.streams;
-      if (currentStreams.isEmpty && _detailsBackNode.canRequestFocus) {
-        _detailsBackNode.requestFocus();
+      if (currentStreams.isEmpty) {
+        safeRequestFocus(_detailsBackNode, isMounted: () => mounted);
       }
     });
   }

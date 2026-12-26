@@ -865,9 +865,7 @@ class _AddonsManagerScreenState extends State<AddonsManagerScreen> {
       showSearchBar = false;
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _searchToggleFocusNode.canRequestFocus) {
-        _searchToggleFocusNode.requestFocus();
-      }
+      safeRequestFocus(_searchToggleFocusNode, isMounted: () => mounted);
     });
     return true;
   }
@@ -878,9 +876,7 @@ class _AddonsManagerScreenState extends State<AddonsManagerScreen> {
     FloxTvBackCoordinator.register(_handleAddonsInnerBack);
     AddonsRegistry.revision.addListener(_onRegistryRevisionChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _manageFocusNode.canRequestFocus) {
-        _manageFocusNode.requestFocus();
-      }
+      safeRequestFocus(_manageFocusNode, isMounted: () => mounted);
     });
     AddonsRegistry.refreshInstalledAndExternalAddons();
     if (autoUpdateEnabled) {
@@ -2177,11 +2173,10 @@ class _AddonsManagerScreenState extends State<AddonsManagerScreen> {
                                     });
                                     WidgetsBinding.instance
                                         .addPostFrameCallback((_) {
-                                      if (mounted &&
-                                          _searchToggleFocusNode
-                                              .canRequestFocus) {
-                                        _searchToggleFocusNode.requestFocus();
-                                      }
+                                      safeRequestFocus(
+                                        _searchToggleFocusNode,
+                                        isMounted: () => mounted,
+                                      );
                                     });
                                     return KeyEventResult.handled;
                                   }
@@ -2212,8 +2207,10 @@ class _AddonsManagerScreenState extends State<AddonsManagerScreen> {
                                         });
                                         WidgetsBinding.instance
                                             .addPostFrameCallback(
-                                          (_) => _searchToggleFocusNode
-                                              .requestFocus(),
+                                          (_) => safeRequestFocus(
+                                            _searchToggleFocusNode,
+                                            isMounted: () => mounted,
+                                          ),
                                         );
                                       },
                                     ),
@@ -2240,9 +2237,10 @@ class _AddonsManagerScreenState extends State<AddonsManagerScreen> {
                               onTap: () {
                                 setState(() => showSearchBar = true);
                                 WidgetsBinding.instance.addPostFrameCallback((_) {
-                                  if (mounted) {
-                                    _searchInputFocusNode.requestFocus();
-                                  }
+                                  safeRequestFocus(
+                                    _searchInputFocusNode,
+                                    isMounted: () => mounted,
+                                  );
                                 });
                               },
                               builder: (context, focused) => AnimatedContainer(

@@ -44,11 +44,15 @@ void main() {
 
     FlutterError.onError = (FlutterErrorDetails details) {
       FlutterError.presentError(details);
-      debugPrint('FLOX FlutterError caught: ${details.exceptionAsString()}');
+      debugPrint(
+        'OmiaTV FlutterError [${details.library ?? 'app'}] '
+        '(${details.context?.toDescription() ?? 'no-context'}): '
+        '${details.exceptionAsString()}\n${details.stack ?? ''}',
+      );
     };
 
     PlatformDispatcher.instance.onError = (Object error, StackTrace stack) {
-      debugPrint('FLOX PlatformDispatcher error caught: $error\n$stack');
+      debugPrint('OmiaTV PlatformDispatcher error caught: $error\n$stack');
       return true;
     };
 

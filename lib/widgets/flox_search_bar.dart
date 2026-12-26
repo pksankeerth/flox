@@ -91,9 +91,9 @@ class _FloxSearchBarState extends State<FloxSearchBar> {
     setState(() => _isEditing = true);
     FloxTvBackCoordinator.register(_handleBackWhileEditing);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      _textFocusNode.requestFocus();
-      SystemChannels.textInput.invokeMethod<void>('TextInput.show');
+      if (safeRequestFocus(_textFocusNode, isMounted: () => mounted)) {
+        SystemChannels.textInput.invokeMethod<void>('TextInput.show');
+      }
     });
   }
 
@@ -108,9 +108,7 @@ class _FloxSearchBarState extends State<FloxSearchBar> {
     SystemChannels.textInput.invokeMethod<void>('TextInput.hide');
     if (restorePillFocus) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _pillNode.canRequestFocus) {
-          _pillNode.requestFocus();
-        }
+        safeRequestFocus(_pillNode, isMounted: () => mounted);
       });
     }
   }
@@ -121,8 +119,8 @@ class _FloxSearchBarState extends State<FloxSearchBar> {
     widget.onClear?.call();
     if (_isEditing) {
       _exitEditing(restorePillFocus: true);
-    } else if (_pillNode.canRequestFocus) {
-      _pillNode.requestFocus();
+    } else {
+      safeRequestFocus(_pillNode, isMounted: () => mounted);
     }
   }
 

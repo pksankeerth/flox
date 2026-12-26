@@ -13,6 +13,15 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.7.50',
+      title: 'D-Pad Focus Lifecycle Hardening & Crash Safety Net',
+      changes: [
+        'Added safeRequestFocus and safeEnsureVisible helpers in tv_focus.dart with mounted/context/canRequestFocus guards to prevent disposed FocusNode crashes on Fire TV',
+        'Hardened post-frame focus landing, modal focus restoration, and Scrollable.ensureVisible calls across IPTV Playlists, Explore, OmiaTV Guide, Settings, Add-ons, My Media, Details, and Parental PIN dialogs',
+        'Upgraded FlutterError.onError and PlatformDispatcher.instance.onError logging with widget context and full stack traces',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.7.49',
       title: 'Solid #00D4FF D-Pad Cursor & Interactive OmiaTV Guide',
       changes: [

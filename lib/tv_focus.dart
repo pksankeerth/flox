@@ -90,12 +90,41 @@ bool isTvMenuKey(LogicalKeyboardKey key) {
       key == LogicalKeyboardKey.gameButtonStart;
 }
 
+bool safeRequestFocus(FocusNode? node, {bool Function()? isMounted}) {
+  if (node == null) return false;
+  if (isMounted != null && !isMounted()) return false;
+  try {
+    final ctx = node.context;
+    if (ctx == null || !ctx.mounted || !node.canRequestFocus) return false;
+    node.requestFocus();
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+void safeEnsureVisible(
+  BuildContext? ctx, {
+  double alignment = 0.2,
+  Duration duration = const Duration(milliseconds: 120),
+  Curve curve = Curves.easeOut,
+}) {
+  if (ctx == null) return;
+  try {
+    if (!ctx.mounted) return;
+    Scrollable.ensureVisible(
+      ctx,
+      alignment: alignment,
+      duration: duration,
+      curve: curve,
+    );
+  } catch (_) {}
+}
+
 void restoreFloxFocusNode(FocusNode? node) {
   if (node == null) return;
   WidgetsBinding.instance.addPostFrameCallback((_) {
-    if (node.context != null && node.canRequestFocus) {
-      node.requestFocus();
-    }
+    safeRequestFocus(node);
   });
 }
 
@@ -267,9 +296,9 @@ class _FloxTvFocusableState extends State<FloxTvFocusable> {
     widget.onFocusChange?.call(focused);
     if (focused && widget.ensureVisible) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || !_focused) return;
+        if (!mounted || !context.mounted || !_focused) return;
         if (!_effectiveFocusNode.hasFocus) return;
-        Scrollable.ensureVisible(
+        safeEnsureVisible(
           context,
           alignment: 0.2,
           duration: const Duration(milliseconds: 120),
@@ -474,9 +503,7 @@ class FloxTvDialogTextField extends StatelessWidget {
     SystemChannels.textInput.invokeMethod<void>('TextInput.hide');
     if (target != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (target.canRequestFocus) {
-          target.requestFocus();
-        }
+        safeRequestFocus(target);
       });
     }
   }
@@ -488,8 +515,7 @@ class FloxTvDialogTextField extends StatelessWidget {
       onFocusChange: (focused) {
         if (focused) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (!context.mounted) return;
-            Scrollable.ensureVisible(
+            safeEnsureVisible(
               context,
               alignment: 0.2,
               duration: const Duration(milliseconds: 120),

@@ -287,9 +287,7 @@ class _OmiaGuideScreenState extends State<OmiaGuideScreen> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _homeBtnNode.canRequestFocus) {
-        _homeBtnNode.requestFocus();
-      }
+      safeRequestFocus(_homeBtnNode, isMounted: () => mounted);
     });
   }
 
@@ -501,9 +499,13 @@ class _OmiaGuideScreenState extends State<OmiaGuideScreen> {
                                   onTap: () =>
                                       setState(() => _selectedTopicIndex = i),
                                   onMoveRight: () {
-                                    if (_stepActionNodes.isNotEmpty &&
-                                        _stepActionNodes.first.canRequestFocus) {
-                                      _stepActionNodes.first.requestFocus();
+                                    for (final node in _stepActionNodes) {
+                                      if (safeRequestFocus(
+                                        node,
+                                        isMounted: () => mounted,
+                                      )) {
+                                        break;
+                                      }
                                     }
                                   },
                                 ),
@@ -673,11 +675,11 @@ class _OmiaGuideScreenState extends State<OmiaGuideScreen> {
                                                 onTap: () =>
                                                     _runAction(step.action!),
                                                 onMoveLeft: () {
-                                                  final target = _topicNodes[
-                                                      _selectedTopicIndex];
-                                                  if (target.canRequestFocus) {
-                                                    target.requestFocus();
-                                                  }
+                                                  safeRequestFocus(
+                                                    _topicNodes[
+                                                        _selectedTopicIndex],
+                                                    isMounted: () => mounted,
+                                                  );
                                                 },
                                               ),
                                             ),

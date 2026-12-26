@@ -526,9 +526,7 @@ class _ParentalPinKeypadDialogState extends State<_ParentalPinKeypadDialog> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _firstKeyFocus.canRequestFocus) {
-        _firstKeyFocus.requestFocus();
-      }
+      safeRequestFocus(_firstKeyFocus, isMounted: () => mounted);
     });
   }
 

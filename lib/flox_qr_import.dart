@@ -708,7 +708,7 @@ class FloxQrImportService {
               if (MediaQuery.viewInsetsOf(ctx).bottom > 0) {
                 FocusScope.of(ctx).unfocus();
                 SystemChannels.textInput.invokeMethod<void>('TextInput.hide');
-                if (saveFocus.canRequestFocus) saveFocus.requestFocus();
+                safeRequestFocus(saveFocus);
               } else {
                 Navigator.pop(ctx);
               }

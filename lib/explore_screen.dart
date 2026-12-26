@@ -38,9 +38,7 @@ class _FloxExploreScreenState extends State<FloxExploreScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final target = _activeTab == 1 ? _discoverTabNode : _searchTabNode;
-      if (target.context != null && target.canRequestFocus) {
-        target.requestFocus();
-      }
+      safeRequestFocus(target, isMounted: () => mounted);
     });
   }
 
@@ -67,11 +65,15 @@ class _FloxExploreScreenState extends State<FloxExploreScreen> {
   }
 
   void _enterActiveTabContent() {
-    if (_contentScopeNode.canRequestFocus) {
-      _contentScopeNode.requestFocus();
+    if (safeRequestFocus(_contentScopeNode, isMounted: () => mounted)) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
-        _contentScopeNode.focusInDirection(TraversalDirection.down);
+        try {
+          final ctx = _contentScopeNode.context;
+          if (ctx != null && ctx.mounted) {
+            _contentScopeNode.focusInDirection(TraversalDirection.down);
+          }
+        } catch (_) {}
       });
     }
   }
@@ -112,7 +114,10 @@ class _FloxExploreScreenState extends State<FloxExploreScreen> {
                         }
                         if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
                           _selectTab(1);
-                          _discoverTabNode.requestFocus();
+                          safeRequestFocus(
+                            _discoverTabNode,
+                            isMounted: () => mounted,
+                          );
                           return KeyEventResult.handled;
                         }
                         if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
@@ -138,7 +143,10 @@ class _FloxExploreScreenState extends State<FloxExploreScreen> {
                         }
                         if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
                           _selectTab(0);
-                          _searchTabNode.requestFocus();
+                          safeRequestFocus(
+                            _searchTabNode,
+                            isMounted: () => mounted,
+                          );
                           return KeyEventResult.handled;
                         }
                         if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
@@ -231,13 +239,21 @@ class _ExploreTabPill extends StatelessWidget {
             Icon(
               icon,
               size: 16,
-              color: focused || selected ? kFloxTvAccent : Colors.white70,
+              color: focused
+                  ? kFloxTvInvertedText
+                  : selected
+                      ? kFloxTvAccent
+                      : Colors.white70,
             ),
             const SizedBox(width: 8),
             Text(
               label,
               style: TextStyle(
-                color: focused || selected ? Colors.white : Colors.white70,
+                color: focused
+                    ? kFloxTvInvertedText
+                    : selected
+                        ? Colors.white
+                        : Colors.white70,
                 fontSize: FloxTypography.bodyTitleSize,
                 fontWeight: FontWeight.w800,
               ),

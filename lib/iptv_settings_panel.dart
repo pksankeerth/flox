@@ -299,9 +299,7 @@ class _FloxIptvSettingsPanelState extends State<FloxIptvSettingsPanel> {
       ),
     );
 
-    if (mounted && _testConnectionRowFocus.canRequestFocus) {
-      _testConnectionRowFocus.requestFocus();
-    }
+    safeRequestFocus(_testConnectionRowFocus, isMounted: () => mounted);
   }
 
   String _formatUpdatedTimestamp(DateTime? dt) {
@@ -336,7 +334,7 @@ class _FloxIptvSettingsPanelState extends State<FloxIptvSettingsPanel> {
               if (MediaQuery.viewInsetsOf(ctx).bottom > 0) {
                 FocusScope.of(ctx).unfocus();
                 SystemChannels.textInput.invokeMethod<void>('TextInput.hide');
-                if (saveFocus.canRequestFocus) saveFocus.requestFocus();
+                safeRequestFocus(saveFocus);
               } else {
                 Navigator.pop(ctx);
               }
