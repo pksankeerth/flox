@@ -256,10 +256,12 @@ class FloxFilterBoxDialog<T> extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        color: opt.labelColor ??
-                            (focused || isSelected
-                                ? Colors.white
-                                : Colors.white.withValues(alpha: 0.86)),
+                        color: focused
+                            ? kFloxTvInvertedText
+                            : (opt.labelColor ??
+                                (isSelected
+                                    ? Colors.white
+                                    : Colors.white.withValues(alpha: 0.86))),
                         fontSize: FloxTypography.bodyTitleSize,
                         fontWeight: focused || isSelected
                             ? FontWeight.w800

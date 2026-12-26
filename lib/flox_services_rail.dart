@@ -4519,10 +4519,12 @@ class _FloxServiceCatalogScreenState extends State<FloxServiceCatalogScreen> {
                                 : const Color(0xFF262A36),
                             width: focused ? 2.2 : 1.5,
                           ),
+                          boxShadow:
+                              focused ? kFloxTvDoubleRingShadows : null,
                         ),
-                        child: const Icon(
+                        child: Icon(
                           Icons.arrow_back_rounded,
-                          color: Colors.white,
+                          color: focused ? kFloxTvInvertedText : Colors.white,
                           size: 20,
                         ),
                       ),
@@ -5363,6 +5365,7 @@ class _ServiceDropdownPill extends StatelessWidget {
                 : (active ? accentColor : const Color(0xFF262A36)),
             width: focused ? 2.0 : 1.2,
           ),
+          boxShadow: focused ? kFloxTvDoubleRingShadows : null,
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -5372,7 +5375,7 @@ class _ServiceDropdownPill extends StatelessWidget {
                 leadingIcon,
                 size: 14,
                 color: focused
-                    ? Colors.white
+                    ? kFloxTvInvertedText
                     : (leadingIconColor ?? Colors.white70),
               ),
               const SizedBox(width: 6),
@@ -5380,7 +5383,9 @@ class _ServiceDropdownPill extends StatelessWidget {
             Text(
               label,
               style: TextStyle(
-                color: focused ? Colors.white : Colors.white.withValues(alpha: 0.9),
+                color: focused
+                    ? kFloxTvInvertedText
+                    : Colors.white.withValues(alpha: 0.9),
                 fontSize: FloxTypography.subtitleSize,
                 fontWeight: FontWeight.w700,
               ),
@@ -5436,6 +5441,7 @@ class _ServiceHeaderTabPill extends StatelessWidget {
                 : (active ? accentColor : const Color(0xFF262A36)),
             width: focused ? 2.2 : 1.5,
           ),
+          boxShadow: focused ? kFloxTvDoubleRingShadows : null,
         ),
         child: Text(
           label,
@@ -5444,7 +5450,7 @@ class _ServiceHeaderTabPill extends StatelessWidget {
                 ? (accentColor.computeLuminance() > 0.55
                     ? Colors.black
                     : Colors.white)
-                : Colors.white,
+                : (focused ? kFloxTvInvertedText : Colors.white),
             fontSize: FloxTypography.bodyTitleSize,
             fontWeight: FontWeight.w800,
           ),

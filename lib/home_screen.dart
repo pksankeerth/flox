@@ -2347,6 +2347,9 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
                                                 : Colors.white24,
                                             width: focused ? 2.0 : 1.0,
                                           ),
+                                          boxShadow: focused
+                                              ? kFloxTvDoubleRingShadows
+                                              : null,
                                         ),
                                         child: Row(
                                           mainAxisSize: MainAxisSize.min,
@@ -2355,7 +2358,7 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
                                               Icons.new_releases_outlined,
                                               size: 15,
                                               color: focused
-                                                  ? kFloxTvAccent
+                                                  ? kFloxTvInvertedText
                                                   : Colors.white70,
                                             ),
                                             const SizedBox(width: 6),
@@ -2363,7 +2366,7 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
                                               '${verInfo.versionTag} • Changelog',
                                               style: TextStyle(
                                                 color: focused
-                                                    ? Colors.white
+                                                    ? kFloxTvInvertedText
                                                     : Colors.white70,
                                                 fontSize:
                                                     FloxTypography.badge,
@@ -4731,6 +4734,7 @@ class _FloatingPillButtonState extends State<_FloatingPillButton> {
                           : Colors.white24),
                   width: isFocused ? 2.0 : 1.0,
                 ),
+                boxShadow: isFocused ? kFloxTvDoubleRingShadows : null,
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
@@ -4738,14 +4742,14 @@ class _FloatingPillButtonState extends State<_FloatingPillButton> {
                   Icon(
                     widget.icon,
                     size: 15,
-                    color: isFocused ? kFloxTvAccent : Colors.white70,
+                    color: isFocused ? kFloxTvInvertedText : Colors.white70,
                   ),
                   if (showLabel) ...[
                     const SizedBox(width: 6),
                     Text(
                       widget.tooltip,
                       style: TextStyle(
-                        color: isFocused ? Colors.white : Colors.white70,
+                        color: isFocused ? kFloxTvInvertedText : Colors.white70,
                         fontSize: FloxTypography.badge,
                         fontWeight: FontWeight.w800,
                       ),

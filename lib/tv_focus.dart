@@ -7,6 +7,7 @@ const Color kFloxTvAccent = Color(0xFF00D4FF);
 const Color kFloxTvAccentLight = Color(0xFF38E8FF);
 const Color kFloxTvFocusFill = Color(0xFF00D4FF);
 const Color kFloxTvInvertedText = Color(0xFF06121E);
+const Color kFloxTvGapColor = Color(0xFF050B14);
 const Color kFloxTvBg = Color(0xFF090B10);
 const LinearGradient kTvFocusGradient = LinearGradient(
   colors: [kFloxTvAccent, kFloxTvAccentLight],
@@ -18,6 +19,23 @@ const BoxShadow kFloxTvFocusGlow = BoxShadow(
   blurRadius: 14,
   spreadRadius: 1,
 );
+const List<BoxShadow> kFloxTvDoubleRingShadows = [
+  BoxShadow(
+    color: Color(0x6600D4FF),
+    blurRadius: 14,
+    spreadRadius: 5,
+  ),
+  BoxShadow(
+    color: kFloxTvAccent,
+    blurRadius: 0,
+    spreadRadius: 4.5,
+  ),
+  BoxShadow(
+    color: kFloxTvGapColor,
+    blurRadius: 0,
+    spreadRadius: 2.5,
+  ),
+];
 
 /// Reusable high-contrast `#00D4FF` TV focus wrapper (2.5px border, glow,
 /// subtle cyan tint, and 1.03x scale lift).
@@ -317,18 +335,33 @@ class _FloxTvFocusableState extends State<FloxTvFocusable> {
     final focusFill = widget.focusFillColor ?? kFloxTvFocusFill;
     final idleFill = widget.idleFillColor ?? Colors.transparent;
 
+    final invertText = widget.focusFillColor == null ||
+        widget.focusFillColor == kFloxTvFocusFill;
+
+    Widget wrapInverted(Widget child) {
+      if (!_focused || !invertText) return child;
+      return IconTheme.merge(
+        data: const IconThemeData(color: kFloxTvInvertedText),
+        child: DefaultTextStyle.merge(
+          style: const TextStyle(
+            color: kFloxTvInvertedText,
+            fontWeight: FontWeight.w700,
+          ),
+          child: child,
+        ),
+      );
+    }
+
     Widget content;
     if (widget.builder != null) {
-      content = widget.builder!(context, _focused);
+      content = wrapInverted(widget.builder!(context, _focused));
     } else {
       content = AnimatedContainer(
         duration: const Duration(milliseconds: 120),
         curve: Curves.easeOut,
         padding: widget.padding,
         decoration: BoxDecoration(
-          gradient: _focused && widget.focusFillColor == null
-              ? kTvFocusGradient
-              : null,
+          gradient: _focused && invertText ? kTvFocusGradient : null,
           color: _focused ? focusFill : idleFill,
           borderRadius: radius,
           border: Border.all(
@@ -336,27 +369,18 @@ class _FloxTvFocusableState extends State<FloxTvFocusable> {
             width: _focused ? 2.0 : 1.0,
           ),
           boxShadow: _focused
-              ? [
-                  BoxShadow(
-                    color: focusBorder.withValues(alpha: 0.55),
-                    blurRadius: 14,
-                    spreadRadius: 1,
-                  ),
-                ]
+              ? (invertText
+                  ? kFloxTvDoubleRingShadows
+                  : [
+                      BoxShadow(
+                        color: focusBorder.withValues(alpha: 0.55),
+                        blurRadius: 14,
+                        spreadRadius: 1,
+                      ),
+                    ])
               : null,
         ),
-        child: _focused && widget.focusFillColor == null
-            ? IconTheme.merge(
-                data: const IconThemeData(color: kFloxTvInvertedText),
-                child: DefaultTextStyle.merge(
-                  style: const TextStyle(
-                    color: kFloxTvInvertedText,
-                    fontWeight: FontWeight.w700,
-                  ),
-                  child: widget.child ?? const SizedBox.shrink(),
-                ),
-              )
-            : widget.child,
+        child: wrapInverted(widget.child ?? const SizedBox.shrink()),
       );
     }
 

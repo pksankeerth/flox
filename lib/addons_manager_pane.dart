@@ -990,14 +990,19 @@ class _FloxAddonsManagerPaneState extends State<FloxAddonsManagerPane> {
                             : (isSelected ? accent : Colors.white12),
                         width: focused ? 1.8 : 1.0,
                       ),
+                      boxShadow: focused ? kFloxTvDoubleRingShadows : null,
                     ),
                     alignment: Alignment.center,
                     child: Text(
                       cat.count != null ? '${cat.label} (${cat.count})' : cat.label,
                       style: TextStyle(
-                        color: isSelected || focused ? accent : Colors.white70,
+                        color: focused
+                            ? kFloxTvInvertedText
+                            : (isSelected ? accent : Colors.white70),
                         fontSize: 11.5,
-                        fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
+                        fontWeight: isSelected || focused
+                            ? FontWeight.w800
+                            : FontWeight.w600,
                       ),
                     ),
                   ),
@@ -1144,6 +1149,7 @@ class _TopDropdownPill extends StatelessWidget {
             color: focused ? accent : Colors.white12,
             width: focused ? 2.0 : 1.0,
           ),
+          boxShadow: focused ? kFloxTvDoubleRingShadows : null,
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -1155,7 +1161,7 @@ class _TopDropdownPill extends StatelessWidget {
                 Text(
                   eyebrow,
                   style: TextStyle(
-                    color: focused ? accent : Colors.white54,
+                    color: focused ? kFloxTvInvertedText : Colors.white54,
                     fontSize: 9.5,
                     fontWeight: FontWeight.w800,
                     letterSpacing: 1.0,
@@ -1163,8 +1169,8 @@ class _TopDropdownPill extends StatelessWidget {
                 ),
                 Text(
                   value,
-                  style: const TextStyle(
-                    color: Colors.white,
+                  style: TextStyle(
+                    color: focused ? kFloxTvInvertedText : Colors.white,
                     fontSize: FloxTypography.subtitleSize,
                     fontWeight: FontWeight.w800,
                   ),
@@ -1175,7 +1181,7 @@ class _TopDropdownPill extends StatelessWidget {
             Icon(
               Icons.keyboard_arrow_down_rounded,
               size: 18,
-              color: focused ? accent : Colors.white70,
+              color: focused ? kFloxTvInvertedText : Colors.white70,
             ),
           ],
         ),
@@ -1215,11 +1221,12 @@ class _BarIconButton extends StatelessWidget {
               color: focused ? accent : Colors.white12,
               width: focused ? 2.0 : 1.0,
             ),
+            boxShadow: focused ? kFloxTvDoubleRingShadows : null,
           ),
           child: Icon(
             icon,
             size: 19,
-            color: focused ? accent : Colors.white70,
+            color: focused ? kFloxTvInvertedText : Colors.white70,
           ),
         ),
       ),
@@ -1299,11 +1306,11 @@ class _MetadataProviderCard extends StatelessWidget {
         duration: const Duration(milliseconds: 110),
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
-          color: focused ? kFloxTvFocusFill : const Color(0xFF111520),
+          color: focused ? const Color(0x2400D4FF) : const Color(0xFF111520),
           borderRadius: BorderRadius.circular(16),
           border: Border.all(
             color: focused ? coral : coral.withValues(alpha: 0.35),
-            width: focused ? 2.0 : 1.0,
+            width: focused ? 2.5 : 1.0,
           ),
         ),
         child: Row(
@@ -1440,7 +1447,7 @@ class _DebrifyAddonCard extends StatelessWidget {
         duration: const Duration(milliseconds: 110),
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
-          color: focused ? kFloxTvFocusFill : const Color(0xFF111520),
+          color: focused ? const Color(0x2400D4FF) : const Color(0xFF111520),
           borderRadius: BorderRadius.circular(16),
           border: Border.all(
             color: focused
@@ -1448,7 +1455,7 @@ class _DebrifyAddonCard extends StatelessWidget {
                 : (item.isInstalled && item.isEnabled
                     ? purple.withValues(alpha: 0.45)
                     : Colors.white12),
-            width: focused ? 2.0 : 1.0,
+            width: focused ? 2.5 : 1.0,
           ),
         ),
         child: Row(

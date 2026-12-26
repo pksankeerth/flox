@@ -231,6 +231,15 @@ class _FloxAppState extends State<FloxApp> {
                     }
                     return null;
                   }),
+                  textStyle: WidgetStateProperty.resolveWith((states) {
+                    if (states.contains(WidgetState.focused)) {
+                      return const TextStyle(
+                        color: Color(0xFF06121E),
+                        fontWeight: FontWeight.w700,
+                      );
+                    }
+                    return null;
+                  }),
                   side: WidgetStateProperty.resolveWith((states) {
                     if (states.contains(WidgetState.focused)) {
                       return const BorderSide(
@@ -256,6 +265,15 @@ class _FloxAppState extends State<FloxApp> {
                     }
                     return null;
                   }),
+                  textStyle: WidgetStateProperty.resolveWith((states) {
+                    if (states.contains(WidgetState.focused)) {
+                      return const TextStyle(
+                        color: Color(0xFF06121E),
+                        fontWeight: FontWeight.w700,
+                      );
+                    }
+                    return null;
+                  }),
                   side: WidgetStateProperty.resolveWith((states) {
                     if (states.contains(WidgetState.focused)) {
                       return const BorderSide(
@@ -278,6 +296,15 @@ class _FloxAppState extends State<FloxApp> {
                   foregroundColor: WidgetStateProperty.resolveWith((states) {
                     if (states.contains(WidgetState.focused)) {
                       return const Color(0xFF06121E);
+                    }
+                    return null;
+                  }),
+                  textStyle: WidgetStateProperty.resolveWith((states) {
+                    if (states.contains(WidgetState.focused)) {
+                      return const TextStyle(
+                        color: Color(0xFF06121E),
+                        fontWeight: FontWeight.w700,
+                      );
                     }
                     return null;
                   }),

@@ -6425,7 +6425,7 @@ class _FloxIptvPlaylistsScreenState extends State<FloxIptvPlaylistsScreen> {
                           idleFillColor: const Color(0xFF111520),
                           focusFillColor: kFloxTvFocusFill,
                           idleBorderColor: const Color(0xFF38BDF8),
-                          focusBorderColor: Colors.white,
+                          focusBorderColor: kFloxTvAccent,
                           padding: const EdgeInsets.symmetric(
                             horizontal: 12,
                             vertical: 8,
@@ -6441,13 +6441,11 @@ class _FloxIptvPlaylistsScreenState extends State<FloxIptvPlaylistsScreen> {
                               Icon(
                                 Icons.qr_code_scanner_rounded,
                                 size: 15,
-                                color: Color(0xFF38BDF8),
                               ),
                               SizedBox(width: 6),
                               Text(
                                 'QR Import',
                                 style: TextStyle(
-                                  color: Color(0xFF38BDF8),
                                   fontSize: FloxTypography.bodyTitleSize,
                                   fontWeight: FontWeight.w800,
                                 ),

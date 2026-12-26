@@ -118,6 +118,7 @@ class FloxFontSizeFilterChip extends StatelessWidget {
                         : Colors.white24),
                 width: focused ? 2.0 : 1.0,
               ),
+              boxShadow: focused ? kFloxTvDoubleRingShadows : null,
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
@@ -125,13 +126,13 @@ class FloxFontSizeFilterChip extends StatelessWidget {
                 Icon(
                   Icons.format_size_rounded,
                   size: 15,
-                  color: focused ? kFloxTvAccent : Colors.white70,
+                  color: focused ? kFloxTvInvertedText : Colors.white70,
                 ),
                 const SizedBox(width: 6),
                 Text(
                   'Text: $current',
                   style: TextStyle(
-                    color: focused ? Colors.white : Colors.white70,
+                    color: focused ? kFloxTvInvertedText : Colors.white70,
                     fontSize: FloxTypography.badge,
                     fontWeight: FontWeight.w800,
                   ),
@@ -499,6 +500,7 @@ class FloxRatingsFilterChip extends StatelessWidget {
                     color: focused ? kFloxTvAccent : Colors.white24,
                     width: focused ? 2.0 : 1.0,
                   ),
+                  boxShadow: focused ? kFloxTvDoubleRingShadows : null,
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
@@ -512,7 +514,7 @@ class FloxRatingsFilterChip extends StatelessWidget {
                           : Icons.shield_outlined,
                       size: 14,
                       color: focused
-                          ? kFloxTvAccent
+                          ? kFloxTvInvertedText
                           : ((profile?.hasPin == true ||
                                       profile?.role == ProfileRole.kid) &&
                                   !unlocked &&
@@ -524,7 +526,7 @@ class FloxRatingsFilterChip extends StatelessWidget {
                     Text(
                       label,
                       style: TextStyle(
-                        color: focused ? Colors.white : Colors.white70,
+                        color: focused ? kFloxTvInvertedText : Colors.white70,
                         fontSize: FloxTypography.badge,
                         fontWeight: FontWeight.w800,
                       ),

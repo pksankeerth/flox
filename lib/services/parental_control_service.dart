@@ -678,12 +678,13 @@ class _ParentalPinKeypadDialogState extends State<_ParentalPinKeypadDialog> {
                             color: focused ? kFloxTvAccent : Colors.white12,
                             width: focused ? 2.5 : 1.0,
                           ),
-                          boxShadow: focused ? const [kFloxTvFocusGlow] : null,
+                          boxShadow:
+                              focused ? kFloxTvDoubleRingShadows : null,
                         ),
                         child: Text(
                           label,
                           style: TextStyle(
-                            color: focused ? kFloxTvAccent : Colors.white,
+                            color: focused ? kFloxTvInvertedText : Colors.white,
                             fontSize: label.length > 1 ? 12 : 16,
                             fontWeight: FontWeight.w800,
                           ),
@@ -712,11 +713,12 @@ class _ParentalPinKeypadDialogState extends State<_ParentalPinKeypadDialog> {
                         color: focused ? kFloxTvAccent : Colors.white24,
                         width: focused ? 2.5 : 1.0,
                       ),
+                      boxShadow: focused ? kFloxTvDoubleRingShadows : null,
                     ),
-                    child: const Text(
+                    child: Text(
                       'Cancel',
                       style: TextStyle(
-                        color: Colors.white,
+                        color: focused ? kFloxTvInvertedText : Colors.white,
                         fontWeight: FontWeight.w700,
                       ),
                     ),

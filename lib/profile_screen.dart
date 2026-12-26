@@ -882,7 +882,6 @@ Future<bool> _showDeleteProfileConfirmDialog({
               child: const Text(
                 'Cancel',
                 style: TextStyle(
-                  color: Colors.white,
                   fontSize: FloxTypography.bodyTitleSize,
                   fontWeight: FontWeight.w700,
                 ),
@@ -2267,11 +2266,12 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
                           color: focused ? kFloxTvAccent : Colors.white12,
                           width: focused ? 2.0 : 1.0,
                         ),
+                        boxShadow: focused ? kFloxTvDoubleRingShadows : null,
                       ),
                       child: Icon(
                         Icons.arrow_back_rounded,
                         size: 18,
-                        color: focused ? kFloxTvAccent : Colors.white,
+                        color: focused ? kFloxTvInvertedText : Colors.white,
                       ),
                     ),
                   ),
@@ -2503,14 +2503,20 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
                                           : Colors.white12,
                                       width: focused ? 2.0 : 1.0,
                                     ),
+                                    boxShadow: focused
+                                        ? kFloxTvDoubleRingShadows
+                                        : null,
                                   ),
                                   child: Icon(
                                     Icons.arrow_upward_rounded,
                                     size: 18,
                                     color: !canMoveUp
-                                        ? Colors.white12
+                                        ? (focused
+                                            ? kFloxTvInvertedText
+                                                .withValues(alpha: 0.35)
+                                            : Colors.white12)
                                         : (focused
-                                            ? _accentSky
+                                            ? kFloxTvInvertedText
                                             : Colors.white70),
                                   ),
                                 ),
@@ -2587,14 +2593,20 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
                                           : Colors.white12,
                                       width: focused ? 2.0 : 1.0,
                                     ),
+                                    boxShadow: focused
+                                        ? kFloxTvDoubleRingShadows
+                                        : null,
                                   ),
                                   child: Icon(
                                     Icons.arrow_downward_rounded,
                                     size: 18,
                                     color: !canMoveDown
-                                        ? Colors.white12
+                                        ? (focused
+                                            ? kFloxTvInvertedText
+                                                .withValues(alpha: 0.35)
+                                            : Colors.white12)
                                         : (focused
-                                            ? _accentSky
+                                            ? kFloxTvInvertedText
                                             : Colors.white70),
                                   ),
                                 ),
@@ -3989,13 +4001,14 @@ class _ManageModalActionRow extends StatelessWidget {
             width: focused ? 2.2 : 1.0,
           ),
           boxShadow: focused
-              ? [
-                  BoxShadow(
-                    color: (isDanger ? danger : kFloxTvAccent)
-                        .withValues(alpha: 0.35),
-                    blurRadius: 12,
-                  ),
-                ]
+              ? (isDanger
+                  ? [
+                      BoxShadow(
+                        color: danger.withValues(alpha: 0.35),
+                        blurRadius: 12,
+                      ),
+                    ]
+                  : kFloxTvDoubleRingShadows)
               : null,
         ),
         child: Row(
@@ -4005,7 +4018,9 @@ class _ManageModalActionRow extends StatelessWidget {
               size: 18,
               color: isDanger
                   ? (focused ? Colors.white : const Color(0xFFF87171))
-                  : (focused ? kFloxTvAccent : (textColor ?? Colors.white70)),
+                  : (focused
+                      ? kFloxTvInvertedText
+                      : (textColor ?? Colors.white70)),
             ),
             const SizedBox(width: 12),
             Text(
@@ -4013,7 +4028,9 @@ class _ManageModalActionRow extends StatelessWidget {
               style: TextStyle(
                 color: isDanger
                     ? (focused ? Colors.white : const Color(0xFFF87171))
-                    : (focused ? Colors.white : (textColor ?? Colors.white)),
+                    : (focused
+                        ? kFloxTvInvertedText
+                        : (textColor ?? Colors.white)),
                 fontSize: FloxTypography.bodyTitleSize,
                 fontWeight: FontWeight.w700,
               ),

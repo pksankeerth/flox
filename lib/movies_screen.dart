@@ -542,24 +542,30 @@ class _FloxMoviesScreenState extends State<FloxMoviesScreen> {
                                         : Colors.white12),
                                 width: focused ? 2.0 : 1.0,
                               ),
+                              boxShadow:
+                                  focused ? kFloxTvDoubleRingShadows : null,
                             ),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 if (needsLockIcon) ...[
-                                  const Icon(
+                                  Icon(
                                     Icons.lock_outline_rounded,
                                     size: 13,
-                                    color: Color(0xFFFBBF24),
+                                    color: focused && !active
+                                        ? kFloxTvInvertedText
+                                        : const Color(0xFFFBBF24),
                                   ),
                                   const SizedBox(width: 5),
                                 ],
                                 Text(
                                   label,
                                   style: TextStyle(
-                                    color: active || focused
-                                        ? Colors.white
-                                        : Colors.white70,
+                                    color: focused && !active
+                                        ? kFloxTvInvertedText
+                                        : (active
+                                            ? Colors.white
+                                            : Colors.white70),
                                     fontSize: FloxTypography.bodyTitleSize,
                                     fontWeight: active || focused
                                         ? FontWeight.w800

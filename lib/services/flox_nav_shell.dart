@@ -542,7 +542,6 @@ class FloxNavShell extends ChangeNotifier {
                       child: const Text(
                         'Stay',
                         style: TextStyle(
-                          color: Colors.white,
                           fontWeight: FontWeight.w700,
                           fontSize: FloxTypography.bodyTitleSize,
                         ),
@@ -948,12 +947,11 @@ class FloxMenuHeaderButton extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(Icons.menu_rounded, color: Colors.white, size: 16),
+          const Icon(Icons.menu_rounded, size: 16),
           const SizedBox(width: 6),
           Text(
             label,
             style: const TextStyle(
-              color: Colors.white,
               fontSize: FloxTypography.subtitleSize,
               fontWeight: FontWeight.w800,
             ),
@@ -1003,7 +1001,6 @@ class FloxCompactBackButton extends StatelessWidget {
           child: Center(
             child: Icon(
               Icons.arrow_back_rounded,
-              color: Colors.white,
               size: 19,
             ),
           ),
@@ -1043,12 +1040,11 @@ class FloxBackHeaderButton extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(Icons.arrow_back_rounded, color: Colors.white, size: 16),
+          const Icon(Icons.arrow_back_rounded, size: 16),
           const SizedBox(width: 6),
           Text(
             label,
             style: const TextStyle(
-              color: Colors.white,
               fontSize: FloxTypography.subtitleSize,
               fontWeight: FontWeight.w800,
             ),

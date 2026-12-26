@@ -231,7 +231,7 @@ class _ExploreTabPill extends StatelessWidget {
                     : Colors.white.withValues(alpha: 0.12),
             width: focused ? 2.5 : 1.0,
           ),
-          boxShadow: focused ? const [kFloxTvFocusGlow] : null,
+          boxShadow: focused ? kFloxTvDoubleRingShadows : null,
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,

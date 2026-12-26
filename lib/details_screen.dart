@@ -7414,11 +7414,16 @@ class _FloxChooseSourceScreenState extends State<FloxChooseSourceScreen> {
                                         ? kFloxTvAccent
                                         : Colors.white12,
                                   ),
+                                  boxShadow: focused
+                                      ? kFloxTvDoubleRingShadows
+                                      : null,
                                 ),
-                                child: const Text(
+                                child: Text(
                                   'Reset all',
                                   style: TextStyle(
-                                    color: Color(0xFF38BDF8),
+                                    color: focused
+                                        ? kFloxTvInvertedText
+                                        : const Color(0xFF38BDF8),
                                     fontSize: FloxTypography.subtitleSize,
                                     fontWeight: FontWeight.w700,
                                   ),
@@ -7760,20 +7765,21 @@ class _FloxChooseSourceScreenState extends State<FloxChooseSourceScreen> {
                       color: focused ? kFloxTvAccent : Colors.white12,
                       width: focused ? 2.0 : 1.0,
                     ),
+                    boxShadow: focused ? kFloxTvDoubleRingShadows : null,
                   ),
-                  child: const Row(
+                  child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Icon(
                         Icons.arrow_back_rounded,
-                        color: Colors.white,
+                        color: focused ? kFloxTvInvertedText : Colors.white,
                         size: 16,
                       ),
-                      SizedBox(width: 6),
+                      const SizedBox(width: 6),
                       Text(
                         'Details',
                         style: TextStyle(
-                          color: Colors.white,
+                          color: focused ? kFloxTvInvertedText : Colors.white,
                           fontSize: FloxTypography.bodyTitleSize,
                           fontWeight: FontWeight.w700,
                         ),
@@ -7895,14 +7901,14 @@ class _FloxChooseSourceScreenState extends State<FloxChooseSourceScreen> {
                             ),
                             decoration: BoxDecoration(
                               color: focused
-                                  ? kFloxTvFocusFill
+                                  ? const Color(0x2400D4FF)
                                   : Colors.white.withValues(alpha: 0.03),
                               borderRadius: BorderRadius.circular(10),
                               border: Border.all(
                                 color: focused
                                     ? kFloxTvAccent
                                     : Colors.white.withValues(alpha: 0.06),
-                                width: focused ? 2.0 : 1.0,
+                                width: focused ? 2.5 : 1.0,
                               ),
                             ),
                             child: Row(
@@ -8151,10 +8157,15 @@ class _FloxChooseSourceScreenState extends State<FloxChooseSourceScreen> {
                                               ? kFloxTvAccent
                                               : Colors.white12,
                                         ),
+                                        boxShadow: focused
+                                            ? kFloxTvDoubleRingShadows
+                                            : null,
                                       ),
-                                      child: const Icon(
+                                      child: Icon(
                                         Icons.arrow_back_rounded,
-                                        color: Colors.white,
+                                        color: focused
+                                            ? kFloxTvInvertedText
+                                            : Colors.white,
                                         size: 18,
                                       ),
                                     ),
@@ -8241,6 +8252,9 @@ class _FloxChooseSourceScreenState extends State<FloxChooseSourceScreen> {
                                             : Colors.white12,
                                         width: focused ? 2.0 : 1.0,
                                       ),
+                                      boxShadow: focused
+                                          ? kFloxTvDoubleRingShadows
+                                          : null,
                                     ),
                                     child: Row(
                                       mainAxisSize: MainAxisSize.min,
@@ -8248,9 +8262,11 @@ class _FloxChooseSourceScreenState extends State<FloxChooseSourceScreen> {
                                         Icon(
                                           Icons.bug_report_outlined,
                                           size: 16,
-                                          color: focused || showDiagnostics
-                                              ? const Color(0xFF38BDF8)
-                                              : Colors.white70,
+                                          color: focused && !showDiagnostics
+                                              ? kFloxTvInvertedText
+                                              : (showDiagnostics
+                                                  ? const Color(0xFF38BDF8)
+                                                  : Colors.white70),
                                         ),
                                         const SizedBox(width: 5),
                                         Text(
@@ -8289,6 +8305,9 @@ class _FloxChooseSourceScreenState extends State<FloxChooseSourceScreen> {
                                             : Colors.white12,
                                         width: focused ? 2.0 : 1.0,
                                       ),
+                                      boxShadow: focused
+                                          ? kFloxTvDoubleRingShadows
+                                          : null,
                                     ),
                                     child: Row(
                                       mainAxisSize: MainAxisSize.min,
@@ -8297,7 +8316,7 @@ class _FloxChooseSourceScreenState extends State<FloxChooseSourceScreen> {
                                           Icons.swap_vert_rounded,
                                           size: 16,
                                           color: focused
-                                              ? kFloxTvAccent
+                                              ? kFloxTvInvertedText
                                               : Colors.white70,
                                         ),
                                         const SizedBox(width: 6),
@@ -8305,7 +8324,7 @@ class _FloxChooseSourceScreenState extends State<FloxChooseSourceScreen> {
                                           'Sort: ${selectedSort.label}',
                                           style: TextStyle(
                                             color: focused
-                                                ? kFloxTvAccent
+                                                ? kFloxTvInvertedText
                                                 : Colors.white,
                                             fontSize:
                                                 FloxTypography.subtitleSize,
@@ -8341,6 +8360,9 @@ class _FloxChooseSourceScreenState extends State<FloxChooseSourceScreen> {
                                             : Colors.white12,
                                         width: focused ? 2.0 : 1.0,
                                       ),
+                                      boxShadow: focused
+                                          ? kFloxTvDoubleRingShadows
+                                          : null,
                                     ),
                                     child: Row(
                                       mainAxisSize: MainAxisSize.min,
@@ -8348,20 +8370,23 @@ class _FloxChooseSourceScreenState extends State<FloxChooseSourceScreen> {
                                         Icon(
                                           Icons.tune_rounded,
                                           size: 16,
-                                          color: focused ||
-                                                  filterSummaryParts.isNotEmpty
-                                              ? const Color(0xFF38BDF8)
-                                              : Colors.white70,
+                                          color: focused &&
+                                                  filterSummaryParts.isEmpty
+                                              ? kFloxTvInvertedText
+                                              : (filterSummaryParts.isNotEmpty
+                                                  ? const Color(0xFF38BDF8)
+                                                  : Colors.white70),
                                         ),
                                         const SizedBox(width: 6),
                                         Text(
                                           filterLabel,
                                           style: TextStyle(
-                                            color: focused ||
-                                                    filterSummaryParts
-                                                        .isNotEmpty
-                                                ? const Color(0xFF38BDF8)
-                                                : Colors.white,
+                                            color: focused &&
+                                                    filterSummaryParts.isEmpty
+                                                ? kFloxTvInvertedText
+                                                : (filterSummaryParts.isNotEmpty
+                                                    ? const Color(0xFF38BDF8)
+                                                    : Colors.white),
                                             fontSize:
                                                 FloxTypography.subtitleSize,
                                             fontWeight: FontWeight.w700,
@@ -8845,9 +8870,11 @@ class _SidebarSourceRow extends StatelessWidget {
               Icon(
                 leadingIcon,
                 size: 15,
-                color: isSelected || focused
-                    ? const Color(0xFF38BDF8)
-                    : Colors.white60,
+                color: focused && !isSelected
+                    ? kFloxTvInvertedText
+                    : (isSelected
+                        ? const Color(0xFF38BDF8)
+                        : Colors.white60),
               ),
               const SizedBox(width: 8),
             ] else ...[
@@ -8968,16 +8995,18 @@ class _ModalOptionRow extends StatelessWidget {
             Icon(
               icon,
               size: 18,
-              color: isSelected || focused
-                  ? const Color(0xFF38BDF8)
-                  : Colors.white60,
+              color: focused && !isSelected
+                  ? kFloxTvInvertedText
+                  : (isSelected ? const Color(0xFF38BDF8) : Colors.white60),
             ),
             const SizedBox(width: 10),
             Expanded(
               child: Text(
                 label,
                 style: TextStyle(
-                  color: Colors.white,
+                  color: focused && !isSelected
+                      ? kFloxTvInvertedText
+                      : Colors.white,
                   fontSize: FloxTypography.bodyTitleSize,
                   fontWeight:
                       isSelected ? FontWeight.w800 : FontWeight.w600,
@@ -9029,13 +9058,14 @@ class _FilterChipFocusable extends StatelessWidget {
                 : Colors.white12,
             width: focused ? 2.0 : 1.0,
           ),
+          boxShadow: focused ? kFloxTvDoubleRingShadows : null,
         ),
         child: Text(
           label,
           style: TextStyle(
             color: selected
                 ? Colors.black
-                : (focused ? Colors.white : Colors.white70),
+                : (focused ? kFloxTvInvertedText : Colors.white70),
             fontSize: FloxTypography.subtitleSize,
             fontWeight: FontWeight.w700,
           ),

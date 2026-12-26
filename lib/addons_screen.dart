@@ -2611,14 +2611,7 @@ class _TvFilterPickerButton extends StatelessWidget {
             color: focused ? kFloxTvAccent : Colors.white12,
             width: focused ? 2.2 : 1.0,
           ),
-          boxShadow: focused
-              ? [
-                  BoxShadow(
-                    color: kFloxTvAccent.withValues(alpha: 0.28),
-                    blurRadius: 12,
-                  ),
-                ]
-              : const [],
+          boxShadow: focused ? kFloxTvDoubleRingShadows : const [],
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -2627,7 +2620,7 @@ class _TvFilterPickerButton extends StatelessWidget {
               prefix,
               style: TextStyle(
                 color: focused
-                    ? kFloxTvAccent
+                    ? kFloxTvInvertedText
                     : Colors.white.withValues(alpha: 0.45),
                 fontSize: FloxTypography.badgeSize,
                 fontWeight: FontWeight.w800,
@@ -2638,7 +2631,7 @@ class _TvFilterPickerButton extends StatelessWidget {
             Text(
               valueLabel,
               style: TextStyle(
-                color: valueColor ?? Colors.white,
+                color: focused ? kFloxTvInvertedText : (valueColor ?? Colors.white),
                 fontSize: FloxTypography.bodyTitleSize,
                 fontWeight: focused ? FontWeight.w800 : FontWeight.w600,
               ),
@@ -2646,7 +2639,7 @@ class _TvFilterPickerButton extends StatelessWidget {
             const SizedBox(width: 6),
             Icon(
               Icons.keyboard_arrow_down_rounded,
-              color: focused ? kFloxTvAccent : Colors.white70,
+              color: focused ? kFloxTvInvertedText : Colors.white70,
               size: 18,
             ),
           ],

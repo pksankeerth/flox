@@ -13,6 +13,15 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.7.51',
+      title: 'Uniform Dark-on-Cyan Double-Ring Focus Pills',
+      changes: [
+        'Added double-ring halo (2.5px #050B14 dark gap + 2px #00D4FF outer ring + glow) and forced #06121E dark text/icons via DefaultTextStyle.merge + IconTheme.merge in FloxTvFocusable and ThemeData button styles',
+        'Audited and removed hardcoded white/cyan text & icon colors inside focused pills, tabs, headers, and modal actions across Home, Explore, OmiaTV Guide, Settings, Add-ons, Movies, Series, Profiles, and Details',
+        'Updated AGENTS.md Immutable UI Standard with the double-ring dark-on-cyan focus pill and no-hardcoded-white rule',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.7.50',
       title: 'D-Pad Focus Lifecycle Hardening & Crash Safety Net',
       changes: [

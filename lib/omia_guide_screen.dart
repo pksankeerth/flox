@@ -798,7 +798,7 @@ class _GuidePillButton extends StatelessWidget {
             color: focused ? kFloxTvAccentLight : Colors.white24,
             width: focused ? 2.0 : 1.0,
           ),
-          boxShadow: focused ? const [kFloxTvFocusGlow] : null,
+          boxShadow: focused ? kFloxTvDoubleRingShadows : null,
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -875,7 +875,7 @@ class _GuideTopicRow extends StatelessWidget {
                     : Colors.white.withValues(alpha: 0.08),
             width: focused ? 2.0 : 1.0,
           ),
-          boxShadow: focused ? const [kFloxTvFocusGlow] : null,
+          boxShadow: focused ? kFloxTvDoubleRingShadows : null,
         ),
         child: Row(
           children: [

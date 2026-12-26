@@ -189,15 +189,18 @@ class _FloxSearchBarState extends State<FloxSearchBar> {
               color: borderColor,
               width: _pillFocused || _isEditing ? 1.8 : 1.0,
             ),
+            boxShadow: _pillFocused && !_isEditing
+                ? kFloxTvDoubleRingShadows
+                : null,
           ),
           child: Row(
             children: [
               Icon(
                 Icons.search_rounded,
                 size: 18,
-                color: _pillFocused || _isEditing
-                    ? widget.accentColor
-                    : Colors.white54,
+                color: _pillFocused && !_isEditing
+                    ? kFloxTvInvertedText
+                    : (_isEditing ? widget.accentColor : Colors.white54),
               ),
               const SizedBox(width: 8),
               Expanded(

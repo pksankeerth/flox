@@ -2805,15 +2805,20 @@ class _FloxPlaybackPaneState extends State<FloxPlaybackPane> {
                                                   : Colors.white12),
                                           width: focused ? 2.2 : 1.0,
                                         ),
+                                        boxShadow: focused
+                                            ? kFloxTvDoubleRingShadows
+                                            : null,
                                       ),
                                       child: Text(
                                         opt,
                                         style: TextStyle(
-                                          color: selected || focused
-                                              ? Colors.white
-                                              : Colors.white70,
+                                          color: focused
+                                              ? kFloxTvInvertedText
+                                              : (selected
+                                                  ? Colors.white
+                                                  : Colors.white70),
                                           fontSize: FloxTypography.subtitleSize,
-                                          fontWeight: selected
+                                          fontWeight: selected || focused
                                               ? FontWeight.w800
                                               : FontWeight.w600,
                                         ),
@@ -5446,11 +5451,11 @@ class _FloxAboutPaneState extends State<FloxAboutPane> {
               builder: (_, focused) => Container(
                 padding: const EdgeInsets.all(18),
                 decoration: BoxDecoration(
-                  color: focused ? kFloxTvFocusFill : surface,
+                  color: focused ? const Color(0x2400D4FF) : surface,
                   borderRadius: BorderRadius.circular(14),
                   border: Border.all(
                     color: focused ? kFloxTvAccent : Colors.white12,
-                    width: focused ? 1.8 : 1.0,
+                    width: focused ? 2.5 : 1.0,
                   ),
                 ),
                 child: Column(
@@ -5534,11 +5539,11 @@ class _FloxAboutPaneState extends State<FloxAboutPane> {
               builder: (_, focused) => Container(
                 padding: const EdgeInsets.all(18),
                 decoration: BoxDecoration(
-                  color: focused ? kFloxTvFocusFill : surface,
+                  color: focused ? const Color(0x2400D4FF) : surface,
                   borderRadius: BorderRadius.circular(14),
                   border: Border.all(
                     color: focused ? kFloxTvAccent : Colors.white12,
-                    width: focused ? 1.8 : 1.0,
+                    width: focused ? 2.5 : 1.0,
                   ),
                 ),
                 child: Row(
@@ -5727,11 +5732,11 @@ class _FloxAboutPaneState extends State<FloxAboutPane> {
       builder: (_, focused) => Container(
         padding: const EdgeInsets.all(18),
         decoration: BoxDecoration(
-          color: focused ? kFloxTvFocusFill : surface,
+          color: focused ? const Color(0x2400D4FF) : surface,
           borderRadius: BorderRadius.circular(14),
           border: Border.all(
             color: focused ? kFloxTvAccent : Colors.white12,
-            width: focused ? 1.8 : 1.0,
+            width: focused ? 2.5 : 1.0,
           ),
         ),
         child: Column(
@@ -5792,13 +5797,18 @@ class _AboutUspRow extends StatelessWidget {
             color: focused ? kFloxTvAccent : Colors.transparent,
             width: focused ? 1.5 : 1.0,
           ),
+          boxShadow: focused ? kFloxTvDoubleRingShadows : null,
         ),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Padding(
               padding: const EdgeInsets.only(top: 2),
-              child: Icon(icon, size: 16, color: FloxBrandColors.softBlue),
+              child: Icon(
+                icon,
+                size: 16,
+                color: focused ? kFloxTvInvertedText : FloxBrandColors.softBlue,
+              ),
             ),
             const SizedBox(width: 10),
             Expanded(
@@ -5807,8 +5817,8 @@ class _AboutUspRow extends StatelessWidget {
                 children: [
                   Text(
                     title,
-                    style: const TextStyle(
-                      color: Colors.white,
+                    style: TextStyle(
+                      color: focused ? kFloxTvInvertedText : Colors.white,
                       fontSize: FloxTypography.bodyTitleSize,
                       fontWeight: FontWeight.w700,
                     ),
