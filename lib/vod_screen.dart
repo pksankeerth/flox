@@ -196,7 +196,6 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
     for (final key in order) {
       final children = grouped[key]!;
       final prefLabel = displayPrefix[key]!;
-      final totalCnt = children.fold<int>(0, (sum, c) => sum + c.group.count);
       final isAdult = children.any((c) => _isAdultCategory(c.group.name)) ||
           _isAdultCategory(prefLabel);
       final isGroup = children.length > 1 || children.first.hasDelimiter;
