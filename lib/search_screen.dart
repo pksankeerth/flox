@@ -12,6 +12,7 @@ import 'iptv_service.dart';
 import 'media_server_service.dart';
 import 'playback_provider_service.dart';
 import 'player_screen.dart';
+import 'services/content_rating_service.dart';
 import 'services/flox_nav_shell.dart';
 import 'services/media_taxonomy.dart';
 import 'services/parental_control_service.dart';
@@ -2312,38 +2313,66 @@ class _SearchResultPosterCardState extends State<_SearchResultPosterCard> {
                   else
                     _StyledPosterFallback(item: item),
 
-                  // Source Badge Top-Left
+                  // Score + Source Badge Top-Left
                   Positioned(
                     top: 6,
                     left: 6,
-                    child: Container(
-                      padding:
-                          const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: const Color(0xDE090B10),
-                        borderRadius: BorderRadius.circular(6),
-                        border: Border.all(
-                          color: const Color(0xFF00E5FF).withValues(alpha: 0.65),
+                    right: 40,
+                    child: Wrap(
+                      spacing: 4,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        FloxScoreBadge(scoreText: item.rating),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xDE090B10),
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(
+                              color: const Color(0xFF00E5FF)
+                                  .withValues(alpha: 0.65),
+                            ),
+                          ),
+                          child: Text(
+                            item.sourceBadge,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Color(0xFF00E5FF),
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
                         ),
-                      ),
-                      child: Text(
-                        item.sourceBadge,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Color(0xFF00E5FF),
-                          fontSize: 9.5,
-                          fontWeight: FontWeight.w900,
-                        ),
-                      ),
+                      ],
                     ),
                   ),
 
                   Positioned(
                     top: 6,
                     right: 6,
-                    child: FloxPosterOverflowButton(
-                      onTap: _openPosterActions,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        FloxPosterMaturityOverlay(
+                          mediaId: item.id,
+                          isTv: item.mediaType == 'series',
+                          fallbackRating:
+                              ParentalControlService.instance.isAdultLabel(
+                            item.meta,
+                          )
+                                  ? '18+'
+                                  : null,
+                        ),
+                        const SizedBox(width: 4),
+                        FloxPosterOverflowButton(
+                          onTap: _openPosterActions,
+                        ),
+                      ],
                     ),
                   ),
 

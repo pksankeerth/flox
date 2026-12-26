@@ -1,5 +1,6 @@
-import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import '../profile_storage.dart';
+import '../tv_focus.dart';
 
 /// Centralized Parental Control & Profile Access state and filtering service.
 ///
@@ -425,5 +426,308 @@ class ParentalControlService {
       if (isGenreBlocked(g)) return true;
     }
     return false;
+  }
+
+  /// Checks parental access for a title/category and prompts the D-pad 4-digit
+  /// PIN modal if locked. Returns `true` if allowed to proceed.
+  Future<bool> ensureParentalAccess(
+    BuildContext context, {
+    bool isAdultFlag = false,
+    String title = '',
+    String group = '',
+    String certification = '',
+    Iterable<String> genres = const [],
+  }) async {
+    if (!shouldBlockPlayback(
+      isAdultFlag: isAdultFlag,
+      title: title,
+      group: group,
+      certification: certification,
+      genres: genres,
+    )) {
+      return true;
+    }
+    final profile = _activeProfile;
+    if (isKidProfile) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Blocked by Kid profile maturity limit.'),
+          ),
+        );
+      }
+      return false;
+    }
+    if (profile == null || !profile.hasPin) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Blocked by Parental Controls. Set a 4-digit PIN in Settings > Profiles.',
+            ),
+          ),
+        );
+      }
+      return false;
+    }
+    final entered = await showParentalPinModal(
+      context,
+      title: 'Parental Control PIN',
+      subtitle: 'Enter 4-digit PIN to access restricted content',
+      verifyAgainstProfile: profile,
+    );
+    if (entered != null) {
+      setAdultUnlocked(true);
+      return true;
+    }
+    return false;
+  }
+
+  /// D-pad-friendly 4-digit numeric keypad modal (top-first `#00D4FF` focus).
+  static Future<String?> showParentalPinModal(
+    BuildContext context, {
+    String title = 'Parental Control PIN',
+    String? subtitle,
+    FloxProfile? verifyAgainstProfile,
+  }) {
+    return showFloxDialogWithFocusRestore<String>(
+      context: context,
+      builder: (ctx) => _ParentalPinKeypadDialog(
+        title: title,
+        subtitle: subtitle,
+        verifyAgainstProfile: verifyAgainstProfile,
+      ),
+    );
+  }
+}
+
+class _ParentalPinKeypadDialog extends StatefulWidget {
+  final String title;
+  final String? subtitle;
+  final FloxProfile? verifyAgainstProfile;
+
+  const _ParentalPinKeypadDialog({
+    required this.title,
+    this.subtitle,
+    this.verifyAgainstProfile,
+  });
+
+  @override
+  State<_ParentalPinKeypadDialog> createState() =>
+      _ParentalPinKeypadDialogState();
+}
+
+class _ParentalPinKeypadDialogState extends State<_ParentalPinKeypadDialog> {
+  String _pin = '';
+  String? _error;
+  final FocusNode _firstKeyFocus = FocusNode(debugLabel: 'pin_key_1');
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _firstKeyFocus.canRequestFocus) {
+        _firstKeyFocus.requestFocus();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _firstKeyFocus.dispose();
+    super.dispose();
+  }
+
+  void _onDigit(String d) {
+    if (_pin.length >= 4) return;
+    setState(() {
+      _pin += d;
+      _error = null;
+    });
+    if (_pin.length == 4) {
+      final profile = widget.verifyAgainstProfile;
+      if (profile == null || profile.matchesPin(_pin)) {
+        Navigator.of(context).pop(_pin);
+      } else {
+        setState(() {
+          _pin = '';
+          _error = 'Incorrect PIN. Try again.';
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const keys = [
+      '1', '2', '3',
+      '4', '5', '6',
+      '7', '8', '9',
+      'CLR', '0', 'DEL',
+    ];
+    return AlertDialog(
+      backgroundColor: const Color(0xFF0E131F),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: const BorderSide(color: Color(0xFF00D4FF), width: 1.5),
+      ),
+      title: Text(
+        widget.title,
+        style: const TextStyle(
+          color: Colors.white,
+          fontSize: 18,
+          fontWeight: FontWeight.w800,
+        ),
+      ),
+      content: FocusTraversalGroup(
+        policy: OrderedTraversalPolicy(),
+        child: SizedBox(
+          width: 280,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (widget.subtitle != null) ...[
+                Text(
+                  widget.subtitle!,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.white70, fontSize: 12.5),
+                ),
+                const SizedBox(height: 12),
+              ],
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: List.generate(4, (i) {
+                  final filled = i < _pin.length;
+                  return Container(
+                    width: 38,
+                    height: 44,
+                    margin: const EdgeInsets.symmetric(horizontal: 6),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF141B2D),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: filled ? kFloxTvAccent : Colors.white24,
+                        width: filled ? 2.0 : 1.0,
+                      ),
+                    ),
+                    child: Text(
+                      filled ? '●' : '',
+                      style: const TextStyle(
+                        color: kFloxTvAccent,
+                        fontSize: 20,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                  );
+                }),
+              ),
+              if (_error != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  _error!,
+                  style: const TextStyle(
+                    color: Color(0xFFF87171),
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+              const SizedBox(height: 14),
+              GridView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                itemCount: keys.length,
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 3,
+                  mainAxisSpacing: 8,
+                  crossAxisSpacing: 8,
+                  childAspectRatio: 1.8,
+                ),
+                itemBuilder: (_, idx) {
+                  final label = keys[idx];
+                  return FocusTraversalOrder(
+                    order: NumericFocusOrder(idx.toDouble()),
+                    child: FloxTvFocusable(
+                      focusNode: idx == 0 ? _firstKeyFocus : null,
+                      borderRadius: BorderRadius.circular(10),
+                      onTap: () {
+                        if (label == 'CLR') {
+                          setState(() {
+                            _pin = '';
+                            _error = null;
+                          });
+                        } else if (label == 'DEL') {
+                          if (_pin.isNotEmpty) {
+                            setState(() {
+                              _pin = _pin.substring(0, _pin.length - 1);
+                              _error = null;
+                            });
+                          }
+                        } else {
+                          _onDigit(label);
+                        }
+                      },
+                      builder: (_, focused) => Container(
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: focused
+                              ? kFloxTvFocusFill
+                              : const Color(0xFF141B2D),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: focused ? kFloxTvAccent : Colors.white12,
+                            width: focused ? 2.5 : 1.0,
+                          ),
+                          boxShadow: focused ? const [kFloxTvFocusGlow] : null,
+                        ),
+                        child: Text(
+                          label,
+                          style: TextStyle(
+                            color: focused ? kFloxTvAccent : Colors.white,
+                            fontSize: label.length > 1 ? 12 : 16,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+              const SizedBox(height: 12),
+              FocusTraversalOrder(
+                order: const NumericFocusOrder(99),
+                child: FloxTvFocusable(
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: () => Navigator.of(context).pop(null),
+                  builder: (_, focused) => Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: focused
+                          ? kFloxTvFocusFill
+                          : Colors.white.withValues(alpha: 0.06),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: focused ? kFloxTvAccent : Colors.white24,
+                        width: focused ? 2.5 : 1.0,
+                      ),
+                    ),
+                    child: const Text(
+                      'Cancel',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }

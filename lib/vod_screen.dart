@@ -7,6 +7,7 @@ import 'flox_typography.dart';
 import 'iptv_service.dart';
 import 'player_screen.dart';
 import 'profile_storage.dart';
+import 'services/content_rating_service.dart';
 import 'services/flox_nav_shell.dart';
 import 'services/media_taxonomy.dart';
 import 'services/parental_control_service.dart';
@@ -2415,6 +2416,36 @@ class _BrowserPosterCard extends StatelessWidget {
                   showTitleInFallback: false,
                 ),
                 Positioned(
+                  top: 6,
+                  left: 6,
+                  child: FloxScoreBadge(scoreText: item.rating),
+                ),
+                Positioned(
+                  top: 6,
+                  right: 6,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      FloxPosterMaturityOverlay(
+                        mediaId: item.tmdbId,
+                        isTv: item.kind == 'series',
+                        fallbackRating: ParentalControlService.instance
+                                .isAdultIptvText(item.group)
+                            ? '18+'
+                            : null,
+                      ),
+                      if (isFavorite) ...[
+                        const SizedBox(width: 4),
+                        const Icon(
+                          Icons.star,
+                          size: 16,
+                          color: cyan,
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                Positioned(
                   left: 0,
                   right: 0,
                   bottom: 0,
@@ -2442,16 +2473,6 @@ class _BrowserPosterCard extends StatelessWidget {
                     ),
                   ),
                 ),
-                if (isFavorite)
-                  const Positioned(
-                    top: 6,
-                    right: 6,
-                    child: Icon(
-                      Icons.star,
-                      size: 16,
-                      color: cyan,
-                    ),
-                  ),
               ],
             ),
           ),

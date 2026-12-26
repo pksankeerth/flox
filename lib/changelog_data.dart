@@ -13,6 +13,14 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.7.48',
+      title: 'Standardized Poster Rating/Maturity Badges & 4-Digit PIN Controls',
+      changes: [
+        'Added FloxScoreBadge (★) and unified FloxPosterMaturityOverlay (with NR fallback and lock indicator) across Home, Explore (Search & Discover), OTT Hubs, IPTV Movies & Series, Watchlist, and Related Titles',
+        'Added D-pad-friendly 4-digit numeric PIN keypad modal and Settings > Profiles > Parental Controls (4-digit PIN lock, Max Allowed Rating, and Blur Locked Posters toggle)',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.7.47',
       title: 'Regenerated OmiaTV TV-Mark Icons & Native Splash',
       changes: [

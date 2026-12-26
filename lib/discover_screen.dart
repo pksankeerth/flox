@@ -13,6 +13,7 @@ import 'iptv_service.dart';
 import 'playback_provider_service.dart';
 import 'player_screen.dart';
 import 'profile_storage.dart';
+import 'services/content_rating_service.dart';
 import 'services/discover_stream_probe_service.dart';
 import 'services/flox_nav_shell.dart';
 import 'services/media_taxonomy.dart';
@@ -4264,14 +4265,32 @@ class _DiscoverPosterCardState extends State<_DiscoverPosterCard> {
                               Expanded(
                                 child: Align(
                                   alignment: Alignment.centerLeft,
-                                  child: ValueListenableBuilder<int>(
-                                    valueListenable: widget.probeTick,
-                                    builder: (context, _, _) =>
-                                        _buildAvailabilityBadge(),
+                                  child: Wrap(
+                                    spacing: 4,
+                                    runSpacing: 4,
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
+                                    children: [
+                                      FloxScoreBadge(scoreText: item.rating),
+                                      ValueListenableBuilder<int>(
+                                        valueListenable: widget.probeTick,
+                                        builder: (context, _, _) =>
+                                            _buildAvailabilityBadge(),
+                                      ),
+                                    ],
                                   ),
                                 ),
                               ),
-                              const SizedBox(width: 6),
+                              const SizedBox(width: 4),
+                              FloxPosterMaturityOverlay(
+                                mediaId: item.tmdbId,
+                                isTv: item.mediaType == 'series' ||
+                                    item.mediaType == 'tv',
+                                fallbackRating: item.maturityRating.isNotEmpty
+                                    ? item.maturityRating
+                                    : (item.adult ? '18+' : null),
+                              ),
+                              const SizedBox(width: 4),
                               FloxPosterOverflowButton(
                                 onTap: _openPosterActions,
                               ),

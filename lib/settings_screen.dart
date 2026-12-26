@@ -4838,6 +4838,136 @@ class _FloxSettingsScreenState extends State<FloxSettingsScreen> {
                   subtitle: 'Name, avatar, PIN & access ($profileName)',
                   onTap: _editCurrentProfileDialog,
                 ),
+                const SizedBox(height: 16),
+                const Text(
+                  'PARENTAL CONTROLS',
+                  style: TextStyle(
+                    color: _tvAccent,
+                    fontSize: FloxTypography.badgeSize,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 1.4,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                _ProfileActionTile(
+                  icon: (current?.hasPin ?? false)
+                      ? Icons.lock_rounded
+                      : Icons.lock_open_rounded,
+                  title: 'Parental Lock (4-Digit PIN)',
+                  subtitle: (current?.hasPin ?? false)
+                      ? 'PIN active • Tap to change or remove 4-digit PIN'
+                      : 'Off • Tap to set a 4-digit PIN for restricted titles',
+                  onTap: () async {
+                    final active = FloxProfileStorage.activeProfileNotifier.value;
+                    if (active == null) return;
+                    if (active.hasPin) {
+                      final verified =
+                          await ParentalControlService.showParentalPinModal(
+                        context,
+                        title: 'Verify Current PIN',
+                        subtitle: 'Enter current 4-digit PIN to modify lock',
+                        verifyAgainstProfile: active,
+                      );
+                      if (verified == null || !mounted) return;
+                    }
+                    if (!mounted) return;
+                    final newPin =
+                        await ParentalControlService.showParentalPinModal(
+                      context,
+                      title: active.hasPin
+                          ? 'Set New 4-Digit PIN'
+                          : 'Set 4-Digit Parental PIN',
+                      subtitle: active.hasPin
+                          ? 'Enter new 4-digit PIN (or Cancel to keep)'
+                          : 'Choose a 4-digit PIN to protect restricted content',
+                    );
+                    if (newPin == null) return;
+                    final all = await FloxProfileStorage.loadProfiles();
+                    final updated = all
+                        .map(
+                          (p) => p.id == active.id
+                              ? p.copyWith(pin: newPin, isAdultUnlocked: false)
+                              : p,
+                        )
+                        .toList();
+                    await FloxProfileStorage.saveProfiles(updated);
+                    final refreshed =
+                        updated.where((p) => p.id == active.id).firstOrNull;
+                    if (refreshed != null) {
+                      FloxProfileStorage.setActiveProfileInMemory(refreshed);
+                    }
+                    if (mounted) setState(() {});
+                  },
+                ),
+                const SizedBox(height: 10),
+                _ProfileActionTile(
+                  icon: Icons.shield_outlined,
+                  title: 'Max Allowed Rating',
+                  subtitle: switch (current?.maxRating ?? '') {
+                    'U' => 'Kids (U / G)',
+                    'UA 13+' => 'Teen (U/A 13+ / PG-13)',
+                    'UA 16+' => 'Mature Teen (U/A 16+ / TV-14)',
+                    _ => 'All / Unrestricted',
+                  },
+                  onTap: () async {
+                    final active = FloxProfileStorage.activeProfileNotifier.value;
+                    if (active == null) return;
+                    if (active.hasPin) {
+                      final verified =
+                          await ParentalControlService.showParentalPinModal(
+                        context,
+                        title: 'Parental Control PIN',
+                        subtitle:
+                            'Enter 4-digit PIN to change Max Allowed Rating',
+                        verifyAgainstProfile: active,
+                      );
+                      if (verified == null || !mounted) return;
+                    }
+                    if (!mounted) return;
+                    final chosen = await showFloxTvPickerModal<String>(
+                      context: context,
+                      title: 'Max Allowed Rating',
+                      currentValue: active.maxRating,
+                      options: const [
+                        FloxTvOption(value: 'U', label: 'Kids (U / G)'),
+                        FloxTvOption(
+                          value: 'UA 13+',
+                          label: 'Teen (U/A 13+ / PG-13)',
+                        ),
+                        FloxTvOption(
+                          value: 'UA 16+',
+                          label: 'Mature Teen (U/A 16+ / TV-14)',
+                        ),
+                        FloxTvOption(value: '', label: 'All / Unrestricted'),
+                      ],
+                    );
+                    if (chosen == null) return;
+                    await FloxProfileStorage.setProfileMaxRating(
+                      active.id,
+                      chosen,
+                    );
+                    if (mounted) setState(() {});
+                  },
+                ),
+                const SizedBox(height: 10),
+                _ProfileActionTile(
+                  icon: FloxExtendedSettingsStore.blurLockedPosters
+                      ? Icons.blur_on_rounded
+                      : Icons.blur_off_rounded,
+                  title: 'Blur Locked Posters',
+                  subtitle: FloxExtendedSettingsStore.blurLockedPosters
+                      ? 'Enabled • Restricted poster artwork is blurred'
+                      : 'Disabled • Show lock badge without blurring artwork',
+                  onTap: () async {
+                    setState(() {
+                      FloxExtendedSettingsStore.blurLockedPosters =
+                          !FloxExtendedSettingsStore.blurLockedPosters;
+                    });
+                    await FloxProfileStorage.saveExtendedSettings(
+                      FloxExtendedSettingsStore.toJson(),
+                    );
+                  },
+                ),
                 const SizedBox(height: 10),
                 ListenableBuilder(
                   listenable: FloxFirebaseVaultService.instance,

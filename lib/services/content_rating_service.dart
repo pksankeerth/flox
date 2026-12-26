@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../iptv_ingestion.dart';
 import '../profile_storage.dart';
+import 'parental_control_service.dart';
 
 /// Cached, rate-safe TMDB maturity/certification resolver for `2:3` posters.
 ///
@@ -295,14 +296,24 @@ class FloxContentRatingService {
 /// Compact color-coded age/maturity rating pill for `2:3` poster cards.
 class FloxMaturityBadge extends StatelessWidget {
   final String rating;
+  final bool showNrFallback;
+  final bool showLockIcon;
 
-  const FloxMaturityBadge({super.key, required this.rating});
+  const FloxMaturityBadge({
+    super.key,
+    required this.rating,
+    this.showNrFallback = true,
+    this.showLockIcon = false,
+  });
 
   @override
   Widget build(BuildContext context) {
     final normalized = FloxContentRatingService.normalizeCertification(rating);
-    if (normalized == null) return const SizedBox.shrink();
-    final bg = FloxContentRatingService.badgeColorForRating(normalized);
+    final displayText = normalized ?? (showNrFallback ? 'NR' : null);
+    if (displayText == null) return const SizedBox.shrink();
+    final bg = normalized != null
+        ? FloxContentRatingService.badgeColorForRating(normalized)
+        : const Color(0xFF475569);
     return ExcludeFocus(
       child: IgnorePointer(
         child: Container(
@@ -322,15 +333,85 @@ class FloxMaturityBadge extends StatelessWidget {
               ),
             ],
           ),
-          child: Text(
-            normalized,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 10.5,
-              fontWeight: FontWeight.w900,
-              letterSpacing: 0.35,
-              height: 1.05,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (showLockIcon) ...[
+                const Icon(
+                  Icons.lock_rounded,
+                  size: 10,
+                  color: Colors.white,
+                ),
+                const SizedBox(width: 3),
+              ],
+              Text(
+                displayText,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 0.35,
+                  height: 1.05,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Compact top-left audience score pill (`★ 7.8`). Hides cleanly when 0/missing.
+class FloxScoreBadge extends StatelessWidget {
+  final String? scoreText;
+  final double? scoreValue;
+
+  const FloxScoreBadge({
+    super.key,
+    this.scoreText,
+    this.scoreValue,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    double? parsed = scoreValue;
+    if (parsed == null && scoreText != null && scoreText!.trim().isNotEmpty) {
+      parsed = double.tryParse(scoreText!.trim());
+    }
+    if (parsed == null || parsed <= 0.0) return const SizedBox.shrink();
+    final label = parsed.toStringAsFixed(1);
+    return ExcludeFocus(
+      child: IgnorePointer(
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
+          decoration: BoxDecoration(
+            color: const Color(0xDE090B10),
+            borderRadius: BorderRadius.circular(5),
+            border: Border.all(
+              color: const Color(0xFFFBBF24).withValues(alpha: 0.55),
+              width: 0.8,
             ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.star_rounded,
+                size: 11,
+                color: Color(0xFFFBBF24),
+              ),
+              const SizedBox(width: 2.5),
+              Text(
+                label,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w900,
+                  height: 1.05,
+                ),
+              ),
+            ],
           ),
         ),
       ),
@@ -344,12 +425,16 @@ class FloxPosterMaturityOverlay extends StatefulWidget {
   final String mediaId;
   final bool isTv;
   final String? fallbackRating;
+  final bool showNrFallback;
+  final bool showLockIfBlocked;
 
   const FloxPosterMaturityOverlay({
     super.key,
     required this.mediaId,
     required this.isTv,
     this.fallbackRating,
+    this.showNrFallback = true,
+    this.showLockIfBlocked = true,
   });
 
   @override
@@ -406,8 +491,15 @@ class _FloxPosterMaturityOverlayState extends State<FloxPosterMaturityOverlay> {
 
   @override
   Widget build(BuildContext context) {
-    final r = _rating;
-    if (r == null || r.isEmpty) return const SizedBox.shrink();
-    return FloxMaturityBadge(rating: r);
+    final r = _rating ?? '';
+    final isLocked = widget.showLockIfBlocked &&
+        r.isNotEmpty &&
+        ParentalControlService.instance.isRatingBlocked(r);
+    if (r.isEmpty && !widget.showNrFallback) return const SizedBox.shrink();
+    return FloxMaturityBadge(
+      rating: r,
+      showNrFallback: widget.showNrFallback,
+      showLockIcon: isLocked,
+    );
   }
 }

@@ -423,6 +423,7 @@ class FloxExtendedSettingsStore {
   static String defaultAspectRatio = 'Fit';
   static String preferredAudioLang = 'English';
   static bool audioPassthrough = true;
+  static bool blurLockedPosters = false;
   static String audioCompatibilityMode = 'Auto'; // 'Auto' | 'Stereo PCM Compatibility' | 'Software Decode'
   static String videoOutputMode = 'Auto'; // 'Auto' | 'Texture' | 'Software Fallback'
   static int nightModeDrcLevel = 0; // 0 = Off, 1..7 levels
@@ -904,6 +905,7 @@ class FloxExtendedSettingsStore {
         'defaultAspectRatio': defaultAspectRatio,
         'preferredAudioLang': preferredAudioLang,
         'audioPassthrough': audioPassthrough,
+        'blurLockedPosters': blurLockedPosters,
         'audioCompatibilityMode': audioCompatibilityMode,
         'videoOutputMode': videoOutputMode,
         'nightModeDrcLevel': nightModeDrcLevel,
@@ -1154,6 +1156,7 @@ class FloxExtendedSettingsStore {
     defaultAspectRatio = (m['defaultAspectRatio'] ?? 'Fit').toString();
     preferredAudioLang = (m['preferredAudioLang'] ?? 'English').toString();
     audioPassthrough = m['audioPassthrough'] != false;
+    blurLockedPosters = m['blurLockedPosters'] == true;
     audioCompatibilityMode =
         (m['audioCompatibilityMode'] ?? 'Auto').toString();
     videoOutputMode = (m['videoOutputMode'] ?? 'Auto').toString();
