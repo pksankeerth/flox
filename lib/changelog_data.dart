@@ -13,6 +13,14 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.7.47',
+      title: 'Regenerated OmiaTV TV-Mark Icons & Native Splash',
+      changes: [
+        'Regenerated Android adaptive/mipmap icons, iOS icons, Web icons/favicon, Windows app_icon.ico, Android native launch_logo.png, and Fire TV banner.png from the updated OmiaTV TV-mark logo assets',
+        'Verified clean assets/images/ bundle (omiatv_icon.png + OmiaTV.png only) and cleared Flutter build caches',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.7.46',
       title: 'Unified Explore (Search + Discover 2-Tab Container)',
       changes: [
