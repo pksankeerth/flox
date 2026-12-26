@@ -92,12 +92,14 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
   String _searchQuery = '';
   bool _showSearchBar = false;
 
-  // Deterministic Zone + Index focus state machine — default to first poster
-  _BrowserZone _zone = _BrowserZone.grid;
+  // Deterministic Zone + Index focus state machine — land on top-most category row ("All")
+  _BrowserZone _zone = _BrowserZone.sidebar;
   int _focusedFilterIndex = 0;
   int _selectedSidebarIndex = 1; // 0 = Search, 1 = All, 2 = Recent, 3 = Fav, 4 = Hidden, 5+ = Categories
   int _focusedSidebarIndex = 1;
   int _focusedGridIndex = 0;
+  int _focusedCarouselRow = 0;
+  int _focusedCarouselCol = 0;
   bool _isEditingSearch = false;
   double _gridViewportWidth = 0.0;
   int _loadSeq = 0;
@@ -105,6 +107,9 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
   List<FloxGroupCount> _groups = const [];
   List<_VodSidebarEntry> _sidebarEntries = const [];
   final Set<String> _expandedPrefixes = <String>{};
+  final Map<String, List<FloxVodItem>> _carouselItemsCache = {};
+  final Set<String> _carouselLoading = <String>{};
+  final Map<int, ScrollController> _carouselRowScrolls = {};
   List<FloxVodItem> _items = const [];
   int _totalCount = 0;
   bool _loading = true;
@@ -116,6 +121,7 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
   final TextEditingController _searchCtrl = TextEditingController();
   final ScrollController _sidebarScroll = ScrollController();
   final ScrollController _gridScroll = ScrollController();
+  final ScrollController _carouselVerticalScroll = ScrollController();
   final FocusNode _rootFocus = FocusNode(debugLabel: 'flox_vod_root');
   final FocusNode _backButtonFocusNode =
       FocusNode(debugLabel: 'flox_vod_back_btn');
@@ -210,23 +216,25 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
         );
       } else {
         final expanded = _expandedPrefixes.contains(key);
+        final subCats = [for (final c in children) c.group];
         out.add(
           _VodSidebarEntry(
             label: prefLabel,
             groupQuery: '__PREFIX__:$prefLabel',
-            count: totalCnt,
+            count: children.length,
             isAdult: isAdult,
             isPrefixGroup: true,
             isExpanded: expanded,
             isChild: false,
             prefixKey: key,
+            subCategories: subCats,
           ),
         );
         if (expanded) {
           for (final child in children) {
             out.add(
               _VodSidebarEntry(
-                label: child.subLabel,
+                label: child.group.name,
                 groupQuery: child.group.name,
                 count: child.group.count,
                 isAdult: _isAdultCategory(child.group.name),
@@ -267,6 +275,11 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
     _searchFocusNode.removeListener(_onSearchFocusChanged);
     _sidebarScroll.dispose();
     _gridScroll.dispose();
+    _carouselVerticalScroll.dispose();
+    for (final c in _carouselRowScrolls.values) {
+      c.dispose();
+    }
+    _carouselRowScrolls.clear();
     _searchCtrl.dispose();
     _rootFocus.dispose();
     _backButtonFocusNode.dispose();
@@ -343,8 +356,111 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
     _focusedItemKey = item?.id ?? '';
   }
 
+  List<FloxGroupCount> get _carouselCategories {
+    if (_selectedGroup == 'All') return _groups;
+    if (_selectedGroup.startsWith('__PREFIX__:')) {
+      final pref = _selectedGroup.substring('__PREFIX__:'.length).toLowerCase();
+      final match = _sidebarEntries.where(
+        (e) => e.isPrefixGroup && e.prefixKey == pref,
+      );
+      if (match.isNotEmpty && match.first.subCategories.isNotEmpty) {
+        return match.first.subCategories;
+      }
+      return _groups
+          .where((g) => _parseCategoryName(g.name).prefix.toLowerCase() == pref)
+          .toList();
+    }
+    return const [];
+  }
+
+  bool get _isCarouselMode =>
+      _filterMode == 'all' &&
+      _searchQuery.isEmpty &&
+      _selectedGenre == 'All' &&
+      _selectedYear == 'All' &&
+      _minRating == 0 &&
+      _selectedLanguage == 'All' &&
+      (_selectedGroup == 'All' || _selectedGroup.startsWith('__PREFIX__:')) &&
+      _carouselCategories.isNotEmpty;
+
+  ScrollController _carouselRowScroll(int rowIdx) {
+    return _carouselRowScrolls.putIfAbsent(rowIdx, ScrollController.new);
+  }
+
+  Future<void> _ensureCarouselLoaded(FloxGroupCount cat) async {
+    final key = '${_kind}::${_sortBy}::${cat.name}';
+    if (_carouselItemsCache.containsKey(key) || _carouselLoading.contains(key)) {
+      return;
+    }
+    _carouselLoading.add(key);
+    final res = await FloxIptvDatabase.instance.queryVodItems(
+      kind: _kind,
+      group: cat.name,
+      filterMode: 'all',
+      sortBy: _sortBy,
+      limit: 25,
+      offset: 0,
+    );
+    _carouselLoading.remove(key);
+    if (!mounted) return;
+    setState(() {
+      _carouselItemsCache[key] = res.items;
+    });
+  }
+
+  void _scrollCarouselTo(int rowIdx, int colIdx) {
+    if (_carouselVerticalScroll.hasClients) {
+      const rowHeight = 266.0;
+      final pos = _carouselVerticalScroll.position;
+      final rowTop = 10.0 + rowIdx * rowHeight;
+      final rowBottom = rowTop + rowHeight;
+      if (rowTop < pos.pixels) {
+        _carouselVerticalScroll.jumpTo(rowTop.clamp(0.0, pos.maxScrollExtent));
+      } else if (rowBottom > pos.pixels + pos.viewportDimension) {
+        _carouselVerticalScroll.jumpTo(
+          (rowBottom - pos.viewportDimension).clamp(0.0, pos.maxScrollExtent),
+        );
+      }
+    }
+    final hCtrl = _carouselRowScrolls[rowIdx];
+    if (hCtrl != null && hCtrl.hasClients) {
+      const cardExtent = 148.0;
+      final pos = hCtrl.position;
+      final left = colIdx * cardExtent;
+      final right = left + cardExtent;
+      if (left < pos.pixels) {
+        hCtrl.jumpTo(left.clamp(0.0, pos.maxScrollExtent));
+      } else if (right > pos.pixels + pos.viewportDimension) {
+        hCtrl.jumpTo(
+          (right - pos.viewportDimension).clamp(0.0, pos.maxScrollExtent),
+        );
+      }
+    }
+  }
+
   Future<void> _reloadItems({bool resetOffset = true, int? seq}) async {
     final targetSeq = seq ?? ++_loadSeq;
+    if (_isCarouselMode) {
+      final cats = _carouselCategories;
+      setState(() {
+        _loading = false;
+        _loadingMore = false;
+        if (resetOffset) {
+          _focusedCarouselRow = 0;
+          _focusedCarouselCol = 0;
+        } else if (cats.isNotEmpty) {
+          _focusedCarouselRow = _focusedCarouselRow.clamp(0, cats.length - 1);
+        }
+      });
+      if (resetOffset && _carouselVerticalScroll.hasClients) {
+        _carouselVerticalScroll.jumpTo(0);
+      }
+      for (int i = 0; i < math.min(4, cats.length); i++) {
+        unawaited(_ensureCarouselLoaded(cats[i]));
+      }
+      return;
+    }
+
     final db = FloxIptvDatabase.instance;
     final res = await db.queryVodItems(
       kind: _kind,
@@ -356,7 +472,7 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
       minRating: _minRating,
       language: _selectedLanguage,
       search: _searchQuery,
-      limit: 60,
+      limit: 120,
       offset: 0,
     );
     if (!mounted || targetSeq != _loadSeq) return;
@@ -397,7 +513,7 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
       minRating: _minRating,
       language: _selectedLanguage,
       search: _searchQuery,
-      limit: 60,
+      limit: 120,
       offset: _items.length,
     );
     if (!mounted || seq != _loadSeq) return;
@@ -1007,7 +1123,24 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
           return KeyEventResult.handled;
         }
         if (isArrowRight) {
-          if (_items.isNotEmpty) {
+          if (_isCarouselMode) {
+            final cats = _carouselCategories;
+            final targetRow = _focusedCarouselRow.clamp(0, cats.length - 1);
+            final key = '${_kind}::${_sortBy}::${cats[targetRow].name}';
+            final rowItems = _carouselItemsCache[key] ?? const <FloxVodItem>[];
+            final targetCol = rowItems.isNotEmpty
+                ? _focusedCarouselCol.clamp(0, rowItems.length - 1)
+                : 0;
+            setState(() {
+              _zone = _BrowserZone.grid;
+              _focusedCarouselRow = targetRow;
+              _focusedCarouselCol = targetCol;
+              if (rowItems.isNotEmpty) {
+                _setFocusedItem(rowItems[targetCol]);
+              }
+            });
+            _scrollCarouselTo(targetRow, targetCol);
+          } else if (_items.isNotEmpty) {
             final targetGrid = _focusedGridIndex.clamp(0, _items.length - 1);
             setState(() {
               _zone = _BrowserZone.grid;
@@ -1040,6 +1173,111 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
         return KeyEventResult.handled;
 
       case _BrowserZone.grid:
+        if (_isCarouselMode) {
+          final cats = _carouselCategories;
+          if (cats.isEmpty) {
+            setState(() => _zone = _BrowserZone.sidebar);
+            return KeyEventResult.handled;
+          }
+          final row = _focusedCarouselRow.clamp(0, cats.length - 1);
+          final cat = cats[row];
+          final key = '${_kind}::${_sortBy}::${cat.name}';
+          final rowItems = _carouselItemsCache[key] ?? const <FloxVodItem>[];
+          final col = rowItems.isNotEmpty
+              ? _focusedCarouselCol.clamp(0, rowItems.length - 1)
+              : 0;
+
+          if (isArrowLeft) {
+            if (col == 0) {
+              final int targetSide = _selectedSidebarIndex
+                  .clamp(0, math.max<int>(0, _sidebarCount - 1))
+                  .toInt();
+              setState(() {
+                _zone = _BrowserZone.sidebar;
+                _focusedSidebarIndex = targetSide;
+              });
+              _scrollSidebarTo(targetSide);
+            } else {
+              final nextCol = col - 1;
+              setState(() {
+                _focusedCarouselCol = nextCol;
+                _setFocusedItem(rowItems[nextCol]);
+              });
+              _scrollCarouselTo(row, nextCol);
+            }
+            return KeyEventResult.handled;
+          }
+          if (isArrowRight) {
+            if (col + 1 < rowItems.length) {
+              final nextCol = col + 1;
+              setState(() {
+                _focusedCarouselCol = nextCol;
+                _setFocusedItem(rowItems[nextCol]);
+              });
+              _scrollCarouselTo(row, nextCol);
+            }
+            return KeyEventResult.handled;
+          }
+          if (isArrowUp) {
+            if (row > 0) {
+              final nextRow = row - 1;
+              final nextKey = '${_kind}::${_sortBy}::${cats[nextRow].name}';
+              final nextItems =
+                  _carouselItemsCache[nextKey] ?? const <FloxVodItem>[];
+              final nextCol = nextItems.isNotEmpty
+                  ? col.clamp(0, nextItems.length - 1)
+                  : 0;
+              unawaited(_ensureCarouselLoaded(cats[nextRow]));
+              setState(() {
+                _focusedCarouselRow = nextRow;
+                _focusedCarouselCol = nextCol;
+                if (nextItems.isNotEmpty) {
+                  _setFocusedItem(nextItems[nextCol]);
+                }
+              });
+              _scrollCarouselTo(nextRow, nextCol);
+            } else {
+              setState(() {
+                _zone = _BrowserZone.filters;
+                _focusedFilterIndex = 0;
+              });
+            }
+            return KeyEventResult.handled;
+          }
+          if (isArrowDown) {
+            if (row + 1 < cats.length) {
+              final nextRow = row + 1;
+              final nextKey = '${_kind}::${_sortBy}::${cats[nextRow].name}';
+              final nextItems =
+                  _carouselItemsCache[nextKey] ?? const <FloxVodItem>[];
+              final nextCol = nextItems.isNotEmpty
+                  ? col.clamp(0, nextItems.length - 1)
+                  : 0;
+              unawaited(_ensureCarouselLoaded(cats[nextRow]));
+              if (nextRow + 1 < cats.length) {
+                unawaited(_ensureCarouselLoaded(cats[nextRow + 1]));
+              }
+              setState(() {
+                _focusedCarouselRow = nextRow;
+                _focusedCarouselCol = nextCol;
+                if (nextItems.isNotEmpty) {
+                  _setFocusedItem(nextItems[nextCol]);
+                }
+              });
+              _scrollCarouselTo(nextRow, nextCol);
+            }
+            return KeyEventResult.handled;
+          }
+          if (isMenu && event is KeyDownEvent && rowItems.isNotEmpty) {
+            _showItemActionMenu(rowItems[col]);
+            return KeyEventResult.handled;
+          }
+          if (isSelect && event is KeyDownEvent && rowItems.isNotEmpty) {
+            _openItemDetails(rowItems[col], gridIndex: col);
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.handled;
+        }
         final gridCount = _items.length;
         if (gridCount == 0) {
           setState(() {
@@ -1294,8 +1532,8 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
                     isAdultLocked = entry.isAdult;
                     trailingIcon = entry.isPrefixGroup
                         ? (entry.isExpanded
-                            ? Icons.keyboard_arrow_down_rounded
-                            : Icons.keyboard_arrow_right_rounded)
+                            ? Icons.keyboard_arrow_up_rounded
+                            : Icons.keyboard_arrow_down_rounded)
                         : null;
                   }
 
@@ -1568,9 +1806,11 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
             excluding: true,
             child: _loading
                 ? const Center(
-                    child: CircularProgressIndicator(color: _accentCyan),
+                    child: CircularProgressIndicator(color: Color(0xFF00D4FF)),
                   )
-                : _items.isEmpty
+                : _isCarouselMode
+                    ? _buildCarouselPane()
+                    : _items.isEmpty
                     ? Center(
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
@@ -1642,6 +1882,161 @@ class _FloxVodScreenState extends State<FloxVodScreen> {
           ),
         ),
       ],
+    );
+  }
+
+  Widget _buildCarouselPane() {
+    final cats = _carouselCategories;
+    return ListView.builder(
+      controller: _carouselVerticalScroll,
+      padding: const EdgeInsets.fromLTRB(18, 10, 18, 28),
+      itemCount: cats.length,
+      itemBuilder: (context, rowIdx) {
+        final cat = cats[rowIdx];
+        final cacheKey = '${_kind}::${_sortBy}::${cat.name}';
+        final rowItems = _carouselItemsCache[cacheKey];
+        if (rowItems == null) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) unawaited(_ensureCarouselLoaded(cat));
+          });
+        }
+        final hCtrl = _carouselRowScroll(rowIdx);
+        return SizedBox(
+          height: 266,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        cat.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.2,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0x2400D4FF),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: const Color(0x6600D4FF),
+                        ),
+                      ),
+                      child: Text(
+                        '${cat.count}',
+                        style: const TextStyle(
+                          color: Color(0xFF00D4FF),
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    GestureDetector(
+                      onTap: () {
+                        setState(() {
+                          _selectedGroup = cat.name;
+                          _filterMode = 'all';
+                          _focusedGridIndex = 0;
+                        });
+                        _reloadItems(resetOffset: true);
+                      },
+                      child: const Text(
+                        'View All →',
+                        style: TextStyle(
+                          color: Color(0xFF00D4FF),
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: rowItems == null
+                    ? const Center(
+                        child: SizedBox(
+                          width: 22,
+                          height: 22,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2.2,
+                            color: Color(0xFF00D4FF),
+                          ),
+                        ),
+                      )
+                    : rowItems.isEmpty
+                        ? const Align(
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              'No titles in this category',
+                              style: TextStyle(
+                                color: Colors.white54,
+                                fontSize: 12,
+                              ),
+                            ),
+                          )
+                        : ListView.builder(
+                            controller: hCtrl,
+                            scrollDirection: Axis.horizontal,
+                            itemCount: rowItems.length,
+                            itemBuilder: (context, colIdx) {
+                              final item = rowItems[colIdx];
+                              final isFocused = !_isEditingSearch &&
+                                  _zone == _BrowserZone.grid &&
+                                  _focusedCarouselRow == rowIdx &&
+                                  _focusedCarouselCol == colIdx;
+                              return Padding(
+                                padding: const EdgeInsets.only(right: 12),
+                                child: SizedBox(
+                                  width: 136,
+                                  child: _BrowserPosterCard(
+                                    item: item,
+                                    isFavorite: _favoriteIds.contains(item.id),
+                                    focused: isFocused,
+                                    onTap: () {
+                                      setState(() {
+                                        _zone = _BrowserZone.grid;
+                                        _focusedCarouselRow = rowIdx;
+                                        _focusedCarouselCol = colIdx;
+                                        _setFocusedItem(item);
+                                      });
+                                      _openItemDetails(item, gridIndex: colIdx);
+                                    },
+                                    onLongPress: () {
+                                      setState(() {
+                                        _zone = _BrowserZone.grid;
+                                        _focusedCarouselRow = rowIdx;
+                                        _focusedCarouselCol = colIdx;
+                                        _setFocusedItem(item);
+                                      });
+                                      _showItemActionMenu(item);
+                                    },
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+              ),
+              const SizedBox(height: 12),
+            ],
+          ),
+        );
+      },
     );
   }
 
@@ -1819,6 +2214,7 @@ class _VodSidebarEntry {
   final bool isExpanded;
   final bool isChild;
   final String prefixKey;
+  final List<FloxGroupCount> subCategories;
 
   const _VodSidebarEntry({
     required this.label,
@@ -1829,6 +2225,7 @@ class _VodSidebarEntry {
     this.isExpanded = false,
     this.isChild = false,
     this.prefixKey = '',
+    this.subCategories = const [],
   });
 }
 
@@ -1859,7 +2256,7 @@ class _BrowserSidebarRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const cyan = Color(0xFF00E5FF);
+    const cyan = Color(0xFF00D4FF);
     return Padding(
       padding: EdgeInsets.only(bottom: 4, left: indent ? 14 : 0),
       child: GestureDetector(
@@ -1867,30 +2264,30 @@ class _BrowserSidebarRow extends StatelessWidget {
         onTap: onTap,
         onLongPress: onLongPress,
         child: AnimatedScale(
-          scale: focused ? 1.02 : 1.0,
-          duration: const Duration(milliseconds: 80),
+          scale: focused ? 1.03 : 1.0,
+          duration: const Duration(milliseconds: 120),
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
             decoration: BoxDecoration(
               color: focused
-                  ? cyan.withValues(alpha: 0.24)
+                  ? const Color(0x2400D4FF)
                   : selected
                       ? const Color(0xFF0E2A38)
                       : Colors.transparent,
               borderRadius: BorderRadius.circular(8),
               border: Border.all(
                 color: focused
-                    ? const Color(0xFF67F3FF)
+                    ? cyan
                     : selected
                         ? cyan.withValues(alpha: 0.35)
                         : Colors.transparent,
-                width: focused ? 3.0 : 1.0,
+                width: focused ? 2.5 : 1.0,
               ),
               boxShadow: focused
-                  ? [
+                  ? const [
                       BoxShadow(
-                        color: cyan.withValues(alpha: 0.35),
-                        blurRadius: 10,
+                        color: Color(0x6600D4FF),
+                        blurRadius: 12,
                         spreadRadius: 1,
                       ),
                     ]
@@ -1981,29 +2378,27 @@ class _BrowserPosterCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const cyan = Color(0xFF00E5FF);
+    const cyan = Color(0xFF00D4FF);
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
       onLongPress: onLongPress,
       child: AnimatedScale(
         scale: focused ? 1.03 : 1.0,
-        duration: const Duration(milliseconds: 90),
+        duration: const Duration(milliseconds: 120),
         child: Container(
           decoration: BoxDecoration(
-            color: const Color(0xFF131B2E),
+            color: focused ? const Color(0x2400D4FF) : const Color(0xFF131B2E),
             borderRadius: BorderRadius.circular(10),
             border: Border.all(
-              color: focused
-                  ? const Color(0xFF67F3FF)
-                  : Colors.white.withValues(alpha: 0.1),
-              width: focused ? 3.0 : 1.0,
+              color: focused ? cyan : Colors.white.withValues(alpha: 0.1),
+              width: focused ? 2.5 : 1.0,
             ),
             boxShadow: focused
-                ? [
+                ? const [
                     BoxShadow(
-                      color: cyan.withValues(alpha: 0.45),
-                      blurRadius: 14,
+                      color: Color(0x6600D4FF),
+                      blurRadius: 12,
                       spreadRadius: 1,
                     ),
                   ]

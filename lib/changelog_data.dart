@@ -13,6 +13,15 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.7.45',
+      title: 'IPTV Movies & Series Language Accordion & Uncapped Carousels',
+      changes: [
+        'Upgraded the IPTV Movies & Series sidebar to a 2-level expandable Language Accordion (parent language + live sub-category count badge + expand/collapse chevron) with verbatim sub-category rows and 18+ parental lock badges',
+        'Added horizontal scrollable poster carousels per sub-category when All or a parent language is selected, and uncapped lazy GridView pagination when a specific sub-category is selected',
+        'Landed initial #00D4FF D-pad focus on the top-most category row with deterministic 4-way navigation across carousels, grid, and sidebar',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.7.44',
       title: 'High-Contrast #00D4FF TV Focus Ring & Top-First Landing',
       changes: [

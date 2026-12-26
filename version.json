@@ -1,11 +1,11 @@
 {
   "app_name": "OmiaTV",
-  "version": "1.7.44",
-  "build_number": "177",
-  "buildNumber": 177,
+  "version": "1.7.45",
+  "build_number": "178",
+  "buildNumber": 178,
   "package_name": "flox",
   "apkUrl": "https://github.com/pksankeerth/flox/releases/latest/download/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.7.44+177/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/flox/releases/download/v1.7.45+178/app-release.apk",
   "downloadUrl": "https://github.com/pksankeerth/flox/releases/latest/download/app-release.apk",
-  "notes": "v1.7.44+177: Upgraded TV focus ring to high-contrast 2.5px #00D4FF Aurora Cyan with glow, tint, 1.03x scale lift, 0.2 alignment auto-scroll, and enforced top-first dialog landing."
+  "notes": "v1.7.45+178: Rebuilt IPTV Movies & Series browser with 2-level expandable language accordion, sub-category count badges, horizontal poster carousels for All/parent languages, uncapped lazy GridView for sub-categories, and #00D4FF top-first D-pad focus."
 }
