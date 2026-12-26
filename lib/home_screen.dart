@@ -19,7 +19,9 @@ import 'iptv_service.dart';
 import 'flox_logo.dart';
 import 'flox_media_engine.dart';
 import 'flox_multiview_screen.dart';
+import 'flox_qr_import.dart';
 import 'flox_version_service.dart';
+import 'omia_guide_screen.dart';
 import 'player_screen.dart';
 import 'services/content_rating_service.dart';
 import 'services/flox_nav_shell.dart';
@@ -197,6 +199,7 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
     _MenuEntry(label: 'SportsHub', icon: Icons.sports_soccer_rounded),
     _MenuEntry(label: 'Addons', icon: Icons.extension_rounded),
     _MenuEntry(label: 'Watchlist', icon: Icons.bookmark_rounded),
+    _MenuEntry(label: 'OmiaTV Guide', icon: Icons.menu_book_rounded),
     _MenuEntry(label: 'Settings', icon: Icons.settings_rounded),
   ];
 
@@ -541,7 +544,7 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
       if (index != 2) _ottHubSection = 'all';
       if (index != 4) _openedSportsHubFromSettings = false;
       if (index != 6) _watchlistContinueMode = false;
-      if (index != 7) _settingsInitialCategory = 0;
+      if (index != 8) _settingsInitialCategory = 0;
     });
     if (index == 1) {
       _registerHomeFocusAnchor();
@@ -631,6 +634,60 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
       _openedSportsHubFromSettings = false;
       _settingsInitialCategory = 0;
     });
+  }
+
+  void _handleGuideAction(OmiaGuideAction action) {
+    switch (action) {
+      case OmiaGuideAction.switchProfile:
+        Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => const ProfileSelectionScreen()),
+        );
+      case OmiaGuideAction.openExplore:
+        _selectMenuIndex(0);
+      case OmiaGuideAction.openLiveTv:
+        _selectMenuIndex(3);
+      case OmiaGuideAction.openSportsHub:
+        _selectMenuIndex(4);
+      case OmiaGuideAction.openAddons:
+        _selectMenuIndex(5);
+      case OmiaGuideAction.openMovies:
+        Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => const FloxVodScreen(initialKind: 'movie'),
+          ),
+        );
+      case OmiaGuideAction.openPlaylists:
+        FloxNavShell.instance.setSelectedMenuIndex(8);
+        setState(() {
+          selectedMenuIndex = 8;
+          _focusedDrawerIndex = 8;
+          _settingsInitialCategory = 9;
+        });
+      case OmiaGuideAction.parentalControls:
+        FloxNavShell.instance.setSelectedMenuIndex(8);
+        setState(() {
+          selectedMenuIndex = 8;
+          _focusedDrawerIndex = 8;
+          _settingsInitialCategory = 8;
+        });
+      case OmiaGuideAction.playbackSettings:
+        FloxNavShell.instance.setSelectedMenuIndex(8);
+        setState(() {
+          selectedMenuIndex = 8;
+          _focusedDrawerIndex = 8;
+          _settingsInitialCategory = 5;
+        });
+      case OmiaGuideAction.openSettings:
+        _selectMenuIndex(8);
+      case OmiaGuideAction.openSync:
+        FloxQrImportService.showImportDialog(
+          context,
+          initialTarget: FloxQrTarget.all,
+        );
+      case OmiaGuideAction.checkUpdates:
+        UpdateService.instance.checkForUpdate(force: true);
+        FloxVersionService.showChangelogModal(context);
+    }
   }
 
   Future<void> _loadCachedHeroSlides() async {
@@ -2086,18 +2143,25 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
                                                   onBackToMenu:
                                                       _openMenuDrawer,
                                                 )
-                                              : FloxSettingsScreen(
-                                                  initialCategoryIndex:
-                                                      _settingsInitialCategory,
-                                                  onOpenSportsHub: () =>
-                                                      setState(() {
-                                                    _openedSportsHubFromSettings =
-                                                        true;
-                                                    _settingsInitialCategory =
-                                                        9;
-                                                    selectedMenuIndex = 4;
-                                                  }),
-                                                ),
+                                              : selectedMenuIndex == 7
+                                                  ? OmiaGuideScreen(
+                                                      onBackToHome: () =>
+                                                          _selectMenuIndex(1),
+                                                      onAction:
+                                                          _handleGuideAction,
+                                                    )
+                                                  : FloxSettingsScreen(
+                                                      initialCategoryIndex:
+                                                          _settingsInitialCategory,
+                                                      onOpenSportsHub: () =>
+                                                          setState(() {
+                                                        _openedSportsHubFromSettings =
+                                                            true;
+                                                        _settingsInitialCategory =
+                                                            9;
+                                                        selectedMenuIndex = 4;
+                                                      }),
+                                                    ),
                   ],
                 ),
               ),
@@ -2105,7 +2169,8 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
             if (!isMenuOpen &&
                 selectedMenuIndex != 2 &&
                 selectedMenuIndex != 3 &&
-                selectedMenuIndex != 6)
+                selectedMenuIndex != 6 &&
+                selectedMenuIndex != 7)
               Positioned(
                 top: MediaQuery.viewPaddingOf(context).top + 10,
                 left: 32,
@@ -2156,7 +2221,7 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
                                     alwaysShowLabel: true,
                                     showUpdateBadge:
                                         UpdateService.instance.hasUpdate,
-                                    onTap: () => _selectMenuIndex(7),
+                                    onTap: () => _selectMenuIndex(8),
                                     onMoveLeft: () =>
                                         _focusTopBarNode(_homeMenuPillNode),
                                     onMoveRight: () =>
@@ -2325,7 +2390,8 @@ class _FloxHomeScreenState extends State<FloxHomeScreen>
                 selectedMenuIndex != 2 &&
                 selectedMenuIndex != 3 &&
                 selectedMenuIndex != 4 &&
-                selectedMenuIndex != 6)
+                selectedMenuIndex != 6 &&
+                selectedMenuIndex != 7)
               Positioned(
                 top: MediaQuery.viewPaddingOf(context).top + 12,
                 right: 32,

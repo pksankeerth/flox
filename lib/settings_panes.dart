@@ -12,6 +12,7 @@ import 'flox_media_engine.dart';
 import 'flox_platform_io.dart' as flox_io;
 import 'flox_typography.dart';
 import 'flox_version_service.dart';
+import 'omia_guide_screen.dart';
 import 'profile_storage.dart';
 import 'services/update_service.dart';
 import 'settings_screen.dart';
@@ -4742,6 +4743,70 @@ class _FloxAboutPaneState extends State<FloxAboutPane> {
               ),
             ),
             const SizedBox(height: 12),
+            FloxTvFocusable(
+              borderRadius: BorderRadius.circular(14),
+              onTap: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => const OmiaGuideScreen(),
+                  ),
+                );
+              },
+              builder: (_, focused) => Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  gradient: focused ? kTvFocusGradient : null,
+                  color: focused ? null : surface,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: focused ? kFloxTvAccentLight : Colors.white12,
+                    width: focused ? 2.0 : 1.0,
+                  ),
+                  boxShadow: focused ? const [kFloxTvFocusGlow] : null,
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.menu_book_rounded,
+                      size: 20,
+                      color: focused ? kFloxTvInvertedText : kFloxTvAccent,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'OmiaTV Guide (Setup & Help)',
+                            style: TextStyle(
+                              color: focused
+                                  ? kFloxTvInvertedText
+                                  : Colors.white,
+                              fontSize: FloxTypography.bodyTitleSize,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          Text(
+                            'Interactive walkthrough for Profiles, Playlists, Debrid, Player & Sync',
+                            style: TextStyle(
+                              color: focused
+                                  ? kFloxTvInvertedText
+                                  : Colors.white60,
+                              fontSize: FloxTypography.subtitleSize,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      color: focused ? kFloxTvInvertedText : kFloxTvAccent,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
             Container(
               padding: const EdgeInsets.all(18),
               decoration: BoxDecoration(
@@ -4969,6 +5034,70 @@ class _FloxAboutPaneState extends State<FloxAboutPane> {
               ),
             ),
             const SizedBox(height: 12),
+            FloxTvFocusable(
+              borderRadius: BorderRadius.circular(14),
+              onTap: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => const OmiaGuideScreen(),
+                  ),
+                );
+              },
+              builder: (_, focused) => Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  gradient: focused ? kTvFocusGradient : null,
+                  color: focused ? null : surface,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: focused ? kFloxTvAccentLight : Colors.white12,
+                    width: focused ? 2.0 : 1.0,
+                  ),
+                  boxShadow: focused ? const [kFloxTvFocusGlow] : null,
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.menu_book_rounded,
+                      size: 20,
+                      color: focused ? kFloxTvInvertedText : kFloxTvAccent,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'OmiaTV Guide (Setup & Help)',
+                            style: TextStyle(
+                              color: focused
+                                  ? kFloxTvInvertedText
+                                  : Colors.white,
+                              fontSize: FloxTypography.bodyTitleSize,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          Text(
+                            'Interactive walkthrough for Profiles, Playlists, Debrid, Player & Sync',
+                            style: TextStyle(
+                              color: focused
+                                  ? kFloxTvInvertedText
+                                  : Colors.white60,
+                              fontSize: FloxTypography.subtitleSize,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      color: focused ? kFloxTvInvertedText : kFloxTvAccent,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
             Container(
               padding: const EdgeInsets.all(18),
               decoration: BoxDecoration(
@@ -5185,6 +5314,70 @@ class _FloxAboutPaneState extends State<FloxAboutPane> {
               title: 'Why "OmiaTV"?',
               body:
                   'Built so movies, series, live TV, and live sports stream seamlessly inside a clean, distraction-free Fire TV experience.',
+            ),
+            const SizedBox(height: 12),
+            FloxTvFocusable(
+              borderRadius: BorderRadius.circular(14),
+              onTap: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => const OmiaGuideScreen(),
+                  ),
+                );
+              },
+              builder: (_, focused) => Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  gradient: focused ? kTvFocusGradient : null,
+                  color: focused ? null : surface,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: focused ? kFloxTvAccentLight : Colors.white12,
+                    width: focused ? 2.0 : 1.0,
+                  ),
+                  boxShadow: focused ? const [kFloxTvFocusGlow] : null,
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.menu_book_rounded,
+                      size: 20,
+                      color: focused ? kFloxTvInvertedText : kFloxTvAccent,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'OmiaTV Guide (Setup & Help)',
+                            style: TextStyle(
+                              color: focused
+                                  ? kFloxTvInvertedText
+                                  : Colors.white,
+                              fontSize: FloxTypography.bodyTitleSize,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          Text(
+                            'Interactive walkthrough for Profiles, Playlists, Debrid, Player & Sync',
+                            style: TextStyle(
+                              color: focused
+                                  ? kFloxTvInvertedText
+                                  : Colors.white60,
+                              fontSize: FloxTypography.subtitleSize,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      color: focused ? kFloxTvInvertedText : kFloxTvAccent,
+                    ),
+                  ],
+                ),
+              ),
             ),
             const SizedBox(height: 12),
             Container(

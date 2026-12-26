@@ -168,6 +168,25 @@ AuroraPreviewSpec auroraPreviewForMenuIndex(int index) {
           ),
         ],
       ),
+    7 => const AuroraPreviewSpec(
+        title: 'OmiaTV Guide',
+        pillSubtitle: 'Setup & Help',
+        heroIcon: Icons.menu_book_rounded,
+        highlights: [
+          AuroraPreviewHighlight(
+            Icons.rocket_launch_rounded,
+            'Quick Start walkthrough for Profiles, Playlists & Explore',
+          ),
+          AuroraPreviewHighlight(
+            Icons.extension_rounded,
+            'Debrid, Add-ons, Player & Subtitle Sync guides',
+          ),
+          AuroraPreviewHighlight(
+            Icons.qr_code_2_rounded,
+            'Direct deep-links to QR Sync, Updates & Settings',
+          ),
+        ],
+      ),
     _ => const AuroraPreviewSpec(
         title: 'Settings',
         pillSubtitle: 'App & Playback Controls',

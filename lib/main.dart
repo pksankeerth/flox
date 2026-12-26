@@ -215,18 +215,24 @@ class _FloxAppState extends State<FloxApp> {
               ),
               elevatedButtonTheme: ElevatedButtonThemeData(
                 style: ButtonStyle(
-                  side: WidgetStateProperty.resolveWith((states) {
+                  backgroundColor: WidgetStateProperty.resolveWith((states) {
                     if (states.contains(WidgetState.focused)) {
-                      return const BorderSide(
-                        color: Color(0xFF00D4FF),
-                        width: 2.5,
-                      );
+                      return const Color(0xFF00D4FF);
                     }
                     return null;
                   }),
-                  overlayColor: WidgetStateProperty.resolveWith((states) {
+                  foregroundColor: WidgetStateProperty.resolveWith((states) {
                     if (states.contains(WidgetState.focused)) {
-                      return const Color(0x2400D4FF);
+                      return const Color(0xFF06121E);
+                    }
+                    return null;
+                  }),
+                  side: WidgetStateProperty.resolveWith((states) {
+                    if (states.contains(WidgetState.focused)) {
+                      return const BorderSide(
+                        color: Color(0xFF38E8FF),
+                        width: 2.0,
+                      );
                     }
                     return null;
                   }),
@@ -234,18 +240,24 @@ class _FloxAppState extends State<FloxApp> {
               ),
               textButtonTheme: TextButtonThemeData(
                 style: ButtonStyle(
-                  side: WidgetStateProperty.resolveWith((states) {
+                  backgroundColor: WidgetStateProperty.resolveWith((states) {
                     if (states.contains(WidgetState.focused)) {
-                      return const BorderSide(
-                        color: Color(0xFF00D4FF),
-                        width: 2.5,
-                      );
+                      return const Color(0xFF00D4FF);
                     }
                     return null;
                   }),
-                  overlayColor: WidgetStateProperty.resolveWith((states) {
+                  foregroundColor: WidgetStateProperty.resolveWith((states) {
                     if (states.contains(WidgetState.focused)) {
-                      return const Color(0x2400D4FF);
+                      return const Color(0xFF06121E);
+                    }
+                    return null;
+                  }),
+                  side: WidgetStateProperty.resolveWith((states) {
+                    if (states.contains(WidgetState.focused)) {
+                      return const BorderSide(
+                        color: Color(0xFF38E8FF),
+                        width: 2.0,
+                      );
                     }
                     return null;
                   }),
@@ -253,18 +265,24 @@ class _FloxAppState extends State<FloxApp> {
               ),
               outlinedButtonTheme: OutlinedButtonThemeData(
                 style: ButtonStyle(
-                  side: WidgetStateProperty.resolveWith((states) {
+                  backgroundColor: WidgetStateProperty.resolveWith((states) {
                     if (states.contains(WidgetState.focused)) {
-                      return const BorderSide(
-                        color: Color(0xFF00D4FF),
-                        width: 2.5,
-                      );
+                      return const Color(0xFF00D4FF);
                     }
                     return null;
                   }),
-                  overlayColor: WidgetStateProperty.resolveWith((states) {
+                  foregroundColor: WidgetStateProperty.resolveWith((states) {
                     if (states.contains(WidgetState.focused)) {
-                      return const Color(0x2400D4FF);
+                      return const Color(0xFF06121E);
+                    }
+                    return null;
+                  }),
+                  side: WidgetStateProperty.resolveWith((states) {
+                    if (states.contains(WidgetState.focused)) {
+                      return const BorderSide(
+                        color: Color(0xFF38E8FF),
+                        width: 2.0,
+                      );
                     }
                     return null;
                   }),

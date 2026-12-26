@@ -40,7 +40,10 @@
 ## Immutable UI Standard: Top-First D-Pad Focus & `#00D4FF` Cursor (Never Remove or Override)
 Whenever creating, editing, refactoring, or modifying ANY screen, tab, modal, dialog, dropdown, or form in OmiaTV:
 1. **Top-First Landing (Mandatory):** Initial D-pad focus must ALWAYS land on the **top-most, left-most primary interactive control** (requested via `WidgetsBinding.instance.addPostFrameCallback((_) => firstFocusNode.requestFocus())`). NEVER leave `autofocus: true` on bottom submit/action buttons (`Add Playlist`, `Sign In & Pull`, `Save`, `Close`, etc.).
-2. **High-Contrast Aurora Cyan Cursor (`#00D4FF`):** Every focusable control must use the standardized **`2.5px–3px` solid `#00D4FF` border**, soft `#00D4FF` glow shadow, subtle `#00D4FF` tint fill, and slight scale lift (`1.03–1.05`) so the active cursor is unmistakable from a 10-foot Fire TV viewing distance.
+2. **High-Contrast Aurora Cyan Cursor (`#00D4FF`):**
+   - **Buttons, Tabs, Sidebar/Rail Items, Topic Pills & Header Actions:** Solid/gradient Aurora Cyan (`#00D4FF` → `#38E8FF`) fill, **inverted dark navy/black text & icons (`#06121E`)** with medium-bold weight, `2px` bright edge, soft `#00D4FF` outer glow (`blurRadius: 14`, `0.55` opacity), and subtle scale lift (`1.03–1.05`).
+   - **Poster Cards & Large Media Tiles:** Keep artwork visible (no solid fill over posters) with a **`3.5px` solid `#00D4FF` border**, bright outer glow, and `1.04` scale lift.
+   - **Unfocused State:** Subdued dark surface, muted thin border, and light text so only **one** bright glowing control draws the eye at a time.
 3. **Deterministic Directional Traversal:** Wrap multi-section screens and modals in `FocusTraversalGroup(policy: OrderedTraversalPolicy())` with explicit `NumericFocusOrder` so **Up / Down / Left / Right** follow visual reading order cleanly, `Scrollable.ensureVisible(...)` keeps focused items in view, and **Back** closes dialogs/restores focus without trapping.
 4. **No Regressions Allowed:** No screen update, feature addition, or bug fix may weaken, remove, or bypass these three rules.
 

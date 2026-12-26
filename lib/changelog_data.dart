@@ -13,6 +13,14 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.7.49',
+      title: 'Solid #00D4FF D-Pad Cursor & Interactive OmiaTV Guide',
+      changes: [
+        'Upgraded focused buttons, tabs, topic pills, and sidebar controls to solid #00D4FF -> #38E8FF Aurora Cyan fill with inverted #06121E dark text/icons and outer glow, locked in AGENTS.md',
+        'Added interactive 2-pane OmiaTV Guide (Setup & Help) screen accessible from the main menu and Settings > About with Quick Start, Playlists & EPG, Debrid & Add-ons, Player & Subtitles, and Updates & Sync walkthroughs',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.7.48',
       title: 'Standardized Poster Rating/Maturity Badges & 4-Digit PIN Controls',
       changes: [

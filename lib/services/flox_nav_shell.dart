@@ -51,6 +51,7 @@ const List<FloxMenuEntry> kFloxMenuEntries = [
     icon: Icons.bookmark_rounded,
     hasSubmenu: true,
   ),
+  FloxMenuEntry(label: 'OmiaTV Guide', icon: Icons.menu_book_rounded),
   FloxMenuEntry(label: 'Settings', icon: Icons.settings_rounded),
 ];
 

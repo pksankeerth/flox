@@ -4,11 +4,18 @@ import 'flox_typography.dart';
 import 'widgets/flox_filter_box_dialog.dart';
 
 const Color kFloxTvAccent = Color(0xFF00D4FF);
-const Color kFloxTvFocusFill = Color(0x2400D4FF);
+const Color kFloxTvAccentLight = Color(0xFF38E8FF);
+const Color kFloxTvFocusFill = Color(0xFF00D4FF);
+const Color kFloxTvInvertedText = Color(0xFF06121E);
 const Color kFloxTvBg = Color(0xFF090B10);
+const LinearGradient kTvFocusGradient = LinearGradient(
+  colors: [kFloxTvAccent, kFloxTvAccentLight],
+  begin: Alignment.topLeft,
+  end: Alignment.bottomRight,
+);
 const BoxShadow kFloxTvFocusGlow = BoxShadow(
-  color: Color(0x6600D4FF),
-  blurRadius: 12,
+  color: Color(0x8C00D4FF),
+  blurRadius: 14,
   spreadRadius: 1,
 );
 
@@ -290,23 +297,37 @@ class _FloxTvFocusableState extends State<FloxTvFocusable> {
         curve: Curves.easeOut,
         padding: widget.padding,
         decoration: BoxDecoration(
+          gradient: _focused && widget.focusFillColor == null
+              ? kTvFocusGradient
+              : null,
           color: _focused ? focusFill : idleFill,
           borderRadius: radius,
           border: Border.all(
             color: _focused ? focusBorder : idleBorder,
-            width: _focused ? 2.5 : 1.0,
+            width: _focused ? 2.0 : 1.0,
           ),
           boxShadow: _focused
               ? [
                   BoxShadow(
-                    color: focusBorder.withValues(alpha: 0.40),
-                    blurRadius: 12,
+                    color: focusBorder.withValues(alpha: 0.55),
+                    blurRadius: 14,
                     spreadRadius: 1,
                   ),
                 ]
               : null,
         ),
-        child: widget.child,
+        child: _focused && widget.focusFillColor == null
+            ? IconTheme.merge(
+                data: const IconThemeData(color: kFloxTvInvertedText),
+                child: DefaultTextStyle.merge(
+                  style: const TextStyle(
+                    color: kFloxTvInvertedText,
+                    fontWeight: FontWeight.w700,
+                  ),
+                  child: widget.child ?? const SizedBox.shrink(),
+                ),
+              )
+            : widget.child,
       );
     }
 
