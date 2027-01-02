@@ -1,11 +1,11 @@
 {
   "app_name": "OmiaTV",
-  "version": "1.10.16",
-  "build_number": "291",
-  "buildNumber": 291,
+  "version": "1.10.17",
+  "build_number": "292",
+  "buildNumber": 292,
   "package_name": "omiatv",
   "apkUrl": "https://github.com/pksankeerth/OmiaTv/releases/latest/download/app-release.apk",
-  "apk_url": "https://github.com/pksankeerth/OmiaTv/releases/download/v1.10.16+291/app-release.apk",
+  "apk_url": "https://github.com/pksankeerth/OmiaTv/releases/download/v1.10.17+292/app-release.apk",
   "downloadUrl": "https://github.com/pksankeerth/OmiaTv/releases/latest/download/app-release.apk",
-  "notes": "v1.10.16+291: Add optional Stalker SN/device_id fields in Edit Source and flag get_profile device conflicts in diagnostics."
+  "notes": "v1.10.17+292: Omit auto device_id/signature when custom Stalker SN is provided and surface masked SN proof in Step 3 diagnostics."
 }

@@ -288,11 +288,19 @@ class StalkerPortalClient {
     return 'Portal Rejected Headers/MAC/IP (403) — $snippet';
   }
 
-  /// Derives deterministic MAG250 `sn`, `device_id`, `device_id2`, and
-  /// `signature` values from [normalizedMac] unless explicit custom overrides
-  /// are provided.
-  static ({String sn, String deviceId, String deviceId2, String signature})
-      deriveDeviceIds(
+  /// Derives MAG250 `sn`, `device_id`, `device_id2`, and `signature` values
+  /// from [normalizedMac] unless explicit custom overrides are provided.
+  /// When a custom [serialNumber] is supplied without custom device IDs or
+  /// signature, `device_id`/`device_id2`/`signature` are omitted (`''`) so
+  /// portals that only bind `MAC + SN` do not reject auto-generated hashes.
+  static ({
+    String sn,
+    String deviceId,
+    String deviceId2,
+    String signature,
+    bool snIsCustom,
+    String deviceIdMode,
+  }) deriveDeviceIds(
     String normalizedMac, {
     String serialNumber = '',
     String deviceId = '',
@@ -305,20 +313,93 @@ class StalkerPortalClient {
     final customDevId = deviceId.trim();
     final customDevId2 = deviceId2.trim();
     final customSig = signature.trim();
-    final sn = customSn.isNotEmpty ? customSn : macHash.substring(0, 13);
-    final effDeviceId =
-        customDevId.isNotEmpty ? customDevId : _sha256UpperHex('$mac:device_id');
-    final effDeviceId2 =
-        customDevId2.isNotEmpty ? customDevId2 : _sha256UpperHex('$sn:$mac');
-    final effSignature = customSig.isNotEmpty
-        ? customSig
-        : _sha256UpperHex('$sn$mac$effDeviceId$effDeviceId2');
+    final snIsCustom = customSn.isNotEmpty;
+    final sn = snIsCustom ? customSn : macHash.substring(0, 13);
+
+    final String effDeviceId;
+    final String effDeviceId2;
+    final String effSignature;
+    final String deviceIdMode;
+
+    if (snIsCustom) {
+      effDeviceId = customDevId;
+      effDeviceId2 = customDevId2;
+      effSignature = customSig;
+      deviceIdMode = customDevId.isNotEmpty ? 'custom' : 'omitted';
+    } else {
+      effDeviceId =
+          customDevId.isNotEmpty ? customDevId : _sha256UpperHex('$mac:device_id');
+      effDeviceId2 =
+          customDevId2.isNotEmpty ? customDevId2 : _sha256UpperHex('$sn:$mac');
+      effSignature = customSig.isNotEmpty
+          ? customSig
+          : _sha256UpperHex('$sn$mac$effDeviceId$effDeviceId2');
+      deviceIdMode = customDevId.isNotEmpty ? 'custom' : 'auto';
+    }
     return (
       sn: sn,
       deviceId: effDeviceId,
       deviceId2: effDeviceId2,
       signature: effSignature,
+      snIsCustom: snIsCustom,
+      deviceIdMode: deviceIdMode,
     );
+  }
+
+  static Map<String, String> _buildProfileQueryParams(({
+    String sn,
+    String deviceId,
+    String deviceId2,
+    String signature,
+    bool snIsCustom,
+    String deviceIdMode,
+  }) deviceIds) {
+    final params = <String, String>{
+      'type': 'stb',
+      'action': 'get_profile',
+      'hd': '1',
+      'ver':
+          'ImageDescription: 0.2.18-r14-pub-250; ImageDate: Fri Jan 15 15:20:44 EET 2016; PORTAL version: 5.1.0; API Version: JS API version: 328; STB API version: 134; Player Engine version: 0x566',
+      'num_banks': '2',
+      'sn': deviceIds.sn,
+      'stb_type': 'MAG250',
+      'client_type': 'STB',
+      'image_version': '218',
+      'video_out': 'hdmi',
+      'auth_second_step': '1',
+      'hw_version': '1.7-BD-00',
+      'not_valid_token': '0',
+      'JsHttpRequest': '1-xml',
+    };
+    if (deviceIds.deviceId.isNotEmpty) {
+      params['device_id'] = deviceIds.deviceId;
+    }
+    if (deviceIds.deviceId2.isNotEmpty) {
+      params['device_id2'] = deviceIds.deviceId2;
+    }
+    if (deviceIds.signature.isNotEmpty) {
+      params['signature'] = deviceIds.signature;
+    }
+    return params;
+  }
+
+  static String _maskIdForDiag(String value) {
+    if (value.isEmpty) return '(empty)';
+    if (value.length <= 4) return '${value[0]}...${value[value.length - 1]}';
+    return '${value.substring(0, 2)}...${value.substring(value.length - 2)}';
+  }
+
+  static String _formatDeviceProof(({
+    String sn,
+    String deviceId,
+    String deviceId2,
+    String signature,
+    bool snIsCustom,
+    String deviceIdMode,
+  }) deviceIds) {
+    final snKind = deviceIds.snIsCustom ? 'custom' : 'auto';
+    return 'sn=$snKind(len=${deviceIds.sn.length}, ${_maskIdForDiag(deviceIds.sn)}), '
+        'device_id=${deviceIds.deviceIdMode}';
   }
 
   static String _sha256UpperHex(String input) {
@@ -1127,26 +1208,8 @@ class StalkerPortalClient {
           deviceId2: deviceId2,
           signature: signature,
         );
-        final profileUri = buildActionUri(endpoint, {
-          'type': 'stb',
-          'action': 'get_profile',
-          'hd': '1',
-          'ver':
-              'ImageDescription: 0.2.18-r14-pub-250; ImageDate: Fri Jan 15 15:20:44 EET 2016; PORTAL version: 5.1.0; API Version: JS API version: 328; STB API version: 134; Player Engine version: 0x566',
-          'num_banks': '2',
-          'sn': deviceIds.sn,
-          'stb_type': 'MAG250',
-          'client_type': 'STB',
-          'image_version': '218',
-          'video_out': 'hdmi',
-          'device_id': deviceIds.deviceId,
-          'device_id2': deviceIds.deviceId2,
-          'signature': deviceIds.signature,
-          'auth_second_step': '1',
-          'hw_version': '1.7-BD-00',
-          'not_valid_token': '0',
-          'JsHttpRequest': '1-xml',
-        });
+        final profileUri =
+            buildActionUri(endpoint, _buildProfileQueryParams(deviceIds));
 
         try {
           final profRes = await _getWithRedirects(
@@ -2650,26 +2713,9 @@ class StalkerPortalClient {
         deviceId2: deviceId2,
         signature: signature,
       );
-      final profileUri = buildActionUri(resolvedEndpoint, {
-        'type': 'stb',
-        'action': 'get_profile',
-        'hd': '1',
-        'ver':
-            'ImageDescription: 0.2.18-r14-pub-250; ImageDate: Fri Jan 15 15:20:44 EET 2016; PORTAL version: 5.1.0; API Version: JS API version: 328; STB API version: 134; Player Engine version: 0x566',
-        'num_banks': '2',
-        'sn': deviceIds.sn,
-        'stb_type': 'MAG250',
-        'client_type': 'STB',
-        'image_version': '218',
-        'video_out': 'hdmi',
-        'device_id': deviceIds.deviceId,
-        'device_id2': deviceIds.deviceId2,
-        'signature': deviceIds.signature,
-        'auth_second_step': '1',
-        'hw_version': '1.7-BD-00',
-        'not_valid_token': '0',
-        'JsHttpRequest': '1-xml',
-      });
+      final deviceProof = _formatDeviceProof(deviceIds);
+      final profileUri =
+          buildActionUri(resolvedEndpoint, _buildProfileQueryParams(deviceIds));
 
       final stage3Sw = Stopwatch()..start();
       bool profileAccepted = false;
@@ -2690,13 +2736,13 @@ class StalkerPortalClient {
 
         if (profRes.statusCode == 403) {
           _logForbiddenResponse('diag_get_profile', profileUri, profRes);
-          stage3Error = classify403Response(profRes);
+          stage3Error = '${classify403Response(profRes)} • $deviceProof';
         } else if (profRes.statusCode == 401) {
-          stage3Error = 'HTTP 401 • MAC/Device rejected (No)';
+          stage3Error = 'HTTP 401 • MAC/Device rejected (No) • $deviceProof';
         } else if (profRes.statusCode < 200 || profRes.statusCode >= 300) {
-          stage3Error = 'HTTP ${profRes.statusCode}';
+          stage3Error = 'HTTP ${profRes.statusCode} • $deviceProof';
         } else if (isHtmlResponse(profRes)) {
-          stage3Error = describeHttpFailure(profRes);
+          stage3Error = '${describeHttpFailure(profRes)} • $deviceProof';
         } else {
           final bodyText = utf8.decode(profRes.bodyBytes, allowMalformed: true).trim();
           final dynamic decoded = jsonDecode(bodyText);
@@ -2705,7 +2751,7 @@ class StalkerPortalClient {
             profileSummary = _summarizeProfilePayload(map);
             if (_isUnauthorizedProfile(map)) {
               stage3Error =
-                  'HTTP ${profRes.statusCode} • MAC/Device accepted: No ($profileSummary)';
+                  'HTTP ${profRes.statusCode} • MAC/Device accepted: No ($profileSummary) • $deviceProof';
             } else {
               profileAccepted = true;
               final profToken = _extractToken(map);
@@ -2714,19 +2760,19 @@ class StalkerPortalClient {
               }
             }
           } else {
-            stage3Error = 'Invalid JSON structure';
+            stage3Error = 'Invalid JSON structure • $deviceProof';
           }
         }
       } on FormatException {
         stage3Sw.stop();
-        stage3Error = 'FormatException: HTML/non-JSON returned';
+        stage3Error = 'FormatException: HTML/non-JSON returned • $deviceProof';
       } catch (e) {
         stage3Sw.stop();
         if (token.isCancelled) {
           updateStage(2, status: StalkerStageStatus.cancelled, detail: 'Cancelled');
           return emit(isRunning: false, summary: 'Cancelled');
         }
-        stage3Error = _formatNetworkError(e);
+        stage3Error = '${_formatNetworkError(e)} • $deviceProof';
       }
 
       if (!profileAccepted) {
@@ -2750,7 +2796,7 @@ class StalkerPortalClient {
         httpStatus: stage3Status,
         latencyMs: stage3Sw.elapsedMilliseconds,
         detail:
-            'HTTP $stage3Status • MAC/Device accepted: Yes$summarySuffix • ${stage3Sw.elapsedMilliseconds}ms',
+            'HTTP $stage3Status • MAC/Device accepted: Yes$summarySuffix • $deviceProof • ${stage3Sw.elapsedMilliseconds}ms',
       );
 
       if (token.isCancelled) {

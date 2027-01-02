@@ -13,6 +13,14 @@ class FloxChangelogRelease {
 class FloxChangelogData {
   static const List<FloxChangelogRelease> releases = [
     FloxChangelogRelease(
+      version: 'v1.10.17',
+      title: 'Fix: Omit Auto Device Hashes on Custom SN & Show Masked SN Proof',
+      changes: [
+        'Omitted auto-generated device_id, device_id2, and signature from get_profile when a custom Serial Number (SN) is supplied without custom device IDs, preventing portals bound to MAC + SN from rejecting synthetic hashes',
+        'Surfaced masked SN and device_id source proof (e.g. sn=custom(len=13, AB...YZ), device_id=omitted) in Step 3 of IPTV Connection Diagnostics',
+      ],
+    ),
+    FloxChangelogRelease(
       version: 'v1.10.16',
       title: 'Feat/Fix: Optional Stalker SN/Device ID Fields & Conflict Flagging',
       changes: [
